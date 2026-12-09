@@ -224,7 +224,7 @@ final class InputRulesTests: XCTestCase {
   func testLatencyPolicyDefaultsAndLimits() {
     XCTAssertTrue(LatencyPolicy.lowLatency.usePredictedTouches)
     XCTAssertTrue(LatencyPolicy.lowLatency.consumeAtFrameStart)
-    XCTAssertEqual(LatencyPolicy.lowLatency.maximumDrawableCount, 2)
+    XCTAssertEqual(LatencyPolicy.lowLatency.maximumDrawableCount, 3, "three until the iPad shows two do not stall")
     XCTAssertEqual(LatencyPolicy.baseline, LatencyPolicy(usePredictedTouches: false, consumeAtFrameStart: false, maximumDrawableCount: 3))
     XCTAssertEqual(LatencyPolicy(maximumDrawableCount: 9).maximumDrawableCount, 3)
     XCTAssertEqual(LatencyPolicy(maximumDrawableCount: 0).maximumDrawableCount, 2)
