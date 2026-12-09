@@ -8,9 +8,20 @@ final class MovementTests: XCTestCase {
   let viewport = Vec2(834, 1194)
   var clock = 0.0
 
-  final class Spy: MovementControllerDelegate {
+  final class Spy: PullToAddDelegate {
     var requests = 0
-    func movementControllerDidRequestNewPage(_ controller: MovementController) { requests += 1 }
+    /// Keeps the pull alive: a driver holds its touch observers weakly.
+    var pull: PullToAdd?
+    func pullToAddDidRequestPage(_ pull: PullToAdd) { requests += 1 }
+  }
+
+  /// A pull-to-add watching `c`, with a delegate that counts requests.
+  func makePull(_ c: MovementController) -> (pull: PullToAdd, spy: Spy) {
+    let pull = PullToAdd(driver: c)
+    let spy = Spy()
+    pull.delegate = spy
+    spy.pull = pull
+    return (pull, spy)
   }
 
   func makeController(pages: Int = 5) -> MovementController {
@@ -395,12 +406,11 @@ final class MovementTests: XCTestCase {
 
   func testPullPastTheLastPageAndReleaseRequestsAPage() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.2, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, MovementController.pullThreshold)
-    XCTAssertTrue(c.isPullArmed)
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, PullToAdd.threshold)
+    XCTAssertTrue(pull.isArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 1)
   }
@@ -409,12 +419,11 @@ final class MovementTests: XCTestCase {
   /// milliseconds: it springs back and adds nothing.
   func testAFlickPastTheEndDoesNotAddAPage() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 1000), to: Vec2(400, 600), duration: 0.12, rest: 0.0, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, MovementController.pullThreshold)
-    XCTAssertFalse(c.isPullArmed, "past the threshold, but not for long enough")
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, PullToAdd.threshold)
+    XCTAssertFalse(pull.isArmed, "past the threshold, but not for long enough")
     c.touchesEnded(at: clock + 0.008)
     settle(c)
     XCTAssertEqual(spy.requests, 0)
@@ -423,8 +432,7 @@ final class MovementTests: XCTestCase {
 
   func testAShortPullDoesNotAddAPage() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 750), duration: 0.5, rest: 0.2)
     XCTAssertEqual(spy.requests, 0)
@@ -434,23 +442,42 @@ final class MovementTests: XCTestCase {
 
   func testPullingPastThenBackBeforeReleaseCancels() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0, lift: false)
-    XCTAssertTrue(c.isPullArmed)
+    XCTAssertTrue(pull.isArmed)
     drag(c, from: Vec2(400, 600), to: Vec2(400, 820), duration: 0.4, rest: 0.2, lift: false)
-    XCTAssertFalse(c.isPullArmed)
+    XCTAssertFalse(pull.isArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 0)
+  }
+
+  func testACancelledPullAddsNothingAndTheObserverIsToldTheHintChanged() {
+    final class Hint: PullToAddObserver {
+      var changes = 0
+      func pullToAddDidChange(_ pull: PullToAdd) { changes += 1 }
+    }
+    let c = makeController()
+    let (pull, spy) = makePull(c)
+    let hint = Hint()
+    pull.observers.add(hint)
+    c.jump(to: c.limits.bottomCamera)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.2, lift: false)
+    XCTAssertTrue(pull.isArmed)
+    XCTAssertGreaterThan(hint.changes, 0, "told when the hint became armed")
+    c.touchesCancelled(at: clock)
+    XCTAssertEqual(spy.requests, 0)
+    XCTAssertFalse(pull.isArmed)
+    settle(c)
+    XCTAssertEqual(pull.progress, 0)
   }
 
   func testPullProgressReachesOneAtTheThreshold() {
     let c = makeController()
     c.jump(to: c.limits.bottomCamera)
-    XCTAssertEqual(c.pullProgress, 0)
+    XCTAssertEqual(pull.progress, 0)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.1, lift: false)
-    XCTAssertGreaterThanOrEqual(c.pullProgress, 1)
+    XCTAssertGreaterThanOrEqual(pull.progress, 1)
   }
 
   func testSessionAddsAPageAndGlidesToIt() {

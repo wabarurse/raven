@@ -160,11 +160,11 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
 
   private func updateAffordance() {
     let movement = session.movement
-    let progress = movement.pullProgress
+    let progress = session.pull.progress
     guard progress > 0 else { affordance.hide(); return }
     let content = session.layout.content
     let bottom = movement.camera.viewPoint(fromNotebook: Vec2(content.mid.x, content.maxY))
-    affordance.show(progress: progress, armed: movement.isPullArmed, below: CGPoint(x: bottom.x, y: bottom.y))
+    affordance.show(progress: progress, armed: session.pull.isArmed, below: CGPoint(x: bottom.x, y: bottom.y))
   }
 
   // MARK: Diagnostics

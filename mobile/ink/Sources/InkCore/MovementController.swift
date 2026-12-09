@@ -25,9 +25,15 @@ public enum MovementPhase: String, Equatable {
   case free
 }
 
-public protocol MovementControllerDelegate: AnyObject {
-  /// A pull past the end of the last page was released past the threshold.
-  func movementControllerDidRequestNewPage(_ controller: MovementController)
+/// Told about the fingers' progress by whatever drives the camera: pull-to-add reads the dwell
+/// time past the threshold from these, and later tools can tell "a finger is moving the page"
+/// from "the page is coasting".
+public protocol MovementTouchObserver: AnyObject {
+  /// A touch sample was applied (the camera already follows it).
+  func movement(_ source: CameraSource, didApplyTouchesAt time: TimeInterval)
+  /// All fingers lifted (or the system took them: `cancelled`). The camera is already in its
+  /// free phase, so an observer may ask it to glide somewhere.
+  func movement(_ source: CameraSource, didEndTouchesAt time: TimeInterval, cancelled: Bool)
 }
 
 /// Turns fingers into camera motion: the physics driver of step 1.
@@ -42,20 +48,14 @@ public protocol MovementControllerDelegate: AnyObject {
 ///
 /// Pure and time-driven: the owner passes timestamps in (touch timestamps for input, the display
 /// link's for `step`), so a test replays any gesture deterministically.
-public final class MovementController: CameraSource {
+public final class MovementController: MovementDriver {
   public private(set) var camera: Camera
   public private(set) var limits: CameraLimits
   public private(set) var layout: NotebookLayout
   public private(set) var phase: MovementPhase = .idle
   public let cameraObservers = ObserverList<CameraObserver>()
-  public weak var delegate: MovementControllerDelegate?
+  public let touchObservers = ObserverList<MovementTouchObserver>()
 
-  /// Past this many screen points of bottom overscroll a release adds a page...
-  public static let pullThreshold = 100.0
-  /// ...once the pull has stayed past it this long (seconds). A flick at the end of the notebook
-  /// crosses the threshold for a few milliseconds before it lifts; without the dwell every such
-  /// flick added a page (measured: three flicks on a one-page notebook made four pages).
-  public static let pullDwell = 0.12
   /// How far log-zoom may be pulled past a limit at most (the band's limit): ln 3.
   public static let zoomBandLimit = log(3.0)
   /// Below this speed (screen points per second) momentum is over.
@@ -71,9 +71,6 @@ public final class MovementController: CameraSource {
   private var lastCount = 0
   private var lastCentroid = Vec2.zero
   private var tracker = VelocityTracker()
-  /// When the pull last crossed the threshold (nil while short of it), and the latest touch time.
-  private var pullPastSince: TimeInterval?
-  private var lastTouchTime: TimeInterval = 0
 
   // Free-motion state.
   private var velocity = Vec2.zero
@@ -96,21 +93,6 @@ public final class MovementController: CameraSource {
 
   // MARK: Reading
 
-  public var isAnimating: Bool { phase == .free }
-
-  /// 0 at rest, 1 when a release would add a page: how far the bottom is pulled, over the threshold.
-  public var pullProgress: Double {
-    guard phase != .idle else { return 0 }
-    return min(max(bottomOvershoot, 0) / Self.pullThreshold, 1.5)
-  }
-
-  /// A release now would add a page.
-  public var isPullArmed: Bool { phase == .touching && pullArmed(at: lastTouchTime) }
-
-  private func pullArmed(at time: TimeInterval) -> Bool {
-    guard let since = pullPastSince else { return false }
-    return time - since >= Self.pullDwell
-  }
 
   /// Screen points the camera is pulled past the end of the content (positive past the bottom).
   public var bottomOvershoot: Double {
@@ -167,8 +149,12 @@ public final class MovementController: CameraSource {
     notify()
   }
 
+  public func glide(toTopOf frame: PageFrame) {
+    glide(toCentre: centreShowingTop(of: frame))
+  }
+
   /// Springs the centre to `target` (clamped), as after a page is added.
-  public func glide(toCentre target: Vec2) {
+  func glide(toCentre target: Vec2) {
     let range = limits.centreRanges(zoom: camera.zoom)
     glideTarget = Vec2(range.x.clamp(target.x), range.y.clamp(target.y))
     zoomFocus = camera.viewport / 2
@@ -179,7 +165,7 @@ public final class MovementController: CameraSource {
 
   /// The centre that shows the top of `frame` (and the layout's top padding above it) at the top
   /// of the screen, at the current zoom.
-  public func centreShowingTop(of frame: PageFrame) -> Vec2 {
+  func centreShowingTop(of frame: PageFrame) -> Vec2 {
     let top = frame.rect.minY - layout.metrics.topPadding
     return Vec2(camera.centre.x, top + camera.viewport.y / (2 * camera.zoom))
   }
@@ -189,7 +175,6 @@ public final class MovementController: CameraSource {
   public func touchesChanged(_ sample: TouchSample, at time: TimeInterval) {
     guard sample.count > 0, hasViewport else { return }
     let before = camera
-    let wasArmed = isPullArmed
     if phase != .touching || sample.count != lastCount {
       beginOrRebase(sample)
     }
@@ -209,28 +194,21 @@ public final class MovementController: CameraSource {
       RubberBand.apply(rawCentre.x, in: ranges.x, scale: zoom, limit: vp.x, strength: strength),
       RubberBand.apply(rawCentre.y, in: ranges.y, scale: zoom, limit: vp.y))
     camera = Camera(centre: centre, zoom: zoom, viewport: vp)
-    lastTouchTime = time
-    if bottomOvershoot >= Self.pullThreshold {
-      if pullPastSince == nil { pullPastSince = time }
-    } else {
-      pullPastSince = nil
-    }
-    // A resting finger does not redraw anything (unless the pull hint changes).
-    if camera != before || isPullArmed != wasArmed { notify() }
+    // A resting finger does not redraw anything.
+    if camera != before { notify() }
+    touchObservers.notify { $0.movement(self, didApplyTouchesAt: time) }
   }
 
-  /// All fingers lifted. Starts momentum and spring-back; adds a page if a pull is armed.
+  /// All fingers lifted. Starts momentum and spring-back.
   public func touchesEnded(at time: TimeInterval) {
     guard phase == .touching else { return }
     let v = tracker.velocity(at: time)
     velocity = Vec2(-v.x, -v.y) / camera.zoom
     coasting = [velocity.x != 0, velocity.y != 0]
     zoomFocus = lastCentroid
-    let request = pullArmed(at: time)
-    pullPastSince = nil
     lastCount = 0
     enterFree(at: time)
-    if request { delegate?.movementControllerDidRequestNewPage(self) }
+    touchObservers.notify { $0.movement(self, didEndTouchesAt: time, cancelled: false) }
     notify()
   }
 
@@ -239,9 +217,9 @@ public final class MovementController: CameraSource {
     guard phase == .touching else { return }
     velocity = .zero
     zoomFocus = lastCentroid
-    pullPastSince = nil
     lastCount = 0
     enterFree(at: time)
+    touchObservers.notify { $0.movement(self, didEndTouchesAt: time, cancelled: true) }
     notify()
   }
 
@@ -290,7 +268,6 @@ public final class MovementController: CameraSource {
     glideTarget = nil
     lastStep = nil
     tracker.reset()
-    pullPastSince = nil
 
     let zoom = camera.zoom
     let logRange = Interval(log(limits.minZoom), log(limits.maxZoom))

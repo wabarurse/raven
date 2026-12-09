@@ -1,32 +1,38 @@
 import Foundation
 
-/// The notebook at runtime: the document, its layout and the movement controller, wired
-/// together. It is the one object that knows all three, so none of them knows the others:
-/// the document does not know about layout, the controller does not know about documents.
+/// The notebook at runtime: the document, its layout, the movement driver and pull-to-add, wired
+/// together. It is the one object that knows all of them, so none of them knows the others:
+/// the document does not know about layout, the driver does not know about documents.
 ///
-/// - the controller asks for a page (pull to add) -> the session adds it, re-lays-out, glides there;
-/// - the document changes -> the session rebuilds the layout and tells the controller.
-public final class NotebookSession: MovementControllerDelegate, DocumentObserver {
+/// - pull-to-add asks for a page -> the session adds it, re-lays-out, glides there;
+/// - the document changes -> the session rebuilds the layout and tells the driver.
+public final class NotebookSession: PullToAddDelegate, DocumentObserver {
   public let document: Document
-  public let movement: MovementController
+  public let movement: MovementDriver
+  public let pull: PullToAdd
   public private(set) var layout: NotebookLayout
   public let metrics: LayoutMetrics
 
-  public init(document: Document, metrics: LayoutMetrics = .standard, viewport: Vec2 = .zero) {
+  /// `makeDriver` builds the physics for a layout and viewport: `MovementController` by default,
+  /// a scripted driver in tests, a `UIScrollView`-backed one if the owner's iPad prefers it.
+  public init(
+    document: Document, metrics: LayoutMetrics = .standard, viewport: Vec2 = .zero,
+    makeDriver: (NotebookLayout, Vec2) -> MovementDriver = { MovementController(layout: $0, viewport: $1) }
+  ) {
     self.document = document
     self.metrics = metrics
     let initial = NotebookLayout(document: document, metrics: metrics)
     layout = initial
-    movement = MovementController(layout: initial, viewport: viewport)
-    movement.delegate = self
+    let driver = makeDriver(initial, viewport)
+    movement = driver
+    pull = PullToAdd(driver: driver)
+    pull.delegate = self
     document.observers.add(self)
   }
 
-  public func movementControllerDidRequestNewPage(_ controller: MovementController) {
+  public func pullToAddDidRequestPage(_ pull: PullToAdd) {
     document.addPage()
-    if let frame = layout.frames.last {
-      controller.glide(toCentre: controller.centreShowingTop(of: frame))
-    }
+    if let frame = layout.frames.last { movement.glide(toTopOf: frame) }
   }
 
   public func document(_ document: Document, didChange change: DocumentChange) {
@@ -37,7 +43,7 @@ public final class NotebookSession: MovementControllerDelegate, DocumentObserver
   public func diagnostics(frame: FrameSnapshot) -> DiagnosticsSnapshot {
     DiagnosticsSnapshot(
       camera: movement.camera, limits: movement.limits, pageCount: document.pages.count,
-      phase: movement.phase, pull: movement.pullProgress, frame: frame)
+      phase: movement.phase, pull: pull.progress, frame: frame)
   }
 }
 
