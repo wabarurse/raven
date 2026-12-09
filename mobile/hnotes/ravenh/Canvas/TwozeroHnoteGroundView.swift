@@ -307,10 +307,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   // 1× PencilKit render (confirmed on Apple Dev Forums — bumping
   // contentScaleFactor/contentsScale does NOT make PencilKit re-tile). On release
   // `committedZoom` folds the pinch into (a) the page LAYOUT (pages grow) and
-  // (b) each page's DRAWING coordinates (`HnotePageView.setDisplayScale`, so the
-  // ink grows WITH the page and re-renders at native resolution — a bare layout
-  // grow would leave stroke coordinates fixed and the ink would shrink relative
-  // to the page). `scrollView.zoomScale` carries only the LIVE in-flight pinch
+  // (b) each page canvas's OWN zoom (`HnotePageView.setDisplayScale` sets the
+  // `PKCanvasView`'s `zoomScale`, so the ink grows WITH the page and re-renders at
+  // native resolution while the `PKDrawing` stays in page coordinates, never
+  // re-set). `scrollView.zoomScale` carries only the LIVE in-flight pinch
   // (a fast, blurry transform) on top, reset to 1 in `scrollViewDidEndZooming`.
   private var committedZoom: CGFloat = 1
   /// True only while `bakeZoomIntoLayout` is mutating zoom/constraints/offset.
@@ -1308,18 +1308,19 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     for pageView in pageViews.values { pageView.setZoomScale(scrollView.zoomScale) }
   }
 
-  /// Bakes the current document zoom into every page's DRAWING coordinates, so
+  /// Gives every page canvas the current document zoom as its OWN `zoomScale`, so
   /// the ink grows with the enlarged page and re-renders crisp (rather than
-  /// staying fixed-size and shrinking relative to the page). Called only when
+  /// staying fixed-size and shrinking relative to the page) while each page's
+  /// `PKDrawing` stays in page coordinates and is never re-set. Called only when
   /// `committedZoom` actually changes (bake) or a page is (re)created — the
-  /// per-page rescale is not something to run every pinch frame.
+  /// per-page zoom is not something to run every pinch frame.
   ///
-  /// Paged notebooks re-scale only the pages within one viewport of the screen
-  /// now; the rest wait in `pagesAwaitingDisplayScale` and are re-scaled as
-  /// they come near (`applyAwaitedDisplayScales`, per scroll / zoom frame). A
-  /// re-scale re-sets the page's whole `PKDrawing` (a full PencilKit re-tile),
-  /// so doing every page on each pinch release cost 20–36 ms and 2–4 dropped
-  /// frames on a long notebook (plan finding 3).
+  /// Paged notebooks zoom only the pages within one viewport of the screen
+  /// now; the rest wait in `pagesAwaitingDisplayScale` and are zoomed as
+  /// they come near (`applyAwaitedDisplayScales`, per scroll / zoom frame).
+  /// PencilKit re-tiles a canvas at its new zoom, so doing every page on each
+  /// pinch release is still work worth spreading out (plan finding 3, when
+  /// each one also re-set the drawing: 20–36 ms and 2–4 dropped frames).
   private func pushDisplayScaleToPages() {
     if isInfinite {
       for pageView in pageViews.values { pageView.setViewport(origin: infiniteOrigin, displayScale: committedZoom) }
@@ -1605,10 +1606,12 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     if let page = activePageView {
       parts.append("strokes=\(page.strokeCount) markers=\(page.markerCount) masked=\(page.maskedCount) tool=\(page.toolReadout) scribbles=\(page.scribbleEraseCount)")
       parts.append("reloads=\(page.drawingReloadCount) mounts=\(page.canvasWindowAttachCount)")
-      // The newest stroke's width on screen and on the page (pen width follows zoom).
+      // The newest stroke's recorded width on the page (it is in page points: the
+      // canvas owns the zoom) and on screen now (page × baked zoom × live zoom).
       if let w = page.lastInkWidth {
-        parts.append(String(format: "inkScreen=%.2f inkPage=%.3f", w * scrollView.zoomScale, w / max(page.currentDisplayScale, 0.0001)))
+        parts.append(String(format: "inkScreen=%.2f inkPage=%.3f", w * page.currentDisplayScale * scrollView.zoomScale, w))
       }
+      parts.append(String(format: "canvasZoom=%.3f", page.canvasZoomScale))
       if let t = page.inkingToolWidth { parts.append(String(format: "toolWidth=%.2f", t)) }
       // The PencilKit surface (a stroke's Metal drawable is this × the screen
       // scale) and whether it covers everything of the page in view.

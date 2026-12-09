@@ -43,15 +43,20 @@ struct EraserConfig: Equatable {
   /// `StrokeEraser`, which erases everything within the tip's radius.
   var usesPencilKit: Bool { mode == .partial }
 
-  /// The tip's radius in canvas points at a baked zoom (unclamped).
-  func pageRadius(displayScale: CGFloat) -> CGFloat { width * displayScale / 2 }
+  /// The tip's radius in PAGE points — what the overlay eraser (`StrokeEraser`)
+  /// hit-tests with; the same at every zoom (the canvas is in page coordinates).
+  var pageRadius: CGFloat { width / 2 }
+  /// The tip's radius on screen at rest, in the page view's coordinates (the
+  /// ring): the page radius × the baked zoom.
+  func viewRadius(displayScale: CGFloat) -> CGFloat { pageRadius * displayScale }
 
   /// The `PKEraserTool` for partial erase: `.fixedWidthBitmap` (iOS 16.4+)
   /// erases a constant-width path. (`.vector`, kept for completeness, has no width.)
-  /// `displayWidth` is in canvas points (page width × the baked zoom).
-  func pencilKitTool(displayWidth: CGFloat? = nil) -> PKEraserTool {
+  /// `toolWidth` is in the units PencilKit measures it in (see
+  /// `HnotePageView.eraserToolWidth`); the default is the page width.
+  func pencilKitTool(toolWidth: CGFloat? = nil) -> PKEraserTool {
     let type: PKEraserTool.EraserType = mode == .stroke ? .vector : .fixedWidthBitmap
-    let w = displayWidth ?? width
+    let w = toolWidth ?? width
     let range = type.validWidthRange
     let clamped = min(max(w, range.lowerBound), range.upperBound)
     return PKEraserTool(type, width: clamped)

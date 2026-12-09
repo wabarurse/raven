@@ -2,8 +2,7 @@ import PencilKit
 import UIKit
 
 /// The stroke layer's vocabulary. A `Pen` is what the user picked (nib, colour,
-/// width); `PenFactory` turns it into the PencilKit tool for a page at its
-/// current zoom. PencilKit owns the strokes themselves (`PKStroke`: points
+/// width); `PenFactory` turns it into the PencilKit tool. PencilKit owns the strokes themselves (`PKStroke`: points
 /// with pressure-driven size, smoothing, rendering); this layer only decides
 /// how a pick maps onto PencilKit, so a different nib — or, later, a custom
 /// stroke renderer — plugs in here without touching pages or the notebook.
@@ -86,45 +85,17 @@ enum PenNib: String, CaseIterable, Equatable, Codable {
 
 /// Factory: the one place a `PKInkingTool` is built.
 ///
-/// Pen width lives in PAGE units: a stroke is as wide on the page whatever the
-/// zoom it was drawn at (owner, 2026-11-18). The canvas's coordinates are the
-/// page × the baked zoom (`displayScale`), so the tool's width is the page
-/// width × `displayScale`. PencilKit caps a tool's width (`.pen`: 0.88–25.66
-/// canvas points), so a thick pen far zoomed in (or the thinnest far zoomed
-/// out) cannot be drawn live at its page width; `widthCorrection` says by how
-/// much the finished stroke must be resized to land on it.
+/// Pen width lives in PAGE units and the factory adds no zoom factor: each
+/// page's canvas owns its zoom (`HnotePageView.setViewport` sets the
+/// `PKCanvasView`'s own `zoomScale`), so PencilKit records a stroke in page
+/// coordinates and a line is the same width on the page whatever the zoom it was
+/// drawn at (owner, 2026-12-09, GoodNotes' behaviour). The tool carries the
+/// nib's nominal width, clamped to the ink's valid range; PencilKit's recorded
+/// size follows it only weakly (about tool^0.05–0.27, plan
+/// `2026-12-09-ravenh-pencilkit-zoom.md`), which the zoom no longer distorts.
 enum PenFactory {
-  /// The width the stroke should have in canvas points (unclamped).
-  static func intendedWidth(for pen: Pen, displayScale: CGFloat) -> CGFloat {
-    pen.nib.pencilKitWidth(nominal: pen.width) * displayScale
-  }
-
-  static func tool(for pen: Pen, displayScale: CGFloat) -> PKInkingTool {
+  static func tool(for pen: Pen) -> PKInkingTool {
     let color = UIColor(hexString: pen.colorHex) ?? .black
-    let range = pen.nib.inkType.validWidthRange
-    let width = min(max(intendedWidth(for: pen, displayScale: displayScale), range.lowerBound), range.upperBound)
-    return PKInkingTool(pen.nib.inkType, color: color, width: width)
-  }
-
-  /// Intended ÷ live width: 1 when PencilKit drew the stroke at its page width;
-  /// otherwise the factor the finished stroke's point sizes are multiplied by.
-  static func widthCorrection(for pen: Pen, displayScale: CGFloat) -> CGFloat {
-    let live = tool(for: pen, displayScale: displayScale).width
-    guard live > 0 else { return 1 }
-    return intendedWidth(for: pen, displayScale: displayScale) / live
-  }
-
-  /// `stroke` with its point sizes multiplied by `factor` (same ink, points,
-  /// timing, transform, mask): a finished stroke resized to its page width.
-  static func resized(_ stroke: PKStroke, by factor: CGFloat) -> PKStroke {
-    let points = stroke.path.map { p in
-      PKStrokePoint(location: p.location, timeOffset: p.timeOffset,
-                    size: CGSize(width: p.size.width * factor, height: p.size.height * factor),
-                    opacity: p.opacity, force: p.force, azimuth: p.azimuth, altitude: p.altitude)
-    }
-    var out = PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: points, creationDate: stroke.path.creationDate),
-                       transform: stroke.transform, mask: stroke.mask)
-    if #available(iOS 16.0, *) { out.randomSeed = stroke.randomSeed }
-    return out
+    return PKInkingTool(pen.nib.inkType, color: color, width: pen.nib.pencilKitWidth(nominal: pen.width))
   }
 }
