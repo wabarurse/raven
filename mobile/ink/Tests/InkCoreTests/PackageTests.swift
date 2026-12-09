@@ -105,6 +105,18 @@ final class PackageTests: XCTestCase {
     XCTAssertGreaterThan(lazy.makeStrokeID().raw, store.strokes(on: pages[0].id)!.strokes.map { $0.id.raw }.max()!, "new ids stay above loaded ones")
   }
 
+  /// A stroke drawn before any page is read gets an id above every id in the file, read or not (it used to start at 1
+  /// and collide with the strokes of pages not read yet).
+  func testNewIDsAreAboveEveryIDInTheFileBeforeAnyPageIsRead() throws {
+    let (doc, store) = makeNotebook()
+    _ = try save(doc, store)
+    let (storage, _) = try NotebookStorage.open(at: directory, makePages: { [] })
+    let lazy = StrokeStore()
+    lazy.attach(source: storage)
+    let highest = doc.pages.compactMap { store.strokes(on: $0.id)?.strokes.map { $0.id.raw }.max() }.max()!
+    XCTAssertGreaterThan(lazy.makeStrokeID().raw, highest)
+  }
+
   func testPrefetchReadsOffTheMainThreadAndAppliesOnIt() throws {
     let (doc, store) = makeNotebook()
     _ = try save(doc, store)

@@ -30,6 +30,9 @@ public enum StrokeChange: Equatable {
 /// Where a notebook's strokes come from when they are not in memory yet: a file read page by page. Both
 /// calls may be made from any thread; the store applies the result on the main thread.
 public protocol PageStrokeSource: AnyObject {
+  /// Above every stroke id in the source, read or not: a store attached to it issues ids from here, so a stroke
+  /// drawn before a page is read never shares an id with one on that page.
+  var nextStrokeID: UInt64 { get }
   func hasStrokes(on page: PageID) -> Bool
   func readStrokes(for page: PageID) throws -> [Stroke]
 }
@@ -283,6 +286,7 @@ public final class StrokeStore {
   public func attach(source: PageStrokeSource) {
     removeAll()
     self.source = source
+    nextID = max(nextID, source.nextStrokeID)
   }
 
   public func isLoaded(_ page: PageID) -> Bool { source == nil || settled.contains(page) }

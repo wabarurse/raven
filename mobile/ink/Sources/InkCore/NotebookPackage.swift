@@ -5,7 +5,7 @@ import Foundation
 /// written whole: about a second each way for 200 pages of 3 000 strokes, three on an A12X, on the main thread).
 ///
 ///     name.inkbook/
-///       manifest.rinkm      "RINM"  u16 version(2)  u16 flags(0)  u32 pageCount
+///       manifest.rinkm      "RINM"  u16 version(2)  u16 flags(0)  u32 pageCount  u64 nextStrokeID
 ///                           pageCount x ( u32 strokeCount  u32 length  page header[length] )
 ///                           u32 CRC-32 of every byte before it
 ///       pages/<uuid>.rinkp  "RINP"  u16 version(2)  u16 flags(0)  u32 length  payload[length]  u32 CRC-32 of every byte before it
@@ -43,12 +43,13 @@ public enum NotebookPackage {
 
   // MARK: Manifest
 
-  public static func encodeManifest(_ entries: [Entry]) -> Data {
+  public static func encodeManifest(_ entries: [Entry], nextStrokeID: UInt64 = 1) -> Data {
     var w = ByteWriter()
     w.bytes(manifestMagic)
     w.u16(UInt16(currentVersion))
     w.u16(0)
     w.u32(UInt32(entries.count))
+    w.u64(nextStrokeID)
     for entry in entries {
       let header = NotebookArchive.encodePage(entry.page, strokes: [])
       w.u32(UInt32(entry.strokeCount))
@@ -59,7 +60,10 @@ public enum NotebookPackage {
     return w.data
   }
 
-  public static func decodeManifest(_ data: Data) throws -> [Entry] {
+  public static func decodeManifest(_ data: Data) throws -> [Entry] { try decodeManifestWithIDs(data).entries }
+
+  /// The entries and the next free stroke id.
+  public static func decodeManifestWithIDs(_ data: Data) throws -> (entries: [Entry], nextStrokeID: UInt64) {
     var r = ByteReader(data)
     guard data.count >= 4, try r.bytes(4) == manifestMagic else { throw NotebookArchive.Failure.badMagic }
     let version = Int(try r.u16())
@@ -70,6 +74,7 @@ public enum NotebookPackage {
     var trailer = ByteReader(data, offset: data.count - 4)
     guard CRC32.checksum(data.prefix(data.count - 4)) == (try trailer.u32()) else { throw NotebookArchive.Failure.checksumMismatch }
     let count = Int(try r.u32())
+    let nextStrokeID = try r.u64()
     guard count <= r.remaining / 8 else { throw NotebookArchive.Failure.corrupt("page count \(count) is larger than the file") }
     var entries: [Entry] = []
     for _ in 0..<count {
@@ -81,7 +86,7 @@ public enum NotebookPackage {
       entries.append(Entry(page: page, strokeCount: strokeCount))
     }
     guard r.remaining == 4 else { throw NotebookArchive.Failure.corrupt("stray bytes after the last page") }
-    return entries
+    return (entries, nextStrokeID)
   }
 
   // MARK: Page files
@@ -142,8 +147,8 @@ public final class NotebookStorage: PageStrokeSource {
     if exists && !isDirectory.boolValue { throw Failure.notADirectory }
     let manifest = url.appendingPathComponent(NotebookPackage.manifestName)
     if exists, FileManager.default.fileExists(atPath: manifest.path) {
-      let entries = try NotebookPackage.decodeManifest(try Data(contentsOf: manifest))
-      let storage = NotebookStorage(url: url, entries: entries)
+      let (entries, nextStrokeID) = try NotebookPackage.decodeManifestWithIDs(try Data(contentsOf: manifest))
+      let storage = NotebookStorage(url: url, entries: entries, nextStrokeID: nextStrokeID)
       return (storage, entries.map { $0.page })
     }
     let pages = makePages()
@@ -164,9 +169,17 @@ public final class NotebookStorage: PageStrokeSource {
     return NotebookArchive.Contents(pages: pages, strokes: strokes)
   }
 
-  init(url: URL, entries: [NotebookPackage.Entry]) {
+  init(url: URL, entries: [NotebookPackage.Entry], nextStrokeID: UInt64 = 1) {
     self.url = url
+    storedNextID = max(nextStrokeID, 1)
     for entry in entries { counts[entry.page.id] = entry.strokeCount }
+  }
+
+  private var storedNextID: UInt64
+
+  public var nextStrokeID: UInt64 {
+    lock.lock(); defer { lock.unlock() }
+    return storedNextID
   }
 
   // MARK: PageStrokeSource
@@ -191,7 +204,9 @@ public final class NotebookStorage: PageStrokeSource {
     let directory = url.appendingPathComponent(NotebookPackage.pagesDirectory)
     try fm.createDirectory(at: directory, withIntermediateDirectories: true)
     var newCounts: [PageID: Int] = [:]
+    var highest: UInt64 = 0
     for (id, list) in strokes {
+      for stroke in list { highest = max(highest, stroke.id.raw) }
       guard let page = pages.first(where: { $0.id == id }) else { continue }
       let file = directory.appendingPathComponent(NotebookPackage.fileName(for: id))
       if list.isEmpty {
@@ -203,8 +218,10 @@ public final class NotebookStorage: PageStrokeSource {
     }
     lock.lock()
     for (id, count) in newCounts { counts[id] = count }
+    storedNextID = max(storedNextID, highest + 1)
     let entries = pages.map { NotebookPackage.Entry(page: $0, strokeCount: counts[$0.id] ?? 0) }
+    let nextID = storedNextID
     lock.unlock()
-    try NotebookPackage.encodeManifest(entries).write(to: url.appendingPathComponent(NotebookPackage.manifestName), options: .atomic)
+    try NotebookPackage.encodeManifest(entries, nextStrokeID: nextID).write(to: url.appendingPathComponent(NotebookPackage.manifestName), options: .atomic)
   }
 }
