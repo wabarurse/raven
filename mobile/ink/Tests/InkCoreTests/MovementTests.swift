@@ -474,6 +474,7 @@ final class MovementTests: XCTestCase {
 
   func testPullProgressReachesOneAtTheThreshold() {
     let c = makeController()
+    let (pull, _) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     XCTAssertEqual(pull.progress, 0)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.1, lift: false)

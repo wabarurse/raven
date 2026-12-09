@@ -12,7 +12,8 @@ final class SampleContentTests: XCTestCase {
     XCTAssertNotEqual(generate(seed: 42), generate(seed: 43))
     var a = SplitMix64(seed: 1), b = SplitMix64(seed: 1)
     XCTAssertEqual((0..<10).map { _ in a.next() }, (0..<10).map { _ in b.next() })
-    XCTAssertEqual(SplitMix64(seed: 0).next(), 0xE220_A839_7B1D_CDAF, "the published SplitMix64 first output for seed 0")
+    var zero = SplitMix64(seed: 0)
+    XCTAssertEqual(zero.next(), 0xE220_A839_7B1D_CDAF, "the published SplitMix64 first output for seed 0")
   }
 
   func testStrokesAreCountedInsideTheAreaAndSegmentsAreSmall() {
