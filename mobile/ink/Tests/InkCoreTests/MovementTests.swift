@@ -349,6 +349,22 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(spy.requests, 1)
   }
 
+  /// A flick up at the end of the notebook passes the threshold only in its last few
+  /// milliseconds: it springs back and adds nothing.
+  func testAFlickPastTheEndDoesNotAddAPage() {
+    let c = makeController()
+    let spy = Spy()
+    c.delegate = spy
+    c.jump(to: c.limits.bottomCamera)
+    drag(c, from: Vec2(400, 1000), to: Vec2(400, 600), duration: 0.12, rest: 0.0, lift: false)
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, MovementController.pullThreshold)
+    XCTAssertFalse(c.isPullArmed, "past the threshold, but not for long enough")
+    c.touchesEnded(at: clock + 0.008)
+    settle(c)
+    XCTAssertEqual(spy.requests, 0)
+    XCTAssertTrue(c.limits.isAtRest(c.camera))
+  }
+
   func testAShortPullDoesNotAddAPage() {
     let c = makeController()
     let spy = Spy()

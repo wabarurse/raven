@@ -134,7 +134,8 @@ fit, or whenever the content is narrower than the screen on an axis, the centre 
 only, so it springs back there and stays; edges: content edge may reach the screen edge, no further, with
 rubber band while dragging and spring after a fling; rotation/resize keep the centre (a page that was at
 the fit stays at the new fit); any new touch stops everything where it is; pull past the bottom edge of
-the last page by 100 pt (displayed, after the band) arms a page, release while armed adds it
+the last page by 100 pt (displayed, after the band) for 120 ms arms a page (the dwell keeps a flick at
+the end from adding pages), release while armed adds it
 (`NotebookSession`), pulling back before release cancels; after the add the camera glides to the new page.
 Rendering: on demand (the CADisplayLink is paused unless the camera or document changed or physics runs),
 `preferredFrameRateRange` 60-120; paper = fill with analytically antialiased edge, grid ruling with exact

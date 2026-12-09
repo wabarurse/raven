@@ -50,8 +50,12 @@ public final class MovementController: CameraSource {
   public let cameraObservers = ObserverList<CameraObserver>()
   public weak var delegate: MovementControllerDelegate?
 
-  /// Past this many screen points of bottom overscroll a release adds a page.
+  /// Past this many screen points of bottom overscroll a release adds a page...
   public static let pullThreshold = 100.0
+  /// ...once the pull has stayed past it this long (seconds). A flick at the end of the notebook
+  /// crosses the threshold for a few milliseconds before it lifts; without the dwell every such
+  /// flick added a page (measured: three flicks on a one-page notebook made four pages).
+  public static let pullDwell = 0.12
   /// How far log-zoom may be pulled past a limit at most (the band's limit): ln 3.
   public static let zoomBandLimit = log(3.0)
   /// Below this speed (screen points per second) momentum is over.
@@ -67,7 +71,9 @@ public final class MovementController: CameraSource {
   private var lastCount = 0
   private var lastCentroid = Vec2.zero
   private var tracker = VelocityTracker()
-  private var pullArmed = false
+  /// When the pull last crossed the threshold (nil while short of it), and the latest touch time.
+  private var pullPastSince: TimeInterval?
+  private var lastTouchTime: TimeInterval = 0
 
   // Free-motion state.
   private var velocity = Vec2.zero
@@ -99,7 +105,12 @@ public final class MovementController: CameraSource {
   }
 
   /// A release now would add a page.
-  public var isPullArmed: Bool { phase == .touching && pullArmed }
+  public var isPullArmed: Bool { phase == .touching && pullArmed(at: lastTouchTime) }
+
+  private func pullArmed(at time: TimeInterval) -> Bool {
+    guard let since = pullPastSince else { return false }
+    return time - since >= Self.pullDwell
+  }
 
   /// Screen points the camera is pulled past the end of the content (positive past the bottom).
   public var bottomOvershoot: Double {
@@ -178,6 +189,7 @@ public final class MovementController: CameraSource {
   public func touchesChanged(_ sample: TouchSample, at time: TimeInterval) {
     guard sample.count > 0, hasViewport else { return }
     let before = camera
+    let wasArmed = isPullArmed
     if phase != .touching || sample.count != lastCount {
       beginOrRebase(sample)
     }
@@ -196,9 +208,14 @@ public final class MovementController: CameraSource {
       RubberBand.apply(rawCentre.x, in: ranges.x, scale: zoom, limit: vp.x),
       RubberBand.apply(rawCentre.y, in: ranges.y, scale: zoom, limit: vp.y))
     camera = Camera(centre: centre, zoom: zoom, viewport: vp)
-    pullArmed = bottomOvershoot >= Self.pullThreshold
-    // A resting finger does not redraw anything.
-    if camera != before { notify() }
+    lastTouchTime = time
+    if bottomOvershoot >= Self.pullThreshold {
+      if pullPastSince == nil { pullPastSince = time }
+    } else {
+      pullPastSince = nil
+    }
+    // A resting finger does not redraw anything (unless the pull hint changes).
+    if camera != before || isPullArmed != wasArmed { notify() }
   }
 
   /// All fingers lifted. Starts momentum and spring-back; adds a page if a pull is armed.
@@ -208,8 +225,8 @@ public final class MovementController: CameraSource {
     velocity = Vec2(-v.x, -v.y) / camera.zoom
     coasting = [velocity.x != 0, velocity.y != 0]
     zoomFocus = lastCentroid
-    let request = pullArmed
-    pullArmed = false
+    let request = pullArmed(at: time)
+    pullPastSince = nil
     lastCount = 0
     enterFree(at: time)
     if request { delegate?.movementControllerDidRequestNewPage(self) }
@@ -221,7 +238,7 @@ public final class MovementController: CameraSource {
     guard phase == .touching else { return }
     velocity = .zero
     zoomFocus = lastCentroid
-    pullArmed = false
+    pullPastSince = nil
     lastCount = 0
     enterFree(at: time)
     notify()
@@ -272,7 +289,7 @@ public final class MovementController: CameraSource {
     glideTarget = nil
     lastStep = nil
     tracker.reset()
-    pullArmed = false
+    pullPastSince = nil
 
     let zoom = camera.zoom
     let logRange = Interval(log(limits.minZoom), log(limits.maxZoom))
