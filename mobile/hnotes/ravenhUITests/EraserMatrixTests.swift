@@ -371,6 +371,21 @@ final class EraserMatrixTests: XCTestCase {
     log("auto-return", r)
   }
 
+  /// Undo puts back an earlier version of the drawing; the next real stroke
+  /// must not merge into it and bring the undone stroke back (PencilKit did,
+  /// once the zoom stopped re-making the drawing on every bake).
+  func testAStrokeAfterAnUndoDoesNotBringTheUndoneStrokeBack() throws {
+    try launch()
+    line(dy: -60)
+    line(dy: -20)
+    _ = try readout(where: { $0.strokes == 2 }, "two lines")
+    tapToolbar("undo")
+    _ = try readout(where: { $0.strokes == 1 }, "undo takes the second line")
+    line(dy: 40)
+    let r = try readout(where: { $0.strokes >= 2 && !$0.strokeActive }, "a line after the undo")
+    XCTAssertEqual(r.strokes, 2, "the undone line stayed undone: \(r.raw)")
+  }
+
   /// E8: scribble-to-erase on: a scribble over a word removes both; a
   /// scribble over empty paper stays as ink; one undo restores the word.
   func testScribbleToErase() throws {

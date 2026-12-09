@@ -1628,6 +1628,16 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Sets `canvasView.drawing` from a stored (page-coordinate) drawing, as is.
   /// The programmatic set isn't a user edit, so it's suppressed from
   /// `canvasViewDrawingDidChange`.
+  /// Puts back a drawing an undo or redo kept, as a NEW drawing built from its
+  /// strokes. The kept value is an earlier version of the live drawing, and
+  /// PencilKit merges the next stroke into that drawing's history: without a
+  /// fresh drawing, the first stroke after an undo brought the undone stroke
+  /// back (measured: line, line, undo, line → 3 strokes). The zoom bake used to
+  /// hide this, since `transformed` always made a new drawing.
+  private func applyHistoryDrawing(_ kept: PKDrawing) {
+    applyBaseDrawing(PKDrawing(strokes: kept.strokes))
+  }
+
   private func applyBaseDrawing(_ base: PKDrawing) {
     undoAwaitingChange = nil
     suppressDrawingChange = true
@@ -1818,7 +1828,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     drawingInitialized = true
     recordUndo { target in
       let beforeBase = before.base, afterBase = after.base
-      target.applyBaseDrawing(beforeBase)
+      target.applyHistoryDrawing(beforeBase)
       target.clearLassoSelection()
       target.onDrawingChanged?()
       target.registerBaseDrawingUndo(from: afterBase, to: beforeBase)
@@ -1832,7 +1842,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func registerBaseDrawingUndo(from before: PKDrawing, to after: PKDrawing) {
     drawingInitialized = true
     recordUndo { target in
-      target.applyBaseDrawing(before)
+      target.applyHistoryDrawing(before)
       target.clearLassoSelection()
       target.onDrawingChanged?()
       target.registerBaseDrawingUndo(from: after, to: before)
