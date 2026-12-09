@@ -12,6 +12,12 @@ public struct ContentStatistics: Equatable {
   public var residentPages = 0
   /// Segments of the live stroke drawn this frame (included in `instancesDrawn`).
   public var liveSegments = 0
+  /// Instances in the page buffers that nothing draws any more (strokes erased or cut), until the idle compaction frees them.
+  public var deadInstances = 0
+  /// Whole-page buffer builds since launch (the first of each page; an edit never causes one), compactions, edits replayed.
+  public var rebuilds = 0
+  public var compactions = 0
+  public var editsApplied = 0
   /// Strokes are composited as the exact union of their segments (framebuffer fetch; off on the iOS Simulator).
   public var exactUnion = false
 

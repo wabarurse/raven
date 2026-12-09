@@ -20,9 +20,11 @@ struct SegmentInstance: Equatable {
   /// The live stroke's token: no committed stroke has it.
   static let liveToken: UInt32 = (1 << tokenBits) - 1
 
-  /// A committed stroke's token from its place in the page: nonzero, unique among strokes closer than
-  /// a million apart (two strokes can only share a token if exactly that many were drawn between them).
-  static func token(forStrokeIndex index: Int) -> UInt32 { UInt32(index % Int(liveToken - 1)) + 1 }
+  /// A committed stroke's token from its id: nonzero, never the live token, and different for strokes whose ids differ by
+  /// less than a million (two strokes can only share a token if exactly that many ids were issued between them). It
+  /// does not depend on where the stroke is in the page, so a stroke cut into pieces, or put back by an undo, keeps
+  /// drawing with the token its instances were written with.
+  static func token(for id: StrokeID) -> UInt32 { UInt32(id.raw % UInt64(liveToken - 1)) + 1 }
 }
 
 enum StrokeInstances {
@@ -52,28 +54,9 @@ enum StrokeInstances {
     return n
   }
 
-  /// Writes the page's segments from page-wide segment number `first` to the end at `out`
-  /// (which must have room for `strokes.segmentCount - first` instances); returns how many were written.
+  /// Writes every segment of one committed stroke (its token from its id); returns how many.
   @discardableResult
-  static func write(_ strokes: PageStrokes, from first: Int, to out: UnsafeMutablePointer<SegmentInstance>) -> Int {
-    let total = strokes.segmentCount
-    guard first < total, let start = strokes.locate(segment: first) else { return 0 }
-    var written = 0
-    var strokeIndex = start.stroke
-    var segment = start.segment
-    let all = strokes.strokes
-    while strokeIndex < all.count {
-      let stroke = all[strokeIndex]
-      let token = SegmentInstance.token(forStrokeIndex: strokeIndex)
-      let n = stroke.segmentCount
-      while segment < n {
-        (out + written).initialize(to: instance(stroke, segment: segment, token: token))
-        written += 1
-        segment += 1
-      }
-      strokeIndex += 1
-      segment = 0
-    }
-    return written
+  static func write(_ stroke: Stroke, to out: UnsafeMutablePointer<SegmentInstance>) -> Int {
+    write(stroke, token: SegmentInstance.token(for: stroke.id), to: out)
   }
 }

@@ -118,7 +118,7 @@ public final class PageStrokes {
   /// Edits kept for mirrors; a mirror further behind starts again.
   static let journalLimit = 512
   /// Up to this many changes an edit moves the list's tail once per change; more are applied by one merging pass.
-  static let inPlaceChangeLimit = 6
+  public static let inPlaceChangeLimit = 6
 
   init(pageID: PageID) { self.pageID = pageID }
 

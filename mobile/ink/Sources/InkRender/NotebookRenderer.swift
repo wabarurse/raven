@@ -51,6 +51,11 @@ public final class NotebookRenderer {
     return content.prepare(neighbourIDs(scene: scene, camera: camera))
   }
 
+  /// Frees the dead instances of one page (strokes erased or cut), if some page has enough of them. True if it did. The
+  /// caller does this only when nothing is moving and no stroke is in progress: it costs a rewrite of one page's buffer.
+  @discardableResult
+  public func compactWhenIdle() -> Bool { content?.compactOnePage() ?? false }
+
   /// The pages within one screen height of the view, nearest the view first.
   private func neighbourIDs(scene: NotebookScene, camera: Camera) -> [PageID] {
     let view = camera.visibleRect

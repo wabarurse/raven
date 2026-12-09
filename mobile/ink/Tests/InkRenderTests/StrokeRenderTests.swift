@@ -27,23 +27,23 @@ final class StrokeRenderTests: XCTestCase {
     store.append(contentsOf: [a, dot], to: page)
     let p = store.strokes(on: page)!
     var out = [SegmentInstance](repeating: SegmentInstance(ax: 0, ay: 0, ar: 0, bx: 0, by: 0, br: 0, cx: 0, cy: 0, cr: 0, color: 0, flags: 0), count: p.segmentCount)
-    let written = out.withUnsafeMutableBufferPointer { StrokeInstances.write(p, from: 0, to: $0.baseAddress!) }
+    var written = 0
+    for stroke in p.strokes {
+      written += out.withUnsafeMutableBufferPointer { StrokeInstances.write(stroke, to: $0.baseAddress! + written) }
+    }
     XCTAssertEqual(written, 4)
     let flagBits: UInt32 = SegmentInstance.isLast | SegmentInstance.isDot
     XCTAssertEqual(out.map { $0.flags & flagBits }, [0, 0, SegmentInstance.isLast, SegmentInstance.isLast | SegmentInstance.isDot])
-    // Every instance of a stroke carries the stroke's token; the next stroke has another.
+    // Every instance of a stroke carries the stroke's token (from its id, not its place: a piece put back by an undo keeps it);
+    // the next stroke has another.
     let tokens = out.map { $0.flags >> SegmentInstance.tokenShift }
-    XCTAssertEqual(tokens, [1, 1, 1, 2])
+    XCTAssertEqual(tokens, [SegmentInstance.token(for: a.id), SegmentInstance.token(for: a.id), SegmentInstance.token(for: a.id), SegmentInstance.token(for: dot.id)])
+    XCTAssertNotEqual(SegmentInstance.token(for: a.id), SegmentInstance.token(for: dot.id))
+    XCTAssertNotEqual(SegmentInstance.token(for: StrokeID(UInt64(SegmentInstance.liveToken) - 1)), SegmentInstance.liveToken, "no committed stroke has the live token")
     XCTAssertEqual(out[0].color, a.color.packed)
     XCTAssertEqual(out[3].color, dot.color.packed)
     XCTAssertEqual(out[1].ax, out[0].cx, "neighbours share their node")
     XCTAssertEqual(out[3].ar, 2)
-
-    // Writing from the middle gives the same instances as the tail of a full write.
-    var tail = [SegmentInstance](repeating: out[0], count: 2)
-    let n = tail.withUnsafeMutableBufferPointer { StrokeInstances.write(p, from: 2, to: $0.baseAddress!) }
-    XCTAssertEqual(n, 2)
-    XCTAssertEqual(tail, Array(out[2...]))
   }
 
   // MARK: Metal
