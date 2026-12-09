@@ -6,6 +6,13 @@ import PackageDescription
 //   InkCore   pure Swift (Foundation + simd): model, layout, camera, movement. `swift test` runs it on the Mac.
 //   InkRender Metal: shaders, page-layer renderers, the notebook renderer.
 //   InkUI     UIKit: the Metal-backed view, touch recognizer, display link, HUD. (Compiled only where UIKit exists.)
+// The engine is optimised in Debug builds too: the owner installs Debug builds (they carry the
+// sample-content menu and the HUD), and unoptimised Swift builds a 3 000-stroke page's GPU
+// instances in 2.5 ms instead of 0.14 ms (M-series Mac; about three times that on an A12X), which
+// is a dropped frame at 120 Hz whenever a page first scrolls into view. Breakpoints in the
+// engine still work; local variables may read as optimised out.
+let optimised: [SwiftSetting] = [.unsafeFlags(["-O"], .when(configuration: .debug))]
+
 let package = Package(
   name: "InkEngine",
   platforms: [.iOS(.v17), .macOS(.v14)],
@@ -15,9 +22,9 @@ let package = Package(
     .library(name: "InkUI", targets: ["InkUI"]),
   ],
   targets: [
-    .target(name: "InkCore"),
-    .target(name: "InkRender", dependencies: ["InkCore"]),
-    .target(name: "InkUI", dependencies: ["InkCore", "InkRender"]),
+    .target(name: "InkCore", swiftSettings: optimised),
+    .target(name: "InkRender", dependencies: ["InkCore"], swiftSettings: optimised),
+    .target(name: "InkUI", dependencies: ["InkCore", "InkRender"], swiftSettings: optimised),
     .testTarget(name: "InkCoreTests", dependencies: ["InkCore"]),
     // Shader compile, instance packing and a GPU-vs-CPU coverage check (skipped where there is no Metal device).
     .testTarget(name: "InkRenderTests", dependencies: ["InkCore", "InkRender"]),
