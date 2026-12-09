@@ -178,6 +178,44 @@ final class EraserToolTests: XCTestCase {
     XCTAssertEqual(page(rig).strokes, before)
   }
 
+  /// A long gesture makes an edit in every frame; undo and redo apply one folded edit per page, whatever the number of frames,
+  /// and give back exactly the strokes (ids, nodes, colours, z-order) before and after the gesture. Randomised over gestures that
+  /// cross the page edge, scrub the same place (pieces of pieces) and sweep fast.
+  func testALongGestureUndoesAndRedoesAsOneFoldedEditPerPage() {
+    for seed in 1...12 {
+      let (rig, box) = makeRig(size: Double(6 + seed * 3))
+      let pages = rig.document.pages.map { $0.id }
+      let second = rig.layout.frames[1].rect.origin - rig.origin
+      SampleContent.fillWithHandwriting(page: rig.document.pages[0], count: 1500, seed: UInt64(seed), store: rig.store)
+      SampleContent.fillWithHandwriting(page: rig.document.pages[1], count: 800, seed: UInt64(seed + 100), store: rig.store)
+      let before = pages.map { rig.store.strokes(on: $0)!.strokes }
+      var rng = SplitMix64(seed: UInt64(seed))
+      var t = 10.0
+      var p = Vec2(rng.uniform(50, 500), second.y - rng.uniform(5, 60))
+      rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, p, t: t)]))
+      for k in 0..<300 {
+        t += 1.0 / 120
+        // Scrub back and forth over the page edge, now and then a fast jump.
+        let jump = k % 37 == 0 ? 60.0 : 4.0
+        p = Vec2(min(max(p.x + rng.uniform(-jump, jump), 10), 580), min(max(p.y + rng.uniform(-jump, jump), second.y - 120), second.y + 120))
+        rig.tool.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, p, t: t)]))
+      }
+      rig.tool.stylusEnded(StylusBatch(kind: .pencil, samples: []))
+      let after = pages.map { rig.store.strokes(on: $0)!.strokes }
+      XCTAssertNotEqual(before, after, "seed \(seed): the gesture erased something")
+      XCTAssertEqual(rig.commands.undoCount, 1)
+      let journal = pages.map { rig.store.strokes(on: $0)!.journalEnd }
+      XCTAssertTrue(rig.commands.undo())
+      XCTAssertEqual(pages.map { rig.store.strokes(on: $0)!.strokes }, before, "seed \(seed): undo gives back the exact strokes")
+      let undoEdits = zip(pages, journal).map { rig.store.strokes(on: $0.0)!.journalEnd - $0.1 }
+      XCTAssertTrue(undoEdits.allSatisfy { $0 <= 1 }, "seed \(seed): one edit per page on undo, not one per frame (\(undoEdits))")
+      XCTAssertTrue(rig.commands.redo())
+      XCTAssertEqual(pages.map { rig.store.strokes(on: $0)!.strokes }, after, "seed \(seed): redo gives back the erased page")
+      XCTAssertTrue(rig.commands.undo())
+      XCTAssertEqual(pages.map { rig.store.strokes(on: $0)!.strokes }, before)
+    }
+  }
+
   func testAGestureThatErasedNothingIsNotAnUndoStep() {
     let (rig, box) = makeRig()
     _ = fillLines(rig)
@@ -385,7 +423,7 @@ final class EraserToolTests: XCTestCase {
     XCTAssertEqual(rig.commands.undoCount, 1)
     let undone = ProcessInfo.processInfo.systemUptime
     XCTAssertTrue(rig.commands.undo())
-    print("undo of that gesture (\(batches) edits): \((ProcessInfo.processInfo.systemUptime - undone) * 1000) ms")
+    print("undo of that gesture (\(batches) frames): \((ProcessInfo.processInfo.systemUptime - undone) * 1000) ms")
     XCTAssertEqual(rig.store.strokeCount(on: page.id), 10_000)
   }
 }

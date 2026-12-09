@@ -1,12 +1,12 @@
 import Foundation
 
-/// One eraser gesture, touch-down to lift, as one undo step: the edits it made, page by page, in the order it made them. The
-/// gesture changed the page as it went (the ink had to vanish in the frame the eraser passed it), so the first `apply` does
-/// nothing; undo takes the edits back in reverse order, each by its inverse, which restores the exact strokes (ids, nodes, colours)
-/// at their places of the z-order; redo applies them again, in order.
+/// One eraser gesture, touch-down to lift, as one undo step. The gesture changed the page as it went (the ink had to vanish in the
+/// frame the eraser passed it), so the first `apply` does nothing. `steps` are normally one edit per page, the gesture's
+/// frame-by-frame edits folded by `StrokeEditComposer`; undo applies their inverses in reverse order, which restores the exact
+/// strokes (ids, nodes, colours) at their places of the z-order, and redo applies them again, in order.
 ///
-/// Cost: one `StrokeStore.apply` per edit, an edit being one frame's erasing; a gesture of a few seconds is a few hundred of them
-/// (the store applies each in time proportional to the strokes it touched plus a memory move of the page's list).
+/// Cost: one `StrokeStore.apply` per step: one pass over each page touched, however long the gesture was (a page whose edits
+/// could not be folded keeps them one by one, one memory move of its list each).
 public final class EraseCommand: Command {
   public struct Step: Equatable {
     public let page: PageID

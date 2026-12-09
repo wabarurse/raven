@@ -141,6 +141,22 @@ public final class PageStrokes {
 
   public func stroke(_ id: StrokeID) -> Stroke? { index(of: id).map { strokes[$0] } }
 
+  /// The stroke's z key (where it is in the z-order, independent of how many strokes are before it).
+  func key(of id: StrokeID) -> Int64? { keyByID[id] }
+
+  /// How many strokes have a key below `key` (binary search: O(log n)).
+  func countOfKeys(below key: Int64) -> Int {
+    var lo = 0, hi = keys.count
+    while lo < hi {
+      let mid = (lo + hi) / 2
+      if keys[mid] < key { lo = mid + 1 } else { hi = mid }
+    }
+    return lo
+  }
+
+  /// Bumped when every key was renumbered (a gap ran out): keys taken before it no longer compare with keys after it.
+  private(set) var renumberCount = 0
+
   // MARK: Spatial index (keyed by stroke)
 
   /// The strokes whose bounds touch the grid cells that `rect` covers (ascending by id; a superset of the strokes that
@@ -350,6 +366,7 @@ public final class PageStrokes {
 
   /// Fresh, evenly spaced keys for the whole list (when a gap ran out).
   private func renumber() {
+    renumberCount += 1
     keys = strokes.indices.map { Int64($0 + 1) * Self.keyStride }
     keyByID.removeAll(keepingCapacity: true)
     for (stroke, key) in zip(strokes, keys) { keyByID[stroke.id] = key }

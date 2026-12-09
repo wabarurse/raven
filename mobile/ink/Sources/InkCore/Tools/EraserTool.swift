@@ -27,6 +27,8 @@ public final class EraserTool: Tool {
     var travel = 0.0
     var zoom: Double
     var steps: [EraseCommand.Step] = []
+    /// Per page, the gesture's edits folded into one (what undo applies), in the order the pages were first touched.
+    var composers: [StrokeEditComposer] = []
 
     init(kind: StylusKind, startTime: TimeInterval, zoom: Double) {
       self.kind = kind
@@ -135,7 +137,17 @@ public final class EraserTool: Tool {
           total.fragments += made.count
         }
       }
-      if !splices.isEmpty, let edit = store.splice(splices, on: frame.id) { s.steps.append(EraseCommand.Step(page: frame.id, edit: edit)) }
+      guard !splices.isEmpty else { continue }
+      let composer = s.composers.first { $0.page == frame.id } ?? {
+        let made = StrokeEditComposer(page: page)
+        s.composers.append(made)
+        return made
+      }()
+      composer.willRemove(splices.map { $0.id }, from: page)
+      if let edit = store.splice(splices, on: frame.id) {
+        composer.record(edit)
+        s.steps.append(EraseCommand.Step(page: frame.id, edit: edit))
+      }
     }
     return total
   }
@@ -145,7 +157,22 @@ public final class EraserTool: Tool {
     guard let s = session else { return }
     session = nil
     environment.cursor.hide()
-    if !s.steps.isEmpty { environment.commands.perform(EraseCommand(steps: s.steps)) }
+    guard !s.steps.isEmpty else { return }
+    environment.commands.perform(EraseCommand(steps: Self.undoSteps(of: s, store: environment.store)))
+  }
+
+  /// One step per page (the gesture's edits on it folded into one), so undo and redo cost one pass over each page however long
+  /// the gesture was; a page whose edits cannot be folded keeps them one by one. Pages are independent, so their order is free.
+  private static func undoSteps(of s: Session, store: StrokeStore) -> [EraseCommand.Step] {
+    var out: [EraseCommand.Step] = []
+    for composer in s.composers {
+      if let page = store.strokes(on: composer.page), let folded = composer.composed(on: page) {
+        if !folded.isEmpty { out.append(EraseCommand.Step(page: composer.page, edit: folded)) }
+      } else {
+        out += s.steps.filter { $0.page == composer.page }
+      }
+    }
+    return out
   }
 }
 
