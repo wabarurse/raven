@@ -40,10 +40,10 @@ public final class NotebookSession: PullToAddDelegate, DocumentObserver {
     movement.setLayout(layout)
   }
 
-  public func diagnostics(frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty) -> DiagnosticsSnapshot {
+  public func diagnostics(frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty) -> DiagnosticsSnapshot {
     DiagnosticsSnapshot(
       camera: movement.camera, limits: movement.limits, pageCount: document.pages.count,
-      phase: movement.phase, pull: pull.progress, frame: frame, content: content, pen: pen)
+      phase: movement.phase, pull: pull.progress, frame: frame, content: content, pen: pen, eraser: eraser)
   }
 }
 

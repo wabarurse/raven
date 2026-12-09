@@ -15,6 +15,9 @@ public final class NotebookRenderer {
   private var stacks: [PaperSpec: PageLayerRenderer] = [:]
   private let ground: RGBA
   private let content: PageContentResources?
+  private let ringRenderer: CursorRingRenderer
+  /// A tool's ring to draw over the pages (the eraser's area), if it has one up.
+  public var cursor: ToolCursor?
   /// View points beyond the screen edge still drawn, so a page's shadow does not pop in.
   private let overscan = 40.0
 
@@ -25,6 +28,7 @@ public final class NotebookRenderer {
     self.factory = factory ?? DefaultPageLayerFactory(context: context)
     self.content = content
     self.ground = ground
+    ringRenderer = try CursorRingRenderer(context: context)
     // Build the pipelines for the stock papers now, not in the middle of the first pan.
     for template in PaperTemplate.allCases { _ = try layers(for: template.makePaper()) }
   }
@@ -107,6 +111,8 @@ public final class NotebookRenderer {
       let inPage = Rect(origin: visible.origin - frame.rect.origin, size: visible.size)
       stack.encode(PageRenderFrame(page: page, geometry: geometry, visibleRect: inPage), into: encoder)
     }
+    // The tool's ring last: over the ink, through the camera that drew the pages.
+    if let ring = cursor?.ring { ringRenderer.encode(ring, camera: camera, pixelsPerPoint: base.pixelsPerPoint, into: encoder) }
     encoder.endEncoding()
     commands.present(drawable)
     if let presented {

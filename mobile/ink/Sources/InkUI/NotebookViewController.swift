@@ -10,7 +10,7 @@ import InkRender
 /// business (display link, needs-render flag, frame statistics), what moves the camera is the
 /// session's `MovementDriver`, what the stylus does is the `ToolController`'s (the pen today), who owns a
 /// touch is the `TouchArbiter`'s, and drawing is the `NotebookRenderer`'s.
-public final class NotebookViewController: UIViewController, PullToAddObserver, UIGestureRecognizerDelegate, InkPreferencesObserver, CommandStackObserver, PenConfigurationObserver {
+public final class NotebookViewController: UIViewController, PullToAddObserver, UIGestureRecognizerDelegate, InkPreferencesObserver, CommandStackObserver, PenConfigurationObserver, EraserConfigurationObserver, ToolControllerObserver, UIPencilInteractionDelegate {
   public let session: NotebookSession
   /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
   public let strokes: StrokeStore
@@ -18,6 +18,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public let commands: CommandStack
   /// The pen in hand (the toolbar's).
   public let penConfiguration: PenConfigurationStore
+  /// The eraser in hand (the toolbar's).
+  public let eraserConfiguration: EraserConfigurationStore
   public let preferences: InkPreferences
   public let tools: ToolController
   private let options: InkLaunchOptions
@@ -29,6 +31,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   }
   /// Touch-to-present, samples per frame, pen CPU (the HUD and the readout).
   public let penStatistics = PenPathStatistics()
+  /// The eraser's numbers (the HUD and the readout).
+  public let eraserStatistics: EraserStatistics
+  private let toolCursor: ToolCursor
 
   private let metalView = MetalNotebookView()
   private let arbiter: TouchArbiter
@@ -54,6 +59,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     strokes = context.strokes
     commands = context.commands
     penConfiguration = context.configuration
+    eraserConfiguration = context.eraser
+    eraserStatistics = context.eraserStatistics
+    toolCursor = context.cursor
     preferences = context.preferences
     let session = NotebookSession(document: context.document)
     let arbiter = TouchArbiter(pencilOnly: context.preferences.drawWithPencilOnly)
@@ -67,8 +75,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     cameraRecorder = recorder
     let environment = ToolEnvironment(
       store: context.strokes, commands: context.commands, configuration: context.configuration,
-      layout: { session.layout }, camera: { time in recorder.camera(at: time) })
-    tools = ToolController(tools: ToolFactory.makeTools(environment), initial: "pen")
+      layout: { session.layout }, camera: { time in recorder.camera(at: time) },
+      eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics)
+    tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool ?? "pen")
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -87,6 +96,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       let context = try MetalContext()
       context.configure(metalView.metalLayer)
       renderer = try NotebookRenderer.inkRenderer(context: context, strokes: strokes)
+      renderer?.cursor = toolCursor
     } catch {
       showFailure("metal unavailable: \(error)")
     }
@@ -102,6 +112,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       self?.refreshReadout()
       self?.prefetchWhenIdle()
     }
+    coordinator.toolCursorDidChange(toolCursor)
+    toolCursor.observers.add(coordinator)
     self.coordinator = coordinator
 
     applyLaunchContent()
@@ -119,6 +131,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     preferences.observers.add(self)
     commands.observers.add(self)
     penConfiguration.observers.add(self)
+    eraserConfiguration.observers.add(self)
+    tools.observers.add(self)
+    let pencil = UIPencilInteraction()
+    pencil.delegate = self
+    metalView.addInteraction(pencil)
     applyLatencyPolicy()
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
@@ -165,6 +182,37 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func commandStackDidChange(_ stack: CommandStack) { refreshReadout() }
 
   public func penConfigurationDidChange(_ store: PenConfigurationStore) { refreshReadout() }
+
+  public func eraserConfigurationDidChange(_ store: EraserConfigurationStore) { refreshReadout() }
+
+  public func toolControllerDidSelect(_ controller: ToolController) { refreshReadout() }
+
+  // MARK: The Pencil's own buttons
+
+  /// The Pencil's double tap follows the system's preferred action (Settings > Apple Pencil): switch to the eraser (and back
+  /// on the next tap), or to the previous tool; the actions that open palettes are the system's, not this app's.
+  public func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
+    tools.perform(Self.shortcut(for: UIPencilInteraction.preferredTapAction))
+  }
+
+  /// The squeeze of a Pencil Pro (iOS 17.5 and later) does the same with its own preferred action.
+  @available(iOS 17.5, *)
+  public func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+    guard squeeze.phase == .ended else { return }
+    tools.perform(Self.shortcut(for: UIPencilInteraction.preferredSqueezeAction))
+  }
+
+  static func shortcut(for action: UIPencilPreferredAction) -> PencilShortcut {
+    switch action {
+    case .switchEraser: return .switchEraser
+    case .switchPrevious: return .switchPrevious
+    default: return .ignore
+    }
+  }
+
+  /// The tool in hand, by identifier (the toolbar's buttons).
+  public func selectTool(_ identifier: String) { tools.select(identifier) }
+  public var activeToolIdentifier: String { tools.active.identifier }
 
   public override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
@@ -386,7 +434,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func diagnostics() -> DiagnosticsSnapshot {
     session.diagnostics(
       frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: renderer?.contentStatistics ?? ContentStatistics(),
-      pen: penStatistics.snapshot)
+      pen: penStatistics.snapshot, eraser: eraserStatistics.snapshot)
   }
 
   /// What the pen and the toolbar settings are, as `key=value` pairs the UI tests read.
@@ -401,6 +449,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "saves=\(autosaver?.saves ?? 0)",
       "saveError=\(autosaver?.lastError == nil ? 0 : 1)",
       "unsaved=\(autosaver?.hasUnsavedChanges == true ? 1 : 0)",
+      "held=\(autosaver?.heldBackPages.count ?? 0)",
+      "tool=\(tools.active.identifier)",
+      "eraser=\(f(eraserConfiguration.configuration.size))/\(eraserConfiguration.configuration.mode.rawValue)",
+      "ring=\(toolCursor.ring == nil ? 0 : 1)",
     ].joined(separator: " ")
   }
 

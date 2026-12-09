@@ -35,8 +35,9 @@ public struct DiagnosticsSnapshot: Equatable {
   public var frame: FrameSnapshot
   public var content: ContentStatistics
   public var pen: PenPathSnapshot
+  public var eraser: EraserSnapshot
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty) {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty) {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
@@ -45,6 +46,7 @@ public struct DiagnosticsSnapshot: Equatable {
     self.frame = frame
     self.content = content
     self.pen = pen
+    self.eraser = eraser
   }
 
   public var readout: String {
@@ -76,6 +78,17 @@ public struct DiagnosticsSnapshot: Equatable {
       "penSamples=\(f(pen.samplesPerFrame, 1))",
       "penPredicted=\(pen.predicted)",
       "touchToPresentMs=\(f(pen.meanTouchToPresentMs, 1))",
+      "dead=\(content.deadInstances)",
+      "rebuilds=\(content.rebuilds)",
+      "compactions=\(content.compactions)",
+      "edits=\(content.editsApplied)",
+      "eraserBatches=\(eraser.batches)",
+      "eraserCpuMs=\(f(eraser.cpuMs, 3))",
+      "eraserWorstCpuMs=\(f(eraser.worstCpuMs, 3))",
+      "eraserCandidates=\(eraser.candidates)",
+      "eraserCut=\(eraser.cut)",
+      "eraserRemoved=\(eraser.removed)",
+      "eraserFragments=\(eraser.fragments)",
     ].joined(separator: " ")
   }
 

@@ -9,6 +9,13 @@ public protocol Tool: StylusInputSink {
   var isBusy: Bool { get }
 }
 
+/// The Pencil actions the app follows (the system's preferred tap and squeeze actions; the others are the system's own business).
+public enum PencilShortcut: Equatable {
+  case switchEraser
+  case switchPrevious
+  case ignore
+}
+
 public protocol ToolControllerObserver: AnyObject {
   func toolControllerDidSelect(_ controller: ToolController)
 }
@@ -41,6 +48,17 @@ public final class ToolController: StylusInputSink {
   /// Goes back to the tool before this one (nothing if there was none).
   public func selectPrevious() {
     if let previous = previousIdentifier { select(previous) }
+  }
+
+  /// What the Pencil's double tap or squeeze asks for, as the system's preferred action chose it (the UIKit side maps its
+  /// own enum to this one): switch to the eraser and back, switch to the previous tool, or nothing.
+  public func perform(_ shortcut: PencilShortcut, eraser: String = "eraser", fallback: String = "pen") {
+    guard !isBusy else { return }
+    switch shortcut {
+    case .switchEraser: toggle(eraser, fallback: fallback)
+    case .switchPrevious: selectPrevious()
+    case .ignore: break
+    }
   }
 
   /// The Pencil's double tap or squeeze with "switch to eraser": the eraser if another tool is active, else back to the
