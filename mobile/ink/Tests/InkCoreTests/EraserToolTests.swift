@@ -278,6 +278,24 @@ final class EraserToolTests: XCTestCase {
     XCTAssertEqual(rig.controller.active.identifier, "pen")
   }
 
+  func testThePencilShortcutsFollowTheSystemsPreferredAction() {
+    let (rig, box) = makeRig()
+    _ = fillLines(rig)
+    rig.controller.select("pen")
+    rig.controller.perform(.switchEraser)
+    XCTAssertEqual(rig.controller.active.identifier, "eraser", "a double tap with 'switch to eraser' picks the eraser up")
+    rig.controller.perform(.switchEraser)
+    XCTAssertEqual(rig.controller.active.identifier, "pen", "and puts the pen back on the next one")
+    rig.controller.perform(.switchPrevious)
+    XCTAssertEqual(rig.controller.active.identifier, "eraser", "'switch to previous' goes back and forth")
+    rig.controller.perform(.ignore)
+    XCTAssertEqual(rig.controller.active.identifier, "eraser", "any other action is the system's")
+    rig.controller.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, 100))]))
+    rig.controller.perform(.switchEraser)
+    XCTAssertEqual(rig.controller.active.identifier, "eraser", "a tap mid-stroke changes nothing")
+    rig.controller.stylusCancelled(.systemCancelled)
+  }
+
   func testSwitchingToolsFinishesTheGestureInProgress() {
     let (rig, box) = makeRig()
     _ = fillLines(rig)
