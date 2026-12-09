@@ -309,9 +309,19 @@ final class EraserMatrixTests: XCTestCase {
     let c = pair(start.values["centre"])
     let zoom0 = start.double("zoom")
     // Content moves right/down by the canvas point under the middle: the origin ends up there.
-    MultiTouch.twoFingerDrag(from: viewportCentre, by: CGVector(dx: c.x * zoom0, dy: c.y * zoom0), settle: 1.0)
+    // The fingers stop and hold before they lift, so the pan ends without a fling
+    // (a quick two-finger drag decelerated the origin off screen, ~2.5× the drag).
+    func panFinger(_ dx: CGFloat) -> MultiTouch.Finger {
+      let start = CGPoint(x: viewportCentre.x + dx, y: viewportCentre.y)
+      var finger = MultiTouch.Finger(start: start, lift: 0)
+      finger.move(to: CGPoint(x: start.x + c.x * zoom0, y: start.y + c.y * zoom0), over: 0.8)
+      finger.hold(until: 1.2)
+      return finger
+    }
+    MultiTouch.perform([panFinger(-30), panFinger(30)], settle: 1.0)
     let panned = try readout(where: { !$0.strokeActive && $0.strokes == 0 }, "panned to the canvas origin")
     let p = pair(panned.values["centre"])
+    XCTAssertTrue(abs(p.x) < 120 && abs(p.y) < 200, "the canvas origin is on screen before drawing: \(panned.raw)")
     let zoom = panned.double("zoom")
     func screen(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
       CGPoint(x: viewportCentre.x + (x - p.x) * zoom, y: viewportCentre.y + (y - p.y) * zoom)
