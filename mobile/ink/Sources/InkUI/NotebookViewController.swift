@@ -6,11 +6,10 @@ import InkRender
 /// Hosts a notebook: the Metal view, the finger recognizer, the pull-to-add hint, the debug HUD
 /// and the test readout, and wires them to a `NotebookSession`.
 ///
-/// Redraw policy (the rule "nothing is drawn while idle"): the display link sleeps. A camera
-/// change or a document change sets `needsRender` and wakes it; each tick advances the movement
-/// physics to the frame's target time, draws if needed, and goes back to sleep once nothing moves
-/// and nothing is pending.
-public final class NotebookViewController: UIViewController, CameraObserver, DocumentObserver {
+/// Only wiring lives here: when and how often frames are drawn is the `RenderCoordinator`'s
+/// business (display link, needs-render flag, frame statistics), what moves the camera is the
+/// session's `MovementDriver`, and drawing is the `NotebookRenderer`'s.
+public final class NotebookViewController: UIViewController {
   public let session: NotebookSession
   private let options: InkLaunchOptions
 
@@ -20,9 +19,7 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
   private let hud = DebugHUDView()
   private let readout = UILabel()
   private var renderer: NotebookRenderer?
-  private var loop: RenderLoop?
-  private var stats = FrameStatistics(slot: 1.0 / 60)
-  private var needsRender = true
+  private var coordinator: RenderCoordinator?
   private var hudTimer: Timer?
   private var lastReadout: TimeInterval = 0
   private var placedStart = false
@@ -52,15 +49,16 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
       showFailure("metal unavailable: \(error)")
     }
 
-    loop = RenderLoop { [weak self] link in self?.tick(link) }
-    session.movement.cameraObservers.add(self)
-    session.document.observers.add(self)
+    let coordinator = RenderCoordinator(movement: session.movement, document: session.document) { [weak self] camera in
+      guard let self, let renderer = self.renderer else { return false }
+      return renderer.render(scene: self.session.scene, camera: camera, into: self.metalView.metalLayer)
+    }
+    coordinator.onTick = { [weak self] drew, started in self?.frameTicked(drew: drew, frameStart: started) }
+    coordinator.onSleep = { [weak self] in self?.refreshReadout() }
+    self.coordinator = coordinator
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
-    gesture.onBegan = { [weak self] in
-      // A new gesture from rest starts a new measurement; one that interrupts motion continues it.
-      if self?.session.movement.phase == .idle { self?.stats.reset() }
-    }
+    gesture.onBegan = { [weak self] in self?.coordinator?.gestureBegan() }
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
@@ -86,8 +84,8 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
   public override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     let fps = view.window?.windowScene?.screen.maximumFramesPerSecond ?? 60
-    stats.slot = 1.0 / Double(max(fps, 60))
-    wake()
+    coordinator?.setMaximumFramesPerSecond(fps)
+    coordinator?.setNeedsRender()
   }
 
   public override var prefersStatusBarHidden: Bool { true }
@@ -95,7 +93,7 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
 
   deinit {
     hudTimer?.invalidate()
-    loop?.invalidate()
+    coordinator?.invalidate()
   }
 
   // MARK: Public
@@ -112,18 +110,7 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
     hudTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refreshHUD() }
   }
 
-  // MARK: Observers
-
-  public func cameraDidChange(_ source: CameraSource) { wake() }
-
-  public func document(_ document: Document, didChange change: DocumentChange) { wake() }
-
   // MARK: Frames
-
-  private func wake() {
-    needsRender = true
-    loop?.wake()
-  }
 
   private func viewportChanged(_ size: CGSize) {
     session.movement.setViewport(Vec2(Double(size.width), Double(size.height)))
@@ -133,28 +120,11 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
     }
   }
 
-  private func tick(_ link: CADisplayLink) {
-    let started = CACurrentMediaTime()
-    let movement = session.movement
-    movement.step(at: link.targetTimestamp)
-
-    var drew = false
-    if needsRender {
-      needsRender = false
-      if let renderer, movement.camera.viewport.x > 0 {
-        drew = renderer.render(scene: session.scene, camera: movement.camera, into: metalView.metalLayer)
-        if !drew { needsRender = true }
-      }
-    }
+  private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
-    if drew {
-      stats.record(timestamp: link.timestamp, work: CACurrentMediaTime() - started)
-      if options.uiTest && started - lastReadout > 0.1 { refreshReadout(); lastReadout = started }
-    }
-    if !movement.isAnimating && !needsRender {
-      loop?.sleep()
-      stats.idle()
+    if drew && options.uiTest && frameStart - lastReadout > 0.1 {
       refreshReadout()
+      lastReadout = frameStart
     }
   }
 
@@ -170,7 +140,7 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
   // MARK: Diagnostics
 
   private func diagnostics() -> DiagnosticsSnapshot {
-    session.diagnostics(frame: stats.snapshot(now: CACurrentMediaTime()))
+    session.diagnostics(frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0))
   }
 
   private func refreshReadout() {

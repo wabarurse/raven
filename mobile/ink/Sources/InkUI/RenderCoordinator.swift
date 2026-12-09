@@ -1,0 +1,92 @@
+#if canImport(UIKit)
+import UIKit
+import InkCore
+
+/// The frame scheduler: owns the display link, the "needs a frame" flag and the frame
+/// statistics, so the view controller does wiring and nothing else, and stroke uploads or Pencil
+/// input (later steps) wake the same loop without landing in the view controller.
+///
+/// The rule "nothing is drawn while idle": the display link sleeps. Anything that changes what is
+/// on screen calls `setNeedsRender()` (the camera, the document and, from step 2, the stroke
+/// store, are observed here); each tick advances the movement driver to the frame's target time,
+/// draws if needed, and goes back to sleep once nothing moves and nothing is pending.
+public final class RenderCoordinator: CameraObserver, DocumentObserver {
+  /// Draws one frame for the camera; false means nothing could be drawn into (no drawable yet), so
+  /// the frame stays pending.
+  public typealias Draw = (Camera) -> Bool
+
+  private let movement: MovementDriver
+  private let draw: Draw
+  private var loop: RenderLoop?
+  private var stats = FrameStatistics(slot: 1.0 / 60)
+  private var needsRender = true
+
+  /// After every tick: whether a frame was drawn. The host updates what depends on the camera
+  /// each frame (the pull hint) and the test readout here.
+  public var onTick: ((_ drew: Bool, _ frameStart: CFTimeInterval) -> Void)?
+  /// The loop went to sleep: the last frame of a run has been drawn.
+  public var onSleep: (() -> Void)?
+
+  public init(movement: MovementDriver, document: Document, draw: @escaping Draw) {
+    self.movement = movement
+    self.draw = draw
+    loop = RenderLoop { [weak self] link in self?.tick(link) }
+    movement.cameraObservers.add(self)
+    document.observers.add(self)
+  }
+
+  deinit { loop?.invalidate() }
+
+  // MARK: Waking
+
+  /// Something that is on screen changed: draw a frame (and wake the display link).
+  public func setNeedsRender() {
+    needsRender = true
+    loop?.wake()
+  }
+
+  public func cameraDidChange(_ source: CameraSource) { setNeedsRender() }
+
+  public func document(_ document: Document, didChange change: DocumentChange) { setNeedsRender() }
+
+  // MARK: Statistics
+
+  /// One display slot: 1/120 on ProMotion, 1/60 elsewhere.
+  public func setMaximumFramesPerSecond(_ fps: Int) { stats.slot = 1.0 / Double(max(fps, 60)) }
+
+  public func frameSnapshot(now: CFTimeInterval = CACurrentMediaTime()) -> FrameSnapshot { stats.snapshot(now: now) }
+
+  /// A new gesture from rest starts a new measurement; one that interrupts motion continues it.
+  public func gestureBegan() {
+    if movement.phase == .idle { stats.reset() }
+  }
+
+  public func invalidate() {
+    loop?.invalidate()
+    loop = nil
+  }
+
+  // MARK: The tick
+
+  private func tick(_ link: CADisplayLink) {
+    let started = CACurrentMediaTime()
+    movement.step(at: link.targetTimestamp)
+
+    var drew = false
+    if needsRender {
+      needsRender = false
+      if movement.camera.viewport.x > 0 {
+        drew = draw(movement.camera)
+        if !drew { needsRender = true }
+      }
+    }
+    if drew { stats.record(timestamp: link.timestamp, work: CACurrentMediaTime() - started) }
+    onTick?(drew, started)
+    if !movement.isAnimating && !needsRender {
+      loop?.sleep()
+      stats.idle()
+      onSleep?()
+    }
+  }
+}
+#endif
