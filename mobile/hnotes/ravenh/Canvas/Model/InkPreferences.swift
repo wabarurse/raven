@@ -15,7 +15,7 @@ enum EraserMode: String, CaseIterable, Identifiable {
   var label: String { self == .stroke ? "whole stroke" : "partial" }
 }
 
-/// Three tip sizes, in screen points (the tip's diameter at any zoom).
+/// Three tip sizes: the tip's diameter in PAGE points (it grows on screen as you zoom in).
 enum EraserSize: String, CaseIterable, Identifiable {
   case small, medium, large
   var id: String { rawValue }
@@ -43,11 +43,12 @@ struct EraserConfig: Equatable {
   /// `StrokeEraser`, which erases everything within the tip's radius.
   var usesPencilKit: Bool { mode == .partial }
 
-  /// The `PKEraserTool` for partial erase: `.fixedWidthBitmap` (iOS 16.4+)
-  /// erases a constant-width path. (`.vector`, kept for completeness, has no width.)
-  /// `width` is in canvas points, which at rest are screen points.
+  /// The tip's radius in canvas points at a baked zoom (unclamped).
   func pageRadius(displayScale: CGFloat) -> CGFloat { width * displayScale / 2 }
 
+  /// The `PKEraserTool` for partial erase: `.fixedWidthBitmap` (iOS 16.4+)
+  /// erases a constant-width path. (`.vector`, kept for completeness, has no width.)
+  /// `displayWidth` is in canvas points (page width × the baked zoom).
   func pencilKitTool(displayWidth: CGFloat? = nil) -> PKEraserTool {
     let type: PKEraserTool.EraserType = mode == .stroke ? .vector : .fixedWidthBitmap
     let w = displayWidth ?? width

@@ -67,7 +67,9 @@ merge". The five decisions were unanswered, so the plan defaults are built and e
   - grid-bucketed;
   - segment hit-test, so no gaps on fast sweeps;
   - whole or partial;
-  - applied to PencilKit at most once per rendered frame, and never while it is still rendering.
+  - applied to PencilKit at most once per display-link frame. (It used to also wait for
+    `canvasViewDidFinishRendering`, which during a sweep often never came, so hits stayed on the
+    page until the lift — owner, 2026-12-09; the gate was dropped: no hitch at 3000 strokes.)
   It works with a finger too where a finger inks.
 - **Phase 4.** Scribble-to-erase by rules (`ScribbleDetector`: back-and-forth reversals along its
   own axis, length/diagonal, speed, and it must cover ink). It is off by default. It is one undo

@@ -216,16 +216,20 @@ final class InkCostProbeTests: XCTestCase {
     let strokesBefore = page.strokeCount
     var beginMs = 0.0
     var moveMs: [Double] = []
+    // Strokes the tip has passed that are still on the canvas, a frame or so
+    // after each move (the owner's "strokes stay until the pen lifts").
+    var stale: [Int] = []
     let sweep = await monitored(0.4) {
       let t0 = CACurrentMediaTime()
       page.simulateGesture(.eraser, state: .began, at: CGPoint(x: 20, y: 45))
       beginMs = ms(CACurrentMediaTime() - t0)
-      for x in row {
+      for (i, x) in row.enumerated() {
         let t = CACurrentMediaTime()
         page.simulateGesture(.eraser, state: .changed, at: CGPoint(x: x + 3, y: 45))
         CATransaction.flush()
         moveMs.append(ms(CACurrentMediaTime() - t))
         try? await Task.sleep(nanoseconds: 8_000_000)
+        stale.append(max(0, page.strokeCount - (strokesBefore - (i + 1))))
       }
       let t1 = CACurrentMediaTime()
       page.simulateGesture(.eraser, state: .ended, at: CGPoint(x: 330, y: 45))
@@ -234,6 +238,7 @@ final class InkCostProbeTests: XCTestCase {
     }
     moveMs.sort()
     report("eraser", with(["erased": strokesBefore - page.strokeCount, "sweepBeginMs": beginMs,
+                           "staleMax": stale.max() ?? 0, "staleBeforeLift": stale.last ?? 0,
                            "hitFrameMs": moveMs[moveMs.count / 2], "hitFrameMaxMs": moveMs.last ?? 0].merging(frames(sweep)) { a, _ in a }))
     model.tool = .pen
 

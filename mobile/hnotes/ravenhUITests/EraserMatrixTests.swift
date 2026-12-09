@@ -248,9 +248,9 @@ final class EraserMatrixTests: XCTestCase {
     XCTAssertEqual(r.strokes, 1, "a pinch never erases: \(r.raw)")
   }
 
-  /// The pen nib is the same size on screen at every zoom; zoomed in, the line
-  /// is finer on the page (owner, 2026-12-09).
-  private func assertPenWidthFollowsZoom(infinite: Bool) throws {
+  /// The pen is ABSOLUTE (owner, 2026-12-09): a line has the same width on
+  /// the page at every zoom, so zoomed in it is wider on screen by the zoom.
+  private func assertPenWidthIsAbsolute(infinite: Bool) throws {
     try launch(infinite: infinite)
     line(dy: -60, width: 120)
     let fit = try readout(where: { $0.strokes == 1 && $0.double("inkScreen") > 0 }, "a line at the fit")
@@ -260,13 +260,48 @@ final class EraserMatrixTests: XCTestCase {
     let r = try readout(where: { $0.strokes == 2 }, "a line zoomed in")
     log("pen width fit (infinite=\(infinite))", fit)
     log("pen width zoomed (infinite=\(infinite))", r)
-    let ratio = r.double("zoom") / fit.double("zoom")
-    XCTAssertEqual(r.double("inkScreen"), fit.double("inkScreen"), accuracy: fit.double("inkScreen") * 0.1, "same nib on screen: fit \(fit.raw) zoomed \(r.raw) (\(zoomed.raw))")
-    XCTAssertEqual(r.double("inkPage") * ratio, fit.double("inkPage"), accuracy: fit.double("inkPage") * 0.1, "finer on the page by the zoom")
+    // The pen PencilKit is handed is the same width on the page at both zooms
+    // (canvas width ÷ the baked zoom; at rest the readout's zoom is the baked one).
+    // The point sizes PencilKit records for a synthetic finger barely follow the
+    // tool width (its .pen thins with canvas speed), so the tool is what is asserted.
+    XCTAssertEqual(r.double("toolWidth") / r.double("zoom"), fit.double("toolWidth") / fit.double("zoom"), accuracy: 0.02 * fit.double("toolWidth") / fit.double("zoom"),
+                   "same pen width on the page: fit \(fit.raw) zoomed \(r.raw)")
+    XCTAssertGreaterThan(r.double("toolWidth"), fit.double("toolWidth") * 1.4, "the nib is wider on screen zoomed in")
+    // The line drawn at the fit keeps its page width through the zoom bake.
+    XCTAssertEqual(zoomed.double("inkPage"), fit.double("inkPage"), accuracy: 0.01 * fit.double("inkPage"), "an old line keeps its page width: \(zoomed.raw)")
   }
 
-  func testPenWidthFollowsZoomOnAPage() throws { try assertPenWidthFollowsZoom(infinite: false) }
-  func testPenWidthFollowsZoomOnTheInfiniteCanvas() throws { try assertPenWidthFollowsZoom(infinite: true) }
+  func testPenWidthIsAbsoluteOnAPage() throws { try assertPenWidthIsAbsolute(infinite: false) }
+  func testPenWidthIsAbsoluteOnTheInfiniteCanvas() throws { try assertPenWidthIsAbsolute(infinite: true) }
+
+  /// The eraser is ABSOLUTE too: a tap takes the same PAGE area at two zooms.
+  /// Three short lines 0, 10 and 20 page points below the tap; the medium tip
+  /// (28 page points across) takes the first two, never the third.
+  private func eraseThreeLines(zoom: Double, at c: CGPoint, _ what: String, penInHand: Bool) throws {
+    if !penInHand { tapTool("pen") }
+    let before = try readout(where: { $0.tool != "stroke" && !$0.strokeActive }, "pen before \(what)").strokes
+    for page in [0.0, 10.0, 20.0] {
+      let y = c.y + CGFloat(page * zoom)
+      MultiTouch.drag(from: CGPoint(x: c.x - 30, y: y), to: CGPoint(x: c.x + 30, y: y), duration: 0.3, settle: 0.5)
+    }
+    _ = try readout(where: { $0.strokes == before + 3 }, "three lines \(what)")
+    tapTool("eraser")
+    _ = try readout(where: { $0.tool == "stroke" }, "the whole-stroke eraser \(what)")
+    MultiTouch.perform([MultiTouch.Finger(start: c, lift: 0.05)], settle: 0.6)
+    let r = try readout(where: { !$0.strokeActive && $0.strokes <= before + 2 }, "the tap erases \(what)")
+    log("absolute eraser \(what)", r)
+    XCTAssertEqual(r.strokes, before + 1, "the tap takes the lines 0 and 10 page points away and leaves the one 20 away (\(what)): \(r.raw)")
+  }
+
+  func testEraserIsAbsoluteAtTwoZooms() throws {
+    try launch(["-ravenh.eraser.size", "medium"])
+    let fit = try readout(where: { $0.double("zoom") > 0 }, "the fit")
+    try eraseThreeLines(zoom: fit.double("zoom"), at: CGPoint(x: centre.x, y: centre.y - 60 * k), "at the fit", penInHand: true)
+    MultiTouch.pinch(at: centre, from: 80, to: 240)
+    let zoomed = try readout(where: { $0.double("zoom") > fit.double("zoom") * 1.5 && !$0.strokeActive }, "zoomed in", timeout: 10)
+    let frame = app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch.frame
+    try eraseThreeLines(zoom: zoomed.double("zoom"), at: CGPoint(x: frame.midX, y: frame.midY - 40), "zoomed in \(zoomed.zoom)", penInHand: false)
+  }
 
   /// E3: the partial eraser (PencilKit's fixed-width bitmap eraser) takes a
   /// bite out of a stroke instead of removing it.

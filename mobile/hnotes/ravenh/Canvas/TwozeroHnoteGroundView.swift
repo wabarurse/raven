@@ -1609,6 +1609,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       if let w = page.lastInkWidth {
         parts.append(String(format: "inkScreen=%.2f inkPage=%.3f", w * scrollView.zoomScale, w / max(page.currentDisplayScale, 0.0001)))
       }
+      if let t = page.inkingToolWidth { parts.append(String(format: "toolWidth=%.2f", t)) }
       // The PencilKit surface (a stroke's Metal drawable is this × the screen
       // scale) and whether it covers everything of the page in view.
       let visible = scrollView.convert(scrollView.bounds, to: page)
