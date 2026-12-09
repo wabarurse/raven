@@ -127,6 +127,10 @@ public final class NotebookStorage: PageStrokeSource {
   public let url: URL
   private let lock = NSLock()
   private var counts: [PageID: Int] = [:]
+  /// Pages that have a file in `pages/`, found when the notebook was opened and kept up to date by `write`. The
+  /// manifest's stroke count can be one save behind a page file (a crash between the two writes, a page going from
+  /// no strokes to some), and the file is the truth then: a page is read if either says it has strokes.
+  private var onDisk: Set<PageID> = []
 
   public enum Failure: Error, Equatable, CustomStringConvertible {
     case notADirectory
@@ -173,6 +177,10 @@ public final class NotebookStorage: PageStrokeSource {
     self.url = url
     storedNextID = max(nextStrokeID, 1)
     for entry in entries { counts[entry.page.id] = entry.strokeCount }
+    let directory = url.appendingPathComponent(NotebookPackage.pagesDirectory)
+    for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".rinkp") {
+      if let id = UUID(uuidString: String(name.dropLast(".rinkp".count))) { onDisk.insert(PageID(id)) }
+    }
   }
 
   private var storedNextID: UInt64
@@ -186,12 +194,15 @@ public final class NotebookStorage: PageStrokeSource {
 
   public func hasStrokes(on page: PageID) -> Bool {
     lock.lock(); defer { lock.unlock() }
-    return (counts[page] ?? 0) > 0
+    return (counts[page] ?? 0) > 0 || onDisk.contains(page)
   }
 
+  /// A page whose manifest count is above zero but whose file is gone (a crash between removing the file of a page
+  /// that was erased empty and writing the manifest) reads as empty: removing the file was the intent.
   public func readStrokes(for page: PageID) throws -> [Stroke] {
     guard hasStrokes(on: page) else { return [] }
     let file = url.appendingPathComponent(NotebookPackage.pagesDirectory).appendingPathComponent(NotebookPackage.fileName(for: page))
+    guard FileManager.default.fileExists(atPath: file.path) else { return [] }
     return try NotebookPackage.decodePageFile(try Data(contentsOf: file)).strokes
   }
 
@@ -215,6 +226,9 @@ public final class NotebookStorage: PageStrokeSource {
         try NotebookPackage.encodePageFile(page, strokes: list).write(to: file, options: .atomic)
       }
       newCounts[id] = list.count
+      lock.lock()
+      if list.isEmpty { onDisk.remove(id) } else { onDisk.insert(id) }
+      lock.unlock()
     }
     lock.lock()
     for (id, count) in newCounts { counts[id] = count }
