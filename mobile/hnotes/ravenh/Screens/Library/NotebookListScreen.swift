@@ -28,6 +28,8 @@ struct NotebookListScreen: View {
   /// The row whose swipe already opened the menu (one menu per swipe).
   @State private var swiping: String?
   @State private var frames: [String: CGRect] = [:]
+  /// The scan shown large (over the whole screen, header included).
+  @State private var viewingScan: ScanItem?
   @FocusState private var searchFocused: Bool
 
   private var section: ListSection { library.section }
@@ -62,6 +64,11 @@ struct NotebookListScreen: View {
     .coordinateSpace(name: "screen")
     .onPreferenceChange(FrameKey.self) { frames = $0 }
     .overlay { if let menu { AnchoredMenu(entries: menu.entries, anchor: menu.anchor) { self.menu = nil } } }
+    .overlay { if let viewingScan { ScanViewer(scans: model.scans, item: viewingScan, confirmDelete: confirmDeleteScan) { self.viewingScan = nil } } }
+    // A scan deleted while it is open closes the viewer.
+    .onChange(of: model.scans.items) { _, items in
+      if let open = viewingScan, !items.contains(open) { viewingScan = nil }
+    }
     .ravenSheet(presented: creating) { createSheet }
     .ravenActionSheet($actionSheet)
     .alert("something went wrong", isPresented: Binding(
@@ -76,7 +83,7 @@ struct NotebookListScreen: View {
 
   private var header: some View {
     HStack(spacing: 2) {
-      Text(section == .files ? "handwritten" : section == .search ? "search" : section == .trash ? "trash" : "bookmarks")
+      Text(headerTitle)
         .font(Type.paneTitle).foregroundStyle(Theme.text).lineLimit(1)
         .padding(.leading, 8)
         .accessibilityIdentifier("pane-title")
@@ -87,6 +94,8 @@ struct NotebookListScreen: View {
         IconButton(icon: "files", pressed: section == .files, label: "files") { library.section = .files }
         IconButton(icon: "search", pressed: section == .search, label: "search handwritten notes") { library.section = .search; searchFocused = true }
         IconButton(icon: "bookmark", pressed: section == .bookmarks, label: "bookmarks") { library.section = .bookmarks }
+        IconButton(icon: "scan-line", pressed: section == .scans, label: "scanned pages") { library.section = .scans }
+          .accessibilityIdentifier("scans-section-button")
       }
       Spacer(minLength: 8)
       if section == .trash, !trash.isEmpty {
@@ -96,6 +105,16 @@ struct NotebookListScreen: View {
         }
         .buttonStyle(.raven)
         .accessibilityIdentifier("empty-trash-button")
+      }
+      if section == .scans {
+        Button { Task { await model.scans.scanNew() } } label: {
+          Text(model.scans.busy ? "scanning…" : "scan").font(Type.row).foregroundStyle(Theme.accent)
+            .padding(.horizontal, 10).frame(height: 44)
+        }
+        .buttonStyle(.raven)
+        .ravenDisabled(model.scans.busy)
+        .accessibilityLabel(model.scans.isSupported ? "scan pages" : "scan pages, not available on this device")
+        .accessibilityIdentifier("scan-button")
       }
       if section == .files {
         IconButton(icon: "trash-2", label: "trash (\(trash.count))") { library.section = .trash }
@@ -152,7 +171,32 @@ struct NotebookListScreen: View {
       : [GridItem(.adaptive(minimum: 140, maximum: 200), spacing: 18, alignment: .top)]
   }
 
+  private var headerTitle: String {
+    switch section {
+    case .files: return "handwritten"
+    case .search: return "search"
+    case .trash: return "trash"
+    case .bookmarks: return "bookmarks"
+    case .scans: return "scanned pages"
+    }
+  }
+
+  private func confirmDeleteScan(_ item: ScanItem) {
+    actionSheet = .confirmDestructive(
+      "delete scanned page", "delete this scan? pages already imported from it keep their copy. this cannot be undone.", "delete"
+    ) { model.scans.delete(item) }
+  }
+
+  @ViewBuilder
   private var list: some View {
+    if section == .scans {
+      ScannedPagesView(scans: model.scans, open: { viewingScan = $0 }, confirmDelete: confirmDeleteScan)
+    } else {
+      notebookList
+    }
+  }
+
+  private var notebookList: some View {
     ScrollView {
       if section == .trash ? trash.isEmpty : visible.isEmpty {
         Text(emptyText)

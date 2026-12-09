@@ -15,8 +15,9 @@ enum NotebookSort: String, CaseIterable, Identifiable {
 }
 
 /// The header's places (LibraryHeader `section`): files / search / bookmarks,
-/// plus the trash (reached from the files header's trash icon, like raven's).
-enum ListSection: String { case files, search, bookmarks, trash }
+/// plus the trash (reached from the files header's trash icon, like raven's)
+/// and the scanned pages (the pool of paper scans, `Scans/`).
+enum ListSection: String { case files, search, bookmarks, trash, scans }
 
 /// The library's view model: which section, the search text, the sort, and
 /// the notebook-level writes (create, bookmark, delete). Opening a notebook
@@ -68,6 +69,7 @@ final class LibraryModel: ObservableObject {
     switch section {
     case .bookmarks: return "bookmark a handwritten note to see it here."
     case .trash: return "nothing in trash."
+    case .scans: return ScannedPagesView.emptyText
     case .search: return "no handwritten notes match that search."
     case .files: return app.status.syncing && !app.hydrated ? "loading handwritten notes…" : "no handwritten notes yet. tap + to start one."
     }

@@ -70,6 +70,8 @@ final class AppModel: ObservableObject {
   let blobs: HnoteBlobs
   let repo: HnoteRepo
   let sync: HnoteSyncClient
+  /// The scanned-pages pool (device-local, outside hnotes.db) and its scanner.
+  let scans: ScansModel
 
   @Published private(set) var hnotes: [Hnote] = []
   /// The trash: notebooks moved there, most recently trashed first.
@@ -88,8 +90,9 @@ final class AppModel: ObservableObject {
   let schemaRepairs: [String]
 
   private var pushTimer: Task<Void, Never>?
+  private var scansSubscription: AnyCancellable?
 
-  init(root: URL = AppConfig.documents, session: URLSession = .shared) throws {
+  init(root: URL = AppConfig.documents, session: URLSession = .shared, scanner: ScanSource? = nil) throws {
     self.root = root
     if AppConfig.resetAtLaunch {
       for item in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
@@ -110,8 +113,11 @@ final class AppModel: ObservableObject {
     blobs = HnoteBlobs(root: root, session: session)
     repo = HnoteRepo(db: db, blobs: blobs)
     sync = HnoteSyncClient(db: db, blobs: blobs, session: session)
+    scans = ScansModel(store: ScanStore(root: root), source: scanner ?? ScanSources.makeDefault())
     serverUrlSetting = UserDefaults.standard.string(forKey: AppConfig.serverUrlKey) ?? AppConfig.defaultServerUrl
     apiTokenSetting = ApiTokenStore.read() ?? ""
+    // The library and the notebook's import sheet follow the scan pool.
+    scansSubscription = scans.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     reload()
   }
 

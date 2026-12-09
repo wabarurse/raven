@@ -280,12 +280,14 @@ final class HnoteRepo {
     try db.run("UPDATE hnote_pages SET template = ?, updated_at = ?, dirty = 1 WHERE id = ?", [template, now, pageId])
   }
 
-  /// Rasterized PDF pages (one PNG each) appended as new pages with backgrounds.
+  /// Rasterized PDF pages (one PNG each) as new pages with backgrounds:
+  /// appended, or inserted from `atPosition` on (scanned pages go after the
+  /// current page; the pages behind them move down and sync as moved).
   @discardableResult
-  func importPdf(_ hnoteId: String, pageImages: [URL]) throws -> [HnotePage] {
+  func importPdf(_ hnoteId: String, pageImages: [URL], atPosition: Int? = nil) throws -> [HnotePage] {
     var pages: [HnotePage] = []
-    for url in pageImages {
-      let page = try createPage(hnoteId)
+    for (offset, url) in pageImages.enumerated() {
+      let page = try createPage(hnoteId, atPosition: atPosition.map { $0 + offset })
       try setPageBackground(page.id, source: url)
       pages.append(try getPage(page.id) ?? page)
     }

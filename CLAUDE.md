@@ -158,6 +158,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `RecentPhotosProvider` over an injectable `PhotoLibrarySource` (PhotoKit; `-RAVENH_FAKE_PHOTOS
   1|limited|denied` = generated stand-in for UI tests) prefetches the 3 newest thumbnails when a
   notebook opens (never prompts; asks on the image tool's first open); denied → gallery (PHPicker) only.
+- Scanned pages (plan `2026-12-09-ravenh-scan-pages.md`): `ravenh/Scans/`. Apple's document scanner
+  (VisionKit `VNDocumentCameraViewController`) behind the injectable `ScanSource`
+  (`-RAVENH_FAKE_SCANS 1|unsupported` = generated pages / no camera, Debug + `-RAVENH_UI_TEST`; the
+  simulator has no camera, so unsupported scan buttons say so). The pool lives on this device only:
+  `Documents/scans/<id>.jpg` (JPEG 0.85, longest side ≤ 2200 px) + `Documents/scans/index.json`
+  (`ScanStore`; deliberately not in hnotes.db, nothing syncs). Library: `ListSection.scans`
+  ("scanned pages", header icon after bookmarks) = thumbnail grid, scan, view, delete. Notebook
+  toolbar: **"+ scan"** right after "+ image" opens `ScanImportSheet` (multi-select, "scan new");
+  import = `NotebookModel.importScans` → `HnoteRepo.importPdf(…, atPosition:)` (new pages after the
+  current one, scan as `background.png`, syncs like a PDF page; the scan stays in the pool); an
+  infinite notebook places the scans on the canvas as images instead. Tests: `ScanStoreTests`,
+  `ScanImportTests`, `ravenhUITests/ScanTests`.
 - Writing feel (plan `2026-11-17-ravenh-goodnotes-feel.md`; defaults D1–D5 until the owner says
   otherwise, every one in `Canvas/Model/InkPreferences.swift` `Defaults` + Settings → "pencil"):
   tools are pen / **highlighter** (its own tool, own colours `ColorPresetStore.highlighter`

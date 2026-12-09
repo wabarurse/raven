@@ -62,6 +62,13 @@ enum Lucide {
 
   // swiftlint:disable line_length
   static let icons: [String: [(String, [String: String])]] = [
+    "scan-line": [
+      ("path", ["d": "M3 7V5a2 2 0 0 1 2-2h2"]),
+      ("path", ["d": "M17 3h2a2 2 0 0 1 2 2v2"]),
+      ("path", ["d": "M21 17v2a2 2 0 0 1-2 2h-2"]),
+      ("path", ["d": "M7 21H5a2 2 0 0 1-2-2v-2"]),
+      ("path", ["d": "M7 12h10"]),
+    ],
     "files": [
       ("path", ["d": "M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"]),
       ("path", ["d": "M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"]),

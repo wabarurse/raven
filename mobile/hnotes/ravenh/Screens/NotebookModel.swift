@@ -448,15 +448,18 @@ final class NotebookModel: ObservableObject {
 
   // MARK: - Media
 
-  func addImage(data: Data) async {
+  /// Places an image on the active page, centred; `widthFraction` is its width
+  /// in page widths, `nudge` shifts it right and down (page widths) so several
+  /// images placed in a row do not sit exactly on top of each other.
+  func addImage(data: Data, widthFraction: Double = CanvasConstants.defaultImageWidthFraction, nudge: Double = 0) async {
     guard let pageId = activePageId, let image = UIImage(data: data), image.size.width > 0 else { toast = "add image failed — could not add this image."; return }
     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("hnote-image-\(UUID().uuidString).png")
     defer { try? FileManager.default.removeItem(at: tmp) }
     do {
       try (image.pngData() ?? data).write(to: tmp)
-      let width = CanvasConstants.defaultImageWidthFraction
+      let width = widthFraction
       let height = width * imageUnitAspect * (image.size.height / image.size.width)
-      edit { try $0.addPageImage(pageId, source: tmp, geometry: ImageGeometry(x: 0.5 - width / 2, y: 0.5 - height / 2, width: width, height: height)) }
+      edit { try $0.addPageImage(pageId, source: tmp, geometry: ImageGeometry(x: 0.5 - width / 2 + nudge, y: 0.5 - height / 2 + nudge, width: width, height: height)) }
     } catch { toast = "add image failed — could not add this image." }
   }
 
