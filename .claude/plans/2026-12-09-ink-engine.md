@@ -442,7 +442,7 @@ number below is a design value or a claim for the reviewer to measure.
 
 `StylusGestureRecognizer` takes `.pencil` (and `.direct` for the finger-draw mode) and reports every coalesced sample, predicted samples, force with
 the estimation index, altitude and azimuth. `MovementGestureRecognizer` takes `.direct` only. `TouchArbiter` (pure) decides roles: a contact radius
-of 24 points or more is a palm for its whole life; while a Pencil is down and for 0.4 s after it, a finger that lands is ignored for its life, and
+of 40 points or more is a palm for its whole life (24 as written; changed in review, §12); while a Pencil is down and for 0.4 s after it, a finger that lands is ignored for its life, and
 fingers already down stop moving the page (the movement is cancelled, no momentum); pencil-only (default on): fingers move the page; off: a lone
 finger draws, a second finger turns both into moving fingers. **A stroke in progress is committed with what it has** when a second finger lands, the
 Pencil comes down over a finger stroke, the app resigns active, the tool changes or the system cancels the touch; the one exception is a finger
@@ -453,14 +453,14 @@ stroke of under 0.15 s and 3 view points when the second finger lands (the first
 Measured by the HUD and the readout: touch-to-present (from the newest sample a frame drew to the drawable's `presentedTime`, same clock as touch
 timestamps), samples per frame, predicted count, pen-path CPU per frame (mean and worst). Cheap wins, each behind `LatencyPolicy` (debug menu "latency"):
 predicted touches drawn as a provisional tail (default on); samples consumed at the start of the display link's tick, merged into one batch, so the
-builder runs once per frame and the frame draws the newest sample (default on; off consumes on arrival); `maximumDrawableCount` 2 instead of 3 (default
-2; off = 3); the display link asks 60-120 Hz with 120 preferred. No private API. Not built: a front-buffered live layer drawn on the touch callback, and
+builder runs once per frame and the frame draws the newest sample (default on; off consumes on arrival); `maximumDrawableCount` 2 instead of 3 (written as
+default 2; the review made 3 the default, §12); the display link asks 60-120 Hz with 120 preferred. No private API. Not built: a front-buffered live layer drawn on the touch callback, and
 the live stroke on its own thread. The iPad decides.
 
 ### What the iPad must show
 
 Latency against PencilKit (same iPad, same stroke, the HUD number against a screen recording at 240 fps if possible), the pressure feel (the constants are
-mine: change them in `ForceResponseCurve`), palm rejection with a real hand (24-point palm radius, 0.4 s grace), tilt recorded (no nib uses it yet), 120 Hz
+mine: change them in `ForceResponseCurve`), palm rejection with a real hand (40-point palm radius, 0.4 s grace), tilt recorded (no nib uses it yet), 120 Hz
 while writing, 2 drawables not stalling, writing at 3 000 and 10 000 strokes, the sharpness slider's look at the owner's writing size, autosave and
 relaunch.
 
@@ -480,3 +480,55 @@ union attachment declared (a validation error would name it); `touchesEstimatedP
 synthesized touches reaching the stylus recognizer as `.direct`; the UI tests' pixel and timing assumptions (the screenshot during the hold, the
 toolbar region excluded); the 1 ms pen CPU budget; the autosave debounce under a real hand; whether two drawables stall at 120 Hz; the feel of every
 constant above; popover sliders found by `adjust(toNormalizedSliderPosition:)`; the debug "load from Documents" menu over a lazily loaded store.
+
+## 12. Step 3 review (simulators, 2026-12-09)
+
+Measured on iPad Pro 11 (M5) and iPhone 17 Pro simulators and with `swift test` on an M-series Mac; no iPad, no
+Pencil. The XCUITest synthesizer cannot make `.pencil` touches, so the Pencil path (force, late force, prediction,
+estimation indices) was driven at the `PenTool` / `StrokeBuilder` level with recorded-style sample streams, and the UI
+tests draw with a finger ("pencil only" off). What changed in review:
+- *The free fit never fitted.* The least-squares control node was used as an absolute point instead of an offset
+  from the span's start, so every span after a corner stayed tied to the old direction: a straight line after a
+  70 degree turn became 15 short wobbling spans. A corner whose span fails one sample past it is now still cut there.
+- *Tapers.* The radius is a quadratic along a segment, so a taper inside a long span was stretched over half the span
+  (start taper 12 units instead of 1.9 at sharpness 0.35, 5.5 at 1) with a 4-11 % bulge after it. Spans are now cut
+  (de Casteljau, same curve) where a taper begins and ends. A press with a few hundredths of movement was a speck of
+  40 % of a tap's dot; tapers fade in over the first thickness of length.
+- *The simulator cannot read a render target.* The union shader made no pipeline there and nothing drew at all. The
+  stroke shader is compiled without framebuffer fetch where the device refuses it (each segment composites on its own,
+  the step 2 look); the HUD and readout say `union exact/off`. So the simulator UI tests do NOT exercise the union;
+  `swift test` on the Mac GPU does.
+- *Palm radius 40, not 24.* iPads report radii in steps of about 10.4 points: a thumb or a flat panning finger reads
+  31, the simulator's finger 32.7. With 24 no finger moved the page (15 of 16 gesture tests failed).
+- *Three drawables by default.* With two, the worst frame's CPU while writing over 3 000 / 10 000 strokes was 10-26 ms
+  (waiting in `nextDrawable`), with three 3-4 ms. Two stay in the latency menu for the iPad to judge.
+- *Stroke ids.* The manifest keeps the next free stroke id; a store attached to a lazily read notebook issued ids from 1
+  and reused ids of pages not read yet.
+- *Smaller:* the simulator SDK has no presented handler (touch-to-present there is GPU completion); a failure message
+  shown at launch had a zero frame; on a phone the toolbar sits below the Dynamic Island and the debug row has its own
+  line. Tests: pen UI tests pan with two fingers when one finger draws, count strokes over the calibration pattern,
+  play paths the synthesizer plays in real time (dense paths arrive as one coalesced event).
+
+Measured (head after review):
+- Width on the page: the same stroke drawn at 0.9x, fit, 2x and max zoom has identical radii (1.1000 constant pen;
+  0.8325-1.2278 default pen) and ink area within 0.3 %; the zoom changes only node density (35 -> 51 nodes) and the
+  centre line within the tolerance (0.18 / 0.12 / 0.08 / 0.024 units). UI: 3-unit line 3.0 +- 0.2 units at fit, 2x, max,
+  and a fit line seen zoomed in, iPad and iPhone.
+- Pen-up: 0 changed pixels between the last live frame and the committed stroke (blunt, default, sharp); with a
+  prediction only the predicted tail goes. The open span re-fits while writing: pixels up to 10-13 units behind the head
+  move by up to 0.12 units (the tolerance; about 0.3 px at the fit on the iPad); frozen nodes never change.
+- Union (Mac GPU) against the exact CPU union, nodes 0.2 r apart, corner chain, zero-length, hairpin, self-crossing,
+  taper, builder output, at 1-16 px/unit: worst over/undershoot 0.0064, area within 0.04 %.
+- PR 2's per-frame bar trace with 3 000 strokes: worst 0.086 px from the camera (0.08 before) over pan, fling, pinch,
+  below-fit and max bounce, rotation, pull to add, slow pan; fling through 200 x 3 000: no frame without ink.
+- Pen path CPU (Mac, -O): about 1 us per 2-sample batch at 300 / 3 000 / 10 000 strokes; pen-down 4-13 us, pen-up
+  2-4 us (O(1)); undo 60 / 143 / 464 us (O(n), F3). Simulator while writing: 0.08-0.13 ms per frame, 3.5-4.5 samples.
+- 200 x 3 000 notebook (140 MB package): first frame 0.51 s (empty 0.50 s), 23 MB at open; one dirty page + manifest
+  saves in 5 ms off the main thread.
+
+Open (for the author): stop a coasting page when the Pencil lands, and stamp recorded cameras with the frame's
+presentation time (a sample is mapped with a camera about a frame newer than the one on the glass); fit the radius as
+well as the position (pressure is quadratic over a span of up to 24 units on a straight line); a page going from 0 to N
+strokes is lost if the app dies between its page file and the manifest; the thickness slider is linear 0.4-16 (most use
+is 1-3); `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
+step 2 head too (simulator screenshot timing).
