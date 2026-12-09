@@ -69,8 +69,8 @@ final class PencilKitZoomTests: XCTestCase {
         XCTAssertEqual(page.canvasZoomScale, scale, accuracy: 0.001)
         for origin in infinite ? [CGPoint.zero, CGPoint(x: -700, y: 250)] : [CGPoint.zero] {
           page.setViewport(origin: origin, displayScale: scale)
-          let content = try XCTUnwrap(page.canvasContentDrawing.strokes.first?.path.first?.location)
-          let base = try XCTUnwrap(page.canvasBaseDrawing.strokes.first?.path.first?.location)
+          let content = try XCTUnwrap(page.canvasContentDrawing.strokes.first?.firstPoint)
+          let base = try XCTUnwrap(page.canvasBaseDrawing.strokes.first?.firstPoint)
           XCTAssertEqual(base.x, natural[0].x, accuracy: 0.001, "the stored coordinates are the natural ones (infinite \(infinite), \(scale)×, origin \(origin))")
           XCTAssertEqual(base.y, natural[0].y, accuracy: 0.001)
           XCTAssertEqual(content.x - base.x, page.canvasAnchor.x, accuracy: 0.001, "content = base + anchor")
@@ -202,10 +202,10 @@ final class PencilKitZoomTests: XCTestCase {
       XCTAssertGreaterThan(stroke.renderBounds.minY, 0)
     }
     let base = baseStrokes(at: page)
-    XCTAssertEqual(base[0].path.first?.location.x ?? 0, -150, accuracy: 0.001, "a stroke wholly at negative coordinates is stored where it was drawn")
-    XCTAssertEqual(base[0].path.first?.location.y ?? 0, -120, accuracy: 0.001)
-    XCTAssertEqual(base[1].path.first?.location.x ?? 0, -60, accuracy: 0.001, "a stroke crossing x = 0 is kept whole")
-    XCTAssertEqual(base[2].path.first?.location.y ?? 0, -60, accuracy: 0.001, "a stroke crossing y = 0 is kept whole")
+    XCTAssertEqual(base[0].firstPoint?.x ?? 0, -150, accuracy: 0.001, "a stroke wholly at negative coordinates is stored where it was drawn")
+    XCTAssertEqual(base[0].firstPoint?.y ?? 0, -120, accuracy: 0.001)
+    XCTAssertEqual(base[1].firstPoint?.x ?? 0, -60, accuracy: 0.001, "a stroke crossing x = 0 is kept whole")
+    XCTAssertEqual(base[2].firstPoint?.y ?? 0, -60, accuracy: 0.001, "a stroke crossing y = 0 is kept whole")
     let widths = base.map { StrokeLog.measure($0).widths.median }
     XCTAssertEqual(widths, [4, 4, 4, 4], "the same page width as the positive one (a translation never changes a width)")
     let extent = try XCTUnwrap(page.contentExtentNatural)
@@ -241,7 +241,7 @@ final class PencilKitZoomTests: XCTestCase {
     XCTAssertEqual(page.strokeCount, 3, "ink at negative coordinates can be erased")
     page.performUndo()
     XCTAssertEqual(page.strokeCount, 4)
-    XCTAssertEqual(page.canvasBaseDrawing.strokes.first?.path.first?.location.x ?? 0, -150, accuracy: 0.001, "undo restores base coordinates")
+    XCTAssertEqual(page.canvasBaseDrawing.strokes.first?.firstPoint?.x ?? 0, -150, accuracy: 0.001, "undo restores base coordinates")
     // Lasso the crossing line (view (160…240, 170)).
     page.setTool("lasso")
     page.simulateGesture(.lasso, state: .began, at: CGPoint(x: 140, y: 150))
@@ -275,7 +275,7 @@ final class PencilKitZoomTests: XCTestCase {
     XCTAssertNotEqual(page.canvasAnchor, anchor, "the re-anchor lands when the stroke ends")
     XCTAssertEqual(page.reanchorCount, count + 1, "exactly one drawing re-set")
     XCTAssertEqual(page.drawingReloadCount, reloads + 1)
-    XCTAssertEqual(baseStrokes(at: page).first?.path.first?.location.x ?? 0, 100, accuracy: 0.001, "stored coordinates unchanged by a re-anchor")
+    XCTAssertEqual(baseStrokes(at: page).first?.firstPoint?.x ?? 0, 100, accuracy: 0.001, "stored coordinates unchanged by a re-anchor")
     XCTAssertGreaterThan(page.canvasContentDrawing.bounds.minX, 0)
   }
 
@@ -289,11 +289,11 @@ final class PencilKitZoomTests: XCTestCase {
     XCTAssertNotEqual(page.canvasAnchor, before, "the window moved far enough to re-anchor")
     page.performUndo()
     XCTAssertEqual(page.strokeCount, 1)
-    XCTAssertEqual(baseStrokes(at: page).first?.path.first?.location.y ?? 0, 100, accuracy: 0.001, "undo puts back base coordinates under the new anchor")
+    XCTAssertEqual(baseStrokes(at: page).first?.firstPoint?.y ?? 0, 100, accuracy: 0.001, "undo puts back base coordinates under the new anchor")
     XCTAssertGreaterThan(page.canvasContentDrawing.bounds.minX, 0)
     page.performRedo()
     XCTAssertEqual(page.strokeCount, 2)
-    XCTAssertEqual(baseStrokes(at: page).last?.path.first?.location.y ?? 0, 200, accuracy: 0.001)
+    XCTAssertEqual(baseStrokes(at: page).last?.firstPoint?.y ?? 0, 200, accuracy: 0.001)
   }
 
   /// A paged notebook is unaffected: anchor zero, never a re-set.
@@ -306,4 +306,11 @@ final class PencilKitZoomTests: XCTestCase {
     XCTAssertEqual(page.reanchorCount, 0)
     XCTAssertEqual(page.drawingReloadCount, reloads)
   }
+}
+
+private extension PKStroke {
+  /// The first point where the stroke is drawn: its path location through the
+  /// stroke's own transform. A translation of a whole drawing (`transformed(using:)`,
+  /// so the anchor) lands in `transform`, never in the path.
+  var firstPoint: CGPoint? { path.first.map { $0.location.applying(transform) } }
 }
