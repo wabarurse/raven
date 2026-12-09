@@ -248,37 +248,48 @@ final class EraserMatrixTests: XCTestCase {
     XCTAssertEqual(r.strokes, 1, "a pinch never erases: \(r.raw)")
   }
 
-  /// The pen is ABSOLUTE (owner, 2026-12-09): a line has the same width on
-  /// the page at every zoom, so zoomed in it is wider on screen by the zoom.
-  private func assertPenToolWidthIsAbsolute(infinite: Bool) throws {
+  /// The pen is ABSOLUTE (owner, 2026-12-09): a line has the same width on the
+  /// page at every zoom, so zoomed in it is wider on screen by the zoom. This
+  /// asserts the RECORDED stroke (its median point size in page points, the
+  /// readout's `inkPage`), never the tool width: PencilKit's `.pen` records about
+  /// 3 canvas points whatever the tool, so only the page canvas owning the zoom
+  /// (`HnotePageView.setViewport`) makes the stroke page-fixed. The same
+  /// synthetic finger line (120 screen points, same speed) is drawn at the fit,
+  /// zoomed in, and zoomed in again where the zoom range allows.
+  private func assertRecordedPenWidthIsPageFixed(infinite: Bool) throws {
     try launch(infinite: infinite)
     line(dy: -60, width: 120)
     let fit = try readout(where: { $0.strokes == 1 && $0.double("inkScreen") > 0 }, "a line at the fit")
     MultiTouch.pinch(at: centre, from: 80, to: 240)
     let zoomed = try readout(where: { $0.double("zoom") > fit.double("zoom") * 1.5 && !$0.strokeActive }, "zoomed in", timeout: 10)
+    XCTAssertEqual(zoomed.double("reloads"), fit.double("reloads"), "a zoom change must not re-set the drawing: \(zoomed.raw)")
+    XCTAssertEqual(zoomed.double("canvasZoom"), zoomed.double("zoom"), accuracy: 0.01 * zoomed.double("zoom"), "the page canvas owns the zoom: \(zoomed.raw)")
+    // The line drawn at the fit keeps its page width through the zoom (it is the newest stroke).
+    XCTAssertEqual(zoomed.double("inkPage"), fit.double("inkPage"), accuracy: 0.01 * fit.double("inkPage"), "an old line keeps its page width: \(zoomed.raw)")
     line(dy: 0, width: 120)
     let r = try readout(where: { $0.strokes == 2 }, "a line zoomed in")
-    log("pen width fit (infinite=\(infinite))", fit)
-    log("pen width zoomed (infinite=\(infinite))", r)
-    // LIMIT (2026-12-09): this checks the TOOL, not the stroke. PencilKit's
-    // `.pen` records point sizes that barely follow the tool width (simulator
-    // finger: tool 1.2 → 3.09 pt, 6.0 → 3.43 pt; the owner's Pencil strokes:
-    // ~3 canvas pt at every zoom), so a page-unit tool does NOT give a
-    // page-unit line, and a synthetic finger cannot stand in for the Pencil
-    // here. The recorded width is measured on the device (`StrokeLog`).
-    // The pen PencilKit is handed is the same width on the page at both zooms
-    // (canvas width ÷ the baked zoom; at rest the readout's zoom is the baked one).
-    // The point sizes PencilKit records for a synthetic finger barely follow the
-    // tool width (its .pen thins with canvas speed), so the tool is what is asserted.
-    XCTAssertEqual(r.double("toolWidth") / r.double("zoom"), fit.double("toolWidth") / fit.double("zoom"), accuracy: 0.02 * fit.double("toolWidth") / fit.double("zoom"),
-                   "same pen width on the page: fit \(fit.raw) zoomed \(r.raw)")
-    XCTAssertGreaterThan(r.double("toolWidth"), fit.double("toolWidth") * 1.4, "the nib is wider on screen zoomed in")
-    // The line drawn at the fit keeps its page width through the zoom bake.
-    XCTAssertEqual(zoomed.double("inkPage"), fit.double("inkPage"), accuracy: 0.01 * fit.double("inkPage"), "an old line keeps its page width: \(zoomed.raw)")
+    log("recorded pen width fit (infinite=\(infinite))", fit)
+    log("recorded pen width zoomed (infinite=\(infinite))", r)
+    XCTAssertEqual(r.double("inkPage"), fit.double("inkPage"), accuracy: 0.06 * fit.double("inkPage"),
+                   "the recorded page width is the same at two zooms: fit \(fit.raw) zoomed \(r.raw)")
+    XCTAssertEqual(r.double("inkScreen") / fit.double("inkScreen"), r.double("zoom") / fit.double("zoom"),
+                   accuracy: 0.06 * r.double("zoom") / fit.double("zoom"), "on screen the line scales with the zoom")
+    XCTAssertEqual(r.double("reloads"), fit.double("reloads"), "writing at a zoom must not re-set the drawing: \(r.raw)")
+    // A third zoom, where the range allows one.
+    MultiTouch.pinch(at: centre, from: 80, to: 200)
+    Thread.sleep(forTimeInterval: 1.5)
+    let third = try readout(where: { !$0.strokeActive }, "settled after a second pinch", timeout: 10)
+    if third.double("zoom") > r.double("zoom") * 1.2 {
+      line(dy: 40, width: 120)
+      let t = try readout(where: { $0.strokes == 3 }, "a line zoomed in again")
+      log("recorded pen width zoomed again (infinite=\(infinite))", t)
+      XCTAssertEqual(t.double("inkPage"), fit.double("inkPage"), accuracy: 0.06 * fit.double("inkPage"),
+                     "the recorded page width is the same at three zooms: fit \(fit.raw) third \(t.raw)")
+    }
   }
 
-  func testPenToolWidthIsAbsoluteOnAPage() throws { try assertPenToolWidthIsAbsolute(infinite: false) }
-  func testPenToolWidthIsAbsoluteOnTheInfiniteCanvas() throws { try assertPenToolWidthIsAbsolute(infinite: true) }
+  func testRecordedPenWidthIsPageFixedOnAPage() throws { try assertRecordedPenWidthIsPageFixed(infinite: false) }
+  func testRecordedPenWidthIsPageFixedOnTheInfiniteCanvas() throws { try assertRecordedPenWidthIsPageFixed(infinite: true) }
 
   /// The eraser is ABSOLUTE too: a tap takes the same PAGE area at two zooms.
   /// Three short lines 0, 10 and 20 page points below the tap; the medium tip

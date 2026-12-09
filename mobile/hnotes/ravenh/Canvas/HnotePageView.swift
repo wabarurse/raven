@@ -3077,6 +3077,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   var eraserViewRadiusForTest: CGFloat { eraserViewRadius }
   /// The PencilKit partial eraser's tool width (nil: not the tool in hand).
   var pencilKitEraserWidthForTest: CGFloat? { (canvasView.tool as? PKEraserTool)?.width }
+  /// Strokes the lasso holds, and the selection box's frame (this view's coordinates).
+  var selectedStrokeCountForTest: Int { selectedStrokeIndices.count }
+  var selectionBoxFrameForTest: CGRect? { selectionBoxView.isHidden ? nil : selectionBoxView.frame }
   /// Turns this standalone page into an infinite-canvas window (what the
   /// ground view does when `layout == "infinite"`).
   func setLayoutMode(_ layout: String) {

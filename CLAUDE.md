@@ -132,8 +132,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   gone): fix canvas bugs in `ravenh/Canvas` on its own terms.
 - Canvas layering (stroke → page → notebook), in `ravenh/Canvas/Model`: `Pen` (nib, colour, width) +
   `PenNib` (strategy: how a nib maps onto a PencilKit ink) + `PenFactory` (the one place a
-  `PKInkingTool` is built; selected pen width is in page points, scaled by baked zoom and clamped to
-  the ink's `validWidthRange`; the eraser width is also in page points);
+  `PKInkingTool` is built; the nib's nominal width in page points clamped to the ink's
+  `validWidthRange`, with NO zoom factor — the page's canvas owns the zoom, see "Canvas zoom" below;
+  the eraser width is also in page points);
   `PageBackground` (factory from the stored template string: fill + ruling none/grid/lined, draws on
   tile threads) over `PageGrid` (a FIXED cell count across the page — `.goodNotes` = 37.4 cells,
   ≈ 37.4 × 48.4 on Letter, lines 2/1688 of the page width — so the grid zooms with the page and
@@ -169,12 +170,32 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   movement. Both paths show the tip ring from touch-down and group each erase gesture into one undo. Auto-return to the previous tool after an erase / lasso is a
   setting, **off** by default (D2); scribble-to-erase (`ScribbleDetector`, rules, no ML) is a setting,
   off (D3); `UIPencilInteraction` double-tap / squeeze follows the system's preferred action (D4).
-  Pen-up is O(1): undo entries keep display `DrawingSnapshot`s and convert to base coordinates only
-  on undo; autosave serialises and rasterises off the main thread; a pinch release re-scales only
-  pages within a viewport (`pagesAwaitingDisplayScale`, drained one page per idle frame);
+  Pen-up is O(1): undo entries keep `DrawingSnapshot`s (a value copy; the drawing is in page
+  coordinates, nothing to convert); autosave serialises and rasterises off the main thread; a pinch
+  release zooms only the canvases of pages within a viewport (`pagesAwaitingDisplayScale`, drained
+  one page per idle frame);
   `CADisableMinimumFrameDurationOnPhone`. A load-gate wait for PencilKit's first render exists but is off
   (`HnotePageView.gatesOnFirstRender`: it added ~260 ms to every open on the simulator). Debug-only `-RAVENH_FRAME_HUD 1` = on-device frame-time overlay
   (`App/FrameHUD.swift`); `TEST_RUNNER_RAVENH_PROBE=1` runs `ravenhTests/InkCostProbeTests`.
+- Canvas zoom (plan `2026-12-09-ravenh-pencilkit-zoom.md`, owner 2026-12-09: "pen fixed on the
+  page", Goodnotes' behaviour): each page's `PKCanvasView` OWNS the zoom. `HnotePageView` keeps its
+  bounds at page × `displayScale` (the ground view still enlarges the layout on a pinch release),
+  and `setViewport` / `setDisplayScale` set the canvas's own `zoomScale = displayScale` and
+  `contentOffset = (visible frame origin + window origin × displayScale)` (`applyCanvasGeometry`;
+  its own scroll and pinch are off, the ground view keeps the gestures). The `PKDrawing` is in page
+  (canvas-space) coordinates always — saved files, undo snapshots, export and preview read it as
+  it is — and a zoom change or an infinite-canvas window slide never re-sets it. Why: PencilKit's
+  `.pen` records about 3 canvas points of line whatever the tool width, so the old bake
+  (`drawing.transformed(by: displayScale)`, canvas point = screen point) made every line ~3 screen
+  points and its page width ∝ 1/zoom (owner's iPad: 0.92 at 5×, 4.43 at 0.63×); PencilKit zooming
+  itself records one page width at every zoom, live = committed, crisp. Touches and the eraser ring
+  live in the page view's coordinates (screen points at rest) and cross into the canvas's with
+  `naturalPoint(fromPage:)` / `naturalTransform(forPage:)` — the overlay `StrokeEraser` (radius
+  `EraserConfig.pageRadius` = width / 2 page points), the partial eraser tap, lasso hit-test /
+  drag / resize / duplicate, paste, screenshot and the scribble detector (fed screen points). The
+  ring is page radius × zoom. `HnotePageView.partialEraserWidthIsScreen` (false, unmeasured) says
+  whether PencilKit measures the partial eraser's width in page or screen points. The Debug stroke
+  log's `sizePage` is the recorded size in page points, `sizeCanvas` that × `displayScale`.
 - Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only
   updates the model/preview; `HnotePageView.drawingReloadCount` / `canvasWindowAttachCount`,
   guarded by `ravenhUITests/WriteStabilityTests`), and preview export rasterizes ink off the main
@@ -246,6 +267,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `URLProtocol` mock (`TestStack.swift`), save queue, the canvas's own self-tests,
   `CanvasModelTests` (grid count/pitch/lines, background factory, palette seam, pens, load progress)
   and `LoadGateTests` (current page, every page, latch, timeout, failed blob);
+  `PencilKitZoomTests` (a zoom change / window slide never re-sets the drawing, lasso and eraser in
+  page coordinates at three zooms; the RECORDED stroke is asserted in
+  `EraserMatrixTests.testRecordedPenWidthIsPageFixed…` through the readout's `inkPage`);
   `ravenhUITests/WriteStabilityTests` = writing never reloads a drawing or remounts a canvas, and at
   the 5× zoom ceiling (paged + infinite) the ink on screen never moves or drops mid-stroke (a
   screenshot taken while the stroke is still down, `MultiTouch.perform(during:)`);

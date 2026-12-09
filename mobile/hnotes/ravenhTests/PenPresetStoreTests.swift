@@ -153,7 +153,7 @@ final class PenPresetStoreTests: XCTestCase {
 
   func testTheUIOffersTheFountainPenOnly() {
     XCTAssertEqual(PenNib.penNibs, [.fountain])
-    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#65B4F1", width: 5), displayScale: 1).inkType, .pen)
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#65B4F1", width: 5)).inkType, .pen)
   }
 
   func testNotebookPenIsTheSelectedColourTimesTheSelectedWidth() async throws {

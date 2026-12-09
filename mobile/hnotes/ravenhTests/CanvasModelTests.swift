@@ -140,33 +140,33 @@ final class CanvasModelTests: XCTestCase {
   // MARK: Pens (strategy + factory)
 
   func testFountainPenMapsToASharpPencilKitPen() {
-    let tool = PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#F3F3F3", width: 2), displayScale: 1)
+    let tool = PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#F3F3F3", width: 2))
     XCTAssertEqual(tool.inkType, .pen, "PencilKit's .fountainPen is an azimuth chisel; the sharp round nib is .pen")
     XCTAssertEqual(tool.width, PenNib.fountain.pencilKitWidth(nominal: 2), accuracy: 0.0001)
     var white: CGFloat = 0
     tool.color.getWhite(&white, alpha: nil)
     XCTAssertGreaterThan(white, 0.9)
-    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .calligraphy, colorHex: "#000000", width: 2), displayScale: 1).inkType, .fountainPen)
-    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .monoline, colorHex: "#000000", width: 2), displayScale: 1).inkType, .monoline)
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .calligraphy, colorHex: "#000000", width: 2)).inkType, .fountainPen)
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .monoline, colorHex: "#000000", width: 2)).inkType, .monoline)
   }
 
-  func testEraserRadiusScalesWithPageDisplayScale() {
+  func testEraserRadiusIsAPageSizeAndItsRingScalesWithTheZoom() {
     let eraser = EraserConfig(mode: .partial, size: .medium)
+    XCTAssertEqual(eraser.pageRadius, eraser.width / 2, accuracy: 0.0001, "the hit radius is plain page width / 2")
     for scale: CGFloat in [0.5, 1, 3] {
-      XCTAssertEqual(eraser.pageRadius(displayScale: scale) / scale, eraser.width / 2, accuracy: 0.0001)
+      XCTAssertEqual(eraser.viewRadius(displayScale: scale) / scale, eraser.pageRadius, accuracy: 0.0001, "the ring is the page radius × the zoom at \(scale)×")
     }
   }
 
-  func testPenWidthIsPageSizedInsideTheInksValidRange() {
+  func testPenToolCarriesTheNominalWidthWithNoZoomFactor() {
     let pen = Pen(nib: .fountain, colorHex: "#65B4F1", width: 3)
-    let at1 = PenFactory.tool(for: pen, displayScale: 1).width
-    let at2 = PenFactory.tool(for: pen, displayScale: 2).width
-    XCTAssertEqual(at2, min(at1 * 2, PKInkingTool.InkType.pen.validWidthRange.upperBound), accuracy: 0.0001, "baked zoom scales the canvas width; page width stays constant")
+    XCTAssertEqual(PenFactory.tool(for: pen).width, PenNib.fountain.pencilKitWidth(nominal: 3), accuracy: 0.0001,
+                   "the canvas owns the zoom, so the tool is the nib's nominal width at any zoom")
     let range = PKInkingTool.InkType.pen.validWidthRange
-    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 10_000), displayScale: 1).width, range.upperBound, accuracy: 0.0001)
-    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 0.00001), displayScale: 1).width, range.lowerBound, accuracy: 0.0001)
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 10_000)).width, range.upperBound, accuracy: 0.0001)
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 0.00001)).width, range.lowerBound, accuracy: 0.0001)
     var fallback: CGFloat = 1
-    PenFactory.tool(for: Pen(nib: .fountain, colorHex: "nonsense", width: 2), displayScale: 1).color.getWhite(&fallback, alpha: nil)
+    PenFactory.tool(for: Pen(nib: .fountain, colorHex: "nonsense", width: 2)).color.getWhite(&fallback, alpha: nil)
     XCTAssertEqual(fallback, 0, accuracy: 0.001, "a bad hex falls back to black")
   }
 

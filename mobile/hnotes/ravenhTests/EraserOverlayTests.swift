@@ -50,20 +50,24 @@ final class EraserOverlayTests: XCTestCase {
     XCTAssertEqual(page.strokeCount, 3, "the sweep is one undo step")
   }
 
-  /// EraserSize is a width on the page: at every baked zoom the overlay erases
-  /// within width / 2 PAGE points, and the ring is drawn at exactly that size.
+  /// EraserSize is a width on the page: at every zoom the overlay erases within
+  /// width / 2 PAGE points (plain, no zoom factor: the canvas is in page
+  /// coordinates), and the ring is drawn at that size × the zoom on screen.
   func testTheEraserIsAPageSizeAtEveryBakedZoom() {
     let size = EraserSize.small
+    var pageRadii: [CGFloat] = []
     for scale: CGFloat in [0.5, 1, 3] {
       let page = makePage("radius-\(scale)", size: size)
       page.setDisplayScale(scale)
-      XCTAssertEqual(page.eraserRadiusForTest / scale, size.width / 2, accuracy: 0.001, "page radius at \(scale)×")
+      pageRadii.append(page.eraserRadiusForTest)
+      XCTAssertEqual(page.eraserRadiusForTest, size.width / 2, accuracy: 0.001, "page radius at \(scale)×")
+      XCTAssertEqual(page.eraserViewRadiusForTest, size.width / 2 * scale, accuracy: 0.001, "ring radius at \(scale)×")
       // A vertical stroke at page x 100; touches 14 page points away miss it, 5 away hit it.
       page.appendTestStroke(points: [CGPoint(x: 100, y: 40), CGPoint(x: 100, y: 120)])
       func touch(pageX: CGFloat) {
         let p = CGPoint(x: pageX * scale, y: 80 * scale)
         page.simulateGesture(.eraser, state: .began, at: p)
-        XCTAssertEqual(page.eraserRingDiameter / scale, size.width, accuracy: 0.01, "the ring is the erasing size at \(scale)×")
+        XCTAssertEqual(page.eraserRingDiameter / scale, size.width, accuracy: 0.01, "the ring is the erasing size × the zoom at \(scale)×")
         page.simulateGesture(.eraser, state: .ended, at: p)
       }
       touch(pageX: 100 - 14)
@@ -71,21 +75,25 @@ final class EraserOverlayTests: XCTestCase {
       touch(pageX: 100 - 5)
       XCTAssertEqual(page.strokeCount, 0, "5 page points away is inside the tip at \(scale)×")
     }
+    XCTAssertEqual(Set(pageRadii).count, 1, "the eraser's page radius is the same at three zooms: \(pageRadii)")
   }
 }
 
 extension EraserOverlayTests {
-  /// The partial eraser is PencilKit's bitmap eraser at width × the baked zoom
-  /// (clamped to its range), and the ring and the tap erase use that same size.
+  /// The partial eraser is PencilKit's bitmap eraser at the page width (clamped
+  /// to its range; PencilKit measures it in the canvas's page points,
+  /// `HnotePageView.partialEraserWidthIsScreen`), and the ring and the tap erase
+  /// use that same size: a page size at every zoom, a ring of width × the zoom.
   func testThePartialEraserIsAPageSizeAtEveryBakedZoom() {
     let range = PKEraserTool.EraserType.fixedWidthBitmap.validWidthRange
     for scale: CGFloat in [0.5, 1, 3] {
       let page = makePage("partial-\(scale)", size: .medium)
       page.setEraser(EraserConfig(mode: .partial, size: .medium))
       page.setDisplayScale(scale)
-      let expected = min(max(EraserSize.medium.width * scale, range.lowerBound), range.upperBound)
+      let expected = min(max(EraserSize.medium.width, range.lowerBound), range.upperBound)
       XCTAssertEqual(page.pencilKitEraserWidthForTest ?? -1, expected, accuracy: 0.01, "PencilKit width at \(scale)×")
-      XCTAssertEqual(page.eraserRadiusForTest * 2, expected, accuracy: 0.01, "ring / tap radius at \(scale)×")
+      XCTAssertEqual(page.eraserRadiusForTest * 2, expected, accuracy: 0.01, "tap radius (page) at \(scale)×")
+      XCTAssertEqual(page.eraserViewRadiusForTest * 2, expected * scale, accuracy: 0.01, "ring at \(scale)×")
     }
   }
 }

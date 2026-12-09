@@ -30,9 +30,9 @@ final class StrokeLogTests: XCTestCase {
     let pen = lastLine()
     XCTAssertTrue(pen.contains("event=pen"), pen)
     XCTAssertTrue(pen.contains("displayScale=2.000"), pen)
-    // appendTestStroke writes 4 page pt × the zoom: 8 canvas pt, 4 page pt.
+    // appendTestStroke writes 4 page pt: 4 page pt, 8 screen pt at the 2× zoom.
     XCTAssertTrue(pen.contains("sizeCanvas=8.000/8.000/8.000") && pen.contains("sizePage=4.000/4.000/4.000"), pen)
-    for key in ["liveZoom=", "nominal=", "toolSet=", "toolAtLift=", "stale=0", "force=", "correction=", "input="] {
+    for key in ["liveZoom=", "nominal=", "toolSet=", "toolAtLift=", "force=", "input="] {
       XCTAssertTrue(pen.contains(key), "\(key) in \(pen)")
     }
     page.setTool("eraser")
