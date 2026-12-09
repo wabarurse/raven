@@ -70,7 +70,7 @@ struct ScannedPagesView: View {
   }
 
   static func dateLabel(_ item: ScanItem) -> String {
-    Date(timeIntervalSince1970: item.createdAt).formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    Date(timeIntervalSince1970: item.createdAt).formatted(.dateTime.month(.abbreviated).day().hour().minute()).lowercased()
   }
 }
 

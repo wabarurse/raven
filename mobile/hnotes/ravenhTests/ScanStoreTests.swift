@@ -111,6 +111,17 @@ final class ScanStoreTests: XCTestCase {
     XCTAssertEqual(makeStore().items.map(\.id), [added[1].id], "the healed index was written back")
   }
 
+  func testAnUnreadableIndexKeepsEveryImage() async throws {
+    let store = makeStore()
+    let added = try await store.add([page(400, 500), page(300, 300)])
+    try Data("{ not json".utf8).write(to: store.directory.appendingPathComponent("index.json"))
+    let relaunched = makeStore()
+    for item in added { XCTAssertTrue(FileManager.default.fileExists(atPath: relaunched.url(for: item).path), "no scan is deleted") }
+    XCTAssertEqual(Set(relaunched.items.map(\.id)), Set(added.map(\.id)), "the pool is rebuilt from its images")
+    XCTAssertEqual(relaunched.item(added[0].id)?.width, 400)
+    XCTAssertEqual(relaunched.item(added[0].id)?.height, 500)
+  }
+
   func testAFailedAddLeavesNothingBehind() async throws {
     let store = makeStore()
     do {

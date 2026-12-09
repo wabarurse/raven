@@ -53,12 +53,15 @@ enum ScanImport {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     var files: [URL] = []
     for (index, url) in scans.enumerated() {
-      guard let image = UIImage(contentsOfFile: url.path), let png = image.pngData() else {
-        throw HnotePdfError(message: "Failed to read scan \(index + 1)")
+      // One decoded page at a time: a batch of 2200 px scans must not pile up in memory.
+      try autoreleasepool {
+        guard let image = UIImage(contentsOfFile: url.path), let png = image.pngData() else {
+          throw HnotePdfError(message: "Failed to read scan \(index + 1)")
+        }
+        let file = directory.appendingPathComponent(String(format: "scan-%04d.png", index + 1))
+        try png.write(to: file, options: .atomic)
+        files.append(file)
       }
-      let file = directory.appendingPathComponent(String(format: "scan-%04d.png", index + 1))
-      try png.write(to: file, options: .atomic)
-      files.append(file)
     }
     return files
   }

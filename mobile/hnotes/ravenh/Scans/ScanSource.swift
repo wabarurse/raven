@@ -40,7 +40,12 @@ final class DocumentCameraSource: NSObject, ScanSource, VNDocumentCameraViewCont
   }
 
   nonisolated func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
-    let pages = (0..<scan.pageCount).map { scan.imageOfPage(at: $0) }
+    // Each page leaves VisionKit at camera resolution (≈ 48 MB decoded); shrink
+    // it to the stored size before taking the next, so a long session does not
+    // hold every full-size page at once.
+    let pages = (0..<scan.pageCount).map { index in
+      autoreleasepool { Self.downscaled(scan.imageOfPage(at: index)) }
+    }
     Task { @MainActor in self.finish(controller, .success(pages)) }
   }
 
@@ -57,6 +62,18 @@ final class DocumentCameraSource: NSObject, ScanSource, VNDocumentCameraViewCont
     let pending = continuation
     continuation = nil
     pending?.resume(with: result)
+  }
+
+  /// The page with its longest side capped at `ScanStore.maxSide` (unchanged when smaller).
+  private nonisolated static func downscaled(_ image: UIImage) -> UIImage {
+    let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+    let ratio = ScanStore.maxSide / max(pixels.width, pixels.height, 1)
+    guard ratio < 1 else { return image }
+    let target = CGSize(width: (pixels.width * ratio).rounded(), height: (pixels.height * ratio).rounded())
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    return UIGraphicsImageRenderer(size: target, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
   }
 
   private static func topViewController() -> UIViewController? {

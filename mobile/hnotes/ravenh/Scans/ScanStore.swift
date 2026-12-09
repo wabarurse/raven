@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import ImageIO
 import UIKit
 
 /// One scanned page in the pool.
@@ -78,8 +79,11 @@ final class ScanStore: ObservableObject {
       do {
         for (page, image) in images.enumerated() {
           let id = UUID().uuidString.lowercased()
-          let (data, width, height) = try Self.encode(image)
-          try data.write(to: directory.appendingPathComponent("\(id).jpg"), options: .atomic)
+          let (width, height) = try autoreleasepool { () throws -> (Int, Int) in
+            let (data, width, height) = try Self.encode(image)
+            try data.write(to: directory.appendingPathComponent("\(id).jpg"), options: .atomic)
+            return (width, height)
+          }
           written.append(ScanItem(id: id, createdAt: stamp, page: page, width: width, height: height))
         }
       } catch {
@@ -109,7 +113,18 @@ final class ScanStore: ObservableObject {
 
   private func load() {
     var index = Index()
-    if let data = try? Data(contentsOf: indexUrl), let decoded = try? JSONDecoder().decode(Index.self, from: data) { index = decoded }
+    if files.fileExists(atPath: indexUrl.path) {
+      // An index that is there but unreadable (data protection before first
+      // unlock, a damaged write, a format this build cannot read) must not
+      // read as "no scans": the cleanup below would delete every image. The
+      // pool is rebuilt from the images instead (and written back on the next add).
+      guard let data = try? Data(contentsOf: indexUrl), let decoded = try? JSONDecoder().decode(Index.self, from: data) else {
+        NSLog("[ravenh] scans/index.json unreadable: rebuilding the pool from its images")
+        items = Self.sorted(recoverFromImages())
+        return
+      }
+      index = decoded
+    }
     // The index may name files that are gone, and the folder may hold images
     // an interrupted add never listed: keep what exists, drop the rest.
     let present = index.scans.filter { files.fileExists(atPath: url(for: $0).path) }
@@ -119,6 +134,21 @@ final class ScanStore: ObservableObject {
     }
     items = Self.sorted(present)
     if present.count != index.scans.count { try? save(items) }
+  }
+
+  /// Every `<id>.jpg` in the folder as a scan of its own session (the file's
+  /// creation date), its pixel size read from the JPEG header.
+  private func recoverFromImages() -> [ScanItem] {
+    let names = (try? files.contentsOfDirectory(atPath: directory.path)) ?? []
+    return names.filter { $0.hasSuffix(".jpg") }.compactMap { name in
+      let file = directory.appendingPathComponent(name)
+      guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+            let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = props[kCGImagePropertyPixelWidth] as? Int,
+            let height = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+      let created = (try? files.attributesOfItem(atPath: file.path)[.creationDate] as? Date) ?? Date(timeIntervalSince1970: 0)
+      return ScanItem(id: String(name.dropLast(4)), createdAt: created.timeIntervalSince1970, page: 0, width: width, height: height)
+    }
   }
 
   private func save(_ list: [ScanItem]) throws {
