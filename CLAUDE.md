@@ -132,8 +132,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   gone): fix canvas bugs in `ravenh/Canvas` on its own terms.
 - Canvas layering (stroke → page → notebook), in `ravenh/Canvas/Model`: `Pen` (nib, colour, width) +
   `PenNib` (strategy: how a nib maps onto a PencilKit ink) + `PenFactory` (the one place a
-  `PKInkingTool` is built; selected width is screen points, constant across baked zoom and clamped to
-  the ink's `validWidthRange`; only residual live pinch zoom counter-scales the tool);
+  `PKInkingTool` is built; selected pen width is in page points, scaled by baked zoom and clamped to
+  the ink's `validWidthRange`; the eraser width is also in page points);
   `PageBackground` (factory from the stored template string: fill + ruling none/grid/lined, draws on
   tile threads) over `PageGrid` (a FIXED cell count across the page — `.goodNotes` = 37.4 cells,
   ≈ 37.4 × 48.4 on Letter, lines 2/1688 of the page width — so the grid zooms with the page and

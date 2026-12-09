@@ -46,6 +46,8 @@ struct EraserConfig: Equatable {
   /// The `PKEraserTool` for partial erase: `.fixedWidthBitmap` (iOS 16.4+)
   /// erases a constant-width path. (`.vector`, kept for completeness, has no width.)
   /// `width` is in canvas points, which at rest are screen points.
+  func pageRadius(displayScale: CGFloat) -> CGFloat { width * displayScale / 2 }
+
   func pencilKitTool(displayWidth: CGFloat? = nil) -> PKEraserTool {
     let type: PKEraserTool.EraserType = mode == .stroke ? .vector : .fixedWidthBitmap
     let w = displayWidth ?? width

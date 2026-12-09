@@ -397,7 +397,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       onInkingStateChanged?(isInkingInProgress)
       // A canvas re-frame deferred while the stroke was down lands now.
       if !isInkingInProgress { refreshCanvasViewport() }
-      if !isInkingInProgress, penToolStale { penToolStale = false; if currentTool == "pen" { applyTool() } }
+      if !isInkingInProgress, penToolStale { penToolStale = false; if currentTool == "pen" || currentTool == "eraser" { applyTool() } }
     }
   }
   /// Fired synchronously on every `isInkingInProgress` transition — `true` the
@@ -962,7 +962,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let before = undoAwaitingChange ?? snapshot()
     undoAwaitingChange = nil
     let eraser = StrokeEraser(strokes: canvasView.drawing.strokes, mode: .partial,
-                              radius: eraserConfig.width / 2)
+                              radius: eraserRadius)
     guard eraser.erase(from: point, to: point) else { return }
     suppressDrawingChange = true
     canvasView.drawing = PKDrawing(strokes: eraser.strokes)
@@ -1006,7 +1006,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func showEraserCursor(at point: CGPoint) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    let radius = eraserConfig.width / 2
+    let radius = eraserRadius
     let rect = CGRect(x: point.x - radius, y: point.y - radius,
                       width: radius * 2, height: radius * 2)
     eraserCursorLayer.path = UIBezierPath(ovalIn: rect).cgPath
@@ -1251,7 +1251,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       if eraserConfig.usesPencilKit {
         canvasView.isUserInteractionEnabled = true
         eraserOverlay.isHidden = true
-        canvasView.tool = eraserConfig.pencilKitTool()
+        canvasView.tool = eraserConfig.pencilKitTool(displayWidth: clampedEraserWidth * displayScale)
       } else {
         canvasView.isUserInteractionEnabled = false
         eraserOverlay.isHidden = false
@@ -1510,7 +1510,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let originChanged = origin != canvasOrigin
     displayScale = scale
     canvasOrigin = origin
-    if scaleChanged { applyTool() }
+    if scaleChanged {
+      if isInkingInProgress { penToolStale = true } else { applyTool() }
+    }
     if originChanged { commitAndClearSelection() } else { clearLassoSelection() }
     if !canvasView.drawing.strokes.isEmpty {
       suppressDrawingChange = true
@@ -1598,7 +1600,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   // still drawing the previous one — instead of re-setting the whole drawing
   // on every touch event that hit something (15–37 ms a hit on a dense page).
 
-  private var eraserRadius: CGFloat { eraserConfig.width / 2 }
+  private var clampedEraserWidth: CGFloat {
+    let range = PKEraserTool.EraserType.fixedWidthBitmap.validWidthRange
+    return min(max(eraserConfig.width * displayScale, range.lowerBound), range.upperBound)
+  }
+
+  private var eraserRadius: CGFloat { clampedEraserWidth / 2 }
 
   private func beginFilteredErase(at point: CGPoint) {
     eraserBefore = snapshot()

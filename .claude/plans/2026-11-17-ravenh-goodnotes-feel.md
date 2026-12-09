@@ -602,12 +602,11 @@ a page and how the underlying code should work."
 | canvas (display) | page × `displayScale` − window origin | each page's viewport-sized `PKCanvasView`: its strokes are the page strokes transformed by `setViewport` (one `PKDrawing.transformed` per bake / window slide) |
 | screen | layout × live pinch `zoomScale` | only during a pinch: the scroll view scales the content view; at rest `zoomScale == 1` |
 
-At rest canvas points == screen points. The selected pen/highlighter width is a screen-point width:
-`PenFactory` passes the nib's nominal width unchanged across baked zoom, and the new stroke is
-therefore nominal ÷ `displayScale` in page coordinates. Existing strokes keep their sizes through a
-bake because `setViewport` transforms their coordinates and point sizes together. During a live pinch,
-`pageZoomScale` is the residual camera zoom, so the tool width is counter-scaled by that value; no
-stroke is resized at lift. PencilKit's width cap remains applied to the live tool.
+Selected pen and eraser widths are page-point widths. `PenFactory` scales the selected pen width by
+`displayScale` for PencilKit, so new strokes have the same size in page coordinates at every zoom;
+existing strokes keep their sizes through a bake because `setViewport` transforms their coordinates
+and point sizes together. The eraser radius and PencilKit partial-eraser width likewise scale with the
+baked display scale. PencilKit's width cap remains applied to the live tools.
 
 ### Where PencilKit rasterises
 - PencilKit draws committed strokes into its own tiles (Metal-backed) at the canvas's scale × the

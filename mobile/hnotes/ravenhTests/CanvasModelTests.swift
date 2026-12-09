@@ -150,11 +150,18 @@ final class CanvasModelTests: XCTestCase {
     XCTAssertEqual(PenFactory.tool(for: Pen(nib: .monoline, colorHex: "#000000", width: 2), displayScale: 1).inkType, .monoline)
   }
 
-  func testPenWidthIsScreenSizedInsideTheInksValidRange() {
+  func testEraserRadiusScalesWithPageDisplayScale() {
+    let eraser = EraserConfig(mode: .partial, size: .medium)
+    for scale: CGFloat in [0.5, 1, 3] {
+      XCTAssertEqual(eraser.pageRadius(displayScale: scale) / scale, eraser.width / 2, accuracy: 0.0001)
+    }
+  }
+
+  func testPenWidthIsPageSizedInsideTheInksValidRange() {
     let pen = Pen(nib: .fountain, colorHex: "#65B4F1", width: 3)
     let at1 = PenFactory.tool(for: pen, displayScale: 1).width
     let at2 = PenFactory.tool(for: pen, displayScale: 2).width
-    XCTAssertEqual(at2, at1, accuracy: 0.0001, "the baked zoom never changes the nib on screen")
+    XCTAssertEqual(at2, min(at1 * 2, PKInkingTool.InkType.pen.validWidthRange.upperBound), accuracy: 0.0001, "baked zoom scales the canvas width; page width stays constant")
     let range = PKInkingTool.InkType.pen.validWidthRange
     XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 10_000), displayScale: 1).width, range.upperBound, accuracy: 0.0001)
     XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#000000", width: 0.00001), displayScale: 1).width, range.lowerBound, accuracy: 0.0001)
