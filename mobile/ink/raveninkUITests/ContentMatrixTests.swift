@@ -42,7 +42,15 @@ final class ContentMatrixTests: InkTestCase {
   }
 
   func screenshot() throws -> Pixels {
-    let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+    // The screenshot's pixels are in the device's portrait orientation; the UIImage carries the
+    // interface orientation. Redraw it upright (as the user sees it) so landscape probes line up.
+    let shot = XCUIScreen.main.screenshot().image
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.preferredRange = .standard
+    let size = CGSize(width: shot.size.width * shot.scale, height: shot.size.height * shot.scale)
+    let upright = UIGraphicsImageRenderer(size: size, format: format).image { _ in shot.draw(in: CGRect(origin: .zero, size: size)) }
+    let image = try XCTUnwrap(upright.cgImage)
     let w = image.width, h = image.height
     var data = [UInt8](repeating: 0, count: w * h * 4)
     let context = try XCTUnwrap(CGContext(
