@@ -77,6 +77,9 @@ public final class MovementController: MovementDriver {
   private var zoomFocus = Vec2.zero
   private var bounce: ZoomBounce?
   private var glideTarget: Vec2?
+  /// The notebook y a glide shows at the top of the screen (the target is derived from it, at the
+  /// zoom the camera rests at, so it follows a zoom bounce and a resize).
+  private var glideTop: Double?
   /// Per axis: the velocity is a fling's momentum (true) or left over from a spring (false). Only
   /// momentum coasts; a spring that brings an axis back inside its range ends there.
   private var coasting = [false, false]
@@ -103,8 +106,11 @@ public final class MovementController: MovementDriver {
   // MARK: Environment changes
 
   /// Resize or rotation. The point under the screen centre stays; a page that was at the fit
-  /// stays at the (new) fit; everything is then clamped, with no animation, because the system is
-  /// already animating the bounds.
+  /// stays at the (new) fit. A camera at rest is clamped at once, with no animation, because the
+  /// system is already animating the bounds. A camera in motion keeps going (O8: a live split-view
+  /// resize used to cancel the springs and snap): momentum carries on, an edge spring or a glide
+  /// re-targets the new limits, a zoom bounce is re-aimed at the new fit, and fingers on the glass
+  /// keep their anchored point (the next sample places the camera for the new viewport).
   public func setViewport(_ size: Vec2) {
     guard size.x > 0, size.y > 0 else { return }
     if hasViewport && camera.viewport == size { return }
@@ -113,16 +119,22 @@ public final class MovementController: MovementDriver {
     if !hasViewport {
       hasViewport = true
       camera = limits.openingCamera
-    } else {
-      var next = camera
-      next.viewport = size
-      if wasAtFit { next.zoom = limits.fitZoom }
-      camera = limits.clamp(next)
+      notify()
+      return
     }
-    velocity = .zero
-    bounce = nil
-    glideTarget = nil
-    if phase == .free { phase = .idle }
+    var next = camera
+    next.viewport = size
+    if wasAtFit { next.zoom = limits.fitZoom }
+    zoomFocus = Vec2(min(max(zoomFocus.x, 0), size.x), min(max(zoomFocus.y, 0), size.y))
+    switch phase {
+    case .idle:
+      camera = limits.clamp(next)
+    case .touching:
+      camera = next
+    case .free:
+      camera = next
+      retarget()
+    }
     notify()
   }
 
@@ -135,7 +147,11 @@ public final class MovementController: MovementDriver {
     if wasAtFit && camera.zoom != limits.fitZoom {
       camera = camera.zoomed(to: limits.fitZoom, about: camera.viewport / 2)
     }
-    if phase == .idle && !limits.isAtRest(camera) { enterFree(at: nil) }
+    if phase == .idle {
+      if !limits.isAtRest(camera) { enterFree(at: nil) }
+    } else if phase == .free {
+      retarget()
+    }
     notify()
   }
 
@@ -144,30 +160,61 @@ public final class MovementController: MovementDriver {
     camera = limits.clamp(target)
     velocity = .zero
     bounce = nil
-    glideTarget = nil
+    clearGlide()
     phase = .idle
     notify()
   }
 
+  /// Springs the camera so the top of `frame` (and the layout's top padding above it) is at the
+  /// top of the screen, as after a page is added. If the zoom is past a limit and bouncing back
+  /// (a pull released while pinched below the fit), the bounce is re-aimed at the new place, so
+  /// the camera lands there instead of the glide being dropped (O7).
   public func glide(toTopOf frame: PageFrame) {
-    glide(toCentre: centreShowingTop(of: frame))
-  }
-
-  /// Springs the centre to `target` (clamped), as after a page is added.
-  func glide(toCentre target: Vec2) {
-    let range = limits.centreRanges(zoom: camera.zoom)
-    glideTarget = Vec2(range.x.clamp(target.x), range.y.clamp(target.y))
+    glideTop = frame.rect.minY - layout.metrics.topPadding
     zoomFocus = camera.viewport / 2
     velocity = .zero
-    if phase != .touching { enterFree(at: nil) }
+    coasting = [false, false]
+    if phase != .touching {
+      phase = .free
+      retarget()
+    }
     notify()
   }
 
-  /// The centre that shows the top of `frame` (and the layout's top padding above it) at the top
-  /// of the screen, at the current zoom.
-  func centreShowingTop(of frame: PageFrame) -> Vec2 {
-    let top = frame.rect.minY - layout.metrics.topPadding
-    return Vec2(camera.centre.x, top + camera.viewport.y / (2 * camera.zoom))
+  /// The centre that shows notebook y `top` at the top of the screen, at `zoom`, clamped.
+  private func glideCentre(top: Double, zoom: Double) -> Vec2 {
+    let ranges = limits.centreRanges(zoom: zoom)
+    return Vec2(ranges.x.clamp(camera.centre.x), ranges.y.clamp(top + camera.viewport.y / (2 * zoom)))
+  }
+
+  private func clearGlide() {
+    glideTarget = nil
+    glideTop = nil
+  }
+
+  /// Re-aims whatever is in flight at the current limits and glide top. A zoom past a limit (or
+  /// an unfinished bounce, or a glide asked for during one) is one `ZoomBounce` about its focus
+  /// that lands at the clamped rest, or at the glide's place; otherwise an edge spring or a glide
+  /// re-derives its target.
+  private func retarget() {
+    let restZoom = limits.clampZoom(camera.zoom)
+    let outside = restZoom != camera.zoom
+    if outside || bounce != nil {
+      let destination = glideTop.map { glideCentre(top: $0, zoom: restZoom) }
+      if outside || destination != nil {
+        bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits, destination: destination)
+        glideTarget = nil
+        velocity = .zero
+        coasting = [false, false]
+      } else {
+        bounce = nil
+      }
+    } else if let top = glideTop {
+      glideTarget = glideCentre(top: top, zoom: camera.zoom)
+    }
+    if phase == .free {
+      settleIfDone()
+    }
   }
 
   // MARK: Fingers
@@ -253,8 +300,8 @@ public final class MovementController: MovementDriver {
   /// where the camera will rest (see `ZoomBounce`). Momentum is dropped, as UIScrollView does.
   private func startZoomBounceIfNeeded() {
     guard limits.clampZoom(camera.zoom) != camera.zoom else { return }
-    bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits)
-    glideTarget = nil
+    bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits, destination: nil)
+    clearGlide()
     velocity = .zero
     coasting = [false, false]
   }
@@ -265,7 +312,7 @@ public final class MovementController: MovementDriver {
     velocity = .zero
     coasting = [false, false]
     bounce = nil
-    glideTarget = nil
+    clearGlide()
     lastStep = nil
     tracker.reset()
 
@@ -292,6 +339,7 @@ public final class MovementController: MovementDriver {
       // The zoom bounce owns the whole camera until it lands.
       camera = b.advance(camera, by: dt)
       bounce = b.isDone ? nil : b
+      if b.isDone { clearGlide() }
       settleIfDone()
       return
     }
@@ -340,7 +388,7 @@ public final class MovementController: MovementDriver {
       let d = (camera.centre - glide) * z
       if abs(d.x) < Self.restDistance && abs(d.y) < Self.restDistance && simd_length(velocity) * z < 1 {
         camera.centre = glide
-        glideTarget = nil
+        clearGlide()
         velocity = .zero
       }
     } else {
@@ -384,12 +432,17 @@ struct ZoomBounce {
   private var velocity = 0.0
   private(set) var isDone = false
 
-  init(from camera: Camera, focus: Vec2, limits: CameraLimits) {
+  /// `destination`: where the centre should rest (a glide), instead of where the pinch point puts it.
+  init(from camera: Camera, focus: Vec2, limits: CameraLimits, destination: Vec2?) {
     focusView = focus
     focusPoint = camera.notebookPoint(fromView: focus)
     targetZoom = limits.clampZoom(camera.zoom)
     let unclamped = camera.zoomed(to: targetZoom, about: focus)
-    target = limits.clamp(unclamped)
+    if let destination {
+      target = limits.clamp(Camera(centre: destination, zoom: targetZoom, viewport: camera.viewport))
+    } else {
+      target = limits.clamp(unclamped)
+    }
     correction = target.centre - unclamped.centre
     startOffset = log(camera.zoom / targetZoom)
     offset = startOffset
