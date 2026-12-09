@@ -1264,9 +1264,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       canvasView.isUserInteractionEnabled = true
       eraserOverlay.isHidden = true
       lassoOverlay.isHidden = true
-      // The factory maps the pen onto PencilKit at this page's baked zoom
+      // The factory maps the selected page-unit width onto PencilKit at this page's baked zoom
       // (see `PenNib` for why GoodNotes' fountain pen is PencilKit's `.pen`).
-      canvasView.tool = PenFactory.tool(for: pen, displayScale: displayScale, liveZoom: pageZoomScale)
+      canvasView.tool = PenFactory.tool(for: pen, displayScale: displayScale)
     }
   }
 
@@ -1635,9 +1635,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   @objc private func eraserApplyTick() {
     guard eraserPendingApply else { return }
-    // PencilKit renders asynchronously; handing it a new drawing before it has
-    // shown the last one only queues work. `canvasViewDidFinishRendering` clears it.
-    if renderInFlight { return }
+    // Advance at most once per display frame, but do not wait indefinitely for
+    // PencilKit's render-finished callback: it may coalesce updates during a sweep.
+    renderInFlight = false
     applyFilteredErase()
   }
 
