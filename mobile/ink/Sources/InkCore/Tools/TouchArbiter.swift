@@ -1,0 +1,117 @@
+import Foundation
+
+/// What a touch is for.
+public enum TouchRole: Equatable {
+  /// It moves the page (pan, pinch).
+  case movement
+  /// It draws (a finger, with "draw with Pencil only" off).
+  case stylus
+  /// It does nothing: a palm, a finger that landed while the Pencil was busy.
+  case ignored
+}
+
+public protocol TouchArbiterObserver: AnyObject {
+  /// The roles of touches that were already down changed (a finger became a pan finger, a palm was ignored).
+  func touchArbiterDidChangeRoles(_ arbiter: TouchArbiter)
+}
+
+/// The palm-rejection and finger-versus-pencil rules, as a state machine over touch events, so they can be
+/// tested without a screen. Both recognizers ask it what each touch is for; it is the only place that decides.
+///
+/// Rules:
+///  1. A touch whose contact radius reaches `palmRadius` points never moves the page or draws, for as long as it lasts.
+///  2. While a Pencil touch is down, and for `grace` seconds after it lifts, a finger that lands is ignored for its
+///     whole life (a palm that arrives with the hand is not a pan when the grace ends), and when the Pencil lands,
+///     every finger already down is ignored from then on: pans and pinches in progress stop.
+///  3. "Draw with Pencil only" (`pencilOnly`, the default): every other finger moves the page.
+///  4. With it off: a finger alone draws; when a second finger lands, both move the page (a stroke in progress is
+///     the pen tool's to commit: the recognizer tells it), and they keep moving it until they lift.
+public final class TouchArbiter {
+  public var pencilOnly: Bool
+  public let grace: TimeInterval
+  public let palmRadius: Double
+  public let observers = ObserverList<TouchArbiterObserver>()
+
+  private var roles: [Int: TouchRole] = [:]
+  private var pencilTouches: Set<Int> = []
+  private var lastPencilEnd: TimeInterval?
+
+  public init(pencilOnly: Bool = true, grace: TimeInterval = 0.4, palmRadius: Double = 24) {
+    self.pencilOnly = pencilOnly
+    self.grace = grace
+    self.palmRadius = palmRadius
+  }
+
+  public func role(of finger: Int) -> TouchRole { roles[finger] ?? .ignored }
+
+  public func fingers(with role: TouchRole) -> [Int] { roles.filter { $0.value == role }.map { $0.key }.sorted() }
+
+  /// A Pencil is on the glass, or was a moment ago.
+  public func isPencilActive(at time: TimeInterval) -> Bool {
+    if !pencilTouches.isEmpty { return true }
+    if let end = lastPencilEnd { return time - end < grace }
+    return false
+  }
+
+  public func pencilBegan(_ id: Int, at time: TimeInterval) {
+    guard !pencilTouches.contains(id) else { return }
+    pencilTouches.insert(id)
+    var changed = false
+    for (finger, role) in roles where role != .ignored {
+      roles[finger] = .ignored
+      changed = true
+    }
+    if changed { observers.notify { $0.touchArbiterDidChangeRoles(self) } }
+  }
+
+  public func pencilEnded(_ id: Int, at time: TimeInterval) {
+    pencilTouches.remove(id)
+    if pencilTouches.isEmpty { lastPencilEnd = time }
+  }
+
+  /// A finger landed: its role for the rest of its life (a finger may be promoted from drawing to moving).
+  @discardableResult
+  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval) -> TouchRole {
+    // Both recognizers see every touch and each reports it: the first report decides, the second reads it back.
+    if let known = roles[id] { return known }
+    let role: TouchRole
+    if majorRadius >= palmRadius || isPencilActive(at: time) {
+      role = .ignored
+    } else if pencilOnly {
+      role = .movement
+    } else {
+      let others = roles.filter { $0.key != id && $0.value != .ignored }
+      if others.isEmpty {
+        role = .stylus
+      } else {
+        role = .movement
+        var changed = false
+        for (finger, other) in others where other == .stylus {
+          roles[finger] = .movement
+          changed = true
+        }
+        roles[id] = role
+        if changed { observers.notify { $0.touchArbiterDidChangeRoles(self) } }
+        return role
+      }
+    }
+    roles[id] = role
+    return role
+  }
+
+  /// A moving finger whose contact grew to palm size is a palm from now on.
+  public func fingerMoved(_ id: Int, majorRadius: Double) {
+    guard let role = roles[id], role != .ignored, majorRadius >= palmRadius else { return }
+    roles[id] = .ignored
+    observers.notify { $0.touchArbiterDidChangeRoles(self) }
+  }
+
+  public func fingerEnded(_ id: Int) { roles.removeValue(forKey: id) }
+
+  /// Forgets everything (all touches were cancelled).
+  public func reset() {
+    roles.removeAll()
+    pencilTouches.removeAll()
+    lastPencilEnd = nil
+  }
+}

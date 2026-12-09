@@ -26,8 +26,9 @@ public struct DiagnosticsSnapshot: Equatable {
   public var pull: Double
   public var frame: FrameSnapshot
   public var content: ContentStatistics
+  public var pen: PenPathSnapshot
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics()) {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty) {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
@@ -35,6 +36,7 @@ public struct DiagnosticsSnapshot: Equatable {
     self.pull = pull
     self.frame = frame
     self.content = content
+    self.pen = pen
   }
 
   public var readout: String {
@@ -58,6 +60,13 @@ public struct DiagnosticsSnapshot: Equatable {
       "segments=\(content.segments)",
       "drawn=\(content.instancesDrawn)",
       "gpuBytes=\(content.gpuBytes)",
+      "live=\(content.liveSegments)",
+      "penFrames=\(pen.frames)",
+      "penCpuMs=\(f(pen.cpuMs, 3))",
+      "penWorstCpuMs=\(f(pen.worstCpuMs, 3))",
+      "penSamples=\(f(pen.samplesPerFrame, 1))",
+      "penPredicted=\(pen.predicted)",
+      "touchToPresentMs=\(f(pen.meanTouchToPresentMs, 1))",
     ].joined(separator: " ")
   }
 
