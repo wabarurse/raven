@@ -1605,7 +1605,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     return min(max(eraserConfig.width * displayScale, range.lowerBound), range.upperBound)
   }
 
-  private var eraserRadius: CGFloat { clampedEraserWidth / 2 }
+  private var eraserRadius: CGFloat {
+    (eraserConfig.usesPencilKit ? clampedEraserWidth : eraserConfig.width * displayScale) / 2
+  }
 
   private func beginFilteredErase(at point: CGPoint) {
     eraserBefore = snapshot()
@@ -2956,6 +2958,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     try check(page.canvasView.drawing.strokes.count == 2, "pencil stroke undo")
     page.performRedo()
     try check(page.canvasView.drawing.strokes.count == 3, "pencil stroke redo")
+    try check(PenFactory.tool(for: page.pen, displayScale: 2).width == min(PenFactory.intendedWidth(for: page.pen, displayScale: 2), page.pen.nib.inkType.validWidthRange.upperBound), "page-unit pen width follows baked display scale")
+    try check(EraserConfig(mode: .stroke).pageRadius(displayScale: 0.5) / 0.5 == EraserConfig(mode: .stroke).width / 2
+              && EraserConfig(mode: .stroke).pageRadius(displayScale: 3) / 3 == EraserConfig(mode: .stroke).width / 2,
+              "page-unit eraser radius across display scales")
     page.selectedStrokeIndices = [0]
     page.deleteSelection()
     page.performUndo()
