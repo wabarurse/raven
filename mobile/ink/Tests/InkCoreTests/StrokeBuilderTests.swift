@@ -242,7 +242,9 @@ final class StrokeBuilderTests: XCTestCase {
     // The taper is as long as it says: the radius is back to full 2.5 x thickness from the end.
     let taper = TipTaper(sharpness: 1, thickness: 2.2)
     XCTAssertEqual(taper.length, 5.5, accuracy: 1e-9)
-    let at = sharp.first { $0.x >= 10 + Float(taper.length) + 0.5 }!
+    // An end node: a control node's radius is not a radius on the line (it is chosen so the segment passes
+    // through the middle sample's radius).
+    let at = sharp.enumerated().first { $0.offset % 2 == 0 && $0.element.x >= 10 + Float(taper.length) + 0.5 }!.element
     XCTAssertEqual(Double(at.r), 1.1, accuracy: 0.02)
   }
 
