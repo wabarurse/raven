@@ -6,6 +6,13 @@ Self-hosted personal notes platform with exactly three apps (owner 2026-11-28: "
 - **ravenh** — the SwiftUI handwritten-notes app for iOS (`mobile/hnotes/`),
 - **raven-tui** — the terminal app (`tui/`, Bun + TypeScript + OpenTUI).
 
+Amendment (owner 2026-12-09, "lets build this engine from the ground up in swift and metal ... with
+every pr, i will install (new app) on my ipad"): a fourth app exists while the new handwriting engine
+is built and tested — **ravenink** (`mobile/ink/`, bundle id `com.twozero.ravenink`), the host app of
+the Swift + Metal ink engine. It is a test bed installed beside ravenh (own bundle id, own storage,
+no notebooks of ravenh touched); when the engine is finished the owner decides whether it replaces
+ravenh's canvas or becomes the app. Until then "exactly three" means three *product* apps.
+
 The apps are independent: they share only the Go sync API (`backend/`, with
 `docker-compose.dev.yml` for local dev) — no code. Each keeps its own tests and frozen golden
 fixtures. Root helper scripts live in `scripts/` (`scripts/tui-golden`: the terminal app's vim golden).
@@ -37,6 +44,7 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
 ```bash
 npm run check:tui                               # the terminal app (tui/, Bun + TypeScript + OpenTUI): bun install --frozen-lockfile, tsc --noEmit, eslint --max-warnings 0, bun test (unit incl. test/engine, screen snapshots, scripted flows, the pty suite on the app, golden replays, parity tests in test/parity), then test:tui:golden (golden/expected/vim.json must match a fresh run of the real vim; the other golden files are frozen). Bar: all green; a changed snapshot is a failure until reviewed (SNAP_UPDATE=1 rewrites them; review the diff).
 npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
+npm run test:ravenink                           # macOS + Xcode only: the ink engine (mobile/ink): `swift test` on InkCore (pure Swift, on the Mac), then build ravenink for the simulator and run its UI gesture matrix (pan, fling, pinch, pinch + pan, below-fit spring back, pull to add a page, rotate; each asserts the final camera state and a frame budget). `test:ravenink core` is the fast half. Bar: green; no server exists. Not run by `check:*`; the owner installs each PR's build on his iPad.
 npm run test:ravennotes                         # macOS + Xcode only: build raven native (mobile/notes, the SwiftUI notes app) for the simulator, run its XCTest unit tests (store, sync replayed against its frozen golden files in mobile/notes/golden) and UI tests. Bar: green; no server contacted.
 npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
@@ -70,7 +78,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - The API: `make dev` (= `make dev-backend`: the dev stack + `go run` with `IS_DEV=true`).
 
 ## Invariants (break these and review/build fails)
-- The three apps share no code. What keeps them compatible is the server's API and the on-device
+- The three product apps share no code (ravenink, the engine's test app, shares none with them either). What keeps them compatible is the server's API and the on-device
   formats each app owns; a change to the wire format is a backend change every client follows.
 - Notes are local-first in every app: UI code never calls the HTTP API for notes; it writes the
   local SQLite store and the sync engine pushes.
@@ -336,6 +344,32 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   test:ravennotes:sync` (`scripts/sync-roundtrip.mjs`) is the one check against the real Go API
   (`ravenNotesUITests/RealApiTests`, which `test:ravennotes` leaves out). Do not edit Swift sources
   while a test run is still building: the run then tests a half-edited tree.
+
+## Ink engine and ravenink (Swift + Metal, `mobile/ink/`)
+- Plan `.claude/plans/2026-12-09-ink-engine.md` (layers, patterns, the PR stack with budgets). One PR per
+  owner step; each is installed on his iPad as the app **ravenink** (`com.twozero.ravenink`, icon
+  `mobile/icon.icon`, iOS 17+, iPad and iPhone, no dependency on ravenh, PencilKit or anything third party).
+- `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
+  `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
+  limits, movement physics (`MovementController`), frame statistics; `swift test` runs `Tests/InkCoreTests`
+  on the Mac. `InkRender`: Metal (shaders are a Swift string compiled at start-up), page layers behind
+  `PageLayerRenderer` (factory `PageLayerFactory`, decorators for ruling and shadow). `InkUI` (compiled
+  only where UIKit exists): `NotebookViewController`, the Metal-backed view, the finger recognizer, the
+  display link, the pull-to-add hint, the debug HUD, the test readout. `mobile/ink/ravenink` = the host app,
+  `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
+- The coordinate rule: all model data is in page units; zoom and pan live only in `Camera` (centre in
+  notebook space + zoom), applied at draw time and never baked into data. Never write a screen-point
+  value into the model; never rebuild content because the zoom changed.
+- Movement is our own physics (not UIScrollView): one recognizer reports the fingers (direct touches only,
+  so a Pencil never moves the page), `MovementController` anchors the page point under the fingers, adds iOS's
+  rubber band and deceleration constants, springs back; it is deterministic in time, so tests replay gestures.
+- Redraw is on demand: the CADisplayLink sleeps unless the camera or document changed or physics is
+  running. Do not add a continuous render loop; "nothing is drawn while idle" is a requirement.
+- Launch flags (UserDefaults): `-RAVENINK_UI_TEST 1` (publishes the `ink-readout` label: camera, pages,
+  phase, frame statistics), `-RAVENINK_HUD 1`, `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`. The HUD
+  (fps, worst frame, dropped, zoom, centre) has a Debug-only toggle in the app.
+- Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,
+  `RAVENINK_FRAME_BUDGET_MS` / `RAVENINK_WORK_BUDGET_MS`: 50 / 25 on the simulator, use 12 / 5 on an iPad Pro).
 
 ## Terminal app (Bun + TypeScript + OpenTUI, `tui/`)
 
