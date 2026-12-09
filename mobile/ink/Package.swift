@@ -19,5 +19,7 @@ let package = Package(
     .target(name: "InkRender", dependencies: ["InkCore"]),
     .target(name: "InkUI", dependencies: ["InkCore", "InkRender"]),
     .testTarget(name: "InkCoreTests", dependencies: ["InkCore"]),
+    // Shader compile, instance packing and a GPU-vs-CPU coverage check (skipped where there is no Metal device).
+    .testTarget(name: "InkRenderTests", dependencies: ["InkCore", "InkRender"]),
   ]
 )
