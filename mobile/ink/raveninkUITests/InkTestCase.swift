@@ -219,6 +219,22 @@ class InkTestCase: XCTestCase {
     return Pixels(width: w, height: h, data: data)
   }
 
+  /// Waits until two screenshots a moment apart are the same (at most `timeout` seconds). The readout reports a rotation as soon
+  /// as the app lays out for it, but the system then animates the window into place for about half a second: a screenshot
+  /// in that time shows the app's (unchanged, correct) last frame rotated and scaled by the compositor, not what the user sees
+  /// when it ends. (Measured on the iPad simulator: 0.48 s after the readout said landscape the frame count had not moved and
+  /// the bars were missing from the screenshot; 0.55 s later, still the same frame, every bar was within 0.0 px of the camera.)
+  func waitForStillScreen(timeout: TimeInterval = 4) throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    var previous = try screenshot()
+    while Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.25)
+      let next = try screenshot()
+      if next.width == previous.width && next.height == previous.height && next.data == previous.data { return }
+      previous = next
+    }
+  }
+
   func differingPixels(_ a: Pixels, _ b: Pixels, belowRow top: Int, tolerance: Int = 1) -> Int {
     precondition(a.width == b.width && a.height == b.height)
     var count = 0

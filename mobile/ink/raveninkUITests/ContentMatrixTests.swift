@@ -147,6 +147,7 @@ final class ContentMatrixTests: InkTestCase {
     // Rotation.
     XCUIDevice.shared.orientation = .landscapeLeft
     r = try readout(where: { $0.viewport.width > $0.viewport.height && $0.phase == "idle" }, "the view rotated", timeout: 12)
+    try waitForStillScreen()
     let afterRotation = try verifyBars(r, "after rotating")
     checked += afterRotation.horizontal + afterRotation.vertical
     // (On a phone the toolbar below the Dynamic Island hides the bars in more of the movements.)
