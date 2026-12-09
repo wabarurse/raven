@@ -185,7 +185,7 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    *Renderer* (the recommended design, kept): one instanced quad per segment (44-byte instance); the
    fragment shader finds the distance to the swept circles and covers one device pixel, so ink is exact at
    every zoom and needs no texture. Round caps and joins are the end circles. Departures and additions, with reasons:
-   (a) *Joins are not drawn twice.* Plain per-segment coverage blended with "over" double-draws the shared
+   (a) *Joins are not drawn twice.* (Replaced in step 3 by the exact per-stroke union, §11: the compensation over-blended wherever more than two segments overlap.) Plain per-segment coverage blended with "over" double-draws the shared
    node circle, a bead along the edge at every node that changes with zoom (shimmer). Each segment instead
    draws its start circle A, its body S with 1-(1-A)(1-S)(1-B) = its own coverage, and the end circle B
    only if it is the stroke's last (a flag), so the shared circle is drawn once. `StrokeGeometry.segmentAlpha`
