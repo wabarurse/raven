@@ -80,6 +80,8 @@ public struct Page: Equatable {
 
 public enum DocumentChange: Equatable {
   case pageAdded(index: Int)
+  /// The whole notebook was swapped (another file was loaded).
+  case pagesReplaced
 }
 
 /// Observer protocol for document changes: the view re-lays-out and redraws, a page counter updates.
@@ -100,6 +102,12 @@ public final class Document {
   /// A notebook of `count` pages from one template.
   public convenience init(pageCount: Int, template: PaperTemplate = .grid) {
     self.init(pages: (0..<max(pageCount, 1)).map { _ in Page(paper: template.makePaper()) })
+  }
+
+  /// Swaps the whole notebook (loading a file). An empty list keeps one blank page: a notebook always has one.
+  public func replacePages(_ new: [Page]) {
+    pages = new.isEmpty ? [Page(paper: PaperTemplate.grid.makePaper())] : new
+    observers.notify { $0.document(self, didChange: .pagesReplaced) }
   }
 
   /// Appends a page like the last one (same size and paper) and tells the observers.
