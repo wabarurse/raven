@@ -2225,11 +2225,12 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   @objc private func handleSelectionBoxPan(_ gesture: UIPanGestureRecognizer) {
     // A region-only selection (no strokes) has nothing to move — leave the box
     // fixed so it can still be tapped for a screenshot.
-    guard !selectedStrokeIndices.isEmpty else { return }
     // A selection drag is an interaction in progress like a stroke: it swaps the
     // canvas's drawing for the length of the gesture, so the ground view must not
     // move the window under it and a re-anchor must wait (`isInkingInProgress`).
+    // The flag is cleared on every end, even when the selection was dropped meanwhile.
     defer { if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { isInkingInProgress = false } }
+    guard !selectedStrokeIndices.isEmpty else { return }
     switch gesture.state {
     case .began:
       isInkingInProgress = true
@@ -3228,7 +3229,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   #if DEBUG
   /// Hooks for the hosted XCTest bundle (ravenhTests/CanvasTests.swift).
-  enum TestGesture { case eraser, lasso }
+  enum TestGesture { case eraser, lasso, selectionDrag, selectionResize }
   /// Drives the eraser / lasso pan handler through `state` without a touch.
   func simulateGesture(_ gesture: TestGesture, state: UIGestureRecognizer.State, at point: CGPoint = CGPoint(x: 40, y: 40)) {
     final class FakePan: UIPanGestureRecognizer {
@@ -3243,6 +3244,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     switch gesture {
     case .eraser: handleEraserPan(pan)
     case .lasso: handleLassoPan(pan)
+    case .selectionDrag: handleSelectionBoxPan(pan)
+    case .selectionResize: handleSelectionResizePan(pan)
     }
   }
   /// `appendStroke` under the name the tests use, so a rename there is loud.
