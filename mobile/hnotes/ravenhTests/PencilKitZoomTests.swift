@@ -313,7 +313,9 @@ private extension PKStroke {
   /// stroke's own transform. A translation of a whole drawing (`transformed(using:)`,
   /// so the anchor) lands in `transform`, never in the path.
   var firstPoint: CGPoint? { path.first.map { $0.location.applying(transform) } }
+}
 
+extension PencilKitZoomTests {
   // MARK: A re-anchor: covered, at rest, never inside a gesture
 
   private func waitUntil(_ timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
