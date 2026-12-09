@@ -386,6 +386,24 @@ final class EraserMatrixTests: XCTestCase {
     XCTAssertEqual(r.strokes, 2, "the undone line stayed undone: \(r.raw)")
   }
 
+  /// Writing right after a pinch release: the frozen post-zoom snapshot must not
+  /// sit over the ink being written (PencilKit reports no finished render after a
+  /// canvas zoom change, so the cover would stay for its whole timeout).
+  func testWritingRightAfterAPinchIsNotHiddenByTheZoomCover() throws {
+    try launch()
+    line(dy: -60)
+    _ = try readout(where: { $0.strokes == 1 }, "a line, so the release waits for a re-render")
+    MultiTouch.pinch(at: centre, from: 80, to: 160, settle: 0.15)
+    var finger = MultiTouch.Finger(start: CGPoint(x: centre.x - 50 * k, y: centre.y + 40 * k), lift: 0)
+    finger.move(to: CGPoint(x: centre.x + 50 * k, y: centre.y + 40 * k), over: 0.3)
+    finger.hold(until: 1.0)
+    var during = ""
+    MultiTouch.perform([finger], settle: 0.3, during: [(0.6, { during = self.app.staticTexts["gesture-readout"].label })])
+    let r = try XCTUnwrap(Readout(during), "no readout mid-stroke")
+    XCTAssertTrue(r.strokeActive, "the readout was not taken mid-stroke: \(r.raw)")
+    XCTAssertEqual(r.double("zoomCover"), 0, "the zoom cover hides the stroke being written: \(r.raw)")
+  }
+
   /// E8: scribble-to-erase on: a scribble over a word removes both; a
   /// scribble over empty paper stays as ink; one undo restores the word.
   func testScribbleToErase() throws {

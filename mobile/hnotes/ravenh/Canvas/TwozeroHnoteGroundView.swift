@@ -1621,7 +1621,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       let frame = page.convert(page.bounds, to: self)
       parts.append(String(format: "pageDx=%.1f pageWidth=%.0f pageTop=%.1f viewport=%.0fx%.0f fit=%.3f", frame.midX - bounds.midX, frame.width, frame.minY, bounds.width, bounds.height, PageFit.minimumPageWidthFraction))
     }
-    parts.append(String(format: "follow=%.1f stalls=%d", panFollow.maxInRangeError, panFollow.stalls))
+    parts.append(String(format: "follow=%.1f stalls=%d zoomCover=%.2f", panFollow.maxInRangeError, panFollow.stalls, zoomCoverOpacity))
     parts.append(gestureStateSummary)
     return parts.joined(separator: " ")
   }
@@ -1689,6 +1689,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       stopSettle()
       settleDeferredByStroke = true
       stopped.append("settle")
+    }
+    // The frozen post-zoom snapshot would hide the ink being written: PencilKit
+    // does not report a finished render after a canvas zoom change, so the
+    // cover otherwise stays for its whole `sharpenTimeout`.
+    if zoomCoverView != nil {
+      removeZoomCover()
+      stopped.append("zoom cover")
     }
     HnoteGestureLog.log("stroke began \(gestureStateSummary) offset=\(scrollView.contentOffset) zoom=\(scrollView.zoomScale)\(stopped.isEmpty ? "" : " stopped: " + stopped.joined(separator: ", "))")
   }
