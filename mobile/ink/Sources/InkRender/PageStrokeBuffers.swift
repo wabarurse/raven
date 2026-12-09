@@ -89,8 +89,12 @@ final class PageStrokeBuffers {
   func window(for strokes: PageStrokes, pageSize: Vec2, visible: Rect) -> Bool {
     let range = strokes.cellRange(for: visible, pageSize: pageSize)
     let cells = strokes.gridCellCount(pageSize: pageSize)
-    // Most of the page in view: the list would only add a lookup per instance.
-    if range.cellCount * 100 >= cells * 55 { index = nil; indexRange = nil; return false }
+    let columns = SpatialGrid.dimensions(size: pageSize, cellSize: PageStrokes.gridCellSize).columns
+    // Most of the page in view, or the whole width of it (at and near the fit, where a page is
+    // only cut by the top or bottom of the screen): the list would only save vertex work, which the
+    // off-screen test in the vertex stage already makes cheap, while rebuilding it each time the
+    // cell window moves cost 0.5-2 ms of CPU per frame during a fling at the fit (simulator).
+    if range.cellCount * 100 >= cells * 55 || (range.maxX - range.minX + 1) * 2 > columns { index = nil; indexRange = nil; return false }
     if index != nil, indexRange == range, indexRevision == strokes.revision, indexPageSize == pageSize { return true }
     let list = strokes.segments(in: range, pageSize: pageSize).filter { Int($0) < instanceCount }
     guard !list.isEmpty else {
