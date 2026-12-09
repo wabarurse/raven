@@ -1630,6 +1630,9 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       parts.append(String(format: "pageDx=%.1f pageWidth=%.0f pageTop=%.1f viewport=%.0fx%.0f fit=%.3f", frame.midX - bounds.midX, frame.width, frame.minY, bounds.width, bounds.height, PageFit.minimumPageWidthFraction))
     }
     parts.append(String(format: "follow=%.1f stalls=%d zoomCover=%.2f", panFollow.maxInRangeError, panFollow.stalls, zoomCoverOpacity))
+    // How long the last cover stayed before it faded, covers dropped by the timeout,
+    // and re-anchors that were covered.
+    parts.append(String(format: "sharpenMs=%.0f sharpenTimeouts=%d reanchorCovers=%d", lastSharpenWaitMs, sharpenTimeoutCount, reanchorCoverCount))
     parts.append(gestureStateSummary)
     return parts.joined(separator: " ")
   }
@@ -2023,7 +2026,8 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       coverBakeTime = CACurrentMediaTime()
       if pagesAwaitingRescaleRender > 0 {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.sharpenTimeout) { [weak self] in
-          guard let self, self.zoomCoverView === cover else { return }
+          // `alpha == 1`: not already fading (a fade keeps `zoomCoverView` until it ends).
+          guard let self, self.zoomCoverView === cover, cover.alpha == 1 else { return }
           self.sharpenTimeoutCount += 1
           self.fadeOutZoomCover(cover)
         }
@@ -2043,6 +2047,51 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// zoom-out release (300 strokes: ~150 ms), so a 50 ms hold faded straight into
   /// half-drawn ink (16 video frames per release); 300 ms showed none.
   static let zoomOnlyCoverHold: TimeInterval = 0.3
+  /// Nothing is moving the document and nothing is being written: a page may re-set
+  /// its drawing now (a re-anchor, `HnotePageView.reanchorIfNeeded`) under a cover.
+  /// A zoom bake in progress counts as rest: it has its own cover up, which the
+  /// re-anchor shares (its re-set is flagged `isRescaleRenderPending`, so the bake's
+  /// cover waits for the render callback).
+  private var isAtRestForReanchor: Bool {
+    if isBakingZoom { return true }
+    return !hasNativeMotion && !isSettlingOffset && !isSlidingWindow && !isStrokeActive && deferredBakeScale == nil
+      && zoomCoverView == nil
+  }
+
+  /// How many re-anchors put up a cover (test readout).
+  private(set) var reanchorCoverCount = 0
+  /// The least time a cover over a drawing re-set (a re-anchor) stays up, from the
+  /// re-set. PencilKit's render callback is NOT "the tiles are on screen": on the
+  /// simulator it arrived 47 ms (300 strokes) / 157 ms (3000) after the re-set, and
+  /// the video then showed the ink missing (100 % / 88 % of its pixels) for ~100 ms and
+  /// filling in until ~230 / ~330 ms. The notebook is at rest under this cover, so a
+  /// longer hold costs nothing visible; a stroke, pan or pinch drops it at once.
+  static let reanchorCoverHold: TimeInterval = 0.5
+  /// Until when `revealSharpenedInkIfReady` keeps the cover (set per re-set).
+  private var coverHoldUntil: CFTimeInterval = 0
+
+  /// A page is about to re-set its drawing at rest (`onWillReanchor`): freeze the
+  /// screen under the same snapshot cover a zoom bake uses, lifted when the page's
+  /// render callback arrives (`onRescaleRendered` → `revealSharpenedInkIfReady`),
+  /// capped by `sharpenTimeout`. The document is at rest, so the static cover cannot
+  /// ghost; a pan, pinch or stroke beginning removes it as for a bake. A bake's own
+  /// cover is kept as it is.
+  private func coverForReanchor() {
+    guard !isBakingZoom, zoomCoverView == nil, let cover = scrollView.snapshotView(afterScreenUpdates: false) else { return }
+    cover.isUserInteractionEnabled = false
+    cover.frame = scrollView.frame
+    addSubview(cover)
+    zoomCoverView = cover
+    coverAnchorOffset = scrollView.contentOffset
+    coverBakeTime = CACurrentMediaTime()
+    reanchorCoverCount += 1
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.sharpenTimeout) { [weak self] in
+      guard let self, self.zoomCoverView === cover, cover.alpha == 1 else { return }
+      self.sharpenTimeoutCount += 1
+      self.fadeOutZoomCover(cover)
+    }
+  }
+
   /// The longest the frozen cover may wait for PencilKit's re-render.
   static let sharpenTimeout: TimeInterval = 1.5
   private var coverBakeTime: CFTimeInterval = 0
@@ -2063,6 +2112,14 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// Drops the zoom cover once nothing visible is still re-rendering.
   private func revealSharpenedInkIfReady() {
     guard let cover = zoomCoverView, cover.alpha == 1, !isBakingZoom, pagesAwaitingRescaleRender == 0 else { return }
+    let hold = coverHoldUntil - CACurrentMediaTime()
+    if hold > 0 {
+      DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [weak self] in
+        guard let self, self.zoomCoverView === cover else { return }
+        self.revealSharpenedInkIfReady()
+      }
+      return
+    }
     fadeOutZoomCover(cover)
   }
 
@@ -2316,6 +2373,13 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
           self?.onDrawingChanged(["pageId": page.id])
         }
         pageView.onRescaleRendered = { [weak self] in self?.revealSharpenedInkIfReady() }
+        pageView.reanchorGate = { [weak self] in self?.isAtRestForReanchor ?? true }
+        pageView.onWillReanchor = { [weak self] atRest in
+          guard let self else { return }
+          // Also under a zoom bake's cover, which then waits for this re-set too.
+          self.coverHoldUntil = CACurrentMediaTime() + Self.reanchorCoverHold
+          if atRest { self.coverForReanchor() }
+        }
         pageView.onContentExtentChanged = { [weak self] in
           self?.syncInfiniteWindow()
         }

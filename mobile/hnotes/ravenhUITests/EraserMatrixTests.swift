@@ -292,6 +292,34 @@ final class EraserMatrixTests: XCTestCase {
     }
   }
 
+  /// RGBA bytes of a screenshot, with its points-to-pixels scale.
+  private func rgba(_ image: UIImage) -> (data: [UInt8], width: Int, height: Int, scale: CGFloat)? {
+    guard let cg = image.cgImage else { return nil }
+    let w = cg.width, h = cg.height
+    var data = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return (data, w, h, CGFloat(w) / image.size.width)
+  }
+
+  /// Pixels inside `rect` (points) that differ from `before` — what a line drew
+  /// there, whatever the ink colour (sampled every second pixel).
+  private func changedPixels(from before: UIImage, to after: UIImage, in rect: CGRect) -> Int {
+    guard let a = rgba(before), let b = rgba(after), a.width == b.width, a.height == b.height else { return 0 }
+    let px = CGRect(x: rect.minX * a.scale, y: rect.minY * a.scale, width: rect.width * a.scale, height: rect.height * a.scale)
+      .intersection(CGRect(x: 0, y: 0, width: a.width, height: a.height))
+    var count = 0
+    for y in stride(from: Int(px.minY), to: Int(px.maxY), by: 2) {
+      for x in stride(from: Int(px.minX), to: Int(px.maxX), by: 2) {
+        let i = (y * a.width + x) * 4
+        let d = abs(Int(a.data[i]) - Int(b.data[i])) + abs(Int(a.data[i + 1]) - Int(b.data[i + 1])) + abs(Int(a.data[i + 2]) - Int(b.data[i + 2]))
+        if d > 90 { count += 1 }
+      }
+    }
+    return count
+  }
+
   private func pair(_ value: String?) -> CGPoint {
     let parts = (value ?? "").split(separator: ",").compactMap { Double($0) }
     return parts.count == 2 ? CGPoint(x: parts[0], y: parts[1]) : .zero
@@ -305,6 +333,10 @@ final class EraserMatrixTests: XCTestCase {
   /// coordinates, and have the same page width; none of them re-sets the drawing.
   func testInkAtNegativeCanvasCoordinatesIsRecorded() throws {
     try launch(infinite: true)
+    // Blue ink: the default first swatch is near-white (#F3F3F3), which differs from the
+    // test's white page by ~36 in summed RGB — under the 90 threshold, so a drawn white
+    // line counted as 0 changed pixels.
+    app.buttons.matching(identifier: "color-swatch").matching(NSPredicate(format: "label == 'blue'")).firstMatch.revealInToolbarAndTap(app)
     let start = try readout(where: { $0.strokes == 0 && $0.double("zoom") > 0 }, "the empty infinite canvas")
     let c = pair(start.values["centre"])
     let zoom0 = start.double("zoom")
@@ -326,16 +358,33 @@ final class EraserMatrixTests: XCTestCase {
     func screen(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
       CGPoint(x: viewportCentre.x + (x - p.x) * zoom, y: viewportCentre.y + (y - p.y) * zoom)
     }
-    func draw(_ a: CGPoint, _ b: CGPoint) { MultiTouch.drag(from: screen(a.x, a.y), to: screen(b.x, b.y), duration: 0.35, settle: 0.6) }
+    // Each line, on screen, so its pixels can be checked: RECORDED is not DRAWN (the
+    // first anchor-less build recorded nothing and, on upgrade, drew nothing).
+    var lineRects: [(name: String, rect: CGRect)] = []
+    func draw(_ name: String, _ a: CGPoint, _ b: CGPoint) {
+      let sa = screen(a.x, a.y), sb = screen(b.x, b.y)
+      lineRects.append((name, CGRect(x: min(sa.x, sb.x) - 14, y: min(sa.y, sb.y) - 14, width: abs(sa.x - sb.x) + 28, height: abs(sa.y - sb.y) + 28)))
+      MultiTouch.drag(from: sa, to: sb, duration: 0.35, settle: 0.6)
+    }
+    let emptyCanvas = app.screenshot().image
     let reloads = panned.double("reloads")
-    draw(CGPoint(x: -150, y: -120), CGPoint(x: -30, y: -120))
+    draw("negative", CGPoint(x: -150, y: -120), CGPoint(x: -30, y: -120))
     let neg = try readout(where: { $0.strokes == 1 && !$0.strokeActive }, "a line wholly at negative coordinates is recorded")
-    draw(CGPoint(x: -60, y: 40), CGPoint(x: 60, y: 40))
+    let negDrawn = changedPixels(from: emptyCanvas, to: app.screenshot().image, in: lineRects[0].rect)
+    log("negative-coordinate ink: negative line changed pixels \(negDrawn)", neg)
+    XCTAssertGreaterThan(negDrawn, 150, "the wholly negative line is DRAWN on screen")
+    draw("crossing x", CGPoint(x: -60, y: 40), CGPoint(x: 60, y: 40))
     let crossX = try readout(where: { $0.strokes == 2 && !$0.strokeActive }, "a line crossing x = 0 is recorded whole")
-    draw(CGPoint(x: 60, y: -60), CGPoint(x: 60, y: 60))
+    draw("crossing y", CGPoint(x: 60, y: -60), CGPoint(x: 60, y: 60))
     let crossY = try readout(where: { $0.strokes == 3 && !$0.strokeActive }, "a line crossing y = 0 is recorded whole")
-    draw(CGPoint(x: 30, y: 100), CGPoint(x: 150, y: 100))
+    draw("positive", CGPoint(x: 30, y: 100), CGPoint(x: 150, y: 100))
     let positive = try readout(where: { $0.strokes == 4 && !$0.strokeActive }, "a positive line is recorded")
+    let drawnEnd = app.screenshot().image
+    for (name, rect) in lineRects {
+      let drawn = changedPixels(from: emptyCanvas, to: drawnEnd, in: rect)
+      log("negative-coordinate ink: \(name) line changed pixels \(drawn)", positive)
+      XCTAssertGreaterThan(drawn, 150, "the \(name) line is DRAWN on screen at its own position, all four together")
+    }
     for (name, r) in [("negative", neg), ("crossing x", crossX), ("crossing y", crossY), ("positive", positive)] {
       log("negative-coordinate ink: \(name)", r)
       XCTAssertEqual(r.double("inkPage"), positive.double("inkPage"), accuracy: 0.06 * positive.double("inkPage"), "\(name): the same recorded page width as the positive line: \(r.raw)")
@@ -357,8 +406,16 @@ final class EraserMatrixTests: XCTestCase {
     line(dy: -60, width: 120)
     let before = try readout(where: { $0.strokes == 1 && $0.double("inkScreen") > 0 }, "a line at the fit")
     MultiTouch.pinch(at: centre, from: 80, to: 240, settle: 0.05)
-    let after = try readout(where: { $0.double("zoom") > before.double("zoom") * 1.5 && $0.double("zoomCover") == 0 && !$0.strokeActive },
-                            "zoomed in with the cover gone", timeout: 0.9)
+    let after = try readout(where: { $0.double("zoom") > before.double("zoom") * 1.5 && $0.double("zoomCover") == 0 && $0.double("sharpenMs") > 0 && !$0.strokeActive },
+                            "zoomed in with the cover gone", timeout: 3)
+    // (The speed is asserted on `sharpenMs` below: each readout query stalls the app
+    // ~1.3 s on the simulator, so a 0.9 s window to see two equal readouts was flaky.)
+    // A hold too short faded the snapshot into half-drawn tiles (≈16 bad frames per
+    // zoom-out at 3000 strokes at 50 ms; none at 300 ms, by frame counting): the cover
+    // stayed at least ~a quarter second and was not dropped by the 1.5 s timeout.
+    XCTAssertGreaterThanOrEqual(after.double("sharpenMs"), 250, "the cover stays long enough to hide PencilKit's re-tile: \(after.raw)")
+    XCTAssertLessThan(after.double("sharpenMs"), 800, "and is not the 1.5 s timeout: \(after.raw)")
+    XCTAssertEqual(after.double("sharpenTimeouts"), 0, "no cover was dropped by the timeout: \(after.raw)")
     log("pinch cover gone", after)
   }
 

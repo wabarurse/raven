@@ -398,13 +398,31 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// with a generous margin, so a window slide is a `contentOffset` change and
   /// the anchor moves rarely (`reanchorIfNeeded`).
   private(set) var canvasAnchor: CGPoint = .zero
-  static let anchorMin: CGFloat = 4096
-  static let anchorTarget: CGFloat = 16384
+  /// Wide on the low side: a re-anchor waits for the notebook to be at rest, and a
+  /// fling at the zoom floor (0.5×) carries the window ~2 canvas points per screen
+  /// point, so the margin must outlast the deceleration (and the 0.3 s settle).
+  static let anchorMin: CGFloat = 8192
+  static let anchorTarget: CGFloat = 20480
   static let anchorMax: CGFloat = 32768
+  /// If the visible canvas would need content nearer 0 than this, the re-anchor is
+  /// URGENT: it does not wait for rest (see `anchorIsUrgent`).
+  static let anchorUrgentMargin: CGFloat = 256
   /// How many times the anchor moved (each is one drawing re-set of a page that
   /// has ink; test readout) and whether one is waiting for a stroke to be over.
   private(set) var reanchorCount = 0
   private var reanchorPending = false
+  private var reanchorRetryScheduled = false
+  /// Whether the notebook is at rest enough for a re-anchor (the ground view: no
+  /// finger on the document, no deceleration, no pinch, no settle, no bake, no
+  /// stroke). Nil = always. While it says no, a re-anchor waits (polled every
+  /// `reanchorRetrySeconds`).
+  var reanchorGate: (() -> Bool)?
+  static let reanchorRetrySeconds: CFTimeInterval = 0.12
+  /// Called just BEFORE a re-anchor re-sets a page that has ink, with whether the
+  /// notebook is at rest: the ground view freezes the screen under a cover (the
+  /// re-set blanks the ink for two frames and PencilKit re-tiles it in over ~140 ms
+  /// at 3000 strokes) and lifts it on `onRescaleRendered`.
+  var onWillReanchor: ((Bool) -> Void)?
   /// How long after a Pencil/eraser/lasso gesture ends a re-anchor still waits:
   /// PencilKit may report a stroke's change after the tool lifts, and replacing
   /// the drawing before it lands would drop that stroke.
@@ -1700,32 +1718,41 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Moves the anchor when the window has drifted out of its range, translating
   /// the canvas's drawing by the difference — ONE drawing re-set (a full PencilKit
   /// re-tile, as costly as a load) for a page that has ink, none for an empty one.
-  /// It happens only when the window's top-left comes within `anchorMin` (4096)
-  /// points of the content edge or goes past `anchorMax` — a pan of about
+  /// It happens only when the window's top-left comes within `anchorMin` points of
+  /// the content edge or goes past `anchorMax` — a pan of about
   /// `anchorTarget − anchorMin` ≈ 12 000 canvas points one way from where the
   /// anchor was last set (and at a note's first window placement, where the
-  /// anchor is first set) — never while a stroke, an erase or a lasso drag is in
-  /// progress nor for `reanchorSettleSeconds` after (PencilKit may still be
-  /// reporting that stroke); it waits and lands at the end of the gesture. The
-  /// undo history is untouched: each snapshot knows the anchor it was taken under.
+  /// anchor is first set). It waits, polling, until
+  ///  - no stroke, erase, lasso drag or resize is in progress (nor for
+  ///    `reanchorSettleSeconds` after one: PencilKit may still be reporting that
+  ///    stroke), and
+  ///  - the notebook is at rest (`reanchorGate`): the ground view covers the re-set
+  ///    with its frozen snapshot, which would ghost over a pan.
+  /// Exception: when the visible canvas would need content nearer 0 than
+  /// `anchorUrgentMargin` (a long fling outran the wait; PencilKit takes and draws
+  /// no ink there), it goes ahead mid-motion without a cover — ink must never be
+  /// lost or hidden — but still never inside a stroke, a gesture or the settle.
+  /// The undo history is untouched: each snapshot knows the anchor it was taken under.
   private func reanchorIfNeeded() {
     let wanted = desiredAnchor()
     guard wanted != canvasAnchor else { reanchorPending = false; return }
     reanchorPending = true
-    if isInkingInProgress { return }
+    if isInkingInProgress || selectionDragBeforeDrawing != nil || resizeBeforeDrawing != nil { return }
     let wait = lastInkingEnd + Self.reanchorSettleSeconds - CACurrentMediaTime()
-    if wait > 0 {
-      DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.01) { [weak self] in
-        guard let self, self.reanchorPending else { return }
-        self.reanchorIfNeeded()
-      }
-      return
-    }
+    if wait > 0 { scheduleReanchorRetry(after: wait + 0.01); return }
+    let atRest = reanchorGate?() ?? true
+    if !atRest && !anchorIsUrgent { scheduleReanchorRetry(after: Self.reanchorRetrySeconds); return }
     reanchorPending = false
-    commitAndClearSelection()
+    // A lasso selection is KEPT: no drag or resize is in progress (guarded above), its
+    // box and outline are in this view's coordinates, which a re-anchor does not move,
+    // and its stroke indices survive the translation. (Clearing it here dropped a
+    // selection made while the re-anchor waited for rest, 0.3 s after it was drawn.)
     let delta = CGPoint(x: wanted.x - canvasAnchor.x, y: wanted.y - canvasAnchor.y)
     canvasAnchor = wanted
     if !canvasView.drawing.strokes.isEmpty {
+      // The cover goes up BEFORE the drawing is replaced (it is a snapshot of what
+      // is on screen now).
+      onWillReanchor?(atRest)
       suppressDrawingChange = true
       canvasView.drawing = canvasView.drawing.transformed(using: CGAffineTransform(translationX: delta.x, y: delta.y))
       suppressDrawingChange = false
@@ -1737,6 +1764,26 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
     applyCanvasGeometry()
     onContentExtentChanged?()
+  }
+
+  /// The visible canvas (the viewport frame, or the whole window) would need
+  /// content coordinates nearer 0 than `anchorUrgentMargin` on an axis.
+  private var anchorIsUrgent: Bool {
+    guard imageUnitIsSquare else { return false }
+    let frame = canvasViewportFrame ?? bounds
+    let s = max(displayScale, 0.0001)
+    return canvasOrigin.x + canvasAnchor.x + frame.minX / s < Self.anchorUrgentMargin
+      || canvasOrigin.y + canvasAnchor.y + frame.minY / s < Self.anchorUrgentMargin
+  }
+
+  private func scheduleReanchorRetry(after delay: CFTimeInterval) {
+    guard !reanchorRetryScheduled else { return }
+    reanchorRetryScheduled = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self else { return }
+      self.reanchorRetryScheduled = false
+      if self.reanchorPending { self.reanchorIfNeeded() }
+    }
   }
 
   /// Sets `canvasView.drawing` from a stored (base, canvas-space) drawing: its
@@ -2184,9 +2231,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   @objc private func handleSelectionBoxPan(_ gesture: UIPanGestureRecognizer) {
     // A region-only selection (no strokes) has nothing to move — leave the box
     // fixed so it can still be tapped for a screenshot.
+    // A selection drag is an interaction in progress like a stroke: it swaps the
+    // canvas's drawing for the length of the gesture, so the ground view must not
+    // move the window under it and a re-anchor must wait (`isInkingInProgress`).
+    // The flag is cleared on every end, even when the selection was dropped meanwhile.
+    defer { if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { isInkingInProgress = false } }
     guard !selectedStrokeIndices.isEmpty else { return }
     switch gesture.state {
     case .began:
+      isInkingInProgress = true
       beginSelectionDrag()
     case .changed:
       let translation = gesture.translation(in: self)
@@ -2401,8 +2454,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// origin while the grip is dragged. Works on a copy of the pre-drag drawing
   /// each frame (selection sets are small), committing a single undo step on end.
   @objc private func handleSelectionResizePan(_ gesture: UIPanGestureRecognizer) {
+    // Like the drag: an interaction in progress (see `handleSelectionBoxPan`).
+    defer { if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { isInkingInProgress = false } }
     switch gesture.state {
     case .began:
+      isInkingInProgress = true
       resizeBeforeDrawing = canvasView.drawing
       resizeStartBox = selectionBoxView.frame
       resizeStartPolygon = selectionPolygon
@@ -3179,7 +3235,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   #if DEBUG
   /// Hooks for the hosted XCTest bundle (ravenhTests/CanvasTests.swift).
-  enum TestGesture { case eraser, lasso }
+  enum TestGesture { case eraser, lasso, selectionDrag, selectionResize }
   /// Drives the eraser / lasso pan handler through `state` without a touch.
   func simulateGesture(_ gesture: TestGesture, state: UIGestureRecognizer.State, at point: CGPoint = CGPoint(x: 40, y: 40)) {
     final class FakePan: UIPanGestureRecognizer {
@@ -3194,6 +3250,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     switch gesture {
     case .eraser: handleEraserPan(pan)
     case .lasso: handleLassoPan(pan)
+    case .selectionDrag: handleSelectionBoxPan(pan)
+    case .selectionResize: handleSelectionResizePan(pan)
     }
   }
   /// `appendStroke` under the name the tests use, so a rename there is loud.

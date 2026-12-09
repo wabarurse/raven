@@ -206,12 +206,24 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   canvas coordinates was dropped or invisible), so the canvas HOLDS the drawing in content
   coordinates = base + `HnotePageView.canvasAnchor` — a translation, never a scale, so recorded
   widths are unchanged. The anchor is zero on a paged notebook; on an infinite canvas it keeps the
-  window's top-left (origin + anchor) between 4096 and 32768 points (target 16384), so a window
+  window's top-left (origin + anchor) between 8192 and 32768 points (target 20480), so a window
   slide stays a `contentOffset` change. A RE-ANCHOR (`reanchorIfNeeded`) is a drawing re-set (one
-  PencilKit re-tile, `reanchorCount`, awaited by the ground view's cover) and happens only when the
-  window comes within 4096 points of the content edge or past 32768 — about 12 000 canvas points of
-  travel one way — and at a note's first window placement; never during a stroke, an erase or a
-  lasso drag, nor for 0.3 s after one (PencilKit may report a stroke's change after lift). Every
+  PencilKit re-tile, `reanchorCount`) and happens only when the window comes within 8192 points of
+  the content edge or past 32768 — about 12 000 canvas points of travel one way — and at a note's
+  first window placement. It waits (polling every 0.12 s) until no stroke, erase, lasso drag or
+  resize is in progress (selection drags and resizes set `isInkingInProgress`), 0.3 s have passed
+  since one (PencilKit may report a stroke's change after lift), and the notebook is AT REST
+  (`reanchorGate` = ground `isAtRestForReanchor`: no finger on the document, deceleration, pinch,
+  settle, slide or cover); then the ground view freezes the screen under its snapshot cover BEFORE
+  the re-set (`onWillReanchor` → `coverForReanchor`, lifted on the page's render callback but held
+  at least `reanchorCoverHold` = 0.5 s from the re-set — PencilKit's callback comes before its tiles
+  are on screen: lifted on it, the video showed the ink missing for ~100 ms and filling in until
+  ~230 ms (300 strokes) / ~330 ms (3000) — capped by `sharpenTimeout`; a stroke, pan or pinch
+  beginning drops it). A lasso selection survives a re-anchor (no drag or resize can be in
+  progress; its box is in view coordinates). Only when a long fling outruns the wait and
+  the visible canvas would need content nearer 0 than 256 points (`anchorIsUrgent`; PencilKit takes
+  and draws no ink there) does it go ahead mid-motion, uncovered, so ink is never lost or hidden.
+  Every
   stroke position read or written on `canvasView.drawing` crosses with
   `contentPoint(fromPage:)` / `pageRect(fromContent:)` / `contentTransform(forPage:)`;
   `DrawingSnapshot` (undo, save) carries the anchor it was taken under and converts to base only

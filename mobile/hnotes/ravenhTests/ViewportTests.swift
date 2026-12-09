@@ -241,4 +241,41 @@ final class ViewportTests: XCTestCase {
     XCTAssertEqual(smallVisible.width, framed.width, accuracy: 0.5, "width-limited: the margin is exactly the slack")
     XCTAssertEqual(ground2.infiniteContentIsVisible(), true)
   }
+
+  // MARK: - A re-anchor under the ground view's cover
+
+  /// Panning the window past the anchor's band (about 12 000 canvas points) makes
+  /// the page re-anchor its drawing: the ground view puts its frozen cover up
+  /// first, once the notebook is at rest, and lifts it when PencilKit has
+  /// rendered the re-set drawing (capped by `sharpenTimeout`).
+  func testAReanchorIsCoveredAtRestAndTheCoverLifts() throws {
+    let ground = infiniteGround()
+    host.addSubview(ground)
+    defer { ground.removeFromSuperview() }
+    ground.layoutIfNeeded()
+    let drawn = expectation(description: "stroke appended")
+    ground.drawStroke(pageId: "infinite-page", points: [CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 140)],
+                      promise: Promise(resolve: { _ in drawn.fulfill() }, reject: { _, _ in XCTFail("stroke rejected") }))
+    wait(for: [drawn], timeout: 2)
+    let page = try XCTUnwrap(ground.pageViews["infinite-page"])
+    let before = page.reanchorCount
+    let covers = ground.reanchorCoverCount
+    let panned = expectation(description: "panned")
+    ground.panBy(dx: 0, dy: 14_000, promise: Promise(resolve: { _ in panned.fulfill() }, reject: { _, _ in XCTFail("pan rejected") }))
+    wait(for: [panned], timeout: 2)
+    // The slide itself is mid-motion for the gate; the re-anchor lands at rest, under a cover.
+    let end = Date().addingTimeInterval(3)
+    while page.reanchorCount == before, Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+    XCTAssertEqual(page.reanchorCount, before + 1, "the window left the anchor's band: one re-anchor")
+    XCTAssertEqual(ground.reanchorCoverCount, covers + 1, "and it was covered")
+    let lifted = Date().addingTimeInterval(TwozeroHnoteGroundView.sharpenTimeout + 1)
+    while ground.zoomCoverOpacity > 0, Date() < lifted { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+    XCTAssertEqual(ground.zoomCoverOpacity, 0, "the cover lifts (the render callback, or the timeout at the latest)")
+    // PencilKit's render callback comes before its tiles are on screen (video: the ink
+    // missing for ~100 ms after a callback-timed lift): the cover is held at least
+    // `reanchorCoverHold` from the re-set, and it was not the timeout that lifted it.
+    XCTAssertGreaterThanOrEqual(ground.lastSharpenWaitMs, TwozeroHnoteGroundView.reanchorCoverHold * 1000 - 20)
+    XCTAssertLessThan(ground.lastSharpenWaitMs, TwozeroHnoteGroundView.sharpenTimeout * 1000)
+    XCTAssertEqual(page.strokeCount, 1)
+  }
 }
