@@ -31,6 +31,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Allow ravenh to use your camera so you can scan paper pages into your notebooks.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Allow ravenh to access your photos so you can place them on a handwritten page.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>

@@ -23,6 +23,8 @@ struct NotebookScreen: View {
   @State private var eraserSettings = false
   @State private var imageInsert = false
   @State private var gallery = false
+  /// The "+ scan" sheet: pick scanned pages to import.
+  @State private var scanSheet = false
   /// The image tool's recent photos, prefetched as the notebook opens.
   @StateObject private var photos = RecentPhotosProvider.makeDefault()
 
@@ -63,6 +65,12 @@ struct NotebookScreen: View {
     .navigationBarBackButtonHidden(true)
     // The page manager is a layer over the whole screen (`.mobile-page-manager`), shown at once.
     .overlay { if managing && !model.infinite { PageManagerScreen(source: model) { managing = false } } }
+    .ravenSheet(presented: scanSheet) {
+      ScanImportSheet(scans: app.scans, infinite: model.infinite, onClose: { scanSheet = false }) { ids in
+        scanSheet = false
+        Task { await model.importScans(ids) }
+      }
+    }
     .ravenActionSheet($actionSheet)
     // While the page manager is up it presents the share sheet itself.
     .sheet(item: Binding(get: { managing ? nil : model.shareItem }, set: { model.shareItem = $0 })) { item in
@@ -293,6 +301,11 @@ struct NotebookScreen: View {
                 })
               .presentationCompactAdaptation(.popover)
             }
+          // Beside the image tool: scanned pages from the pool (or a new scan).
+          HnoteAction("+ scan") { scanSheet = true }
+            .ravenDisabled(model.activePageId == nil)
+            .accessibilityLabel("import scanned page")
+            .accessibilityIdentifier("import-scan-button")
           if !model.infinite {
             HnoteAction("+ pdf") { importingPdf = true }.accessibilityLabel("import pdf")
           }
