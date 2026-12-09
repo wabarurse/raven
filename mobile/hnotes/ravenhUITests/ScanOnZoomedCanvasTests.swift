@@ -165,6 +165,76 @@ final class ScanOnZoomedCanvasTests: XCTestCase {
     XCTAssertEqual(over.double("reloads"), placed.double("reloads"), "drawing did not re-set the drawing")
   }
 
+  /// The images' bounding-box middle in canvas (base) coordinates: the canvas
+  /// point under the screen centre plus the box's offset from it at the zoom.
+  /// Independent of the anchor, so it must not change across a re-anchor.
+  private func imagesCanvasMid(_ r: Readout) -> CGPoint {
+    let frame = canvasFrame, mid = r.pair("imagesMid"), centre = r.pair("centre"), z = r.double("zoom")
+    return CGPoint(x: centre.x + (mid.x - frame.width / 2) / z, y: centre.y + (mid.y - frame.height / 2) / z)
+  }
+
+  /// Pans the infinite canvas `taps` × (900, 1400) screen points through the
+  /// UI-test hook (no fling, no finger), back to back.
+  private func panAway(taps: Int) {
+    let button = app.buttons["test-pan-button"]
+    for _ in 0..<taps { button.revealInToolbarAndTap(app) }
+  }
+
+  /// Round 3's re-anchor (a drawing re-set at rest, under the ground view's
+  /// cover) meets scan placement: an image placed before ~14 000 points of
+  /// travel keeps its canvas position across the re-anchor; a scan placed right
+  /// after the travel (re-anchor pending or its cover up) lands mid-screen, the
+  /// cover lifts, ink over it lands under the finger at the page width, and both
+  /// images stay put through a second re-anchor.
+  func testScansPlacedAroundAReanchorStayWhereTheyWerePut() throws {
+    try launchWithScans(infinite: true)
+    let frame = canvasFrame
+    let screenMid = CGPoint(x: frame.midX, y: frame.midY)
+    MultiTouch.drag(from: CGPoint(x: screenMid.x - 60, y: frame.minY + 120), to: CGPoint(x: screenMid.x + 60, y: frame.minY + 120), duration: 0.35, settle: 0.6)
+    let reference = try readout(where: { $0.strokes == 1 && $0.double("inkPage") > 0 && !$0.strokeActive }, "a reference line")
+
+    importScans(1)
+    let first = try readout(where: { $0.int("images") == 1 }, "the first scan is placed")
+    let firstAt = imagesCanvasMid(first)
+    log("first scan", first)
+
+    panAway(taps: 10)  // (9000, 14000): past anchorMax on y
+    importScans(1)
+    let second = try readout(where: { $0.int("images") == 2 && $0.int("reanchors") > first.int("reanchors") && $0.double("zoomCover") == 0 },
+                             "the second scan is placed, the re-anchor happened and its cover lifted", timeout: 10)
+    log("second scan after a re-anchor", second)
+    XCTAssertGreaterThan(second.int("reanchorCovers"), first.int("reanchorCovers"), "the re-anchor was covered: \(second.raw)")
+    let c = second.pair("centre")
+    XCTAssertTrue(abs(c.y - first.pair("centre").y) > 13_000, "the canvas travelled ~14 000 points: \(second.raw)")
+    // The box spans both images; the first is ~14 000 points away, so the box's middle is
+    // half-way. The first image's place is checked through the box: box mid = (first + second) / 2.
+    let boxAt = imagesCanvasMid(second)
+    let secondAt = CGPoint(x: 2 * boxAt.x - firstAt.x, y: 2 * boxAt.y - firstAt.y)
+    XCTAssertEqual(secondAt.x, c.x, accuracy: 3, "the second scan is centred on screen (x): \(second.raw)")
+    XCTAssertEqual(secondAt.y, c.y, accuracy: 3, "the second scan is centred on screen (y): \(second.raw)")
+
+    // Ink over the second scan: under the finger, same page width.
+    MultiTouch.drag(from: CGPoint(x: screenMid.x - 50, y: screenMid.y + 30), to: CGPoint(x: screenMid.x + 50, y: screenMid.y + 30), duration: 0.35, settle: 0.6)
+    let over = try readout(where: { $0.strokes == 2 && !$0.strokeActive }, "a line over the second scan")
+    log("ink over the second scan", over)
+    let z = over.double("zoom"), at = over.pair("inkAt"), oc = over.pair("centre")
+    XCTAssertEqual(at.x, oc.x - 50 / z, accuracy: 15, "the line starts under the finger (x): \(over.raw)")
+    XCTAssertEqual(at.y, oc.y + 30 / z, accuracy: 15, "the line starts under the finger (y): \(over.raw)")
+    XCTAssertEqual(over.double("inkPage"), reference.double("inkPage"), accuracy: 0.06 * reference.double("inkPage"),
+                   "ink after the re-anchor has the page width of ink before it: \(reference.raw) / \(over.raw)")
+
+    // A second re-anchor: both images keep their canvas positions.
+    panAway(taps: 10)
+    let again = try readout(where: { $0.int("reanchors") > over.int("reanchors") && $0.double("zoomCover") == 0 && !$0.strokeActive },
+                            "a second re-anchor, cover lifted", timeout: 10)
+    log("after a second re-anchor", again)
+    let boxAgain = imagesCanvasMid(again)
+    XCTAssertEqual(boxAgain.x, boxAt.x, accuracy: 3, "the images stay put across a re-anchor (x): \(second.raw) / \(again.raw)")
+    XCTAssertEqual(boxAgain.y, boxAt.y, accuracy: 3, "the images stay put across a re-anchor (y): \(second.raw) / \(again.raw)")
+    XCTAssertEqual(again.int("images"), 2)
+    XCTAssertEqual(again.strokes, 2, "no ink lost across the re-anchors")
+  }
+
   func testScansImportedAsPagesZoomAndRecordLikeOtherPages() throws {
     try launchWithScans(infinite: false)
     let fit = try readout(where: { $0.double("zoom") > 0 }, "the fit")

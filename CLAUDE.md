@@ -174,7 +174,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   tool does; a fixed 0.5 unit lands off screen once the canvas is panned). Tests: `ScanStoreTests`,
   `ScanImportTests`, `ravenhUITests/ScanTests`, `ravenhUITests/ScanOnZoomedCanvasTests` (a scan on
   a panned, zoomed infinite canvas lands mid-screen and ink over it lands under the finger at the
-  same page width; scanned pages zoom and record like page 1).
+  same page width; scans placed before and after ~14 000 points of travel keep their canvas places
+  across covered re-anchors; scanned pages zoom and record like page 1).
 - Writing feel (plan `2026-11-17-ravenh-goodnotes-feel.md`; defaults D1–D5 until the owner says
   otherwise, every one in `Canvas/Model/InkPreferences.swift` `Defaults` + Settings → "pencil"):
   tools are pen / **highlighter** (its own tool, own colours `ColorPresetStore.highlighter`
