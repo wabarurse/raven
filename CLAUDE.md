@@ -193,7 +193,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `naturalPoint(fromPage:)` / `naturalTransform(forPage:)` — the overlay `StrokeEraser` (radius
   `EraserConfig.pageRadius` = width / 2 page points), the partial eraser tap, lasso hit-test /
   drag / resize / duplicate, paste, screenshot and the scribble detector (fed screen points). The
-  ring is page radius × zoom. `HnotePageView.partialEraserWidthIsScreen` (false, unmeasured) says
+  ring is page radius × zoom. `HnotePageView.partialEraserWidthIsScreen` (true, measured: the cut is in screen points) says
   whether PencilKit measures the partial eraser's width in page or screen points. The Debug stroke
   log's `sizePage` is the recorded size in page points, `sizeCanvas` that × `displayScale`.
 - Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only

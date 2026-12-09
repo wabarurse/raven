@@ -80,18 +80,20 @@ final class EraserOverlayTests: XCTestCase {
 }
 
 extension EraserOverlayTests {
-  /// The partial eraser is PencilKit's bitmap eraser at the page width (clamped
-  /// to its range; PencilKit measures it in the canvas's page points,
-  /// `HnotePageView.partialEraserWidthIsScreen`), and the ring and the tap erase
-  /// use that same size: a page size at every zoom, a ring of width × the zoom.
+  /// The partial eraser is PencilKit's bitmap eraser at the page width × the
+  /// zoom (PencilKit measures its width in screen points,
+  /// `HnotePageView.partialEraserWidthIsScreen`; clamped to its range), and the
+  /// ring and the tap erase use that same size: a page size at every zoom (where
+  /// the range allows), a ring of the page width × the zoom.
   func testThePartialEraserIsAPageSizeAtEveryBakedZoom() {
     let range = PKEraserTool.EraserType.fixedWidthBitmap.validWidthRange
     for scale: CGFloat in [0.5, 1, 3] {
       let page = makePage("partial-\(scale)", size: .medium)
       page.setEraser(EraserConfig(mode: .partial, size: .medium))
       page.setDisplayScale(scale)
-      let expected = min(max(EraserSize.medium.width, range.lowerBound), range.upperBound)
-      XCTAssertEqual(page.pencilKitEraserWidthForTest ?? -1, expected, accuracy: 0.01, "PencilKit width at \(scale)×")
+      let tool = min(max(EraserSize.medium.width * scale, range.lowerBound), range.upperBound)
+      let expected = tool / scale
+      XCTAssertEqual(page.pencilKitEraserWidthForTest ?? -1, tool, accuracy: 0.01, "PencilKit width at \(scale)×")
       XCTAssertEqual(page.eraserRadiusForTest * 2, expected, accuracy: 0.01, "tap radius (page) at \(scale)×")
       XCTAssertEqual(page.eraserViewRadiusForTest * 2, expected * scale, accuracy: 0.01, "ring at \(scale)×")
     }

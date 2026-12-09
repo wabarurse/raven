@@ -1673,10 +1673,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   /// Whether PencilKit measures the partial eraser's `width` in SCREEN points
   /// (the canvas's own scrolled-and-zoomed space) rather than the content's page
-  /// points like an inking tool's. UNVERIFIED — P1 measured inks only; assumed
-  /// page points. If a partial erase turns out `displayScale ×` too thin or too
-  /// wide next to its ring, flip this one switch.
-  static let partialEraserWidthIsScreen = false
+  /// points like an inking tool's. Measured (simulator, large tip = 48): with
+  /// the page width as the tool width the cut was 47.7 screen points at both
+  /// 0.71× and 1.59× (the ring 33.9 and 76.4) — screen points, so the tool gets
+  /// the page width × the zoom, as before the canvas owned the zoom.
+  static let partialEraserWidthIsScreen = true
 
   /// The partial eraser's tool width in PencilKit's units, clamped to its range.
   private var clampedEraserWidth: CGFloat {
