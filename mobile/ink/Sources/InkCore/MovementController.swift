@@ -204,8 +204,9 @@ public final class MovementController: CameraSource {
     let vp = camera.viewport
     let rawCentre = anchorPage - (sample.centroid - vp / 2) / zoom
     let ranges = limits.centreRanges(zoom: zoom)
+    let strength = sample.count == 1 ? limits.sidewaysBandStrength(zoom: zoom) : 1
     let centre = Vec2(
-      RubberBand.apply(rawCentre.x, in: ranges.x, scale: zoom, limit: vp.x),
+      RubberBand.apply(rawCentre.x, in: ranges.x, scale: zoom, limit: vp.x, strength: strength),
       RubberBand.apply(rawCentre.y, in: ranges.y, scale: zoom, limit: vp.y))
     camera = Camera(centre: centre, zoom: zoom, viewport: vp)
     lastTouchTime = time
@@ -297,8 +298,9 @@ public final class MovementController: CameraSource {
     baseSpread = s.spread
     let vp = camera.viewport
     let ranges = limits.centreRanges(zoom: zoom)
+    let strength = s.count == 1 ? limits.sidewaysBandStrength(zoom: zoom) : 1
     let rawCentre = Vec2(
-      RubberBand.remove(camera.centre.x, in: ranges.x, scale: zoom, limit: vp.x),
+      RubberBand.remove(camera.centre.x, in: ranges.x, scale: zoom, limit: vp.x, strength: strength),
       RubberBand.remove(camera.centre.y, in: ranges.y, scale: zoom, limit: vp.y))
     anchorPage = rawCentre + (s.centroid - vp / 2) / zoom
   }

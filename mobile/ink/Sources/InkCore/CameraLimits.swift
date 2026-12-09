@@ -45,6 +45,19 @@ public struct CameraLimits: Equatable {
     (centreRange(axis: 0, zoom: zoom), centreRange(axis: 1, zoom: zoom))
   }
 
+  /// How far past its edge a one-finger drag may pull the page sideways, as a share of the iOS
+  /// rubber band: 0 when the content is exactly as wide as the screen (zoom at the fit, as a native
+  /// scroll view whose content fits does not move sideways), growing to 1 as the overflow (above
+  /// the fit) or the slack (below it) reaches `sidewaysBlend` screen points. Continuous in zoom, so
+  /// crossing the fit has no step; below the fit the page is still dragged off-centre and springs back.
+  public static let sidewaysBlend = 24.0
+
+  public func sidewaysBandStrength(zoom: Double) -> Double {
+    let slack = abs(content.width * zoom - viewport.x)
+    let t = min(max(slack / Self.sidewaysBlend, 0), 1)
+    return t * t * (3 - 2 * t)
+  }
+
   /// Hard clamp (zoom and centre): where a resting camera must be.
   public func clamp(_ camera: Camera) -> Camera {
     var c = camera

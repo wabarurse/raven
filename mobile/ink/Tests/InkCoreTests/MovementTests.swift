@@ -239,6 +239,63 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.centre.x, 297.5, accuracy: 1e-6)
   }
 
+  // MARK: Sideways at the fit (O2)
+
+  /// A diagonal one-finger drag at the fit does not move the page sideways at all.
+  func testDiagonalOneFingerPanAtTheFitDoesNotMoveSideways() {
+    let c = makeController()
+    let start = c.camera
+    for i in 0...30 {
+      let f = Double(i) / 30
+      c.touchesChanged(TouchSample(centroid: Vec2(400 - 60 * f, 800 - 300 * f), spread: 0, count: 1), at: f * 0.5)
+      XCTAssertEqual(c.camera.centre.x, start.centre.x, accuracy: 1e-9)
+    }
+    XCTAssertEqual(c.camera.centre.y - start.centre.y, 300 / start.zoom, accuracy: 1e-9)
+  }
+
+  /// The band strength is 0 at the fit, 1 well on either side, and has no step in between.
+  func testSidewaysBandStrengthIsContinuousAcrossTheFit() {
+    let limits = CameraLimits(layout: NotebookLayout(pages: [Page()]), viewport: viewport)
+    let fit = limits.fitZoom
+    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit), 0, accuracy: 1e-12)
+    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit * 2), 1)
+    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit * 0.5), 1)
+    var previous = limits.sidewaysBandStrength(zoom: fit * 0.9)
+    for i in 1...200 {
+      let z = fit * (0.9 + 0.2 * Double(i) / 200)
+      let s = limits.sidewaysBandStrength(zoom: z)
+      XCTAssertLessThan(abs(s - previous), 0.2, "no step near the fit")
+      previous = s
+    }
+    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit * 1.0001), limits.sidewaysBandStrength(zoom: fit * 0.9999), accuracy: 1e-3, "symmetric about the fit")
+  }
+
+  /// Zoomed in, the page edge still bands sideways like a scroll view's; just above the fit it barely moves.
+  func testSidewaysBandReturnsAsTheZoomLeavesTheFit() {
+    func shown(zoomFactor: Double) -> Double {
+      let c = makeController()
+      c.jump(to: Camera(centre: Vec2(297.5, 600), zoom: c.limits.fitZoom * zoomFactor, viewport: viewport))
+      let edge = c.limits.centreRange(axis: 0, zoom: c.camera.zoom).lower
+      for i in 0...20 {
+        c.touchesChanged(TouchSample(centroid: Vec2(300 + 15 * Double(i), 600), spread: 0, count: 1), at: Double(i) / 60)
+      }
+      return edge - c.camera.centre.x
+    }
+    XCTAssertEqual(shown(zoomFactor: 1.0005), 0, accuracy: 0.05)
+    XCTAssertGreaterThan(shown(zoomFactor: 2), 5)
+    XCTAssertLessThan(shown(zoomFactor: 1.0005), shown(zoomFactor: 1.05))
+    XCTAssertLessThanOrEqual(shown(zoomFactor: 1.05), shown(zoomFactor: 2) + 1e-9)
+  }
+
+  /// Two fingers keep the full band at the fit, so a pinch about an off-centre point is not cut short.
+  func testTwoFingersKeepTheSidewaysBandAtTheFit() {
+    let c = makeController()
+    let start = c.camera
+    c.touchesChanged(TouchSample(centroid: Vec2(400, 600), spread: 100, count: 2), at: 0)
+    c.touchesChanged(TouchSample(centroid: Vec2(250, 600), spread: 100, count: 2), at: 0.1)
+    XCTAssertGreaterThan(abs(c.camera.centre.x - start.centre.x), 1)
+  }
+
   // MARK: Edges
 
   func testPastTheTopTheContentFollowsLessThanTheFingerAndSpringsBack() {
