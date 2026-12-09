@@ -145,11 +145,18 @@ class InkTestCase: XCTestCase {
 
   /// One finger down, moving to `to` over `duration`, resting `rest` seconds, lifting: a drag with
   /// no flick (the finger is still when it lifts).
+  /// Pans with two fingers instead of one in `slowDrag` and `align` (a test that lets one finger draw sets it).
+  var panWithTwoFingers = false
+
   func slowDrag(from: CGPoint, to: CGPoint, duration: TimeInterval = 0.7, rest: TimeInterval = 0.25, settle: TimeInterval = 0.6) {
-    var f = MultiTouch.Finger(start: from, lift: 0)
-    f.move(to: to, over: duration)
-    f.hold(until: duration + rest)
-    MultiTouch.perform([f], settle: settle)
+    let gaps: [CGFloat] = panWithTwoFingers ? [-30, 30] : [0]
+    let fingers = gaps.map { gap -> MultiTouch.Finger in
+      var f = MultiTouch.Finger(start: CGPoint(x: from.x + gap, y: from.y), lift: 0)
+      f.move(to: CGPoint(x: to.x + gap, y: to.y), over: duration)
+      f.hold(until: duration + rest)
+      return f
+    }
+    MultiTouch.perform(fingers, settle: settle)
   }
 
   func near(_ a: Double, _ b: Double, _ tolerance: Double, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
