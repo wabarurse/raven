@@ -37,7 +37,11 @@ public final class NotebookRenderer {
   }
 
   /// What the last frame drew (strokes, segments, instances, GPU bytes).
-  public var contentStatistics: ContentStatistics { content?.statistics ?? ContentStatistics() }
+  public var contentStatistics: ContentStatistics {
+    var statistics = content?.statistics ?? ContentStatistics()
+    statistics.exactUnion = context.exactUnion
+    return statistics
+  }
 
   /// Gets the pages just outside the view ready, one per call (for the idle moment after a run of
   /// frames): their buffers exist before they scroll in. True if it built one.

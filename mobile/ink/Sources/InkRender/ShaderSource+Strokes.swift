@@ -157,8 +157,22 @@ extension ShaderSource {
     uint unionState [[color(1)]];
   };
 
+  // INK_UNION_FETCH is 1 where the GPU can read a render target in the fragment shader (every Apple GPU of an
+  // iOS device and of a Mac). The iOS Simulator cannot: there the shader is compiled with 0 and every segment
+  // composites on its own (overlapping segments of one stroke over-blend a little: the step 2 look).
+  #ifndef INK_UNION_FETCH
+  #define INK_UNION_FETCH 1
+  #endif
+
   fragment StrokeFragmentOut strokeSegmentFragment(
-      StrokeVertexOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]], uint previous [[color(1)]]) {
+      StrokeVertexOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]]
+  #if INK_UNION_FETCH
+      , uint previous [[color(1)]]
+  #endif
+      ) {
+  #if !INK_UNION_FETCH
+    uint previous = 0u;
+  #endif
     float px = u.scale * u.pixelsPerPoint;
     float2 p = in.local;
     StrokeFragmentOut out;

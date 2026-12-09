@@ -38,7 +38,41 @@ public final class MetalContext {
     self.device = device
     self.queue = queue
     self.pixelFormat = pixelFormat
-    libraries = try (sources ?? ShaderSource.all).map { try device.makeLibrary(source: $0, options: nil) }
+    // Framebuffer fetch (the exact per-stroke union) first; a GPU that cannot read a render target in the
+    // fragment shader (the iOS Simulator) gets the same shaders without it.
+    let list = sources ?? ShaderSource.all
+    // (The simulator compiles the library and refuses only the pipeline, so a pipeline is the test.)
+    if let fetching = try? list.map({ try device.makeLibrary(source: $0, options: Self.options(unionFetch: true)) }),
+       Self.canBuildStrokePipeline(device: device, libraries: fetching, pixelFormat: pixelFormat) {
+      libraries = fetching
+      exactUnion = true
+    } else {
+      libraries = try list.map { try device.makeLibrary(source: $0, options: Self.options(unionFetch: false)) }
+      exactUnion = false
+    }
+  }
+
+  /// Whether strokes are composited as the exact union of their segments (framebuffer fetch). False on the
+  /// iOS Simulator, where each segment composites on its own.
+  public let exactUnion: Bool
+
+  /// Whether the stroke fragment shader (the one that reads the union attachment) makes a pipeline on this
+  /// device. True when the libraries have no stroke shader (nothing reads a render target then).
+  private static func canBuildStrokePipeline(device: MTLDevice, libraries: [MTLLibrary], pixelFormat: MTLPixelFormat) -> Bool {
+    guard let fragment = libraries.lazy.compactMap({ $0.makeFunction(name: "strokeSegmentFragment") }).first else { return true }
+    guard let vertex = libraries.lazy.compactMap({ $0.makeFunction(name: "strokeSegmentVertex") }).first else { return true }
+    let descriptor = MTLRenderPipelineDescriptor()
+    descriptor.vertexFunction = vertex
+    descriptor.fragmentFunction = fragment
+    descriptor.colorAttachments[0].pixelFormat = pixelFormat
+    descriptor.colorAttachments[1].pixelFormat = unionPixelFormat
+    return (try? device.makeRenderPipelineState(descriptor: descriptor)) != nil
+  }
+
+  private static func options(unionFetch: Bool) -> MTLCompileOptions {
+    let options = MTLCompileOptions()
+    options.preprocessorMacros = ["INK_UNION_FETCH": NSNumber(value: unionFetch ? 1 : 0)]
+    return options
   }
 
   /// The function called `name` from whichever library has it.

@@ -31,7 +31,7 @@ final class DebugHUDView: UIView {
     let line2 = String(format: "zoom %.3f (fit %.3f)  centre %.1f, %.1f", d.camera.zoom, d.limits.fitZoom, d.camera.centre.x, d.camera.centre.y)
     let line3 = "page \(pageNumber)/\(d.pageCount)  \(d.phase.rawValue)"
     let c = d.content
-    let line4 = String(format: "ink: %d strokes, %d segments on view; drawn %d; gpu %.1f MB", c.strokes, c.segments, c.instancesDrawn, Double(c.gpuBytes) / 1_048_576)
+    let line4 = String(format: "ink: %d strokes, %d segments on view; drawn %d; gpu %.1f MB; union %@", c.strokes, c.segments, c.instancesDrawn, Double(c.gpuBytes) / 1_048_576, c.exactUnion ? "exact" : "off (simulator)")
     let line5 = String(format: "worst frame %.1f ms (run), %.1f ms work", f.maxIntervalMs, f.maxWorkMs)
     let p = d.pen
     let line6 = String(format: "pen: touch to present %.1f ms (worst %.1f), %.1f samples/frame, %d predicted", p.meanTouchToPresentMs, p.worstTouchToPresentMs, p.samplesPerFrame, p.predicted)

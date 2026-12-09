@@ -12,6 +12,8 @@ public struct ContentStatistics: Equatable {
   public var residentPages = 0
   /// Segments of the live stroke drawn this frame (included in `instancesDrawn`).
   public var liveSegments = 0
+  /// Strokes are composited as the exact union of their segments (framebuffer fetch; off on the iOS Simulator).
+  public var exactUnion = false
 
   public init() {}
 }
@@ -60,6 +62,7 @@ public struct DiagnosticsSnapshot: Equatable {
       "segments=\(content.segments)",
       "drawn=\(content.instancesDrawn)",
       "gpuBytes=\(content.gpuBytes)",
+      "union=\(content.exactUnion ? 1 : 0)",
       "live=\(content.liveSegments)",
       "penFrames=\(pen.frames)",
       "penCpuMs=\(f(pen.cpuMs, 3))",
