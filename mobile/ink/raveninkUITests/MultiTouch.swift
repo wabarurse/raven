@@ -158,7 +158,8 @@ enum MultiTouch {
   /// A pinch that becomes a two-finger pan without lifting: the fingers go
   /// from `from` to `to` apart, then both move by `drag`. (Led in along
   /// `drag`'s direction by a few points, for the reason `pinch` gives.)
-  static func pinchThenDrag(at centre: CGPoint, from: CGFloat, to: CGFloat, drag: CGVector, duration: TimeInterval = 0.5, settle: TimeInterval = 1.2) {
+  /// `rest` > 0 holds the fingers still before they lift (no fling).
+  static func pinchThenDrag(at centre: CGPoint, from: CGFloat, to: CGFloat, drag: CGVector, duration: TimeInterval = 0.5, rest: TimeInterval = 0, settle: TimeInterval = 1.2) {
     var (a, b) = pinchFingers(at: centre, apart: from)
     let length = max(1, hypot(drag.dx, drag.dy))
     let led = CGPoint(x: centre.x + 24 * drag.dx / length, y: centre.y + 24 * drag.dy / length)
@@ -168,6 +169,7 @@ enum MultiTouch {
     b.move(to: offset(led, to / 2), over: duration)
     a.move(to: CGPoint(x: offset(led, -to / 2).x + drag.dx, y: offset(led, -to / 2).y + drag.dy), over: duration)
     b.move(to: CGPoint(x: offset(led, to / 2).x + drag.dx, y: offset(led, to / 2).y + drag.dy), over: duration)
+    if rest > 0 { a.hold(until: 0.4 + 3 * duration + rest); b.hold(until: 0.4 + 3 * duration + rest) }
     perform([a, b], settle: settle)
   }
 
