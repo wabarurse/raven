@@ -115,9 +115,14 @@ final class HeldPressYieldsToDocument: NSObject, UIGestureRecognizerDelegate {
 /// unaffected by edit-action validation.
 private class MenulessCanvasView: PKCanvasView {
   var eraserTouchDown: ((CGPoint) -> Void)?
+  var eraserTouchUp: ((CGPoint) -> Void)?
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     super.touchesBegan(touches, with: event)
     if let touch = touches.first { eraserTouchDown?(touch.location(in: self)) }
+  }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesEnded(touches, with: event)
+    if let touch = touches.first { eraserTouchUp?(touch.location(in: self)) }
   }
   override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
     return false
@@ -183,6 +188,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   var scribbleToErase = false
   /// The whole-stroke eraser's sweep in progress (`StrokeEraser`).
   private var strokeEraser: StrokeEraser?
+  private var partialEraserTouchDown: CGPoint?
   private var lastErasePoint: CGPoint?
   /// The sweep has hits PencilKit has not been given yet.
   private var eraserPendingApply = false
@@ -898,6 +904,34 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // PencilKit's own (partial) eraser: the same ring follows the tip while it
     // erases. An extra target only reads the location; it never claims a touch.
     canvasView.drawingGestureRecognizer.addTarget(self, action: #selector(handleCanvasDrawing(_:)))
+    canvasView.eraserTouchDown = { [weak self] point in
+      guard let self, self.currentTool == "eraser", self.eraserConfig.usesPencilKit else { return }
+      self.partialEraserTouchDown = point
+      self.showEraserCursor(at: point)
+    }
+    canvasView.eraserTouchUp = { [weak self] point in
+      guard let self, self.currentTool == "eraser", self.eraserConfig.usesPencilKit,
+            let start = self.partialEraserTouchDown else { return }
+      self.partialEraserTouchDown = nil
+      if hypot(point.x - start.x, point.y - start.y) <= 2 {
+        self.erasePartialTap(at: start)
+      }
+      self.hideEraserCursor()
+    }
+  }
+
+  private func erasePartialTap(at point: CGPoint) {
+    let before = snapshot()
+    let eraser = StrokeEraser(strokes: canvasView.drawing.strokes, mode: .partial,
+                              radius: eraserConfig.width / 2 / max(pageZoomScale, 0.0001))
+    guard eraser.erase(from: point, to: point) else { return }
+    suppressDrawingChange = true
+    canvasView.drawing = PKDrawing(strokes: eraser.strokes)
+    suppressDrawingChange = false
+    registerSnapshotUndo(from: before, to: snapshot())
+    onDrawingChanged?()
+    onContentExtentChanged?()
+    onEraserStrokeEnded?()
   }
 
   /// Shows the true erased area under the Pencil while PencilKit's partial
@@ -1602,14 +1636,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     case .changed:
       showEraserCursor(at: point)
       continueFilteredErase(to: point)
-    case .ended:
-      finishFilteredErase()
-      hideEraserCursor()
-      finishGestureInteraction()
-      // Auto-return (a setting, off by default — D2) is the host's call.
-      onEraserStrokeEnded?()
-    default: // Touch-down already erased; commit even if a tap leaves pan .possible.
+    case .ended, .cancelled, .failed:
+      // Commit the single touch-down snapshot on every termination path.
       finishOverlayTouchDownErase()
+    default: break
     }
   }
 

@@ -172,6 +172,30 @@ final class EraserMatrixTests: XCTestCase {
     log("undo / redo", r)
   }
 
+  func testWholeStrokeEraserTapErasesAtTouchDown() throws {
+    try launch()
+    line(dy: 0, width: 80)
+    var r = try readout(where: { $0.strokes == 1 }, "one line before tap erase")
+    tapTool("eraser")
+    app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
+      .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    r = try readout(where: { $0.strokes == 0 && !$0.strokeActive }, "tap alone erases the stroke at touch-down")
+    log("whole-stroke tap erase", r)
+    tapToolbar("undo")
+    r = try readout(where: { $0.strokes == 1 }, "one undo restores the tap erase")
+  }
+
+  func testPartialEraserTapErasesAtTouchDown() throws {
+    try launch(["-ravenh.eraser.mode", "partial", "-ravenh.eraser.size", "large"])
+    line(dy: 0, width: 180)
+    _ = try readout(where: { $0.strokes == 1 }, "one line before partial tap")
+    tapTool("eraser")
+    app.descendants(matching: .any).matching(identifier: "hnote-canvas").firstMatch
+      .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    let r = try readout(where: { ($0.strokes >= 2 || $0.masked >= 1) && !$0.strokeActive }, "tap alone partially cuts the stroke")
+    log("partial tap erase", r)
+  }
+
   /// E3: the partial eraser (PencilKit's fixed-width bitmap eraser) takes a
   /// bite out of a stroke instead of removing it.
   func testPartialEraserErasesOnlyUnderTheTip() throws {
