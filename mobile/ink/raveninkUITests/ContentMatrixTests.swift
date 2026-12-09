@@ -42,7 +42,9 @@ final class ContentMatrixTests: InkTestCase {
       let reach = widthPx / 2 + 14
       // On screen with room to scan, and not under the debug buttons (top right) or the pen toolbar (top left).
       guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > 40, Double(view.y) < vh - 40 else { continue }
-      guard !(Double(view.x) > vw - 240 && Double(view.y) < 80), !(Double(view.x) < 340 && Double(view.y) < 90) else { continue }
+      // (On a phone the toolbar sits below the Dynamic Island and the debug buttons get a second row.)
+      let chromeBottom = vw < 500 ? 140.0 : 90.0
+      guard !(Double(view.x) > vw - 240 && Double(view.y) < chromeBottom), !(Double(view.x) < 340 && Double(view.y) < chromeBottom) else { continue }
       let centrePx = Double(bar.horizontal ? view.y : view.x) * scale
       let lo = Int((centrePx - reach).rounded(.down)), hi = Int((centrePx + reach).rounded(.up))
       let limit = bar.horizontal ? pixels.height : pixels.width
