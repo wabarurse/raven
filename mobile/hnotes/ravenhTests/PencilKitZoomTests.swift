@@ -17,6 +17,16 @@ final class PencilKitZoomTests: XCTestCase {
     return window ?? UIWindow(frame: CGRect(x: 0, y: 0, width: 834, height: 1194))
   }
 
+  override func setUp() {
+    super.setUp()
+    HnotePageView.reanchorSettleSeconds = 0
+  }
+
+  override func tearDown() {
+    HnotePageView.reanchorSettleSeconds = 0.3
+    super.tearDown()
+  }
+
   private func makePage(_ id: String) -> HnotePageView {
     let page = HnotePageView(pageId: id)
     page.frame = CGRect(x: 0, y: 0, width: 320, height: 414)
@@ -43,17 +53,40 @@ final class PencilKitZoomTests: XCTestCase {
     }
   }
 
-  /// The recorded size of a stroke, read in page points, does not depend on the
-  /// zoom the page is at (the stroke is written in page points).
-  func testAStrokeIsMeasuredInPagePointsAtEveryZoom() throws {
-    var widths: [CGFloat] = []
-    for scale: CGFloat in [0.5, 1, 3] {
-      let page = makePage("ink-\(scale)")
-      page.setDisplayScale(scale)
-      page.appendTestStroke(points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 20)])
-      widths.append(try XCTUnwrap(page.lastInkWidth))
+  /// What the code under test produces, not a constant: the page-to-canvas
+  /// conversions, the canvas's zoomScale and the stored coordinates agree at three
+  /// zooms and after a window slide. (What PencilKit RECORDS for a real touch — the
+  /// stroke's page width at two and three zooms — is asserted by the UI test
+  /// `EraserMatrixTests.testRecordedPenWidthIsPageFixed…` through the readout.)
+  func testTheConversionsAgreeAtThreeZoomsAndAfterAWindowSlide() throws {
+    let natural = [CGPoint(x: 20, y: 30), CGPoint(x: 80, y: 30)]
+    for infinite in [false, true] {
+      for scale: CGFloat in [0.5, 1, 3] {
+        let page = makePage("conv-\(infinite)-\(scale)")
+        if infinite { page.setLayoutMode("infinite") }
+        page.setDisplayScale(scale)
+        page.appendTestStroke(points: natural)
+        XCTAssertEqual(page.canvasZoomScale, scale, accuracy: 0.001)
+        for origin in infinite ? [CGPoint.zero, CGPoint(x: -700, y: 250)] : [CGPoint.zero] {
+          page.setViewport(origin: origin, displayScale: scale)
+          let content = try XCTUnwrap(page.canvasContentDrawing.strokes.first?.path.first?.location)
+          let base = try XCTUnwrap(page.canvasBaseDrawing.strokes.first?.path.first?.location)
+          XCTAssertEqual(base.x, natural[0].x, accuracy: 0.001, "the stored coordinates are the natural ones (infinite \(infinite), \(scale)×, origin \(origin))")
+          XCTAssertEqual(base.y, natural[0].y, accuracy: 0.001)
+          XCTAssertEqual(content.x - base.x, page.canvasAnchor.x, accuracy: 0.001, "content = base + anchor")
+          let view = page.pagePoint(fromContent: content)
+          XCTAssertEqual(view.x, (natural[0].x - origin.x) * scale, accuracy: 0.01, "the stroke shows where the page view says it is")
+          XCTAssertEqual(view.y, (natural[0].y - origin.y) * scale, accuracy: 0.01)
+          let back = page.contentPoint(fromPage: view)
+          XCTAssertEqual(back.x, content.x, accuracy: 0.01, "page → content → page round-trips")
+          XCTAssertEqual(back.y, content.y, accuracy: 0.01)
+          let want = CGPoint(x: (origin.x + page.canvasAnchor.x) * scale, y: (origin.y + page.canvasAnchor.y) * scale)
+          XCTAssertEqual(page.canvasContentOffset.x, want.x, accuracy: 0.5, "contentOffset = (origin + anchor) × zoom")
+          XCTAssertEqual(page.canvasContentOffset.y, want.y, accuracy: 0.5)
+          XCTAssertEqual(page.canvasZoomScale, scale, accuracy: 0.001)
+        }
+      }
     }
-    XCTAssertEqual(widths, [4, 4, 4], "median point size in page units at three zooms")
   }
 
   func testUndoAcrossAZoomRestoresPageCoordinates() throws {
@@ -70,7 +103,8 @@ final class PencilKitZoomTests: XCTestCase {
   }
 
   /// An infinite canvas's window slide is a contentOffset change of the canvas:
-  /// origin × zoom, with the drawing (canvas-space) untouched.
+  /// (origin + anchor) × zoom, with the drawing untouched (no re-set while the
+  /// window stays inside the anchor's range).
   func testTheInfiniteWindowSlideIsAContentOffsetChange() throws {
     let page = makePage("slide")
     page.setLayoutMode("infinite")
@@ -79,8 +113,8 @@ final class PencilKitZoomTests: XCTestCase {
     let extent = try XCTUnwrap(page.contentExtentNatural)
     for (origin, scale) in [(CGPoint(x: -150, y: -75), CGFloat(2)), (CGPoint(x: 100, y: 50), 2), (CGPoint(x: -20, y: 30), 0.5)] {
       page.setViewport(origin: origin, displayScale: scale)
-      XCTAssertEqual(page.canvasContentOffset.x, origin.x * scale, accuracy: 0.5, "offset x at origin \(origin), \(scale)×")
-      XCTAssertEqual(page.canvasContentOffset.y, origin.y * scale, accuracy: 0.5, "offset y at origin \(origin), \(scale)×")
+      XCTAssertEqual(page.canvasContentOffset.x, (origin.x + page.canvasAnchor.x) * scale, accuracy: 0.5, "offset x at origin \(origin), \(scale)×")
+      XCTAssertEqual(page.canvasContentOffset.y, (origin.y + page.canvasAnchor.y) * scale, accuracy: 0.5, "offset y at origin \(origin), \(scale)×")
       XCTAssertEqual(page.drawingReloadCount, reloads, "sliding the window re-set the drawing")
       XCTAssertEqual(try XCTUnwrap(page.contentExtentNatural).minX, extent.minX, accuracy: 0.001)
     }
@@ -122,5 +156,154 @@ final class PencilKitZoomTests: XCTestCase {
       page.simulateGesture(.eraser, state: .ended, at: CGPoint(x: (100 - 8) * scale, y: 80 * scale))
       XCTAssertEqual(page.strokeCount, 0, "8 page points away is inside the tip at \(scale)×")
     }
+  }
+
+  // MARK: Infinite canvas: ink at negative canvas coordinates (the anchor)
+
+  /// PencilKit's content starts at (0, 0): the canvas holds the drawing translated
+  /// by the anchor, while everything stored, exported and read back stays in the
+  /// canvas-space (base) coordinates, negative ones included.
+  private func baseStrokes(at page: HnotePageView) -> [PKStroke] { page.canvasBaseDrawing.strokes }
+
+  private func line(_ a: CGPoint, _ b: CGPoint) -> PKStroke {
+    let points = [a, b].enumerated().map { i, p in
+      PKStrokePoint(location: p, timeOffset: Double(i) * 0.1, size: CGSize(width: 4, height: 4), opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2)
+    }
+    return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: points, creationDate: Date(timeIntervalSince1970: 1_700_000_000)))
+  }
+
+  /// Wholly negative, crossing x = 0, crossing y = 0 and positive.
+  private var negativeFixture: PKDrawing {
+    PKDrawing(strokes: [
+      line(CGPoint(x: -150, y: -120), CGPoint(x: -30, y: -120)),
+      line(CGPoint(x: -40, y: 20), CGPoint(x: 40, y: 20)),
+      line(CGPoint(x: 20, y: -30), CGPoint(x: 20, y: 50)),
+      line(CGPoint(x: 60, y: 60), CGPoint(x: 140, y: 60)),
+    ])
+  }
+
+  private func makeInfinitePage(_ id: String, origin: CGPoint = CGPoint(x: -200, y: -150), scale: CGFloat = 1) -> HnotePageView {
+    let page = makePage(id)
+    page.setLayoutMode("infinite")
+    page.setViewport(origin: origin, displayScale: scale)
+    return page
+  }
+
+  func testStrokesAtNegativeCoordinatesAreKeptInBaseCoordinates() throws {
+    let page = makeInfinitePage("negative-append")
+    page.appendTestStroke(points: [CGPoint(x: -150, y: -120), CGPoint(x: -30, y: -120)])
+    page.appendTestStroke(points: [CGPoint(x: -60, y: 40), CGPoint(x: 60, y: 40)])
+    page.appendTestStroke(points: [CGPoint(x: 60, y: -60), CGPoint(x: 60, y: 60)])
+    page.appendTestStroke(points: [CGPoint(x: 30, y: 100), CGPoint(x: 150, y: 100)])
+    XCTAssertEqual(page.strokeCount, 4)
+    XCTAssertGreaterThan(page.canvasAnchor.x, 0)
+    for stroke in page.canvasContentDrawing.strokes {
+      XCTAssertGreaterThan(stroke.renderBounds.minX, 0, "every stroke is inside PencilKit's positive content area")
+      XCTAssertGreaterThan(stroke.renderBounds.minY, 0)
+    }
+    let base = baseStrokes(at: page)
+    XCTAssertEqual(base[0].path.first?.location.x ?? 0, -150, accuracy: 0.001, "a stroke wholly at negative coordinates is stored where it was drawn")
+    XCTAssertEqual(base[0].path.first?.location.y ?? 0, -120, accuracy: 0.001)
+    XCTAssertEqual(base[1].path.first?.location.x ?? 0, -60, accuracy: 0.001, "a stroke crossing x = 0 is kept whole")
+    XCTAssertEqual(base[2].path.first?.location.y ?? 0, -60, accuracy: 0.001, "a stroke crossing y = 0 is kept whole")
+    let widths = base.map { StrokeLog.measure($0).widths.median }
+    XCTAssertEqual(widths, [4, 4, 4, 4], "the same page width as the positive one (a translation never changes a width)")
+    let extent = try XCTUnwrap(page.contentExtentNatural)
+    XCTAssertLessThan(extent.minX, -140)
+    XCTAssertLessThan(extent.minY, -115)
+  }
+
+  /// A notebook saved before the anchor (6bec2b2f drew negative ink at negative
+  /// coordinates) loads and renders, can be erased and lassoed, and saves back
+  /// the same base coordinates when untouched.
+  func testANotebookWithNegativeInkLoadsErasesLassosAndSavesBackUnchanged() throws {
+    let fixture = negativeFixture
+    let page = makeInfinitePage("negative-fixture")
+    page.loadBaseDrawingForTest(fixture)
+    XCTAssertEqual(page.strokeCount, 4)
+    for stroke in page.canvasContentDrawing.strokes {
+      XCTAssertGreaterThan(stroke.renderBounds.minX, 0, "every stroke of the loaded notebook is drawn in positive content space")
+      XCTAssertGreaterThan(stroke.renderBounds.minY, 0)
+    }
+    // Untouched: the save writes the loaded coordinates back, stroke for stroke.
+    let saved = try PKDrawing(data: page.canvasBaseDrawing.dataRepresentation())
+    XCTAssertEqual(saved.strokes.count, 4)
+    for (a, b) in zip(saved.strokes, fixture.strokes) {
+      XCTAssertEqual(a.transform, b.transform, "the anchor translation left no trace in the stored stroke")
+      XCTAssertEqual(a.path.map(\.location), b.path.map(\.location))
+      XCTAssertEqual(a.path.map(\.size), b.path.map(\.size))
+    }
+    // Erase the wholly negative line (view (50…170, 30) at origin (−200, −150)).
+    page.setTool("eraser")
+    page.setEraser(EraserConfig(mode: .stroke, size: .medium))
+    page.simulateGesture(.eraser, state: .began, at: CGPoint(x: 110, y: 30))
+    page.simulateGesture(.eraser, state: .ended, at: CGPoint(x: 110, y: 30))
+    XCTAssertEqual(page.strokeCount, 3, "ink at negative coordinates can be erased")
+    page.performUndo()
+    XCTAssertEqual(page.strokeCount, 4)
+    XCTAssertEqual(page.canvasBaseDrawing.strokes.first?.path.first?.location.x ?? 0, -150, accuracy: 0.001, "undo restores base coordinates")
+    // Lasso the crossing line (view (160…240, 170)).
+    page.setTool("lasso")
+    page.simulateGesture(.lasso, state: .began, at: CGPoint(x: 140, y: 150))
+    for p in [CGPoint(x: 260, y: 150), CGPoint(x: 260, y: 190), CGPoint(x: 140, y: 190)] {
+      page.simulateGesture(.lasso, state: .changed, at: p)
+    }
+    page.simulateGesture(.lasso, state: .ended, at: CGPoint(x: 140, y: 190))
+    XCTAssertEqual(page.selectedStrokeCountForTest, 1, "ink crossing x = 0 can be lassoed")
+    let box = try XCTUnwrap(page.selectionBoxFrameForTest)
+    XCTAssertEqual(box.midX, 200, accuracy: 4)
+  }
+
+  /// A re-anchor is a drawing re-set: it never happens while a stroke is down; it
+  /// lands when the stroke ends, and a window slide inside the anchor's range is
+  /// only a contentOffset change.
+  func testAReanchorWaitsForTheEndOfAStroke() throws {
+    let page = makeInfinitePage("reanchor-stroke", origin: .zero)
+    page.appendTestStroke(points: [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)])
+    let anchor = page.canvasAnchor
+    let reloads = page.drawingReloadCount
+    let count = page.reanchorCount
+    page.setViewport(origin: CGPoint(x: -4000, y: 500), displayScale: 1)
+    XCTAssertEqual(page.canvasAnchor, anchor, "a slide inside the range moves only the contentOffset")
+    XCTAssertEqual(page.drawingReloadCount, reloads)
+    XCTAssertEqual(page.reanchorCount, count)
+    page.beginTestStroke()
+    page.setViewport(origin: CGPoint(x: -13_000, y: 500), displayScale: 1)
+    XCTAssertEqual(page.canvasAnchor, anchor, "no re-anchor mid-stroke")
+    XCTAssertEqual(page.drawingReloadCount, reloads, "no drawing re-set mid-stroke")
+    page.endTestStroke()
+    XCTAssertNotEqual(page.canvasAnchor, anchor, "the re-anchor lands when the stroke ends")
+    XCTAssertEqual(page.reanchorCount, count + 1, "exactly one drawing re-set")
+    XCTAssertEqual(page.drawingReloadCount, reloads + 1)
+    XCTAssertEqual(baseStrokes(at: page).first?.path.first?.location.x ?? 0, 100, accuracy: 0.001, "stored coordinates unchanged by a re-anchor")
+    XCTAssertGreaterThan(page.canvasContentDrawing.bounds.minX, 0)
+  }
+
+  /// An undo snapshot taken before a re-anchor restores correctly after it.
+  func testUndoAcrossAReanchor() throws {
+    let page = makeInfinitePage("reanchor-undo", origin: .zero)
+    page.appendTestStroke(points: [CGPoint(x: 100, y: 100), CGPoint(x: 200, y: 100)])
+    page.appendTestStroke(points: [CGPoint(x: 100, y: 200), CGPoint(x: 200, y: 200)])
+    let before = page.canvasAnchor
+    page.setViewport(origin: CGPoint(x: -13_000, y: 0), displayScale: 1)
+    XCTAssertNotEqual(page.canvasAnchor, before, "the window moved far enough to re-anchor")
+    page.performUndo()
+    XCTAssertEqual(page.strokeCount, 1)
+    XCTAssertEqual(baseStrokes(at: page).first?.path.first?.location.y ?? 0, 100, accuracy: 0.001, "undo puts back base coordinates under the new anchor")
+    XCTAssertGreaterThan(page.canvasContentDrawing.bounds.minX, 0)
+    page.performRedo()
+    XCTAssertEqual(page.strokeCount, 2)
+    XCTAssertEqual(baseStrokes(at: page).last?.path.first?.location.y ?? 0, 200, accuracy: 0.001)
+  }
+
+  /// A paged notebook is unaffected: anchor zero, never a re-set.
+  func testAPagedPageNeverReanchors() {
+    let page = makePage("paged-anchor")
+    page.appendTestStroke(points: [CGPoint(x: 20, y: 20), CGPoint(x: 80, y: 20)])
+    let reloads = page.drawingReloadCount
+    for scale: CGFloat in [2, 0.5, 3] { page.setDisplayScale(scale) }
+    XCTAssertEqual(page.canvasAnchor, .zero)
+    XCTAssertEqual(page.reanchorCount, 0)
+    XCTAssertEqual(page.drawingReloadCount, reloads)
   }
 }

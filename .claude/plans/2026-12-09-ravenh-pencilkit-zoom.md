@@ -1,7 +1,7 @@
 ---
 id: plan-ravenh-pencilkit-zoom
 date: 2026-12-09
-status: built on branch ravenh-pencilkit-zoom (base ravenh-pen-zoom-eraser-touch 6bec2b2f), written by an implementer who did not build or run anything; the reviewer builds, tests and measures; no PR, owner iPad test first
+status: built on branch ravenh-pencilkit-zoom (base ravenh-pen-zoom-eraser-touch 6bec2b2f). Round 1 reviewed (mechanism holds: recorded width 3.90 page units at every zoom); round 2 (translation anchor for negative canvas coordinates, no render wait on zoom) written by the implementer without building; the reviewer builds, tests and measures; no PR, owner iPad test first
 builds_on: [plan-ravenh-goodnotes-feel]
 ---
 
@@ -45,6 +45,42 @@ records the same page size at zoomScale 1, 2, 4 (3.116 for tool 1.5), live = com
   flow in `TwozeroHnoteGroundView` (its per-page call is now a canvas zoom), the StrokeLog columns
   `sizePage` (recorded, page points) and `sizeCanvas` (that × displayScale), saved files and sync.
 
+## Round 2 (after review of 0f1645dd → e196c46b)
+
+1. Infinite canvas at negative canvas coordinates was broken: PencilKit's content starts at (0, 0)
+   and neither renders nor takes ink left of or above it (a `contentInset` only makes negative
+   offsets legal scroll positions): a line wholly at x<0 or y<0 was not recorded, one that started
+   there was dropped whole, and a notebook saved at 6bec2b2f with such ink reloaded with strokes
+   that were neither visible nor erasable. Fix: the canvas holds the drawing in CONTENT coordinates =
+   base + `canvasAnchor` (translation only: widths unchanged). The contentInset is gone.
+   Chosen over "translate by −canvasOrigin on every window slide" (6bec2b2f's way, minus the scale)
+   because that re-sets the drawing at every slide (15–37 ms and a cover on dense pages), whereas the
+   anchor is re-set only when the window leaves a wide band.
+   - Anchor rule (`desiredAnchor`): zero on a paged notebook; infinite: keep (origin + anchor) in
+     4096…32768 per axis, else anchor = round(16384 − origin). `contentSize` = (origin + anchor) ×
+     zoom + the window, so it stays about four windows however far the user pans.
+   - Everything stored, saved, synced, exported, undo-snapshotted, clipboarded and logged is BASE
+     (byte-compatible with notebooks saved before). `DrawingSnapshot` holds the anchor it was taken
+     under, so a snapshot from before a re-anchor still restores. Conversions: `contentPoint`,
+     `pagePoint(fromContent:)`, `pageRect(fromContent:)`, `contentRect`, `pageFromContent`,
+     `contentTransform(forPage:)` beside the base `natural…` ones.
+   - When a re-anchor happens (each is ONE drawing re-set, and none for an empty page): at a note's
+     first window placement if it already has ink and the anchor is not yet right (a load applies the
+     anchor wanted at the time, so normally none); after a pan of about 12 000 canvas points in one
+     direction from where the anchor was last set; when the layout switches paged ↔ infinite.
+     Never during a stroke, an erase or a lasso drag, nor for 0.3 s after one (PencilKit may report a
+     stroke's change after the lift); it waits (`reanchorPending`) and lands at the end. Normal
+     writing and window slides inside the band do not re-anchor.
+2. PencilKit never reports a finished render after a canvas zoom change, so the zoom cover waited
+   out its 1.5 s `sharpenTimeout` on every release. A zoom no longer re-sets a drawing: the cover is
+   held `zoomOnlyCoverHold` = 50 ms and faded; the awaited flow stays where a drawing really was
+   re-set (a re-anchor). `zoomCover=` in the readout is its truthful opacity.
+3. `testAStrokeIsMeasuredInPagePointsAtEveryZoom` (a constant) replaced by a conversion test; the
+   real recording assertion lives in the UI test.
+
+Reviewer commits kept: f4b6e0cf (partial eraser width is in screen points: `partialEraserWidthIsScreen`),
+ced1d830 (`applyHistoryDrawing`), e196c46b (a stroke begun right after a pinch drops the cover).
+
 ## Tests (written, not run)
 
 - Unit: `PencilKitZoomTests` (no re-set on zoom, three zooms; infinite slide = contentOffset; lasso and
@@ -54,6 +90,12 @@ records the same page size at zoomScale 1, 2, 4 (3.116 for tool 1.5), live = com
 - UI: `EraserMatrixTests.testRecordedPenWidthIsPageFixed…` (paged + infinite: the RECORDED stroke's
   `inkPage` equal at the fit, zoomed and zoomed again; `reloads` unchanged across a pinch and a line).
   The tool width is deliberately not asserted.
+
+Round 2 tests: `PencilKitZoomTests` (strokes at negative coordinates kept in base coordinates, a
+fixture saved with negative ink loads / renders in positive content space / erases / lassos / saves
+back identical strokes, no re-anchor mid-stroke and exactly one at its end, undo across a re-anchor,
+a paged page never re-anchors, the conversions at three zooms and after a slide);
+`EraserMatrixTests.testInkAtNegativeCanvasCoordinatesIsRecorded` and `testThePinchCoverIsGoneWithinAFewFrames`.
 
 ## Unverified (the reviewer's checklist)
 

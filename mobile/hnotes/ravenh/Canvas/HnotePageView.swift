@@ -493,6 +493,14 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let widths = stroke.path.map(\.size.width).sorted()
     return widths[widths.count / 2] * sqrt(abs(t.a * t.d - t.b * t.c))
   }
+  /// Where the newest stroke starts, in stored (base, canvas-space) coordinates
+  /// (UI-test readout: a line drawn left of or above the canvas origin must read
+  /// negative here whatever the anchor).
+  var lastInkStartNatural: CGPoint? {
+    guard let stroke = canvasView.drawing.strokes.last, let first = stroke.path.first else { return nil }
+    let p = first.location.applying(stroke.transform)
+    return CGPoint(x: p.x - canvasAnchor.x, y: p.y - canvasAnchor.y)
+  }
   /// Highlighter strokes on the canvas (UI-test readout; old notes keep theirs).
   var markerCount: Int { canvasView.drawing.strokes.reduce(0) { $0 + ($1.ink.inkType == .marker ? 1 : 0) } }
   /// Strokes PencilKit's bitmap eraser has partly erased (they carry a mask).
@@ -3209,6 +3217,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// One display-link tick of a sweep in progress, with no
   /// `canvasViewDidFinishRendering` in between (what a coalescing PencilKit does).
   func tickTestErase() { eraserApplyTick() }
+  /// Loads a stored (base) drawing as a notebook's load does.
+  func loadBaseDrawingForTest(_ drawing: PKDrawing) { applyBaseDrawing(drawing) }
   /// The eraser's hit radius in PAGE points (the canvas's own coordinates).
   var eraserRadiusForTest: CGFloat { eraserPageRadius }
   /// The tip ring's radius in this view's coordinates (screen points at rest).

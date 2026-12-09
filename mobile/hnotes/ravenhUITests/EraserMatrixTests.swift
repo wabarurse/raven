@@ -36,6 +36,9 @@ final class EraserMatrixTests: XCTestCase {
   private var app: XCUIApplication!
   private var canvas = CGRect.zero
   private var k: CGFloat = 1
+  /// The middle of the notebook's canvas on screen (the readout's `centre=` is the
+  /// canvas point under it).
+  private var viewportCentre = CGPoint.zero
 
   override func setUp() {
     continueAfterFailure = false
@@ -67,6 +70,7 @@ final class EraserMatrixTests: XCTestCase {
     // Draw on the PAGE (at the paged fit it hangs from the tool bar and may be
     // shorter than the canvas): its rect from the readout, in screen points.
     let frame = element.frame
+    viewportCentre = CGPoint(x: frame.midX, y: frame.midY)
     let viewportWidth = Double(r.values["viewport"]?.split(separator: "x").first ?? "") ?? Double(frame.width)
     let pageWidth = r.double("pageWidth")
     let pageHeight = pageWidth * 11 / 8.5
@@ -286,6 +290,66 @@ final class EraserMatrixTests: XCTestCase {
       XCTAssertEqual(t.double("inkPage"), fit.double("inkPage"), accuracy: 0.06 * fit.double("inkPage"),
                      "the recorded page width is the same at three zooms: fit \(fit.raw) third \(t.raw)")
     }
+  }
+
+  private func pair(_ value: String?) -> CGPoint {
+    let parts = (value ?? "").split(separator: ",").compactMap { Double($0) }
+    return parts.count == 2 ? CGPoint(x: parts[0], y: parts[1]) : .zero
+  }
+
+  /// PencilKit's content starts at (0, 0); the infinite canvas holds its drawing
+  /// translated by an anchor so ink at NEGATIVE canvas coordinates is recorded
+  /// (it was dropped whole). With the canvas origin panned to the middle of the
+  /// screen, four lines — wholly negative, crossing x = 0, crossing y = 0 and
+  /// positive — are all recorded, start where they were drawn in stored
+  /// coordinates, and have the same page width; none of them re-sets the drawing.
+  func testInkAtNegativeCanvasCoordinatesIsRecorded() throws {
+    try launch(infinite: true)
+    let start = try readout(where: { $0.strokes == 0 && $0.double("zoom") > 0 }, "the empty infinite canvas")
+    let c = pair(start.values["centre"])
+    let zoom0 = start.double("zoom")
+    // Content moves right/down by the canvas point under the middle: the origin ends up there.
+    MultiTouch.twoFingerDrag(from: viewportCentre, by: CGVector(dx: c.x * zoom0, dy: c.y * zoom0), settle: 1.0)
+    let panned = try readout(where: { !$0.strokeActive && $0.strokes == 0 }, "panned to the canvas origin")
+    let p = pair(panned.values["centre"])
+    let zoom = panned.double("zoom")
+    func screen(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      CGPoint(x: viewportCentre.x + (x - p.x) * zoom, y: viewportCentre.y + (y - p.y) * zoom)
+    }
+    func draw(_ a: CGPoint, _ b: CGPoint) { MultiTouch.drag(from: screen(a.x, a.y), to: screen(b.x, b.y), duration: 0.35, settle: 0.6) }
+    let reloads = panned.double("reloads")
+    draw(CGPoint(x: -150, y: -120), CGPoint(x: -30, y: -120))
+    let neg = try readout(where: { $0.strokes == 1 && !$0.strokeActive }, "a line wholly at negative coordinates is recorded")
+    draw(CGPoint(x: -60, y: 40), CGPoint(x: 60, y: 40))
+    let crossX = try readout(where: { $0.strokes == 2 && !$0.strokeActive }, "a line crossing x = 0 is recorded whole")
+    draw(CGPoint(x: 60, y: -60), CGPoint(x: 60, y: 60))
+    let crossY = try readout(where: { $0.strokes == 3 && !$0.strokeActive }, "a line crossing y = 0 is recorded whole")
+    draw(CGPoint(x: 30, y: 100), CGPoint(x: 150, y: 100))
+    let positive = try readout(where: { $0.strokes == 4 && !$0.strokeActive }, "a positive line is recorded")
+    for (name, r) in [("negative", neg), ("crossing x", crossX), ("crossing y", crossY), ("positive", positive)] {
+      log("negative-coordinate ink: \(name)", r)
+      XCTAssertEqual(r.double("inkPage"), positive.double("inkPage"), accuracy: 0.06 * positive.double("inkPage"), "\(name): the same recorded page width as the positive line: \(r.raw)")
+    }
+    // Where each started, in stored coordinates (±15 pt for the finger and the pan's rounding).
+    let n = pair(neg.values["inkAt"]), x = pair(crossX.values["inkAt"]), y = pair(crossY.values["inkAt"]), q = pair(positive.values["inkAt"])
+    XCTAssertTrue(n.x < -100 && n.y < -90, "wholly negative line starts at about (-150, -120): \(neg.raw)")
+    XCTAssertTrue(x.x < -30 && x.y > 20, "line crossing x = 0 starts at about (-60, 40): \(crossX.raw)")
+    XCTAssertTrue(y.x > 40 && y.y < -30, "line crossing y = 0 starts at about (60, -60): \(crossY.raw)")
+    XCTAssertTrue(q.x > 10 && q.y > 80, "positive line starts at about (30, 100): \(positive.raw)")
+    XCTAssertEqual(positive.double("reloads"), reloads, "drawing at negative coordinates must not re-set the drawing: \(positive.raw)")
+  }
+
+  /// A zoom no longer re-sets any drawing, and PencilKit reports no finished render
+  /// for it: the frozen post-pinch snapshot is held a couple of frames, not for the
+  /// 1.5 s `sharpenTimeout` (`zoomCover=` in the readout is its opacity).
+  func testThePinchCoverIsGoneWithinAFewFrames() throws {
+    try launch()
+    line(dy: -60, width: 120)
+    let before = try readout(where: { $0.strokes == 1 && $0.double("inkScreen") > 0 }, "a line at the fit")
+    MultiTouch.pinch(at: centre, from: 80, to: 240, settle: 0.05)
+    let after = try readout(where: { $0.double("zoom") > before.double("zoom") * 1.5 && $0.double("zoomCover") == 0 && !$0.strokeActive },
+                            "zoomed in with the cover gone", timeout: 0.9)
+    log("pinch cover gone", after)
   }
 
   func testRecordedPenWidthIsPageFixedOnAPage() throws { try assertRecordedPenWidthIsPageFixed(infinite: false) }

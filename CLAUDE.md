@@ -181,21 +181,40 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   page", Goodnotes' behaviour): each page's `PKCanvasView` OWNS the zoom. `HnotePageView` keeps its
   bounds at page × `displayScale` (the ground view still enlarges the layout on a pinch release),
   and `setViewport` / `setDisplayScale` set the canvas's own `zoomScale = displayScale` and
-  `contentOffset = (visible frame origin + window origin × displayScale)` (`applyCanvasGeometry`;
-  its own scroll and pinch are off, the ground view keeps the gestures). The `PKDrawing` is in page
-  (canvas-space) coordinates always — saved files, undo snapshots, export and preview read it as
-  it is — and a zoom change or an infinite-canvas window slide never re-sets it. Why: PencilKit's
+  `contentOffset = (visible frame origin + (window origin + anchor) × displayScale)`
+  (`applyCanvasGeometry`; its own scroll and pinch are off, the ground view keeps the gestures). The
+  drawing STORED, saved, synced, exported, snapshotted for undo and put on the clipboard is in page
+  (canvas-space, "base") coordinates always, and a zoom change or an infinite-canvas window slide
+  never re-sets it. PencilKit's content area starts at (0, 0) and neither draws nor takes ink left
+  of or above it (`contentInset` only made negative offsets legal scroll positions: ink at negative
+  canvas coordinates was dropped or invisible), so the canvas HOLDS the drawing in content
+  coordinates = base + `HnotePageView.canvasAnchor` — a translation, never a scale, so recorded
+  widths are unchanged. The anchor is zero on a paged notebook; on an infinite canvas it keeps the
+  window's top-left (origin + anchor) between 4096 and 32768 points (target 16384), so a window
+  slide stays a `contentOffset` change. A RE-ANCHOR (`reanchorIfNeeded`) is a drawing re-set (one
+  PencilKit re-tile, `reanchorCount`, awaited by the ground view's cover) and happens only when the
+  window comes within 4096 points of the content edge or past 32768 — about 12 000 canvas points of
+  travel one way — and at a note's first window placement; never during a stroke, an erase or a
+  lasso drag, nor for 0.3 s after one (PencilKit may report a stroke's change after lift). Every
+  stroke position read or written on `canvasView.drawing` crosses with
+  `contentPoint(fromPage:)` / `pageRect(fromContent:)` / `contentTransform(forPage:)`;
+  `DrawingSnapshot` (undo, save) carries the anchor it was taken under and converts to base only
+  on demand. Why: PencilKit's
   `.pen` records about 3 canvas points of line whatever the tool width, so the old bake
   (`drawing.transformed(by: displayScale)`, canvas point = screen point) made every line ~3 screen
   points and its page width ∝ 1/zoom (owner's iPad: 0.92 at 5×, 4.43 at 0.63×); PencilKit zooming
   itself records one page width at every zoom, live = committed, crisp. Touches and the eraser ring
   live in the page view's coordinates (screen points at rest) and cross into the canvas's with
-  `naturalPoint(fromPage:)` / `naturalTransform(forPage:)` — the overlay `StrokeEraser` (radius
+  the helpers above — the overlay `StrokeEraser` (radius
   `EraserConfig.pageRadius` = width / 2 page points), the partial eraser tap, lasso hit-test /
   drag / resize / duplicate, paste, screenshot and the scribble detector (fed screen points). The
   ring is page radius × zoom. `HnotePageView.partialEraserWidthIsScreen` (true, measured: the cut is in screen points) says
   whether PencilKit measures the partial eraser's width in page or screen points. The Debug stroke
   log's `sizePage` is the recorded size in page points, `sizeCanvas` that × `displayScale`.
+  PencilKit reports NO finished render after a canvas zoom change (it does after a load or a
+  re-set), so the ground view's frozen post-pinch cover is held `zoomOnlyCoverHold` (50 ms) after a
+  zoom-only bake and waits for the render callback (capped at `sharpenTimeout`) only where a
+  drawing was re-set (a re-anchor); `zoomCover=` in the gesture readout is its opacity.
 - Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only
   updates the model/preview; `HnotePageView.drawingReloadCount` / `canvasWindowAttachCount`,
   guarded by `ravenhUITests/WriteStabilityTests`), and preview export rasterizes ink off the main
