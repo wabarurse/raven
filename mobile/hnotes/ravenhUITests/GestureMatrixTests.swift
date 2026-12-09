@@ -210,7 +210,22 @@ final class GestureMatrixTests: XCTestCase {
     if infinite {
       r = try readout(where: { $0.zoom < before.zoom * 0.6 }, "pinch in zooms out (was \(before.zoom))")
     } else {
-      r = try readout(where: { $0.zoom < before.zoom * 0.95 && $0.pageAtFitWidth && abs($0.pageDx) < 2 }, "pinch in zooms out to the fit, the page centred at the fit width (was \(before.zoom))")
+      // XCTest's synthesized pinch delivers ≈0.37× of scale for a 0.33× finger
+      // ratio (UIKit's pinch begins after its slop), so from the ≈2–2.3× the
+      // previous steps leave the page at (Xcode 27.2), ONE pinch ends at
+      // 0.74–0.87× — still above the 0.65× fit, where the page legitimately
+      // rests (no rubber band above the floor). The precondition, not the app,
+      // was wrong: pinch in until a pinch crosses the fit, then the page must
+      // rubber-band back to it, centred at the fit width.
+      r = try readout(where: { $0.zoom < before.zoom * 0.95 }, "pinch in zooms out (was \(before.zoom))")
+      var extra = 0
+      while !(r.pageAtFitWidth && abs(r.pageDx) < 2), r.pageWidth > r.fit * r.viewport.width + 1.5, extra < 3 {
+        extra += 1
+        MultiTouch.pinch(at: centre, from: s, to: 0.33 * s)
+        let prior = r
+        r = try readout(where: { $0.zoom < prior.zoom * 0.95 || $0.pageAtFitWidth }, "pinch in \(extra + 1) zooms out further (was \(prior.zoom))")
+      }
+      r = try readout(where: { $0.pageAtFitWidth && abs($0.pageDx) < 2 }, "pinch in past the fit rubber-bands back, the page centred at the fit width (was \(before.zoom), \(extra + 1) pinches)")
     }
     log("pinch in", r)
     try inkLands(&r, "after pinching in")
@@ -218,7 +233,10 @@ final class GestureMatrixTests: XCTestCase {
     // A drag after the pinch: the paged document (at the fit, narrower than
     // the viewport) stays centred across, the infinite canvas keeps the new position.
     before = r
-    MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y + 100 * k), to: CGPoint(x: centre.x, y: centre.y - 60 * k), settle: 1.5)
+    // Paged, now really at the fit (see the pinch above): a page shorter than
+    // the viewport, so a long upward drag would be a pull past the last page
+    // and add one — keep this drag short of the pull-to-add threshold.
+    MultiTouch.drag(from: CGPoint(x: centre.x, y: centre.y + 100 * k), to: CGPoint(x: centre.x, y: centre.y + (infinite ? -60 : 40) * k), settle: 1.5)
     r = try settledReadout("after the post-pinch drag")
     if infinite {
       // (`centre`, not the offset: the window may re-place itself around the new position.)
@@ -235,7 +253,7 @@ final class GestureMatrixTests: XCTestCase {
       MultiTouch.drag(from: CGPoint(x: centre.x, y: canvas.maxY - 80), to: CGPoint(x: centre.x, y: canvas.minY + 120), duration: 0.6, settle: 1.5)
       // (Settled: on a short viewport both pages fit at this zoom, and the
       // #95 centring may hand `active` back to the first page after the add.)
-      r = try readout(where: { $0.pages == 2 }, "pull-to-add adds a second page (had \(before.pages))")
+      r = try readout(where: { $0.pages == before.pages + 1 }, "pull-to-add adds a page (had \(before.pages))")
       log("pull to add", r)
       try inkLands(&r, "after pull-to-add (on the active page)")
     } else {

@@ -974,7 +974,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   }
 
   public override func willMove(toSuperview newSuperview: UIView?) {
-    if newSuperview == nil { stopSettle(); removeZoomCover() }
+    if newSuperview == nil { stopSettle(); removeZoomCover(); displayScaleDrain?.invalidate(); displayScaleDrain = nil }
     super.willMove(toSuperview: newSuperview)
   }
 
@@ -1313,12 +1313,81 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   /// staying fixed-size and shrinking relative to the page). Called only when
   /// `committedZoom` actually changes (bake) or a page is (re)created — the
   /// per-page rescale is not something to run every pinch frame.
+  ///
+  /// Paged notebooks re-scale only the pages within one viewport of the screen
+  /// now; the rest wait in `pagesAwaitingDisplayScale` and are re-scaled as
+  /// they come near (`applyAwaitedDisplayScales`, per scroll / zoom frame). A
+  /// re-scale re-sets the page's whole `PKDrawing` (a full PencilKit re-tile),
+  /// so doing every page on each pinch release cost 20–36 ms and 2–4 dropped
+  /// frames on a long notebook (plan finding 3).
   private func pushDisplayScaleToPages() {
-    for pageView in pageViews.values {
-      if isInfinite { pageView.setViewport(origin: infiniteOrigin, displayScale: committedZoom) }
-      else { pageView.setDisplayScale(committedZoom) }
+    if isInfinite {
+      for pageView in pageViews.values { pageView.setViewport(origin: infiniteOrigin, displayScale: committedZoom) }
+      return
+    }
+    let near = nearViewportRect()
+    for (id, pageView) in pageViews {
+      if abs(pageView.currentDisplayScale - committedZoom) < 0.0001 { pagesAwaitingDisplayScale.remove(id); continue }
+      if let near, !pageView.frame.isEmpty, !pageView.frame.intersects(near) {
+        pagesAwaitingDisplayScale.insert(id)
+      } else {
+        pageView.setDisplayScale(committedZoom)
+        pagesAwaitingDisplayScale.remove(id)
+      }
+    }
+    if !pagesAwaitingDisplayScale.isEmpty { startDisplayScaleDrain() }
+  }
+
+  /// Re-scales the waiting pages in the background of the UI: one page per
+  /// frame, nearest first, only while nothing moves and no stroke is down, so
+  /// by the time the user scrolls there is usually nothing left to do.
+  private var displayScaleDrain: CADisplayLink?
+
+  private func startDisplayScaleDrain() {
+    guard displayScaleDrain == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(drainOneDisplayScale))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 20)
+    link.add(to: .main, forMode: .default)
+    displayScaleDrain = link
+  }
+
+  @objc private func drainOneDisplayScale() {
+    guard !pagesAwaitingDisplayScale.isEmpty, superview != nil else {
+      displayScaleDrain?.invalidate(); displayScaleDrain = nil; return
+    }
+    guard !hasNativeMotion, !isStrokeActive, !isBakingZoom, zoomCoverView == nil else { return }
+    let centre = scrollView.convert(CGPoint(x: scrollView.bounds.midX, y: scrollView.bounds.midY), to: contentView)
+    let nearest = pagesAwaitingDisplayScale.compactMap { id in pageViews[id].map { (id, $0) } }
+      .min { hypot($0.1.frame.midX - centre.x, $0.1.frame.midY - centre.y) < hypot($1.1.frame.midX - centre.x, $1.1.frame.midY - centre.y) }
+    guard let (id, pageView) = nearest else { pagesAwaitingDisplayScale.removeAll(); return }
+    pageView.setDisplayScale(committedZoom)
+    pagesAwaitingDisplayScale.remove(id)
+  }
+
+  /// Pages whose drawing is still at an older baked zoom (off screen).
+  private var pagesAwaitingDisplayScale = Set<String>()
+
+  /// The viewport plus one viewport on every side, in `contentView` (page
+  /// frame) coordinates, live zoom included. Nil before the first layout.
+  private func nearViewportRect() -> CGRect? {
+    guard scrollView.bounds.width > 0, scrollView.bounds.height > 0 else { return nil }
+    let visible = scrollView.convert(scrollView.bounds, to: contentView)
+    return visible.insetBy(dx: -visible.width, dy: -visible.height)
+  }
+
+  /// Re-scales any waiting page that has come within a viewport of the screen.
+  private func applyAwaitedDisplayScales() {
+    guard !pagesAwaitingDisplayScale.isEmpty, !isBakingZoom, let near = nearViewportRect() else { return }
+    for id in pagesAwaitingDisplayScale {
+      guard let pageView = pageViews[id] else { pagesAwaitingDisplayScale.remove(id); continue }
+      guard !pageView.isInkingInProgress, pageView.frame.intersects(near) else { continue }
+      pageView.setDisplayScale(committedZoom)
+      pagesAwaitingDisplayScale.remove(id)
     }
   }
+
+  /// UI-test / probe readout: pages still waiting for the baked zoom.
+  var pagesAwaitingDisplayScaleCount: Int { pagesAwaitingDisplayScale.count }
 
   /// Per-page layout-mode flags (set on creation and when `layout` arrives).
   private func configureLayoutMode(_ pageView: HnotePageView) {
@@ -1534,7 +1603,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       "active=\(max(0, activePageIndex))",
     ]
     if let page = activePageView {
-      parts.append("strokes=\(page.strokeCount)")
+      parts.append("strokes=\(page.strokeCount) markers=\(page.markerCount) masked=\(page.maskedCount) tool=\(page.toolReadout) scribbles=\(page.scribbleEraseCount)")
       parts.append("reloads=\(page.drawingReloadCount) mounts=\(page.canvasWindowAttachCount)")
       // The PencilKit surface (a stroke's Metal drawable is this × the screen
       // scale) and whether it covers everything of the page in view.
@@ -1723,6 +1792,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // overscrolled region on its way to rest.
     updatePullToAddAffordance(pull: 0)
     let link = CADisplayLink(target: self, selector: #selector(stepSettle))
+    // ProMotion: the settle is finger-like motion, so ask for the full rate
+    // while (and only while) it runs. Needs CADisableMinimumFrameDurationOnPhone
+    // on iPhone (Info.plist); iPad Pro honours it as is.
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
     // `.common` so the settle keeps ticking during scroll-tracking run-loop modes.
     link.add(to: .main, forMode: .common)
     settleLink = link
@@ -1786,6 +1859,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Keep the eraser ring sized correctly against the fast (blurry) live
     // transform; the crisp re-render happens once, on release, in `bakeZoomIntoLayout`.
     pushLiveZoomToPages()
+    applyAwaitedDisplayScales()
     syncCanvasViewports()
   }
 
@@ -1913,20 +1987,59 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // Any later offset change is tracked against this in `scrollViewDidScroll`.
     coverAnchorOffset = scrollView.contentOffset
 
-    // The cover already follows contentOffset in scrollViewDidScroll. Sharpen
-    // and recenter together, without a pause or a second spring after the fade.
-    // The fade owns only its snapshot; cancellation cannot move the document or
-    // remove a newer pinch's snapshot.
+    // The cover already follows contentOffset in scrollViewDidScroll. It stays
+    // fully opaque until PencilKit has finished rendering every visible page's
+    // rescaled drawing (`onRescaleRendered`), then cross-fades to the crisp
+    // ink: no blank or half-tiled frame can show through. A fixed fade (the old
+    // 0.03 s + 0.15 s) let a dense page's unfinished re-tile show — the
+    // "glitch on release". A cap keeps a stuck render from freezing the view.
     if let cover = zoomCoverView {
-      UIView.animate(
-        withDuration: 0.15, delay: 0.03, options: [.curveEaseOut],
-        animations: { cover.alpha = 0 },
-        completion: { [weak self] _ in
-          cover.removeFromSuperview()
-          if self?.zoomCoverView === cover { self?.zoomCoverView = nil }
-        }
-      )
+      coverBakeTime = CACurrentMediaTime()
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.sharpenTimeout) { [weak self] in
+        guard let self, self.zoomCoverView === cover else { return }
+        self.sharpenTimeoutCount += 1
+        self.fadeOutZoomCover(cover)
+      }
+      revealSharpenedInkIfReady()
     }
+  }
+
+  /// The longest the frozen cover may wait for PencilKit's re-render.
+  static let sharpenTimeout: TimeInterval = 1.5
+  private var coverBakeTime: CFTimeInterval = 0
+  /// Covers dropped by the timeout rather than a finished render (test readout).
+  private(set) var sharpenTimeoutCount = 0
+  /// Bake → crisp ink revealed, last zoom (test readout, ms).
+  private(set) var lastSharpenWaitMs: Double = 0
+
+  /// The zoom cover's on-screen opacity right now (0 = none; test readout).
+  var zoomCoverOpacity: Float { zoomCoverView.map { $0.layer.presentation()?.opacity ?? $0.layer.opacity } ?? 0 }
+
+  /// Pages in or near the viewport still re-rendering a rescaled drawing.
+  var pagesAwaitingRescaleRender: Int {
+    let visible = scrollView.convert(scrollView.bounds, to: contentView)
+    return pageViews.values.filter { $0.isRescaleRenderPending && $0.frame.intersects(visible) }.count
+  }
+
+  /// Drops the zoom cover once nothing visible is still re-rendering.
+  private func revealSharpenedInkIfReady() {
+    guard let cover = zoomCoverView, cover.alpha == 1, !isBakingZoom, pagesAwaitingRescaleRender == 0 else { return }
+    fadeOutZoomCover(cover)
+  }
+
+  /// The fade owns only its snapshot; cancellation cannot move the document or
+  /// remove a newer pinch's snapshot.
+  private func fadeOutZoomCover(_ cover: UIView) {
+    guard cover.alpha == 1 else { return }
+    lastSharpenWaitMs = (CACurrentMediaTime() - coverBakeTime) * 1000
+    UIView.animate(
+      withDuration: 0.1, delay: 0, options: [.curveEaseOut],
+      animations: { cover.alpha = 0 },
+      completion: { [weak self] _ in
+        cover.removeFromSuperview()
+        if self?.zoomCoverView === cover { self?.zoomCoverView = nil }
+      }
+    )
   }
 
   /// Clamps a proposed content offset to the scroll view's valid range (its
@@ -1954,6 +2067,7 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
     // back to the centre. Idempotent, so the write's own reentrant callback is a no-op.
     if scrollView.isZooming, !isStrokeActive { recentreDuringPinch() }
     recenterInfiniteWindowIfNeeded()
+    applyAwaitedDisplayScales()
     syncCanvasViewports()
     // Keep the frozen cover locked to the page. The content can still be moving here
     // from sources `scrollViewWillBeginDragging` never sees — deceleration and
@@ -2154,12 +2268,15 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
         pageView.setColor(currentColorHex)
         pageView.setStrokeWidth(currentStrokeWidth)
         pageView.setNib(currentNib)
+        pageView.setEraser(currentEraser)
+        pageView.scribbleToErase = scribbleToErase
         configureLayoutMode(pageView)
         pageView.onImagesRestored = { [weak self] images in self?.onImagesRestored(["pageId": page.id, "images": images]) }
         pageView.onHistoryChanged = { [weak self] undo, redo in self?.onHistoryChanged(["pageId": page.id, "canUndo": undo, "canRedo": redo]) }
         pageView.onDrawingChanged = { [weak self] in
           self?.onDrawingChanged(["pageId": page.id])
         }
+        pageView.onRescaleRendered = { [weak self] in self?.revealSharpenedInkIfReady() }
         pageView.onContentExtentChanged = { [weak self] in
           self?.syncInfiniteWindow()
         }
@@ -2207,8 +2324,10 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
       rebuildPageConstraints()
     }
 
-    for page in pages {
+    let openingIndex = isInfinite ? 0 : max(activePageIndex, 0)
+    for (index, page) in pages.enumerated() {
       guard let pageView = pageViews[page.id] else { continue }
+      pageView.waitsForFirstRender = index == openingIndex
       pageView.setBackgroundUrl(page.backgroundUrl)
       pageView.setTemplate(page.template)
       pageView.setDrawingUrl(page.drawingUrl)
@@ -2532,6 +2651,21 @@ public class TwozeroHnoteGroundView: ExpoView, UIScrollViewDelegate {
   func setNib(_ nib: PenNib) {
     currentNib = nib
     for pageView in pageViews.values { pageView.setNib(nib) }
+  }
+
+  private var currentEraser = EraserConfig()
+  private var scribbleToErase = false
+
+  /// The eraser in hand (mode / size / filter), for every page.
+  func setEraser(_ config: EraserConfig) {
+    currentEraser = config
+    for pageView in pageViews.values { pageView.setEraser(config) }
+  }
+
+  /// Scribble-to-erase on or off (Settings → pencil), for every page.
+  func setScribbleToErase(_ on: Bool) {
+    scribbleToErase = on
+    for pageView in pageViews.values { pageView.scribbleToErase = on }
   }
 
   // MARK: - Async functions (page-keyed)

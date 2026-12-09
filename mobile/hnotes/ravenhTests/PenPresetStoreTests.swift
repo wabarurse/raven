@@ -34,9 +34,8 @@ final class PenPresetStoreTests: XCTestCase {
     let pen = WidthPresetStore(kind: .pen, defaults: defaults)
     XCTAssertEqual(pen.widths.map(\.width), [2, 5, 10])
     XCTAssertEqual(pen.selectedWidth, 5, "medium in hand")
-    let highlighter = WidthPresetStore(kind: .highlighter, defaults: defaults)
-    XCTAssertEqual(highlighter.widths.map(\.width), [3, 5, 8])
-    XCTAssertEqual(highlighter.widths.map(\.displayName), ["3 pt", "5 pt", "8 pt"])
+    XCTAssertEqual(pen.widths.map(\.displayName), ["2 pt", "5 pt", "10 pt"])
+    XCTAssertEqual(WidthPresetStore.Kind.allCases, [.pen], "no highlighter widths (owner, 2026-11-18)")
   }
 
   func testColoursPersistAcrossLaunches() throws {
@@ -89,7 +88,6 @@ final class PenPresetStoreTests: XCTestCase {
     let relaunched = WidthPresetStore(kind: .pen, defaults: defaults)
     XCTAssertEqual(relaunched.widths.map(\.width), [2, 5, 20])
     XCTAssertEqual(relaunched.selected?.id, thick.id)
-    XCTAssertEqual(WidthPresetStore(kind: .highlighter, defaults: defaults).widths.map(\.width), [3, 5, 8], "the highlighter's set is separate")
   }
 
   func testCorruptStorageFallsBackToTheDefaults() {
@@ -119,8 +117,7 @@ final class PenPresetStoreTests: XCTestCase {
     let pen = WidthPresetStore(kind: .pen, defaults: defaults)
     XCTAssertEqual(pen.widths.map(\.width), [3, 5, 12], "the pens' widths, deduplicated and sorted")
     XCTAssertEqual(pen.selectedWidth, 12, "the nearest to the width in hand")
-    let highlighter = WidthPresetStore(kind: .highlighter, defaults: defaults)
-    XCTAssertEqual(highlighter.widths.map(\.width), [3, 4, 5], "the highlighter's width, topped up from its defaults")
+    XCTAssertNil(WidthPresetStore.Kind(nib: .highlighter), "the removed highlighter's widths migrate nowhere")
 
     // Once: the new rows win on the next launch, edits and all.
     colors.remove(id: colors.colors[0].id)
@@ -154,25 +151,22 @@ final class PenPresetStoreTests: XCTestCase {
     XCTAssertEqual(HSB(hue: 0.5, saturation: 0, brightness: 1).hex, "#FFFFFF", "the wheel's centre is white")
   }
 
-  func testPenToolsPerNib() {
-    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .calligraphy, colorHex: "#65B4F1", width: 5), displayScale: 1).inkType, .fountainPen)
-    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .highlighter, colorHex: "#FFE066", width: 4), displayScale: 1).inkType, .marker)
+  func testTheUIOffersTheFountainPenOnly() {
+    XCTAssertEqual(PenNib.penNibs, [.fountain])
+    XCTAssertEqual(PenFactory.tool(for: Pen(nib: .fountain, colorHex: "#65B4F1", width: 5), displayScale: 1).inkType, .pen)
   }
 
   func testNotebookPenIsTheSelectedColourTimesTheSelectedWidth() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("ravenh-presets-\(UUID().uuidString)")
     addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-    // The nib lives in the standard defaults; put the user's back after.
-    let saved = UserDefaults.standard.object(forKey: "ravenh.nib")
-    addTeardownBlock { UserDefaults.standard.set(saved, forKey: "ravenh.nib") }
     let app = try AppModel(root: root, session: MockServer.session)
     let hnote = try app.repo.createHnote(title: "presets")
     let model = NotebookModel(
       hnoteId: hnote.id, app: app,
       colors: ColorPresetStore(defaults: defaults),
       penWidths: WidthPresetStore(kind: .pen, defaults: defaults),
-      highlighterWidths: WidthPresetStore(kind: .highlighter, defaults: defaults))
-    model.nib = .fountain
+      prefs: InkPreferences(defaults: defaults))
+    XCTAssertEqual(model.nib, .fountain, "the fountain pen only")
     model.tool = .eraser
     let pink = try XCTUnwrap(model.colors.colors.first { $0.displayName == "pink" })
     model.selectColor(pink)
@@ -187,15 +181,6 @@ final class PenPresetStoreTests: XCTestCase {
     model.editColor("#00ff00")
     XCTAssertEqual(model.currentPen, Pen(nib: .fountain, colorHex: "#00FF00", width: 7.5), "the wheel recolours the selected swatch")
     XCTAssertFalse(model.colors.colors.contains { $0.hex == pink.hex })
-
-    // The highlighter has its own widths; the colour carries over.
-    model.nib = .highlighter
-    XCTAssertEqual(model.strokeWidth, 5)
-    model.selectWidth(model.highlighterWidths.widths[0])
-    XCTAssertEqual(model.currentPen, Pen(nib: .highlighter, colorHex: "#00FF00", width: 3))
-    XCTAssertEqual(model.penWidths.selectedWidth, 7.5, "the pens' width is untouched")
-    model.nib = .fountain
-    XCTAssertEqual(model.strokeWidth, 7.5)
 
     let added = try XCTUnwrap(model.addColor())
     XCTAssertEqual(model.color, added.hex)

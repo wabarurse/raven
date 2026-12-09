@@ -17,17 +17,17 @@ struct ColorSettingsView: View {
     VStack(alignment: .leading, spacing: 12) {
       PenPopoverSection(title: "colours")
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)], spacing: 6) {
-        ForEach(model.colors.colors) { preset in
+        ForEach(model.colorStore.colors) { preset in
           ZStack(alignment: .topTrailing) {
             Button { model.selectColor(preset) } label: {
-              ColorSwatch(hex: preset.hex, selected: model.colors.selectedID == preset.id, size: 28)
+              ColorSwatch(hex: preset.hex, selected: model.colorStore.selectedID == preset.id, size: 28)
                 .frame(width: 42, height: 42)
             }
             .buttonStyle(.raven)
             .accessibilityLabel(preset.displayName)
             .accessibilityIdentifier("color-option")
-            .accessibilityAddTraits(model.colors.selectedID == preset.id ? .isSelected : [])
-            if model.colors.canRemove {
+            .accessibilityAddTraits(model.colorStore.selectedID == preset.id ? .isSelected : [])
+            if model.colorStore.canRemove {
               Button { model.removeColor(preset) } label: {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 13))
                   .foregroundStyle(Theme.muted, Theme.hover)
@@ -45,7 +45,7 @@ struct ColorSettingsView: View {
             .frame(width: 42, height: 42)
         }
         .buttonStyle(.raven)
-        .ravenDisabled(model.colors.isFull)
+        .ravenDisabled(model.colorStore.isFull)
         .accessibilityLabel("add colour")
         .accessibilityIdentifier("add-color")
       }
@@ -104,7 +104,7 @@ struct WidthSettingsView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      PenPopoverSection(title: model.nib == .highlighter ? "highlighter widths" : "widths")
+      PenPopoverSection(title: "widths")
       HStack(spacing: 8) {
         ForEach(model.widths.widths) { preset in
           let selected = model.widths.selectedID == preset.id
@@ -139,19 +139,15 @@ struct WidthSettingsView: View {
   }
 }
 
-/// The pen tool's own popover (tap the selected pen tool again): the nib.
-/// The highlighter has its own width set, which the width popover follows.
+/// The pen tool's own popover (tap the selected pen tool again). The pen is
+/// the fountain pen only (owner, 2026-11-18): no nib choice.
 struct PenNibSettingsView: View {
   @ObservedObject var model: NotebookModel
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      PenPopoverSection(title: "pen")
-      Picker("nib", selection: $model.nib) {
-        ForEach(PenNib.allCases, id: \.self) { nib in Text(nib.shortLabel).tag(nib) }
-      }
-      .pickerStyle(.segmented)
-      .accessibilityIdentifier("pen-nib")
+      PenPopoverSection(title: "fountain pen")
+        .accessibilityIdentifier("pen-nib")
       StrokePreview(pen: model.currentPen).frame(height: 34)
     }
     .padding(16)
@@ -275,7 +271,7 @@ private struct StrokePreview: View {
         to: CGPoint(x: size.width - 8, y: mid),
         control1: CGPoint(x: size.width * 0.35, y: mid - 14),
         control2: CGPoint(x: size.width * 0.65, y: mid + 14))
-      let color = Color(hex: pen.colorHex).opacity(pen.nib == .highlighter ? 0.45 : 1)
+      let color = Color(hex: pen.colorHex)
       context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: pen.nib.pencilKitWidth(nominal: pen.width), lineCap: .round))
     }
     .background(RoundedRectangle(cornerRadius: Theme.radiusTool).fill(Theme.pageDark))
@@ -290,5 +286,60 @@ extension UIColor {
     getRed(&r, green: &g, blue: &b, alpha: &a)
     func byte(_ v: CGFloat) -> Int { Int((min(max(v, 0), 1) * 255).rounded()) }
     return String(format: "#%02X%02X%02X", byte(r), byte(g), byte(b))
+  }
+}
+
+/// The eraser's own popover (tap the selected eraser again): whole stroke or
+/// partial, the tip size, what it erases, and auto-return. The same choices
+/// live in Settings → pencil; both write `InkPreferences`.
+struct EraserSettingsView: View {
+  @ObservedObject var prefs: InkPreferences
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      PenPopoverSection(title: "eraser")
+      Picker("eraser", selection: $prefs.eraserMode) {
+        ForEach(EraserMode.allCases) { mode in Text(mode.label).tag(mode) }
+      }
+      .pickerStyle(.segmented)
+      .accessibilityIdentifier("eraser-mode")
+      PenPopoverLabelled(title: "size") {
+        HStack(spacing: 10) {
+          ForEach(EraserSize.allCases) { size in
+            let selected = prefs.eraserSize == size
+            Button { prefs.eraserSize = size } label: {
+              Circle().strokeBorder(selected ? Theme.accent : Theme.muted, lineWidth: selected ? 2 : 1.5)
+                .frame(width: min(34, size.width * 0.8 + 8), height: min(34, size.width * 0.8 + 8))
+                .frame(width: 44, height: 40)
+                .background(RoundedRectangle(cornerRadius: Theme.radiusTool).fill(selected ? Theme.hover : Color.clear))
+            }
+            .buttonStyle(.raven)
+            .accessibilityLabel("\(size.rawValue) eraser")
+            .accessibilityIdentifier("eraser-size-\(size.rawValue)")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+          }
+        }
+      }
+      Button { prefs.autoReturn.toggle() } label: {
+        HStack(spacing: 10) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text("return to previous tool").font(Type.settingName).foregroundStyle(Theme.text)
+            Text("after erasing or a lasso, like goodnotes' auto-deselect").font(Type.settingDescription).foregroundStyle(Theme.muted)
+          }
+          Spacer(minLength: 0)
+          RavenToggle(on: prefs.autoReturn)
+        }
+      }
+      .buttonStyle(.raven)
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("eraser-auto-return")
+      .accessibilityValue(prefs.autoReturn ? "on" : "off")
+    }
+    .padding(16)
+    .frame(width: 300)
+    .fixedSize(horizontal: false, vertical: true)
+    .background(Theme.panel)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("eraser-popover")
   }
 }

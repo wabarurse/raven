@@ -30,47 +30,97 @@ final class NotebookModel: ObservableObject {
   private var subscriptions: Set<AnyCancellable> = []
   @Published var saveError: String?
   @Published var toast: String?
-  @Published var tool: CanvasTool = .pen { didSet { canvas.setTool(tool) } }
-  @Published var nib = UserDefaults.standard.string(forKey: "ravenh.nib").flatMap(PenNib.init(rawValue:)) ?? .fountain {
+  /// The tool in hand: pen, eraser or lasso (the owner removed the highlighter;
+  /// old highlighter strokes still render as they are).
+  @Published var tool: CanvasTool = .pen {
     didSet {
-      canvas.setNib(nib)
-      UserDefaults.standard.set(nib.rawValue, forKey: "ravenh.nib")
-      // The highlighter has its own width set.
-      if WidthPresetStore.Kind(nib: nib) != WidthPresetStore.Kind(nib: oldValue) { canvas.setStrokeWidth(strokeWidth) }
+      guard tool != oldValue else { return }
+      previousTool = oldValue
+      if oldValue.inks { lastInkTool = oldValue }
+      if tool.inks { lastInkTool = tool }
+      applyToolToCanvas()
     }
   }
+  /// The tool before the current one ("switch to previous", auto-return).
+  private(set) var previousTool: CanvasTool = .pen
+  /// The last inking tool — what the eraser toggles back to.
+  private(set) var lastInkTool: CanvasTool = .pen
+  /// The pen's nib: the fountain pen only (owner, 2026-11-18). An old
+  /// `ravenh.nib` choice is ignored; strokes drawn with other inks keep them.
+  let nib: PenNib = .fountain
+
+  /// The writing-feel preferences (eraser, auto-return, scribble, Pencil).
+  let prefs: InkPreferences
 
   // The active tool, composed GoodNotes-style from two independent rows: the
-  // selected colour × the selected width (of the nib's width set). This device only.
+  // selected colour × the selected width. This device only.
   let colors: ColorPresetStore
   let penWidths: WidthPresetStore
-  let highlighterWidths: WidthPresetStore
 
-  /// The width row the nib in hand uses.
-  var widths: WidthPresetStore { nib == .highlighter ? highlighterWidths : penWidths }
-  var color: String { colors.selectedHex }
+  /// The colour / width rows the toolbar shows.
+  var colorStore: ColorPresetStore { colors }
+  var widths: WidthPresetStore { penWidths }
+  var color: String { colorStore.selectedHex }
   var strokeWidth: Double { widths.selectedWidth }
-  /// The pen in hand (nib + colour + width).
+  /// The ink in hand (nib + colour + width).
   var currentPen: Pen { Pen(nib: nib, colorHex: color, width: CGFloat(strokeWidth)) }
 
-  /// Picks a colour swatch (and the pen, if another tool was in hand).
+  /// Pushes the tool and the ink that goes with it to the canvas.
+  private func applyToolToCanvas() {
+    canvas.setTool(tool)
+    canvas.setNib(currentPen.nib)
+    canvas.setColor(color)
+    canvas.setStrokeWidth(strokeWidth)
+  }
+
+  /// Picks a colour swatch (and the last ink tool, if another tool was in hand).
   func selectColor(_ preset: ColorPreset) {
-    if tool != .pen { tool = .pen }
-    colors.select(id: preset.id)
+    if !tool.inks { tool = lastInkTool }
+    colorStore.select(id: preset.id)
     canvas.setColor(color)
   }
 
-  /// Picks a width preset (and the pen, if another tool was in hand).
+  /// Picks a width preset (and the last ink tool, if another tool was in hand).
   func selectWidth(_ preset: WidthPreset) {
-    if tool != .pen { tool = .pen }
+    if !tool.inks { tool = lastInkTool }
     widths.select(id: preset.id)
     canvas.setStrokeWidth(strokeWidth)
   }
 
+  // MARK: Quick tools (auto-return, Apple Pencil)
+
+  /// Which popover a Pencil shortcut asked the toolbar to open.
+  enum ToolbarPopover: Equatable { case colors, widths }
+  @Published var requestedPopover: ToolbarPopover?
+
+  /// An eraser stroke / tap lifted or a lasso selection was dismissed: back to
+  /// the previous tool when auto-return is on (off by default, D2).
+  func toolUseFinished() {
+    guard prefs.autoReturn, tool == .eraser || tool == .lasso else { return }
+    tool = previousTool == tool ? lastInkTool : previousTool
+  }
+
+  /// A Pencil double-tap or squeeze, given the system's preferred action for it
+  /// (Settings → Apple Pencil; D4: honoured unless the user turned that off).
+  func pencilShortcut(_ systemAction: UIPencilPreferredAction) {
+    switch prefs.shortcut(for: systemAction) {
+    case .toggleEraser: tool = tool == .eraser ? (previousTool == .eraser ? lastInkTool : previousTool) : .eraser
+    case .previousTool: tool = previousTool
+    case .showColors: requestedPopover = .colors
+    case .showInkAttributes: requestedPopover = .widths
+    case .ignore: break
+    }
+  }
+
+  private func applyPrefs() {
+    canvas.setEraser(prefs.eraser)
+    canvas.setScribbleToErase(prefs.scribbleToErase)
+  }
+
   /// The colour wheel / picker: recolours the selected swatch.
   func editColor(_ hex: String) {
-    guard let selected = colors.selected else { return }
-    colors.update(id: selected.id, hex: hex)
+    guard let selected = colorStore.selected else { return }
+    colorStore.update(id: selected.id, hex: hex)
     canvas.setColor(color)
   }
 
@@ -84,13 +134,13 @@ final class NotebookModel: ObservableObject {
   /// A new swatch next to the one in hand, selected so the wheel edits it.
   @discardableResult
   func addColor() -> ColorPreset? {
-    let added = colors.addVariant()
+    let added = colorStore.addVariant()
     canvas.setColor(color)
     return added
   }
 
   func removeColor(_ preset: ColorPreset) {
-    colors.remove(id: preset.id)
+    colorStore.remove(id: preset.id)
     canvas.setColor(color)
   }
 
@@ -112,11 +162,11 @@ final class NotebookModel: ObservableObject {
 
   init(
     hnoteId: String, app: AppModel, viewports: ViewportStore = ViewportStore(),
-    colors: ColorPresetStore? = nil, penWidths: WidthPresetStore? = nil, highlighterWidths: WidthPresetStore? = nil
+    colors: ColorPresetStore? = nil, penWidths: WidthPresetStore? = nil, prefs: InkPreferences? = nil
   ) {
     self.colors = colors ?? ColorPresetStore()
+    self.prefs = prefs ?? InkPreferences.shared
     self.penWidths = penWidths ?? WidthPresetStore(kind: .pen)
-    self.highlighterWidths = highlighterWidths ?? WidthPresetStore(kind: .highlighter)
     self.hnoteId = hnoteId
     self.app = app
     self.viewports = viewports
@@ -128,15 +178,19 @@ final class NotebookModel: ObservableObject {
       changed: { [weak self] pending in self?.saving = pending },
       failed: { [weak self] _ in self?.saveError = "save failed — tap retry to save your changes." },
       save: { [weak self] pageId in try await self?.savePage(pageId) })
-    canvas.setTool(tool)
-    canvas.setColor(color)
-    canvas.setStrokeWidth(strokeWidth)
-    canvas.setNib(nib)
+    applyToolToCanvas()
+    applyPrefs()
     wireCanvas()
     // The toolbar and popover observe this model; the rows change underneath it.
-    for store in [self.colors.objectWillChange, self.penWidths.objectWillChange, self.highlighterWidths.objectWillChange] {
+    for store in [self.colors.objectWillChange, self.penWidths.objectWillChange] {
       store.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
     }
+    // Settings / the eraser popover change the preferences; the canvas follows
+    // (after the change lands: `objectWillChange` fires before it).
+    self.prefs.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+      self?.objectWillChange.send()
+      self?.applyPrefs()
+    }.store(in: &subscriptions)
     canvas.$isReady.receive(on: RunLoop.main).sink { [weak self] ready in self?.isReady = ready }.store(in: &subscriptions)
     // A rename from another device (a sync pass) reaches the header; an open
     // rename field keeps its draft — the title editor is never written here.
@@ -200,7 +254,8 @@ final class NotebookModel: ObservableObject {
     canvas.onDrawingChanged = { [weak self] pageId in self?.saves.schedule(pageId) }
     canvas.onActivePageChange = { [weak self] index, _ in self?.activePageChange(index) }
     canvas.onRequestCreatePage = { [weak self] in self?.overscrollCreatePage() }
-    canvas.onRequestPenTool = { [weak self] in self?.tool = .pen }
+    canvas.onRequestPenTool = { [weak self] in self?.toolUseFinished() }
+    canvas.onPencilShortcut = { [weak self] action in self?.pencilShortcut(action) }
     canvas.onPageLongPress = { [weak self] pageId in self?.pageLongPressed = pageId }
     canvas.onImageTransformChanged = { [weak self] _, imageId, geometry in self?.edit { try $0.updatePageImage(imageId, geometry: geometry) } }
     canvas.onSelectionScreenshot = { [weak self] path in
@@ -235,6 +290,13 @@ final class NotebookModel: ObservableObject {
   }
 
   private func savePage(_ pageId: String) async throws {
+    // Never start an export while the Pencil is down: wait for the lift (at
+    // most a few seconds — a held stroke must not block saving forever).
+    var waits = 0
+    while canvas.ground.isStrokeActive, waits < 100 {
+      try? await Task.sleep(nanoseconds: 50_000_000)
+      waits += 1
+    }
     // Unique names + serial page saves prevent an older export consuming a
     // newer export's file while the native encoder finishes asynchronously.
     let version = UUID().uuidString

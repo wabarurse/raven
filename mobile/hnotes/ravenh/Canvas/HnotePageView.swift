@@ -5,8 +5,11 @@ import UIKit
 /// the eraser and lasso overlays so a finger drag (reserved for the Ground-level
 /// pinch-zoom/pan camera over the whole document) never triggers either tool.
 private class PencilOnlyPanGestureRecognizer: UIPanGestureRecognizer {
+  /// True where a finger inks (`.anyInput`: no Pencil around): then a finger
+  /// erases / lassos too, as it does with PencilKit's own tools.
+  var allowsFingers = false
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    guard touches.allSatisfy({ $0.type == .pencil }) else {
+    guard touches.allSatisfy({ $0.type == .pencil || (allowsFingers && $0.type == .direct) }) else {
       state = .failed
       return
     }
@@ -148,34 +151,56 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private let canvasView = MenulessCanvasView()
   // Our history stores base-coordinate drawings, so zoom never destroys undo.
   private let history = UndoManager()
-  private var penBefore: PKDrawing?
-  private var eraserBefore: PKDrawing?
+  /// The drawing as a PencilKit tool (pen, PencilKit eraser)
+  /// touched down — a value copy, no transform: the undo entry converts it to
+  /// base coordinates only if the user ever undoes (pen-up stays O(1)).
+  private var penBefore: DrawingSnapshot?
+  /// PencilKit reported a change while its tool was down.
+  private var drawingChangedDuringTool = false
+  /// The tool lifted before PencilKit reported the change (the delegate order
+  /// is not documented): the undo entry is made when the change arrives.
+  private var undoAwaitingChange: DrawingSnapshot?
+  private var eraserBefore: DrawingSnapshot?
+  /// The eraser in hand (mode, size) — `EraserConfig`.
+  private(set) var eraserConfig = EraserConfig()
+  /// Scribble-to-erase (D3; Settings → pencil). Checked on pen-up only.
+  var scribbleToErase = false
+  /// The whole-stroke eraser's sweep in progress (`StrokeEraser`).
+  private var strokeEraser: StrokeEraser?
+  private var lastErasePoint: CGPoint?
+  /// The sweep has hits PencilKit has not been given yet.
+  private var eraserPendingApply = false
+  /// PencilKit is still rendering the last drawing we handed it.
+  private var renderInFlight = false
+  private var eraserApplyLink: CADisplayLink?
+  /// A loaded drawing PencilKit has not finished drawing yet — the load gate
+  /// waits for it (no strokes popping in), bounded by `firstRenderTimeout`.
+  private var awaitingFirstRender = false
+  static let firstRenderTimeout: TimeInterval = 0.3
+  /// Off: measured on the simulator, PencilKit's `canvasViewDidFinishRendering`
+  /// often did not arrive for the opening page before the timeout, so the gate
+  /// added ~260 ms to every open (65–109 ms → 326–375 ms) for no visible gain.
+  /// Kept behind this switch to re-try once the owner's device HUD says
+  /// whether strokes pop in on open.
+  static let gatesOnFirstRender = false
+  /// The page the notebook opens on: its first render gates the open.
+  var waitsForFirstRender = false
+  /// Hovering Pencil + eraser: the ring where the tip will erase.
+  private var hoverRecognizer: UIHoverGestureRecognizer?
   private var imageRecords: [HnoteImageRecord] = []
   private var imagesInitialized = false
   private var restoringImages = false
   var onImagesRestored: (([[String: Any]]) -> Void)?
   var onHistoryChanged: ((Bool, Bool) -> Void)?
   private let eraserOverlay = UIView()
-  /// The whole-stroke eraser's collision radius in SCREEN points — the size the
-  /// user actually sees, independent of zoom. The effective page-space radius
-  /// used for drawing the ring and hit-testing strokes is this divided by the
-  /// live `pageZoomScale` (see `effectiveEraserRadius`), so a 3× zoom shrinks the
-  /// page-space radius to 1/3 and the on-screen ring stays a constant 11pt rather
-  /// than ballooning with the content transform. Single source of truth shared by
-  /// the hit-test (`eraseStrokes`) and the on-screen cursor (`eraserCursorLayer`)
-  /// so the visible circle can never drift from the area that actually erases.
-  private let eraserBaseRadius: CGFloat = 11
+  // The eraser's size is `eraserConfig.width` in SCREEN points (the tip's
+  // diameter); the page-space radius divides out the live pinch (`eraserRadius`).
   /// Live document zoom, pushed down by the Ground view on every zoom change, so
   /// the eraser (and anything else that must stay a fixed on-screen size) can
   /// counter-scale against the content transform.
   private var pageZoomScale: CGFloat = 1
-  /// Page-space eraser radius that renders as `eraserBaseRadius` screen points at
-  /// the current zoom. Clamped so an extreme zoom-out can't grow it without bound.
-  private var effectiveEraserRadius: CGFloat {
-    eraserBaseRadius / max(pageZoomScale, 0.0001)
-  }
   /// Transient ring rendered beneath the eraser tip while erasing, so the user
-  /// can see exactly what the drag will destroy. Sized to `effectiveEraserRadius`.
+  /// can see exactly what the drag will destroy. Sized to the eraser's width.
   private let eraserCursorLayer = CAShapeLayer()
   private let lassoOverlay = UIView()
   private let lassoShapeLayer = CAShapeLayer()
@@ -346,6 +371,21 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func applyDrawingPolicy() {
     let policy = HnotePencilPresence.drawingPolicy
     if canvasView.drawingPolicy != policy { canvasView.drawingPolicy = policy }
+    applyOverlayInputTypes()
+  }
+
+  /// The eraser / lasso overlays follow the canvas: Pencil only once a Pencil
+  /// is around, a finger too where a finger inks (`.anyInput`).
+  private func applyOverlayInputTypes() {
+    let fingers = canvasView.drawingPolicy == .anyInput
+    var types = [UITouch.TouchType.pencil.rawValue as NSNumber]
+    if fingers { types.append(UITouch.TouchType.direct.rawValue as NSNumber) }
+    for overlay in [eraserOverlay, lassoOverlay] {
+      for gr in overlay.gestureRecognizers ?? [] {
+        if let pan = gr as? PencilOnlyPanGestureRecognizer { pan.allowsFingers = fingers }
+        if gr is UITapGestureRecognizer, overlay === eraserOverlay { gr.allowedTouchTypes = types }
+      }
+    }
   }
 
   /// What the canvas does with a finger right now (test readout).
@@ -359,6 +399,20 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   /// Strokes on the canvas right now (UI-test readout).
   var strokeCount: Int { canvasView.drawing.strokes.count }
+  /// Highlighter strokes on the canvas (UI-test readout; old notes keep theirs).
+  var markerCount: Int { canvasView.drawing.strokes.reduce(0) { $0 + ($1.ink.inkType == .marker ? 1 : 0) } }
+  /// Strokes PencilKit's bitmap eraser has partly erased (they carry a mask).
+  var maskedCount: Int { canvasView.drawing.strokes.reduce(0) { $0 + ($1.mask != nil ? 1 : 0) } }
+  /// The PencilKit tool / overlay in hand (UI-test readout): pen, marker,
+  /// stroke (ravenh's sized whole-stroke eraser), bitmap (PencilKit's partial), lasso.
+  var toolReadout: String {
+    switch currentTool {
+    case "eraser":
+      return eraserConfig.usesPencilKit ? "bitmap" : "stroke"
+    case "lasso", "lassoRect": return "lasso"
+    default: return "pen"
+    }
+  }
   /// Wholesale programmatic `canvasView.drawing` replacements that re-render
   /// the entire page (a load, an undo, a zoom bake / window slide re-scale).
   /// Each one is a full PencilKit re-tile, the visible "flash"; writing and
@@ -583,8 +637,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// The web side, which deletes the image from the local store.
   var onImageDelete: ((String) -> Void)?
 
-  /// Fired when an eraser stroke lifts — forwarded up to the web side to auto-revert the
-  /// active tool back to the pen (GoodNotes-style).
+  /// Fired when a one-off tool use ends — an eraser stroke or tap lifts, or a
+  /// lasso selection is dismissed. The host returns to the previous tool only
+  /// when auto-return is on (Settings → pencil, off by default: D2).
   var onEraserStrokeEnded: (() -> Void)?
 
   /// Fired when a long-press Paste inserts a clipboard IMAGE — forwarded up to
@@ -623,6 +678,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     setupPasteGesture()
     setupUndoGesture()
     addInteraction(editMenuInteraction)
+    applyOverlayInputTypes()
     applyTool()
   }
 
@@ -798,7 +854,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     eraserCursorLayer.strokeColor = UIColor(white: 0.3, alpha: 0.9).cgColor
     eraserCursorLayer.lineWidth = 1.5
     eraserCursorLayer.isHidden = true
-    eraserOverlay.layer.addSublayer(eraserCursorLayer)
+    // On the page itself (above every subview), not the overlay: PencilKit's
+    // own eraser runs with the overlay hidden and still shows the ring on hover.
+    eraserCursorLayer.zPosition = 1000
+    layer.addSublayer(eraserCursorLayer)
 
     let pan = PencilOnlyPanGestureRecognizer(target: self, action: #selector(handleEraserPan(_:)))
     pan.maximumNumberOfTouches = 1
@@ -807,6 +866,42 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     tap.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
     tap.require(toFail: pan)
     eraserOverlay.addGestureRecognizer(tap)
+
+    // A hovering Pencil shows where the eraser will land (Pencil 2 / Pro on
+    // iPads that report hover). Never claims a touch.
+    let hover = UIHoverGestureRecognizer(target: self, action: #selector(handleEraserHover(_:)))
+    hover.allowedTouchTypes = [UITouch.TouchType.pencil.rawValue as NSNumber]
+    hover.cancelsTouchesInView = false
+    addGestureRecognizer(hover)
+    hoverRecognizer = hover
+    // PencilKit's own (partial) eraser: the same ring follows the tip while it
+    // erases. An extra target only reads the location; it never claims a touch.
+    canvasView.drawingGestureRecognizer.addTarget(self, action: #selector(handleCanvasDrawing(_:)))
+  }
+
+  /// Shows the true erased area under the Pencil while PencilKit's partial
+  /// eraser is down (its width is the ring's diameter, in screen points at
+  /// rest); hidden on lift.
+  @objc private func handleCanvasDrawing(_ recognizer: UIGestureRecognizer) {
+    guard currentTool == "eraser", eraserConfig.usesPencilKit else { return }
+    switch recognizer.state {
+    case .began, .changed: showEraserCursor(at: recognizer.location(in: self))
+    default: hideEraserCursor()
+    }
+  }
+
+  /// The eraser ring's diameter on screen right now (UI-test readout; 0 = hidden).
+  var eraserRingDiameter: CGFloat {
+    guard !eraserCursorLayer.isHidden, let path = eraserCursorLayer.path else { return 0 }
+    return path.boundingBox.width * pageZoomScale
+  }
+
+  @objc private func handleEraserHover(_ recognizer: UIHoverGestureRecognizer) {
+    guard currentTool == "eraser", !isInkingInProgress else { hideEraserCursor(); return }
+    switch recognizer.state {
+    case .began, .changed: showEraserCursor(at: recognizer.location(in: self))
+    default: hideEraserCursor()
+    }
   }
 
   /// Centers the eraser cursor ring at `point` (eraserOverlay coordinates, which
@@ -816,7 +911,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   private func showEraserCursor(at point: CGPoint) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    let radius = effectiveEraserRadius
+    let radius = eraserConfig.width / 2 / max(pageZoomScale, 0.0001)
     let rect = CGRect(x: point.x - radius, y: point.y - radius,
                       width: radius * 2, height: radius * 2)
     eraserCursorLayer.path = UIBezierPath(ovalIn: rect).cgPath
@@ -874,6 +969,8 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   @objc private func handleLassoOverlayTap() {
     guard !selectionBoxView.isHidden else { return }
     commitAndClearSelection()
+    // Done with the selection: the host may return to the previous tool (auto-return).
+    onEraserStrokeEnded?()
   }
 
   /// The persistent selection box shown once a lasso loop completes — replaces
@@ -1018,6 +1115,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       pendingDrawing = nil
       if canvasView.drawing.strokes.isEmpty {
         applyBaseDrawing(drawing)
+        awaitFirstRender(of: drawing)
       }
       applyTool()
       contentDidLoad()
@@ -1038,10 +1136,13 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
 
   // MARK: - Tool application
 
-  /// Whole-stroke eraser is intentionally NOT PKEraserTool: Apple's eraser only
-  /// trims/masks the part of a stroke under the touch, but GoodNotes-style erasing
-  /// removes the entire stroke on contact. We achieve that by disabling PKCanvasView's
-  /// own drawing while "eraser" is active and hit-testing strokes ourselves instead.
+  /// The eraser is PencilKit's own `PKEraserTool` whenever it can be:
+  /// `.vector` removes WHOLE strokes on contact (GoodNotes' stroke eraser — an
+  /// older comment here claimed Apple's eraser only trims, which is wrong) and
+  /// `.fixedWidthBitmap` erases just the path under the tip. PencilKit then
+  /// does the hit-testing, coalesced touches and incremental re-render itself.
+  /// `.vector` has no size, so whole-stroke erase is ravenh's own overlay
+  /// (`StrokeEraser`, the tip's radius), with PencilKit's drawing turned off.
   private func applyTool() {
     guard !drawingLoading, !drawingLoadFailed, pendingDrawing == nil else {
       canvasView.isUserInteractionEnabled = false
@@ -1051,9 +1152,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
     switch currentTool {
     case "eraser":
-      canvasView.isUserInteractionEnabled = false
-      eraserOverlay.isHidden = false
       lassoOverlay.isHidden = true
+      if eraserConfig.usesPencilKit {
+        canvasView.isUserInteractionEnabled = true
+        eraserOverlay.isHidden = true
+        canvasView.tool = eraserConfig.pencilKitTool()
+      } else {
+        canvasView.isUserInteractionEnabled = false
+        eraserOverlay.isHidden = false
+      }
     case "lasso", "lassoRect":
       canvasView.isUserInteractionEnabled = false
       eraserOverlay.isHidden = true
@@ -1163,6 +1270,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
         guard self.canvasView.drawing.strokes.isEmpty else { self.reportLoadStateIfChanged(); return }
         if self.bounds.width > 0, self.bounds.height > 0 {
           self.applyBaseDrawing(drawing)
+          self.awaitFirstRender(of: drawing)
         } else {
           self.pendingDrawing = drawing
         }
@@ -1244,11 +1352,20 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   }
 
   func setColor(_ hex: String) {
+    guard pen.colorHex != hex else { return }
     pen.colorHex = hex
     applyTool()
   }
 
+  /// The eraser in hand (mode / size / filter); re-applied only on a change.
+  func setEraser(_ config: EraserConfig) {
+    guard config != eraserConfig else { return }
+    eraserConfig = config
+    if currentTool == "eraser" { applyTool() }
+  }
+
   func setStrokeWidth(_ width: Double) {
+    guard pen.width != CGFloat(width) else { return }
     pen.width = CGFloat(width)
     applyTool()
   }
@@ -1267,6 +1384,9 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   // coordinates by the same factor so the ink grows WITH the page (a bare canvas
   // resize leaves stroke coordinates fixed → ink shrinks relative to the page)
   // and PencilKit re-renders those enlarged vectors at native resolution = crisp.
+
+  /// The baked zoom this page's drawing is displayed at (see `setDisplayScale`).
+  var currentDisplayScale: CGFloat { displayScale }
 
   /// Scale the DISPLAYED drawing so it fills the (zoom-enlarged) page. `scale` is
   /// the Ground view's baked document zoom. The stored files stay at base (1×) —
@@ -1302,6 +1422,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       canvasView.drawing = canvasView.drawing.transformed(using: transform)
       suppressDrawingChange = false
       drawingReloadCount += 1
+      // PencilKit re-tiles the rescaled drawing asynchronously; until it says
+      // it has finished, the visible tiles may be blank or stale. The ground
+      // view keeps its frozen cover up until this clears (`isRescaleRenderPending`).
+      isRescaleRenderPending = true
       canvasView.undoManager?.removeAllActions() // only PencilKit's unused display-coordinate history
     }
     if originChanged || imageUnitIsSquare {
@@ -1331,11 +1455,29 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// `displayScale`. The programmatic set isn't a user edit, so it's suppressed
   /// from `canvasViewDrawingDidChange`.
   private func applyBaseDrawing(_ base: PKDrawing) {
+    undoAwaitingChange = nil
     suppressDrawingChange = true
     canvasView.drawing = scaledForDisplay(base)
     suppressDrawingChange = false
     drawingReloadCount += 1
     onContentExtentChanged?()
+  }
+
+  /// The load gate also waits for PencilKit to have DRAWN a loaded drawing
+  /// (`canvasViewDidFinishRendering`), so a notebook never opens with tiles
+  /// filling in; `firstRenderTimeout` bounds it (an off-window canvas may
+  /// never report).
+  private func awaitFirstRender(of drawing: PKDrawing) {
+    // Only the page the notebook opens on (`waitsForFirstRender`, set by the
+    // ground view): PencilKit may never report for a canvas scrolled out of
+    // view, and waiting on those would only delay the open.
+    guard Self.gatesOnFirstRender, waitsForFirstRender, window != nil, !drawing.strokes.isEmpty else { return }
+    awaitingFirstRender = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstRenderTimeout) { [weak self] in
+      guard let self, self.awaitingFirstRender else { return }
+      self.awaitingFirstRender = false
+      self.reportLoadStateIfChanged()
+    }
   }
 
   /// Live document zoom, pushed down by the Ground view whenever it changes, so
@@ -1348,13 +1490,81 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     pageZoomScale = scale
   }
 
-  // MARK: - Stroke eraser gesture
+  // MARK: - Whole-stroke eraser gesture (sized)
+  //
+  // The partial eraser is PencilKit's (see `applyTool`). This one reads the
+  // strokes once per sweep, erases incrementally (`StrokeEraser`) and hands
+  // PencilKit the result at most once per rendered frame — never while it is
+  // still drawing the previous one — instead of re-setting the whole drawing
+  // on every touch event that hit something (15–37 ms a hit on a dense page).
+
+  private var eraserRadius: CGFloat { eraserConfig.width / 2 / max(pageZoomScale, 0.0001) }
+
+  private func beginFilteredErase(at point: CGPoint) {
+    eraserBefore = snapshot()
+    strokeEraser = StrokeEraser(strokes: canvasView.drawing.strokes, mode: eraserConfig.mode, radius: eraserRadius)
+    lastErasePoint = point
+  }
+
+  private func continueFilteredErase(to point: CGPoint) {
+    guard let eraser = strokeEraser else { return }
+    let from = lastErasePoint ?? point
+    lastErasePoint = point
+    if eraser.erase(from: from, to: point) {
+      eraserPendingApply = true
+      startEraserApplyLink()
+    }
+  }
+
+  /// Applies the sweep to PencilKit now (end of a sweep, or a frame tick).
+  private func applyFilteredErase() {
+    guard eraserPendingApply, let eraser = strokeEraser else { return }
+    eraserPendingApply = false
+    suppressDrawingChange = true
+    canvasView.drawing = PKDrawing(strokes: eraser.strokes)
+    suppressDrawingChange = false
+    renderInFlight = true
+  }
+
+  private func startEraserApplyLink() {
+    guard eraserApplyLink == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(eraserApplyTick))
+    link.add(to: .main, forMode: .common)
+    eraserApplyLink = link
+  }
+
+  @objc private func eraserApplyTick() {
+    guard eraserPendingApply else { return }
+    // PencilKit renders asynchronously; handing it a new drawing before it has
+    // shown the last one only queues work. `canvasViewDidFinishRendering` clears it.
+    if renderInFlight { return }
+    applyFilteredErase()
+  }
+
+  private func stopEraserApplyLink() {
+    eraserApplyLink?.invalidate()
+    eraserApplyLink = nil
+  }
+
+  private func finishFilteredErase() {
+    applyFilteredErase()
+    stopEraserApplyLink()
+    defer { strokeEraser = nil; lastErasePoint = nil }
+    guard let before = eraserBefore else { return }
+    eraserBefore = nil
+    if strokeEraser?.changed == true {
+      registerSnapshotUndo(from: before, to: snapshot())
+      onDrawingChanged?()
+      onContentExtentChanged?()
+    }
+  }
 
   @objc private func handleEraserTap(_ gesture: UITapGestureRecognizer) {
     guard gesture.state == .ended else { return }
-    eraserBefore = canvasView.drawing
-    eraseStrokes(near: gesture.location(in: canvasView))
-    finishErasing()
+    let point = gesture.location(in: canvasView)
+    beginFilteredErase(at: point)
+    continueFilteredErase(to: point)
+    finishFilteredErase()
     onEraserStrokeEnded?()
   }
 
@@ -1363,60 +1573,52 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     switch gesture.state {
     case .began:
       isInkingInProgress = true
-      eraserBefore = canvasView.drawing
       showEraserCursor(at: point)
-      eraseStrokes(near: point)
+      beginFilteredErase(at: point)
+      continueFilteredErase(to: point)
     case .changed:
       showEraserCursor(at: point)
-      eraseStrokes(near: point)
+      continueFilteredErase(to: point)
     case .ended:
-      finishErasing()
+      finishFilteredErase()
       hideEraserCursor()
       finishGestureInteraction()
-      // GoodNotes-style: lifting the pencil after an erase auto-reverts to the
-      // pen. the web side owns tool state (drives the toolbar highlight), so ask it to
-      // switch rather than flipping `currentTool` behind its back.
+      // Auto-return (a setting, off by default — D2) is the host's call.
       onEraserStrokeEnded?()
     default: // .cancelled, .failed — restore the gesture, rather than half erasing
-      if let before = eraserBefore { canvasView.drawing = before }
+      stopEraserApplyLink()
+      if let before = eraserBefore, strokeEraser?.changed == true {
+        suppressDrawingChange = true
+        canvasView.drawing = before.drawing
+        suppressDrawingChange = false
+      }
       eraserBefore = nil
+      strokeEraser = nil
+      lastErasePoint = nil
+      eraserPendingApply = false
       hideEraserCursor()
       finishGestureInteraction()
     }
   }
 
-  /// Removes any stroke under `point` from the live drawing. Because we mutate
-  /// `canvasView.drawing` directly, an erased stroke is gone from `.strokes` by the
-  /// time the next pan-changed event fires, so a drag naturally erases each stroke
-  /// it crosses exactly once without needing to track per-gesture state.
-  ///
-  /// Setting `.drawing` directly does NOT register with PKCanvasView's undoManager
-  /// on its own, so each erase is registered manually — this is also what makes
-  /// redo work, since the undo handler re-registers the inverse action.
-  private func eraseStrokes(near point: CGPoint) {
-    let radius = effectiveEraserRadius
-    let before = canvasView.drawing
-    var remaining: [PKStroke] = []
-    var didErase = false
+  // MARK: - Undo snapshots
 
-    for stroke in before.strokes {
-      let expandedBounds = stroke.renderBounds.insetBy(dx: -radius, dy: -radius)
-      guard expandedBounds.contains(point), strokeHit(stroke, near: point, radius: radius) else {
-        remaining.append(stroke)
-        continue
-      }
-      didErase = true
-    }
-
-    guard didErase else { return }
-    let after = PKDrawing(strokes: remaining)
-    canvasView.drawing = after
+  /// The live drawing with its display transform (a value copy).
+  private func snapshot() -> DrawingSnapshot {
+    DrawingSnapshot(drawing: canvasView.drawing, scale: displayScale, origin: canvasOrigin)
   }
 
-  private func finishErasing() {
-    guard let before = eraserBefore else { return }
-    eraserBefore = nil
-    if before.strokes.count != canvasView.drawing.strokes.count { registerDrawingUndo(from: before, to: canvasView.drawing) }
+  /// One undo entry from two display snapshots; base coordinates are worked
+  /// out only if the user actually undoes.
+  private func registerSnapshotUndo(from before: DrawingSnapshot, to after: DrawingSnapshot) {
+    drawingInitialized = true
+    recordUndo { target in
+      let beforeBase = before.base, afterBase = after.base
+      target.applyBaseDrawing(beforeBase)
+      target.clearLassoSelection()
+      target.onDrawingChanged?()
+      target.registerBaseDrawingUndo(from: afterBase, to: beforeBase)
+    }
   }
 
   private func registerDrawingUndo(from before: PKDrawing, to after: PKDrawing) {
@@ -1431,33 +1633,6 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       target.onDrawingChanged?()
       target.registerBaseDrawingUndo(from: after, to: before)
     }
-  }
-
-  /// Checks every recorded point on the stroke's path against `radius` of the touch
-  /// point — `PKStrokePath` is a `RandomAccessCollection<PKStrokePoint>`, so this is a
-  /// direct (if O(n)) distance-to-path hit test, which is plenty fast for the point
-  /// counts a single drawing produces.
-  private func strokeHit(_ stroke: PKStroke, near point: CGPoint, radius: CGFloat) -> Bool {
-    let radiusSquared = radius * radius
-    // `PKStrokePath` locations are in the stroke's LOCAL space and do NOT include
-    // `stroke.transform` — the scale a zoom bake (`setDisplayScale`) or a
-    // move/resize/duplicate bakes in. Apply it so fetched/transformed strokes
-    // hit-test in the same canvas space as `point` (freshly drawn strokes have an
-    // identity transform, so this is a no-op for them). Without it the eraser only
-    // caught strokes drawn since the last zoom.
-    let transform = stroke.transform
-    var previous: CGPoint?
-    for strokePoint in stroke.path {
-      let location = strokePoint.location.applying(transform)
-      let start = previous ?? location
-      let dx = location.x - start.x, dy = location.y - start.y
-      let length = dx * dx + dy * dy
-      let fraction = length > 0 ? max(0, min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / length)) : 0
-      let x = start.x + fraction * dx - point.x, y = start.y + fraction * dy - point.y
-      if x * x + y * y <= radiusSquared { return true }
-      previous = location
-    }
-    return false
   }
 
   // MARK: - Lasso selection gesture
@@ -1551,7 +1726,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     for (index, stroke) in strokes.enumerated() {
       // Apply `stroke.transform` to each path point — path locations are in the
       // stroke's local space and don't include the transform a zoom bake / move /
-      // resize / duplicate carries (same reason as `strokeHit`). Without it the
+      // resize / duplicate carries (`StrokeEraser.displayPoints` does the same). Without it the
       // lasso only captured strokes drawn since the last zoom.
       let transform = stroke.transform
       if stroke.path.contains(where: { path.contains($0.location.applying(transform)) }) {
@@ -2243,9 +2418,17 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   public func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
     drawingInitialized = true
     isInkingInProgress = true
-    penBefore = baseFromDisplay(canvasView.drawing)
+    hideEraserCursor()
+    // A value copy (copy-on-write): no transform, no serialisation here.
+    penBefore = snapshot()
+    drawingChangedDuringTool = false
+    undoAwaitingChange = nil
   }
 
+  /// Pen-up (also PencilKit's eraser lifting). Main-thread work here is O(1)
+  /// in the page's stroke count unless scribble-to-erase is on: the undo entry
+  /// keeps the two display snapshots and converts them only on undo. Before,
+  /// this serialised the whole page twice to see whether anything changed.
   public func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
     isInkingInProgress = false
     defer {
@@ -2255,17 +2438,108 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
     guard let before = penBefore else { return }
     penBefore = nil
-    let after = baseFromDisplay(canvasView.drawing)
-    if before.dataRepresentation() != after.dataRepresentation() { registerBaseDrawingUndo(from: before, to: after) }
+    if drawingChangedDuringTool {
+      commitToolChange(from: before)
+    } else {
+      // PencilKit may report the drawing change after the tool lifts.
+      undoAwaitingChange = before
+    }
+    if currentTool == "eraser" { onEraserStrokeEnded?() }
+  }
+
+  /// One finished PencilKit tool use changed the drawing: run scribble-to-erase
+  /// on a new pen stroke, record the undo, schedule the save.
+  private func commitToolChange(from before: DrawingSnapshot) {
+    if scribbleToErase, currentTool == "pen", eraseScribbleIfAny() {
+      // The scribble and what it covered are gone; undo brings both back.
+    } else if currentTool == "pen" {
+      correctPenWidthIfCapped()
+    }
+    registerSnapshotUndo(from: before, to: snapshot())
     onDrawingChanged?()
   }
+
+  /// The newest stroke, if it is a scribble over ink (`ScribbleDetector`),
+  /// is removed together with the strokes it covers. True when it erased.
+  private func eraseScribbleIfAny() -> Bool {
+    var strokes = canvasView.drawing.strokes
+    guard let scribble = strokes.last else { return false }
+    let points = StrokeEraser.displayPoints(scribble).map(\.0)
+    let duration = scribble.path.last?.timeOffset ?? 0
+    let box = ScribbleDetector.bounds(points).insetBy(dx: -ScribbleDetector.boxSlack, dy: -ScribbleDetector.boxSlack)
+    // Only strokes near the scribble are converted to point lists.
+    let candidates = strokes.indices.dropLast().filter { strokes[$0].renderBounds.intersects(box) }
+    let hits = ScribbleDetector.targets(scribble: points, duration: duration,
+                                        strokes: candidates.map { StrokeEraser.displayPoints(strokes[$0]).map(\.0) })
+    guard !hits.isEmpty else { return false }
+    let doomed = Set(hits.map { candidates[$0] }).union([strokes.count - 1])
+    strokes = strokes.enumerated().filter { !doomed.contains($0.offset) }.map(\.element)
+    suppressDrawingChange = true
+    canvasView.drawing = PKDrawing(strokes: strokes)
+    suppressDrawingChange = false
+    scribbleEraseCount += 1
+    HnoteGestureLog.log("scribble erased \(doomed.count - 1) strokes")
+    return true
+  }
+
+  /// Page-unit pen width (owner, 2026-11-18): when PencilKit had to cap the
+  /// live tool width (a thick pen zoomed far in, the thinnest far out), the
+  /// stroke just drawn is resized to its page width. Only in that case — the
+  /// common case costs one comparison and never re-sets the drawing.
+  private func correctPenWidthIfCapped() {
+    let factor = PenFactory.widthCorrection(for: pen, displayScale: displayScale)
+    guard abs(factor - 1) > 0.02, var strokes = Optional(canvasView.drawing.strokes), let last = strokes.last else { return }
+    strokes[strokes.count - 1] = PenFactory.resized(last, by: factor)
+    suppressDrawingChange = true
+    canvasView.drawing = PKDrawing(strokes: strokes)
+    suppressDrawingChange = false
+    penWidthCorrectionCount += 1
+  }
+
+  /// Strokes resized to their page width after a capped live width (test readout).
+  private(set) var penWidthCorrectionCount = 0
+
+  /// How many scribbles erased something (UI-test readout).
+  private(set) var scribbleEraseCount = 0
 
   public func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
     // Ignore our own programmatic rescales (zoom bake / base-drawing loads) —
     // only real user edits should schedule a save.
     guard !suppressDrawingChange else { return }
+    if penBefore != nil {
+      drawingChangedDuringTool = true
+    } else if let before = undoAwaitingChange {
+      undoAwaitingChange = nil
+      commitToolChange(from: before)
+      onContentExtentChanged?()
+      return
+    }
     onDrawingChanged?()
     onContentExtentChanged?()
+  }
+
+  /// A zoom bake / window slide re-set the drawing and PencilKit has not yet
+  /// finished rendering it (see `setViewport`).
+  private(set) var isRescaleRenderPending = false
+  /// PencilKit finished rendering a rescaled drawing (the ground view's cue to
+  /// drop the frozen zoom cover: crisp ink is now underneath it).
+  var onRescaleRendered: (() -> Void)?
+
+  /// How often PencilKit reported a finished render (test readout).
+  private(set) var renderFinishCount = 0
+
+  public func canvasViewDidFinishRendering(_ canvasView: PKCanvasView) {
+    renderFinishCount += 1
+    if isRescaleRenderPending {
+      isRescaleRenderPending = false
+      onRescaleRendered?()
+    }
+    renderInFlight = false
+    if awaitingFirstRender {
+      awaitingFirstRender = false
+      reportLoadStateIfChanged()
+    }
+    if eraserPendingApply { applyFilteredErase() }
   }
 
   // MARK: - Async functions
@@ -2376,18 +2650,65 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// after a stroke lands — on device that reads as the page "flashing".
   private func renderExportOffMain(scale: CGFloat, completion: @escaping (UIImage) -> Void) {
     let (crop, format, effectiveScale) = exportGeometry(scale: scale)
-    let under = UIGraphicsImageRenderer(bounds: crop, format: format).image { context in
-      self.drawUnderInk(in: context.cgContext, crop: crop)
-    }
+    // Everything is captured as values on the main thread (cheap); the page
+    // fill, ruling, backdrop, image layers and ink are all drawn off it. The
+    // under-ink layers used to be rasterised on the main thread at preview
+    // scale on every autosave (a 33–70 ms frame on a dense page).
+    let under = underInkSnapshot()
     let drawing = exportDrawing
     let inkScale = effectiveScale / displayScale
     DispatchQueue.global(qos: .utility).async {
-      let image = UIGraphicsImageRenderer(bounds: crop, format: format).image { _ in
-        under.draw(in: crop)
+      let image = UIGraphicsImageRenderer(bounds: crop, format: format).image { context in
+        under.draw(in: context.cgContext, crop: crop)
         Self.drawInk(drawing, in: crop, scale: inkScale)
       }
       completion(image)
     }
+  }
+
+  /// The layers under the ink as plain values (images are immutable), drawable on any thread.
+  struct UnderInk {
+    var fill: CGColor
+    var background: PageBackground
+    var rulingWidth: CGFloat
+    var phase: CGPoint
+    var backdrop: UIImage?
+    var backdropRect: CGRect
+    var images: [(image: UIImage, center: CGPoint, transform: CGAffineTransform, size: CGSize)]
+
+    func draw(in context: CGContext, crop: CGRect) {
+      context.setFillColor(fill)
+      context.fill(crop)
+      background.drawRuling(in: crop, context: context, pageWidth: rulingWidth, phase: phase)
+      backdrop?.draw(in: backdropRect)
+      for layer in images {
+        context.saveGState()
+        context.translateBy(x: layer.center.x, y: layer.center.y)
+        context.concatenate(layer.transform)
+        layer.image.draw(in: CGRect(x: -layer.size.width / 2, y: -layer.size.height / 2, width: layer.size.width, height: layer.size.height))
+        context.restoreGState()
+      }
+    }
+  }
+
+  private func underInkSnapshot() -> UnderInk {
+    var backdropRect = backgroundImageView.frame
+    if let image = backgroundImageView.image, image.size.width > 0, image.size.height > 0 {
+      // `.scaleAspectFit`, as the image view lays it out.
+      let frame = backgroundImageView.frame
+      let s = min(frame.width / image.size.width, frame.height / image.size.height)
+      let size = CGSize(width: image.size.width * s, height: image.size.height * s)
+      backdropRect = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height)
+    }
+    let images: [(image: UIImage, center: CGPoint, transform: CGAffineTransform, size: CGSize)] = imageRecords.compactMap { record in
+      guard let view = imageLayerViews[record.id], let image = view.imageContent else { return nil }
+      return (image, view.center, view.transform, view.bounds.size)
+    }
+    return UnderInk(
+      fill: (backgroundColor ?? .white).cgColor, background: pageBackground,
+      rulingWidth: templateUnitWidth ?? bounds.width,
+      phase: imageUnitIsSquare ? CGPoint(x: -canvasOrigin.x * displayScale, y: -canvasOrigin.y * displayScale) : .zero,
+      backdrop: backgroundImageView.image, backdropRect: backdropRect, images: images)
   }
 
   private func exportGeometry(scale: CGFloat) -> (CGRect, UIGraphicsImageRendererFormat, CGFloat) {
@@ -2467,14 +2788,16 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Hooks for the hosted XCTest bundle (ravenhTests/CanvasTests.swift).
   enum TestGesture { case eraser, lasso }
   /// Drives the eraser / lasso pan handler through `state` without a touch.
-  func simulateGesture(_ gesture: TestGesture, state: UIGestureRecognizer.State) {
+  func simulateGesture(_ gesture: TestGesture, state: UIGestureRecognizer.State, at point: CGPoint = CGPoint(x: 40, y: 40)) {
     final class FakePan: UIPanGestureRecognizer {
       var fakeState: UIGestureRecognizer.State = .possible
+      var fakeLocation = CGPoint(x: 40, y: 40)
       override var state: UIGestureRecognizer.State { get { fakeState } set { fakeState = newValue } }
-      override func location(in view: UIView?) -> CGPoint { CGPoint(x: 40, y: 40) }
+      override func location(in view: UIView?) -> CGPoint { fakeLocation }
     }
     let pan = FakePan()
     pan.fakeState = state
+    pan.fakeLocation = point
     switch gesture {
     case .eraser: handleEraserPan(pan)
     case .lasso: handleLassoPan(pan)
@@ -2486,6 +2809,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// calls the real one makes (the ground view's pencil-guard self-test).
   func beginTestStroke() { canvasViewDidBeginUsingTool(canvasView) }
   func endTestStroke() { canvasViewDidEndUsingTool(canvasView) }
+  /// PencilKit reporting that the tool in progress changed the drawing.
+  func markTestDrawingChanged() { canvasViewDrawingDidChange(canvasView) }
+  /// Applies a filtered sweep's pending result now (the probe's frame step).
+  func flushTestErase() { applyFilteredErase() }
   /// Turns this standalone page into an infinite-canvas window (what the
   /// ground view does when `layout == "infinite"`).
   func setLayoutMode(_ layout: String) {
@@ -2518,12 +2845,24 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     page.setImages([])
     try check(page.undoTap.numberOfTouchesRequired == 2 && page.undoTap.numberOfTapsRequired == 2 && page.undoTap.allowedTouchTypes == [UITouch.TouchType.direct.rawValue as NSNumber], "two-finger double-tap is finger-only")
     let eraseTap = page.eraserOverlay.gestureRecognizers?.compactMap { $0 as? UITapGestureRecognizer }.first
-    try check(eraseTap?.allowedTouchTypes == [UITouch.TouchType.pencil.rawValue as NSNumber], "object eraser supports pencil taps without capturing fingers")
-    // One sweep across two sparse strokes is ONE action, not two partial undos.
-    page.eraserBefore = page.canvasView.drawing
-    page.eraseStrokes(near: CGPoint(x: 120, y: 60))
-    page.eraseStrokes(near: CGPoint(x: 120, y: 120))
-    page.finishErasing()
+    let expectedTap: [NSNumber] = page.canvasView.drawingPolicy == .anyInput
+      ? [UITouch.TouchType.pencil.rawValue as NSNumber, UITouch.TouchType.direct.rawValue as NSNumber]
+      : [UITouch.TouchType.pencil.rawValue as NSNumber]
+    try check(Set(eraseTap?.allowedTouchTypes.map(\.intValue) ?? []) == Set(expectedTap.map(\.intValue)), "the stroke eraser takes Pencil taps, and finger taps only where a finger inks (\(eraseTap?.allowedTouchTypes ?? []) for \(page.canvasView.drawingPolicy.rawValue))")
+    // Partial = PencilKit's fixed-width bitmap eraser; whole stroke = ravenh's sized overlay.
+    page.setTool("eraser")
+    page.setEraser(EraserConfig(mode: .partial, size: .large))
+    try check((page.canvasView.tool as? PKEraserTool)?.eraserType == .fixedWidthBitmap && page.eraserOverlay.isHidden && page.canvasView.isUserInteractionEnabled, "the partial eraser is PencilKit's fixed-width bitmap eraser")
+    try check(abs(((page.canvasView.tool as? PKEraserTool)?.width ?? 0) - EraserSize.large.width) < 0.01, "the partial eraser's width is the chosen size (no clamp)")
+    page.setEraser(EraserConfig(mode: .stroke, size: .medium))
+    try check(!page.eraserOverlay.isHidden && !page.canvasView.isUserInteractionEnabled, "the whole-stroke eraser is ravenh's sized overlay")
+    // One sweep across two sparse strokes is ONE action, not two partial undos;
+    // the segment between two samples erases (nothing skipped on a fast sweep).
+    page.beginFilteredErase(at: CGPoint(x: 120, y: 30))
+    page.continueFilteredErase(to: CGPoint(x: 120, y: 150))
+    page.finishFilteredErase()
+    page.setEraser(EraserConfig())
+    page.setTool("pen")
     try check(page.canvasView.drawing.strokes.isEmpty, "object eraser hits between sampled points")
     page.performUndo()
     try check(page.canvasView.drawing.strokes.count == 2 && !page.history.canUndo, "one undo restores the whole eraser gesture")
@@ -2659,9 +2998,13 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
       guard let self else { promise.reject("ERR_NIL", "View deallocated"); return }
       guard !self.drawingLoading, !self.drawingLoadFailed, self.pendingDrawing == nil else { promise.reject("ERR_LOADING", "Drawing is still loading"); return }
       // Persist at BASE (1×) scale, independent of the current display zoom.
-      let data = self.baseFromDisplay(self.selectionDragBeforeDrawing ?? self.resizeBeforeDrawing ?? self.canvasView.drawing).dataRepresentation()
+      // Only the value copy is taken here; the transform to base coordinates
+      // and the serialisation (milliseconds on a full page) run off the main
+      // thread — autosave must never cost a frame while the user writes.
+      let snapshot = DrawingSnapshot(drawing: self.exportDrawing, scale: self.displayScale, origin: self.canvasOrigin)
       let url = BlobLoader.fileURL(fromPathOrUri: path)
-      DispatchQueue.global(qos: .userInitiated).async {
+      DispatchQueue.global(qos: .utility).async {
+        let data = snapshot.base.dataRepresentation()
         do {
           try data.write(to: url, options: .atomic)
           promise.resolve(url.absoluteString)
@@ -2683,7 +3026,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Whether something this page needs is still being read/decoded: the saved
   /// drawing, the PDF/background bitmap or any image layer.
   private var contentLoading: Bool {
-    drawingLoading || pendingDrawing != nil || backgroundLoading || imageLayerViews.values.contains { $0.isLoading }
+    drawingLoading || pendingDrawing != nil || awaitingFirstRender || backgroundLoading || imageLayerViews.values.contains { $0.isLoading }
   }
 
   /// Something this page needs could not be read (blob missing — typically still
@@ -3084,6 +3427,8 @@ private class ImageLayerView: UIView, UIGestureRecognizerDelegate {
   }
 
   func drawImageContent() { imageView.image?.draw(in: bounds) }
+  /// The decoded bitmap (immutable; safe to draw off the main thread).
+  var imageContent: UIImage? { imageView.image }
 
   func setSelected(_ selected: Bool) {
     guard isSelected != selected else { return }
@@ -3288,6 +3633,7 @@ enum BlobLoader {
       }
       return nil
     }
+    NetworkGuard.check(url)
     let task = URLSession.shared.dataTask(with: url) { data, _, _ in completion(data) }
     task.resume()
     return task

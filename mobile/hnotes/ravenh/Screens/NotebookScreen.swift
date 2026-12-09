@@ -20,6 +20,7 @@ struct NotebookScreen: View {
   @State private var colorSettings = false
   @State private var widthSettings = false
   @State private var nibSettings = false
+  @State private var eraserSettings = false
   @State private var imageInsert = false
   @State private var gallery = false
   /// The image tool's recent photos, prefetched as the notebook opens.
@@ -66,6 +67,15 @@ struct NotebookScreen: View {
     // While the page manager is up it presents the share sheet itself.
     .sheet(item: Binding(get: { managing ? nil : model.shareItem }, set: { model.shareItem = $0 })) { item in
       ShareSheet(url: item.url) { try? FileManager.default.removeItem(at: item.cleanup) }
+    }
+    // A Pencil double-tap / squeeze set to "show colour palette" / "ink attributes".
+    .onChange(of: model.requestedPopover) { _, popover in
+      guard let popover else { return }
+      model.requestedPopover = nil
+      switch popover {
+      case .colors: colorSettings = true
+      case .widths: widthSettings = true
+      }
     }
     .onChange(of: model.pageLongPressed) { _, pageId in
       guard let pageId else { return }
@@ -162,6 +172,9 @@ struct NotebookScreen: View {
               .accessibilityIdentifier("test-ink-button")
             HnoteAction("hold stroke") { model.holdTestStroke() }
               .accessibilityIdentifier("test-hold-stroke-button")
+            // The real undo / redo sit at the row's far end, off a phone's width.
+            HnoteAction("u") { model.undo() }.accessibilityIdentifier("test-undo-button")
+            HnoteAction("r") { model.redo() }.accessibilityIdentifier("test-redo-button")
             if model.infinite {
               HnoteAction("test pan") { Task { await model.panTestViewportAway() } }
                 .accessibilityIdentifier("test-pan-button")
@@ -171,14 +184,24 @@ struct NotebookScreen: View {
           }
           ForEach(CanvasTool.allCases) { tool in
             ToolButton(pressed: model.tool == tool, label: tool.rawValue, action: {
-              // Tapping the pen in hand again opens its nib popover.
-              if tool == .pen && model.tool == .pen { nibSettings = true } else { model.tool = tool }
+              // Tapping the tool in hand again opens its popover: the pen's
+              // settings, the eraser's options.
+              guard model.tool == tool else { model.tool = tool; return }
+              switch tool {
+              case .pen: nibSettings = true
+              case .eraser: eraserSettings = true
+              case .lasso: break
+              }
             }) {
               LucideIcon(name: tool.lucide, size: 19)
             }
-            .popover(isPresented: tool == .pen ? $nibSettings : .constant(false), arrowEdge: .top) {
-              PenNibSettingsView(model: model)
-                .presentationCompactAdaptation(.popover)
+            .accessibilityIdentifier("tool-\(tool.rawValue)")
+            .popover(isPresented: popoverBinding(for: tool), arrowEdge: .top) {
+              switch tool {
+              case .pen: PenNibSettingsView(model: model).presentationCompactAdaptation(.popover)
+              case .eraser: EraserSettingsView(prefs: model.prefs).presentationCompactAdaptation(.popover)
+              default: EmptyView()
+              }
             }
           }
           divider
@@ -187,12 +210,12 @@ struct NotebookScreen: View {
           // wheel; width: the three presets + slider). The pen in hand is the
           // selected colour × width. Tapping the selected colour / width again
           // opens that row's popover.
-          ForEach(model.colors.colors) { preset in
-            let selected = model.colors.selectedID == preset.id
+          ForEach(model.colorStore.colors) { preset in
+            let selected = model.colorStore.selectedID == preset.id
             Button {
-              if selected && model.tool == .pen { colorSettings = true } else { model.selectColor(preset) }
+              if selected && model.tool.inks { colorSettings = true } else { model.selectColor(preset) }
             } label: {
-              ColorSwatch(hex: preset.hex, selected: selected && model.tool == .pen)
+              ColorSwatch(hex: preset.hex, selected: selected && model.tool.inks)
                 .padding(.horizontal, 1)
                 .frame(height: 40)
             }
@@ -201,7 +224,7 @@ struct NotebookScreen: View {
             .accessibilityIdentifier("color-swatch")
             .accessibilityAddTraits(selected ? .isSelected : [])
             .contextMenu {
-              if model.colors.canRemove {
+              if model.colorStore.canRemove {
                 Button(role: .destructive) { model.removeColor(preset) } label: { Text("remove colour") }
               }
             }
@@ -225,9 +248,9 @@ struct NotebookScreen: View {
           ForEach(model.widths.widths) { preset in
             let selected = model.widths.selectedID == preset.id
             Button {
-              if selected && model.tool == .pen { widthSettings = true } else { model.selectWidth(preset) }
+              if selected && model.tool.inks { widthSettings = true } else { model.selectWidth(preset) }
             } label: {
-              WidthSwatch(width: preset.width, selected: selected && model.tool == .pen, size: 28)
+              WidthSwatch(width: preset.width, selected: selected && model.tool.inks, size: 28)
                 .padding(.horizontal, 2)
                 .frame(height: 40)
             }
@@ -297,6 +320,14 @@ struct NotebookScreen: View {
     // measures it).
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("tool-bar")
+  }
+
+  private func popoverBinding(for tool: CanvasTool) -> Binding<Bool> {
+    switch tool {
+    case .pen: return $nibSettings
+    case .eraser: return $eraserSettings
+    default: return .constant(false)
+    }
   }
 
   /// `.mobile-divider`

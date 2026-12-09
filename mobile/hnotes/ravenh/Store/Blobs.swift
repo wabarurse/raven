@@ -80,6 +80,7 @@ struct HnoteBlobs {
   func download(_ remote: URL, rel: String, headers: [String: String] = [:]) async throws {
     var request = URLRequest(url: remote)
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    NetworkGuard.check(request.url)
     let (location, response) = try await session.download(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
@@ -100,6 +101,7 @@ struct HnoteBlobs {
     request.httpMethod = "PUT"
     request.setValue(contentType, forHTTPHeaderField: "Content-Type")
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    NetworkGuard.check(request.url)
     let (_, response) = try await session.upload(for: request, fromFile: source)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {

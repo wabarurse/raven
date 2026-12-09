@@ -98,7 +98,8 @@ final class AppModel: ObservableObject {
       // The notebooks' remembered viewports (local, UserDefaults) go with them.
       ViewportStore().removeAll()
       // So do the pen in hand and the saved presets (tests start from the defaults).
-      let presetKeys = [ColorPresetStore.defaultsKey, LegacyToolPreset.defaultsKey] + WidthPresetStore.Kind.allCases.map(\.defaultsKey)
+      let presetKeys = [ColorPresetStore.defaultsKey, "ravenh.highlighterColorPresets.v1", LegacyToolPreset.defaultsKey]
+        + WidthPresetStore.Kind.allCases.map(\.defaultsKey) + InkPreferences.Key.all
       for key in ["ravenh.color", "ravenh.strokeWidth", "ravenh.nib"] + presetKeys {
         UserDefaults.standard.removeObject(forKey: key)
       }
