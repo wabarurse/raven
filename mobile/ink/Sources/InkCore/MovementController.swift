@@ -37,7 +37,8 @@ public protocol MovementControllerDelegate: AnyObject {
 /// pinch and pinch-plus-pan are the same code path, exact by construction. Past an edge the
 /// finger-to-screen map turns into iOS's rubber band. At lift-off the centroid's velocity becomes
 /// momentum (iOS's deceleration rate), and anything outside its limits springs back (critically
-/// damped, so nothing wobbles). A new touch at any moment takes over from wherever the camera is.
+/// damped, so nothing wobbles): an edge per axis, a zoom past a limit as one `ZoomBounce`.
+/// A new touch at any moment takes over from wherever the camera is.
 ///
 /// Pure and time-driven: the owner passes timestamps in (touch timestamps for input, the display
 /// link's for `step`), so a test replays any gesture deterministically.
@@ -71,8 +72,11 @@ public final class MovementController: CameraSource {
   // Free-motion state.
   private var velocity = Vec2.zero
   private var zoomFocus = Vec2.zero
-  private var zoomVelocity = 0.0
+  private var bounce: ZoomBounce?
   private var glideTarget: Vec2?
+  /// Per axis: the velocity is a fling's momentum (true) or left over from a spring (false). Only
+  /// momentum coasts; a spring that brings an axis back inside its range ends there.
+  private var coasting = [false, false]
   private var lastStep: TimeInterval?
   private var hasViewport = false
 
@@ -123,6 +127,7 @@ public final class MovementController: CameraSource {
       camera = limits.clamp(next)
     }
     velocity = .zero
+    bounce = nil
     glideTarget = nil
     if phase == .free { phase = .idle }
     notify()
@@ -145,6 +150,7 @@ public final class MovementController: CameraSource {
   public func jump(to target: Camera) {
     camera = limits.clamp(target)
     velocity = .zero
+    bounce = nil
     glideTarget = nil
     phase = .idle
     notify()
@@ -200,6 +206,7 @@ public final class MovementController: CameraSource {
     guard phase == .touching else { return }
     let v = tracker.velocity(at: time)
     velocity = Vec2(-v.x, -v.y) / camera.zoom
+    coasting = [velocity.x != 0, velocity.y != 0]
     zoomFocus = lastCentroid
     let request = pullArmed
     pullArmed = false
@@ -239,17 +246,29 @@ public final class MovementController: CameraSource {
   private func enterFree(at time: TimeInterval?) {
     phase = .free
     lastStep = time
-    if limits.isAtRest(camera), velocity == .zero, glideTarget == nil {
+    startZoomBounceIfNeeded()
+    if limits.isAtRest(camera), velocity == .zero, glideTarget == nil, bounce == nil {
       phase = .idle
       lastStep = nil
     }
+  }
+
+  /// Zoom past a limit: zoom springs back about the last pinch point and the centre is carried to
+  /// where the camera will rest (see `ZoomBounce`). Momentum is dropped, as UIScrollView does.
+  private func startZoomBounceIfNeeded() {
+    guard limits.clampZoom(camera.zoom) != camera.zoom else { return }
+    bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits)
+    glideTarget = nil
+    velocity = .zero
+    coasting = [false, false]
   }
 
   private func beginOrRebase(_ s: TouchSample) {
     // A new touch takes over from wherever the camera is: stop everything.
     phase = .touching
     velocity = .zero
-    zoomVelocity = 0
+    coasting = [false, false]
+    bounce = nil
     glideTarget = nil
     lastStep = nil
     tracker.reset()
@@ -273,20 +292,14 @@ public final class MovementController: CameraSource {
   }
 
   private func advance(by dt: Double) {
-    var cam = camera
-
-    // Zoom bounce: log-zoom springs to the nearest limit about the last pinch point.
-    let target = limits.clampZoom(cam.zoom)
-    if target != cam.zoom || zoomVelocity != 0 {
-      let (x, v) = Spring.advance(offset: log(cam.zoom / target), velocity: zoomVelocity, dt: dt)
-      if abs(x) < 1e-4 && abs(v) < 1e-3 {
-        cam = cam.zoomed(to: target, about: zoomFocus)
-        zoomVelocity = 0
-      } else {
-        cam = cam.zoomed(to: target * exp(x), about: zoomFocus)
-        zoomVelocity = v
-      }
+    if var b = bounce {
+      // The zoom bounce owns the whole camera until it lands.
+      camera = b.advance(camera, by: dt)
+      bounce = b.isDone ? nil : b
+      settleIfDone()
+      return
     }
+    var cam = camera
 
     // Each axis: glide, spring back inside its range, or coast.
     let ranges = limits.centreRanges(zoom: cam.zoom)
@@ -306,7 +319,8 @@ public final class MovementController: CameraSource {
           let (x, nv) = Spring.advance(offset: over, velocity: v, dt: dt)
           position = bound + x
           v = nv
-        } else if abs(v) * cam.zoom > Self.restSpeed {
+          coasting[axis] = false
+        } else if coasting[axis] && abs(v) * cam.zoom > Self.restSpeed {
           let (delta, nv) = Decay.advance(velocity: v, dt: dt)
           position += delta
           v = nv
@@ -344,7 +358,7 @@ public final class MovementController: CameraSource {
         }
       }
     }
-    let zoomDone = camera.zoom == limits.clampZoom(camera.zoom) && zoomVelocity == 0
+    let zoomDone = bounce == nil && camera.zoom == limits.clampZoom(camera.zoom)
     let moving = simd_length(velocity) * z > Self.restSpeed
     if zoomDone && glideTarget == nil && !moving && limits.isAtRest(camera) {
       velocity = .zero
@@ -355,5 +369,48 @@ public final class MovementController: CameraSource {
 
   private func notify() {
     cameraObservers.notify { $0.cameraDidChange(self) }
+  }
+}
+
+/// The spring back from a zoom past a limit. Log-zoom springs (critically damped) to the limit;
+/// the centre keeps the notebook point under the last pinch point where it is, plus a share of
+/// the clamp correction (the room the resting camera must give at the edges) that grows with the
+/// zoom spring's progress. So the pinch point stays put while the zoom settles, the camera lands
+/// exactly on its clamped resting place, and nothing chases edges that move with the zoom.
+struct ZoomBounce {
+  let focusView: Vec2
+  let focusPoint: Vec2
+  let targetZoom: Double
+  let startOffset: Double
+  let correction: Vec2
+  let target: Camera
+  private var offset: Double
+  private var velocity = 0.0
+  private(set) var isDone = false
+
+  init(from camera: Camera, focus: Vec2, limits: CameraLimits) {
+    focusView = focus
+    focusPoint = camera.notebookPoint(fromView: focus)
+    targetZoom = limits.clampZoom(camera.zoom)
+    let unclamped = camera.zoomed(to: targetZoom, about: focus)
+    target = limits.clamp(unclamped)
+    correction = target.centre - unclamped.centre
+    startOffset = log(camera.zoom / targetZoom)
+    offset = startOffset
+  }
+
+  mutating func advance(_ camera: Camera, by dt: Double) -> Camera {
+    let (x, v) = Spring.advance(offset: offset, velocity: velocity, dt: dt)
+    offset = x
+    velocity = v
+    if abs(x) < 1e-4 && abs(v) < 1e-3 {
+      isDone = true
+      return target
+    }
+    let progress = startOffset == 0 ? 1 : 1 - x / startOffset
+    var next = camera
+    next.zoom = targetZoom * exp(x)
+    next.centre = next.centre(placing: focusPoint, under: focusView) + correction * progress
+    return next
   }
 }

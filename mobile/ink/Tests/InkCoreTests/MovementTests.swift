@@ -1,4 +1,5 @@
 import XCTest
+import simd
 @testable import InkCore
 
 /// Gestures replayed against the movement controller on a fake clock: the same code path the
@@ -165,6 +166,25 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.phase, .idle)
   }
 
+  /// The bounce back from past the maximum zooms about the pinch point: the page point under the
+  /// fingers' last centroid stays there through every frame (well inside the page, no clamping).
+  func testZoomBounceKeepsThePinchPointInPlace() {
+    let c = makeController()
+    let mid = Vec2(300, 500)
+    pinch(c, from: mid, to: mid, spread: 50, to: 50 * 6 * 2.2)
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom * 1.3)
+    let p = c.camera.notebookPoint(fromView: mid)
+    c.step(at: clock)
+    var worst = 0.0
+    while c.isAnimating {
+      clock += 1.0 / 120
+      c.step(at: clock)
+      worst = max(worst, simd_length(c.camera.viewPoint(fromNotebook: p) - mid))
+    }
+    XCTAssertEqual(c.camera.zoom, c.limits.maxZoom, accuracy: 1e-9)
+    XCTAssertLessThan(worst, 0.01, "the pinch point did not swim during the bounce")
+  }
+
   func testBelowFitSpringsBackToFitAndStaysCentred() {
     let c = makeController()
     let start = c.camera
@@ -179,6 +199,30 @@ final class MovementTests: XCTestCase {
     XCTAssertTrue(c.limits.isAtRest(c.camera))
     XCTAssertEqual(c.phase, .idle)
     XCTAssertGreaterThanOrEqual(c.camera.centre.y, start.centre.y - 1e-6)
+  }
+
+  /// Pinched below the fit near the top, the camera springs as one to where it rests: the fit,
+  /// about the pinch point, clamped. It must not chase the moving top edge and then coast on with
+  /// the spring's velocity (it used to creep ~200 units down the notebook over two seconds).
+  func testBelowFitSpringsBackAboutThePinchPointWithoutCreepingOn() {
+    let c = makeController()
+    let mid = Vec2(417, 600)
+    pinch(c, from: mid, to: mid, spread: 250, to: 100)
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.8)
+    let expected = c.limits.clamp(c.camera.zoomed(to: c.limits.fitZoom, about: mid))
+    var lowest = c.camera.centre.y, highest = c.camera.centre.y
+    c.step(at: clock)
+    var elapsed = 0.0
+    while c.isAnimating && elapsed < 5 {
+      clock += 1.0 / 120; elapsed += 1.0 / 120
+      c.step(at: clock)
+      lowest = min(lowest, c.camera.centre.y); highest = max(highest, c.camera.centre.y)
+    }
+    XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
+    XCTAssertEqual(c.camera.centre.x, 297.5, accuracy: 1e-6)
+    XCTAssertEqual(c.camera.centre.y, expected.centre.y, accuracy: 0.05)
+    XCTAssertLessThanOrEqual(highest, max(expected.centre.y, lowest) + 0.05, "no overshoot past the resting place")
+    XCTAssertLessThan(elapsed, 1.0, "the spring-back is over within a second")
   }
 
   func testDraggingTheNarrowPageSidewaysSpringsBackToTheMiddle() {
