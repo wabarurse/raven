@@ -405,6 +405,18 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// has ink; test readout) and whether one is waiting for a stroke to be over.
   private(set) var reanchorCount = 0
   private var reanchorPending = false
+  private var reanchorRetryScheduled = false
+  /// Whether the notebook is at rest enough for a re-anchor (the ground view: no
+  /// finger on the document, no deceleration, no pinch, no settle, no bake, no
+  /// stroke). Nil = always. While it says no, a re-anchor waits (polled every
+  /// `reanchorRetrySeconds`).
+  var reanchorGate: (() -> Bool)?
+  static let reanchorRetrySeconds: CFTimeInterval = 0.12
+  /// Called just BEFORE a re-anchor re-sets a page that has ink, with whether the
+  /// notebook is at rest: the ground view freezes the screen under a cover (the
+  /// re-set blanks the ink for two frames and PencilKit re-tiles it in over ~140 ms
+  /// at 3000 strokes) and lifts it on `onRescaleRendered`.
+  var onWillReanchor: ((Bool) -> Void)?
   /// How long after a Pencil/eraser/lasso gesture ends a re-anchor still waits:
   /// PencilKit may report a stroke's change after the tool lifts, and replacing
   /// the drawing before it lands would drop that stroke.
@@ -1697,32 +1709,34 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// Moves the anchor when the window has drifted out of its range, translating
   /// the canvas's drawing by the difference — ONE drawing re-set (a full PencilKit
   /// re-tile, as costly as a load) for a page that has ink, none for an empty one.
-  /// It happens only when the window's top-left comes within `anchorMin` (4096)
-  /// points of the content edge or goes past `anchorMax` — a pan of about
+  /// It happens only when the window's top-left comes within `anchorMin` points of
+  /// the content edge or goes past `anchorMax` — a pan of about
   /// `anchorTarget − anchorMin` ≈ 12 000 canvas points one way from where the
   /// anchor was last set (and at a note's first window placement, where the
-  /// anchor is first set) — never while a stroke, an erase or a lasso drag is in
-  /// progress nor for `reanchorSettleSeconds` after (PencilKit may still be
-  /// reporting that stroke); it waits and lands at the end of the gesture. The
-  /// undo history is untouched: each snapshot knows the anchor it was taken under.
+  /// anchor is first set). It waits, polling, until
+  ///  - no stroke, erase, lasso drag or resize is in progress (nor for
+  ///    `reanchorSettleSeconds` after one: PencilKit may still be reporting that
+  ///    stroke), and
+  ///  - the notebook is at rest (`reanchorGate`): the ground view covers the re-set
+  ///    with its frozen snapshot, which would ghost over a pan.
+  /// The undo history is untouched: each snapshot knows the anchor it was taken under.
   private func reanchorIfNeeded() {
     let wanted = desiredAnchor()
     guard wanted != canvasAnchor else { reanchorPending = false; return }
     reanchorPending = true
     if isInkingInProgress { return }
     let wait = lastInkingEnd + Self.reanchorSettleSeconds - CACurrentMediaTime()
-    if wait > 0 {
-      DispatchQueue.main.asyncAfter(deadline: .now() + wait + 0.01) { [weak self] in
-        guard let self, self.reanchorPending else { return }
-        self.reanchorIfNeeded()
-      }
-      return
-    }
+    if wait > 0 { scheduleReanchorRetry(after: wait + 0.01); return }
+    let atRest = reanchorGate?() ?? true
+    if !atRest { scheduleReanchorRetry(after: Self.reanchorRetrySeconds); return }
     reanchorPending = false
     commitAndClearSelection()
     let delta = CGPoint(x: wanted.x - canvasAnchor.x, y: wanted.y - canvasAnchor.y)
     canvasAnchor = wanted
     if !canvasView.drawing.strokes.isEmpty {
+      // The cover goes up BEFORE the drawing is replaced (it is a snapshot of what
+      // is on screen now).
+      onWillReanchor?(atRest)
       suppressDrawingChange = true
       canvasView.drawing = canvasView.drawing.transformed(using: CGAffineTransform(translationX: delta.x, y: delta.y))
       suppressDrawingChange = false
@@ -1734,6 +1748,16 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
     applyCanvasGeometry()
     onContentExtentChanged?()
+  }
+
+  private func scheduleReanchorRetry(after delay: CFTimeInterval) {
+    guard !reanchorRetryScheduled else { return }
+    reanchorRetryScheduled = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self else { return }
+      self.reanchorRetryScheduled = false
+      if self.reanchorPending { self.reanchorIfNeeded() }
+    }
   }
 
   /// Sets `canvasView.drawing` from a stored (base, canvas-space) drawing: its
