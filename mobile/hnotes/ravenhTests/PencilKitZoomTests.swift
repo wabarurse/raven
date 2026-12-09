@@ -333,8 +333,9 @@ extension PencilKitZoomTests {
     let reloads = page.drawingReloadCount
     var atRest = false
     var calls: [(atRest: Bool, reloadsThen: Int)] = []
+    var rendersAtWill = 0
     page.reanchorGate = { atRest }
-    page.onWillReanchor = { calls.append(($0, page.drawingReloadCount)) }
+    page.onWillReanchor = { calls.append(($0, page.drawingReloadCount)); rendersAtWill = page.renderFinishCount }
     page.setViewport(origin: CGPoint(x: -13_000, y: 500), displayScale: 1)
     XCTAssertEqual(page.canvasAnchor, anchor, "not at rest: the re-anchor waits")
     XCTAssertTrue(calls.isEmpty)
@@ -345,7 +346,9 @@ extension PencilKitZoomTests {
     XCTAssertEqual(calls.first?.atRest, true)
     XCTAssertEqual(calls.first?.reloadsThen, reloads, "the cover is asked for BEFORE the drawing is re-set")
     XCTAssertEqual(page.drawingReloadCount, reloads + 1)
-    XCTAssertTrue(page.isRescaleRenderPending, "the cover waits for PencilKit's render callback")
+    // Pending until PencilKit's render callback, which may already have arrived in the
+    // same run-loop slice that saw the re-anchor (the page is in a window).
+    XCTAssertTrue(page.isRescaleRenderPending || page.renderFinishCount > rendersAtWill, "the cover waits for PencilKit's render callback")
     let first = try XCTUnwrap(baseStrokes(at: page).first)
     XCTAssertEqual(try XCTUnwrap(first.path.first).location.applying(first.transform).x, 100, accuracy: 0.001, "stored coordinates unchanged")
   }

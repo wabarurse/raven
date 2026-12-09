@@ -333,6 +333,10 @@ final class EraserMatrixTests: XCTestCase {
   /// coordinates, and have the same page width; none of them re-sets the drawing.
   func testInkAtNegativeCanvasCoordinatesIsRecorded() throws {
     try launch(infinite: true)
+    // Blue ink: the default first swatch is near-white (#F3F3F3), which differs from the
+    // test's white page by ~36 in summed RGB — under the 90 threshold, so a drawn white
+    // line counted as 0 changed pixels.
+    app.buttons.matching(identifier: "color-swatch").matching(NSPredicate(format: "label == 'blue'")).firstMatch.revealInToolbarAndTap(app)
     let start = try readout(where: { $0.strokes == 0 && $0.double("zoom") > 0 }, "the empty infinite canvas")
     let c = pair(start.values["centre"])
     let zoom0 = start.double("zoom")
@@ -366,7 +370,9 @@ final class EraserMatrixTests: XCTestCase {
     let reloads = panned.double("reloads")
     draw("negative", CGPoint(x: -150, y: -120), CGPoint(x: -30, y: -120))
     let neg = try readout(where: { $0.strokes == 1 && !$0.strokeActive }, "a line wholly at negative coordinates is recorded")
-    XCTAssertGreaterThan(changedPixels(from: emptyCanvas, to: app.screenshot().image, in: lineRects[0].rect), 150, "the wholly negative line is DRAWN on screen")
+    let negDrawn = changedPixels(from: emptyCanvas, to: app.screenshot().image, in: lineRects[0].rect)
+    log("negative-coordinate ink: negative line changed pixels \(negDrawn)", neg)
+    XCTAssertGreaterThan(negDrawn, 150, "the wholly negative line is DRAWN on screen")
     draw("crossing x", CGPoint(x: -60, y: 40), CGPoint(x: 60, y: 40))
     let crossX = try readout(where: { $0.strokes == 2 && !$0.strokeActive }, "a line crossing x = 0 is recorded whole")
     draw("crossing y", CGPoint(x: 60, y: -60), CGPoint(x: 60, y: 60))
@@ -375,7 +381,9 @@ final class EraserMatrixTests: XCTestCase {
     let positive = try readout(where: { $0.strokes == 4 && !$0.strokeActive }, "a positive line is recorded")
     let drawnEnd = app.screenshot().image
     for (name, rect) in lineRects {
-      XCTAssertGreaterThan(changedPixels(from: emptyCanvas, to: drawnEnd, in: rect), 150, "the \(name) line is DRAWN on screen at its own position, all four together")
+      let drawn = changedPixels(from: emptyCanvas, to: drawnEnd, in: rect)
+      log("negative-coordinate ink: \(name) line changed pixels \(drawn)", positive)
+      XCTAssertGreaterThan(drawn, 150, "the \(name) line is DRAWN on screen at its own position, all four together")
     }
     for (name, r) in [("negative", neg), ("crossing x", crossX), ("crossing y", crossY), ("positive", positive)] {
       log("negative-coordinate ink: \(name)", r)
