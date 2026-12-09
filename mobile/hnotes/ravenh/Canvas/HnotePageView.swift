@@ -769,17 +769,6 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   func pagePoint(fromNatural point: CGPoint) -> CGPoint {
     CGPoint(x: (point.x - canvasOrigin.x) * displayScale, y: (point.y - canvasOrigin.y) * displayScale)
   }
-  /// The canvas-space → this-view transform (translate by −origin, then scale).
-  private var pageFromNatural: CGAffineTransform {
-    CGAffineTransform(translationX: -canvasOrigin.x, y: -canvasOrigin.y).concatenating(CGAffineTransform(scaleX: displayScale, y: displayScale))
-  }
-  /// `transform` (in this view's coordinates) as the equivalent transform in
-  /// canvas space, for moving or scaling strokes by a gesture drawn on screen.
-  private func naturalTransform(forPage transform: CGAffineTransform) -> CGAffineTransform {
-    let toPage = pageFromNatural
-    return toPage.concatenating(transform).concatenating(toPage.inverted())
-  }
-
   // The same crossings for the drawing as the canvas holds it: CONTENT
   // coordinates (base + `canvasAnchor`). Every read or write of a stroke's
   // position on `canvasView.drawing` goes through these.
