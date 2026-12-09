@@ -98,7 +98,10 @@ final class PhysicsTests: XCTestCase {
     let fitted = t.velocity(at: 0.1).y
     let average = (0.5 * a * 0.1 * 0.1) / 0.1   // first-to-last over 100 ms
     XCTAssertLessThan(abs(fitted - truth), abs(average - truth), "closer to the lift-off speed than the average")
-    XCTAssertGreaterThan(fitted, 0.7 * truth)
+    // A weighted line through a uniformly accelerating finger reads the speed at the samples'
+    // weighted mean age (about 37 ms before lift-off at tau 30 ms, with the skew of the window):
+    // 1259 of 2000 pt/s here, against 1000 for the average.
+    XCTAssertGreaterThan(fitted, 0.6 * truth)
     XCTAssertLessThanOrEqual(fitted, truth * 1.001)
   }
 

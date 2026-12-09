@@ -239,14 +239,28 @@ final class MovementTests: XCTestCase {
   func testDraggingTheNarrowPageSidewaysSpringsBackToTheMiddle() {
     let c = makeController()
     let mid = Vec2(417, 597)
-    pinch(c, from: mid, to: mid, spread: 200, to: 100)
-    settle(c)
-    drag(c, from: Vec2(200, 600), to: Vec2(500, 600))
+    // Pinched below the fit (the page is narrower than the screen) and, still holding, one finger
+    // lifts and the other drags sideways. (At the fit itself a one-finger drag no longer moves the
+    // page sideways at all, O2: see testDiagonalOneFingerPanAtTheFitDoesNotMoveSideways.)
+    for i in 0...30 {
+      let f = Double(i) / 30
+      c.touchesChanged(TouchSample(centroid: mid, spread: 200 - 100 * f, count: 2), at: clock)
+      clock += 1.0 / 60
+    }
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.8)
+    for i in 0...30 {
+      let f = Double(i) / 30
+      c.touchesChanged(TouchSample(centroid: Vec2(200 + 300 * f, 600), spread: 0, count: 1), at: clock)
+      clock += 1.0 / 60
+    }
     // Pulled off-centre while the finger is down (rubber band: less than the finger moved).
     XCTAssertFalse(c.limits.isAtRest(c.camera))
     XCTAssertTrue(c.camera.centre.x < 297.5)
     XCTAssertGreaterThan(c.camera.centre.x, 297.5 - 300 / c.camera.zoom)
+    for _ in 0..<12 { c.touchesChanged(TouchSample(centroid: Vec2(500, 600), spread: 0, count: 1), at: clock); clock += 1.0 / 60 }
+    c.touchesEnded(at: clock)
     settle(c)
+    XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
     XCTAssertEqual(c.camera.centre.x, 297.5, accuracy: 1e-6)
   }
 
@@ -549,7 +563,10 @@ final class MovementTests: XCTestCase {
     for _ in 0..<8 { clock += 1.0 / 120; c.step(at: clock) }
     let before = c.camera
     XCTAssertLessThan(before.centre.y, c.limits.centreRange(axis: 1, zoom: before.zoom).lower, "still past the top")
-    c.setViewport(Vec2(1194, 834))
+    // A split-view resize (narrower: the fit zoom drops, so the centre is still past the top; a
+    // rotation to landscape would put this centre inside the new range, where it simply stays).
+    c.setViewport(Vec2(700, 1194))
+    XCTAssertLessThan(c.camera.centre.y, c.limits.centreRange(axis: 1, zoom: c.camera.zoom).lower, "still past the new top")
     XCTAssertEqual(c.camera.centre.y, before.centre.y, accuracy: 1e-9)
     XCTAssertEqual(c.phase, .free)
     settle(c)
@@ -565,7 +582,10 @@ final class MovementTests: XCTestCase {
     c.step(at: clock)
     for _ in 0..<5 { clock += 1.0 / 120; c.step(at: clock) }
     XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom)
-    c.setViewport(Vec2(1194, 834))
+    // Narrower (split view): the new maximum is lower, so the bounce must land on it. (A rotation to
+    // landscape raises the maximum above this zoom, and the bounce simply ends where it is.)
+    c.setViewport(Vec2(700, 1194))
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom)
     XCTAssertEqual(c.phase, .free)
     settle(c)
     XCTAssertEqual(c.camera.zoom, c.limits.maxZoom, accuracy: 1e-9)
