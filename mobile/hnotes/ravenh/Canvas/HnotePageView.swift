@@ -1724,7 +1724,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let wanted = desiredAnchor()
     guard wanted != canvasAnchor else { reanchorPending = false; return }
     reanchorPending = true
-    if isInkingInProgress { return }
+    if isInkingInProgress || selectionDragBeforeDrawing != nil || resizeBeforeDrawing != nil { return }
     let wait = lastInkingEnd + Self.reanchorSettleSeconds - CACurrentMediaTime()
     if wait > 0 { scheduleReanchorRetry(after: wait + 0.01); return }
     let atRest = reanchorGate?() ?? true
@@ -2206,8 +2206,13 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     // A region-only selection (no strokes) has nothing to move — leave the box
     // fixed so it can still be tapped for a screenshot.
     guard !selectedStrokeIndices.isEmpty else { return }
+    // A selection drag is an interaction in progress like a stroke: it swaps the
+    // canvas's drawing for the length of the gesture, so the ground view must not
+    // move the window under it and a re-anchor must wait (`isInkingInProgress`).
+    defer { if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { isInkingInProgress = false } }
     switch gesture.state {
     case .began:
+      isInkingInProgress = true
       beginSelectionDrag()
     case .changed:
       let translation = gesture.translation(in: self)
@@ -2422,8 +2427,11 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// origin while the grip is dragged. Works on a copy of the pre-drag drawing
   /// each frame (selection sets are small), committing a single undo step on end.
   @objc private func handleSelectionResizePan(_ gesture: UIPanGestureRecognizer) {
+    // Like the drag: an interaction in progress (see `handleSelectionBoxPan`).
+    defer { if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { isInkingInProgress = false } }
     switch gesture.state {
     case .began:
+      isInkingInProgress = true
       resizeBeforeDrawing = canvasView.drawing
       resizeStartBox = selectionBoxView.frame
       resizeStartPolygon = selectionPolygon
