@@ -398,9 +398,15 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   /// with a generous margin, so a window slide is a `contentOffset` change and
   /// the anchor moves rarely (`reanchorIfNeeded`).
   private(set) var canvasAnchor: CGPoint = .zero
-  static let anchorMin: CGFloat = 4096
-  static let anchorTarget: CGFloat = 16384
+  /// Wide on the low side: a re-anchor waits for the notebook to be at rest, and a
+  /// fling at the zoom floor (0.5×) carries the window ~2 canvas points per screen
+  /// point, so the margin must outlast the deceleration (and the 0.3 s settle).
+  static let anchorMin: CGFloat = 8192
+  static let anchorTarget: CGFloat = 20480
   static let anchorMax: CGFloat = 32768
+  /// If the visible canvas would need content nearer 0 than this, the re-anchor is
+  /// URGENT: it does not wait for rest (see `anchorIsUrgent`).
+  static let anchorUrgentMargin: CGFloat = 256
   /// How many times the anchor moved (each is one drawing re-set of a page that
   /// has ink; test readout) and whether one is waiting for a stroke to be over.
   private(set) var reanchorCount = 0
@@ -1719,6 +1725,10 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
   ///    stroke), and
   ///  - the notebook is at rest (`reanchorGate`): the ground view covers the re-set
   ///    with its frozen snapshot, which would ghost over a pan.
+  /// Exception: when the visible canvas would need content nearer 0 than
+  /// `anchorUrgentMargin` (a long fling outran the wait; PencilKit takes and draws
+  /// no ink there), it goes ahead mid-motion without a cover — ink must never be
+  /// lost or hidden — but still never inside a stroke, a gesture or the settle.
   /// The undo history is untouched: each snapshot knows the anchor it was taken under.
   private func reanchorIfNeeded() {
     let wanted = desiredAnchor()
@@ -1728,7 +1738,7 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     let wait = lastInkingEnd + Self.reanchorSettleSeconds - CACurrentMediaTime()
     if wait > 0 { scheduleReanchorRetry(after: wait + 0.01); return }
     let atRest = reanchorGate?() ?? true
-    if !atRest { scheduleReanchorRetry(after: Self.reanchorRetrySeconds); return }
+    if !atRest && !anchorIsUrgent { scheduleReanchorRetry(after: Self.reanchorRetrySeconds); return }
     reanchorPending = false
     commitAndClearSelection()
     let delta = CGPoint(x: wanted.x - canvasAnchor.x, y: wanted.y - canvasAnchor.y)
@@ -1748,6 +1758,16 @@ internal class HnotePageView: UIView, PKCanvasViewDelegate, UIGestureRecognizerD
     }
     applyCanvasGeometry()
     onContentExtentChanged?()
+  }
+
+  /// The visible canvas (the viewport frame, or the whole window) would need
+  /// content coordinates nearer 0 than `anchorUrgentMargin` on an axis.
+  private var anchorIsUrgent: Bool {
+    guard imageUnitIsSquare else { return false }
+    let frame = canvasViewportFrame ?? bounds
+    let s = max(displayScale, 0.0001)
+    return canvasOrigin.x + canvasAnchor.x + frame.minX / s < Self.anchorUrgentMargin
+      || canvasOrigin.y + canvasAnchor.y + frame.minY / s < Self.anchorUrgentMargin
   }
 
   private func scheduleReanchorRetry(after delay: CFTimeInterval) {
