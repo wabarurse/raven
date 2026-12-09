@@ -71,6 +71,9 @@ public final class MovementController: MovementDriver {
   private var lastCount = 0
   private var lastCentroid = Vec2.zero
   private var tracker = VelocityTracker()
+  /// The sideways band of this run of touches (see `CameraLimits.sidewaysBandStrength`): set when
+  /// the fingers begin or change count, so it never changes under a finger.
+  private var sidewaysStrength = 1.0
 
   // Free-motion state.
   private var velocity = Vec2.zero
@@ -236,9 +239,8 @@ public final class MovementController: MovementDriver {
     let vp = camera.viewport
     let rawCentre = anchorPage - (sample.centroid - vp / 2) / zoom
     let ranges = limits.centreRanges(zoom: zoom)
-    let strength = sample.count == 1 ? limits.sidewaysBandStrength(zoom: zoom) : 1
     let centre = Vec2(
-      RubberBand.apply(rawCentre.x, in: ranges.x, scale: zoom, limit: vp.x, strength: strength),
+      RubberBand.apply(rawCentre.x, in: ranges.x, scale: zoom, limit: vp.x, strength: sidewaysStrength),
       RubberBand.apply(rawCentre.y, in: ranges.y, scale: zoom, limit: vp.y))
     camera = Camera(centre: centre, zoom: zoom, viewport: vp)
     // A resting finger does not redraw anything.
@@ -322,7 +324,12 @@ public final class MovementController: MovementDriver {
     baseSpread = s.spread
     let vp = camera.viewport
     let ranges = limits.centreRanges(zoom: zoom)
-    let strength = s.count == 1 ? limits.sidewaysBandStrength(zoom: zoom) : 1
+    // One finger at the fit does not move the page sideways (O2), unless the page is already
+    // pulled sideways (two fingers lifted to one, or a touch during a spring back): then it keeps
+    // the full band, so the page never jumps back under the finger.
+    let pulledSideways = ranges.x.overshoot(camera.centre.x) != 0
+    sidewaysStrength = s.count == 1 && !pulledSideways ? limits.sidewaysBandStrength(zoom: zoom) : 1
+    let strength = sidewaysStrength
     let rawCentre = Vec2(
       RubberBand.remove(camera.centre.x, in: ranges.x, scale: zoom, limit: vp.x, strength: strength),
       RubberBand.remove(camera.centre.y, in: ranges.y, scale: zoom, limit: vp.y))

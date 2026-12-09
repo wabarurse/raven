@@ -311,6 +311,24 @@ final class MovementTests: XCTestCase {
     XCTAssertLessThan(shown(zoomFactor: 1.0005), shown(zoomFactor: 1.05))
   }
 
+  /// Two fingers pull the page sideways at the fit; one of them lifts and the other carries on:
+  /// the page stays where it is under the finger (it used to jump the whole band back in one frame).
+  func testLiftingOneOfTwoFingersAtTheFitDoesNotJumpSideways() {
+    for factor in [1.0, 1.002, 1.05] {
+      let c = makeController()
+      c.jump(to: Camera(centre: Vec2(297.5, 600), zoom: c.limits.fitZoom * factor, viewport: viewport))
+      var t = 0.0
+      for i in 0...20 { c.touchesChanged(TouchSample(centroid: Vec2(400 + 8 * Double(i), 600), spread: 100, count: 2), at: t); t += 1.0 / 60 }
+      let before = c.camera.centre.x
+      XCTAssertGreaterThan((297.5 - before) * c.camera.zoom, 50, "pulled sideways by two fingers")
+      c.touchesChanged(TouchSample(centroid: Vec2(560, 600), spread: 0, count: 1), at: t)
+      XCTAssertEqual(c.camera.centre.x, before, accuracy: 1e-9, "zoom x \(factor): no jump when one finger lifts")
+      c.touchesEnded(at: t + 0.2)
+      settle(c)
+      XCTAssertTrue(c.limits.isAtRest(c.camera), "and it springs back inside its range after the last finger lifts")
+    }
+  }
+
   /// Two fingers keep the full band at the fit, so a pinch about an off-centre point is not cut short.
   func testTwoFingersKeepTheSidewaysBandAtTheFit() {
     let c = makeController()
