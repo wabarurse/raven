@@ -9,6 +9,8 @@ import Foundation
 /// not O(strokes)) and hands it to the storage queue, where the page files are encoded and written
 /// atomically, then the manifest. Pen-up costs a set insertion and a timer.
 ///
+/// A template switch (of a page, or of the template of pages added next) is an edit of the manifest.
+///
 /// Not an edit, so not saved: the live stroke (until pen-up folds it into the page) and strokes read
 /// from the file.
 public final class Autosaver: StrokeStoreObserver, DocumentObserver {
@@ -60,7 +62,8 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
 
   public func document(_ document: Document, didChange change: DocumentChange) {
     switch change {
-    case .pageAdded:
+    case .pageAdded, .pageChanged, .newPageTemplateChanged:
+      // The manifest holds every page's template and the template of pages added next.
       manifestDirty = true
     case .pagesReplaced:
       manifestDirty = true
@@ -85,6 +88,7 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
   public func flush() {
     guard hasUnsavedChanges else { return }
     let pages = document.pages
+    let newPageTemplate = document.newPageTemplate
     var snapshots: [PageID: [Stroke]] = [:]
     for id in dirty where !store.unreadablePages.contains(id) { snapshots[id] = store.strokes(on: id)?.strokes ?? [] }
     dirty.removeAll()
@@ -94,7 +98,7 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
     let storage = storage
     queue.async { [weak self] in
       var failure: String?
-      do { try storage.write(pages: pages, strokes: snapshots) } catch { failure = "\(error)" }
+      do { try storage.write(pages: pages, strokes: snapshots, newPageTemplate: newPageTemplate) } catch { failure = "\(error)" }
       DispatchQueue.main.async {
         guard let self else { return }
         if let failure {

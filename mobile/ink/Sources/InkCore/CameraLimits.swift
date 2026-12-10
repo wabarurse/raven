@@ -6,26 +6,33 @@ import Foundation
 public struct CameraLimits: Equatable {
   public let content: Rect
   public let viewport: Vec2
-  /// Page width fills the viewport width. Also the minimum zoom: below it the page is narrower
-  /// than the screen and springs back.
+  /// The fully zoomed-out page: `fitWidthFraction` of the viewport's width (ravenh's 0.65, see
+  /// `PageFit`), centred, the rest side margins. Also the minimum zoom: below it the page is
+  /// narrower still and springs back.
   public let fitZoom: Double
+  public let fitWidthFraction: Double
   public let minZoom: Double
   public let maxZoom: Double
 
-  /// Zoom limits are relative to the fit: the user may zoom in to `maxZoomFactor` times the fit.
-  public static let maxZoomFactor = 6.0
+  /// The most the user may zoom in, as the narrowest strip of page that may fill the viewport's
+  /// width: 99.2 page units (595 / 6), the step-1 maximum (6 x an edge-to-edge A4 page), kept in
+  /// absolute terms when the fit dropped to 0.65 of the width (it would otherwise have fallen to
+  /// 5.3 pt per unit on an iPad Pro 11, below step 1's 8.4 and ravenh's 6.6). 9.5 x the fit
+  /// in either orientation: `maxZoom = viewport.x / this`.
+  public static let narrowestVisibleWidth = PageSize.a4.x / 6
 
-  public init(content: Rect, viewport: Vec2) {
+  public init(content: Rect, viewport: Vec2, fitWidthFraction: Double = PageFit.minimumPageWidthFraction) {
     self.content = content
     self.viewport = viewport
-    let fit = (content.width > 0 && viewport.x > 0) ? viewport.x / content.width : 1
+    self.fitWidthFraction = fitWidthFraction
+    let fit = PageFit.zoom(viewportWidth: viewport.x, contentWidth: content.width, fraction: fitWidthFraction)
     fitZoom = fit
     minZoom = fit
-    maxZoom = fit * Self.maxZoomFactor
+    maxZoom = max(fit, viewport.x > 0 ? viewport.x / Self.narrowestVisibleWidth : fit)
   }
 
   public init(layout: NotebookLayout, viewport: Vec2) {
-    self.init(content: layout.content, viewport: viewport)
+    self.init(content: layout.content, viewport: viewport, fitWidthFraction: layout.metrics.fitWidthFraction)
   }
 
   public func clampZoom(_ z: Double) -> Double { min(max(z, minZoom), maxZoom) }
@@ -73,7 +80,7 @@ public struct CameraLimits: Equatable {
     return abs(c.zoom - camera.zoom) < tolerance * max(1, c.zoom) && abs(c.centre.x - camera.centre.x) < tolerance && abs(c.centre.y - camera.centre.y) < tolerance
   }
 
-  /// The camera a notebook opens with: fit to width, top of the first page at the top.
+  /// The camera a notebook opens with: at the fit (page centred across), top of the first page at the top.
   public var openingCamera: Camera {
     clamp(Camera(centre: Vec2(content.mid.x, -.infinity), zoom: fitZoom, viewport: viewport))
   }

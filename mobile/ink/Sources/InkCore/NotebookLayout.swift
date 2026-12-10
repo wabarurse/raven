@@ -8,16 +8,20 @@ public struct PageFrame: Equatable {
   public let rect: Rect
 }
 
-/// Spacing around and between pages, in page units.
+/// Spacing around and between pages, in page units, and how wide the page is at the fit.
 public struct LayoutMetrics: Equatable {
+  /// ravenh's gap is 24 pt on a 802 pt natural page (3 % of the page width): 18 units on Letter.
   public var pageGap: Double
   public var topPadding: Double
   public var bottomPadding: Double
+  /// The page's width at the fit as a fraction of the viewport's width (`PageFit`).
+  public var fitWidthFraction: Double
 
-  public init(pageGap: Double = 20, topPadding: Double = 20, bottomPadding: Double = 20) {
+  public init(pageGap: Double = 18, topPadding: Double = 20, bottomPadding: Double = 20, fitWidthFraction: Double = PageFit.minimumPageWidthFraction) {
     self.pageGap = pageGap
     self.topPadding = topPadding
     self.bottomPadding = bottomPadding
+    self.fitWidthFraction = fitWidthFraction
   }
 
   public static let standard = LayoutMetrics()

@@ -60,8 +60,8 @@ final class ArchiveTests: XCTestCase {
     let (doc, store) = makeNotebook()
     var data = NotebookArchive.encode(document: doc, strokes: store)
     // A newer version is refused as such (and its checksum is not even looked at).
-    data[4] = 2
-    XCTAssertThrowsError(try NotebookArchive.decode(data)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(2)) }
+    data[4] = UInt8(NotebookArchive.currentVersion + 1)
+    XCTAssertThrowsError(try NotebookArchive.decode(data)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(NotebookArchive.currentVersion + 1)) }
     data[4] = 0
     XCTAssertThrowsError(try NotebookArchive.decode(data))
   }
@@ -96,7 +96,9 @@ final class ArchiveTests: XCTestCase {
     SampleContent.fillWithHandwriting(page: doc.pages[0], count: 5, seed: 2, store: store)
     var w = ByteWriter()
     w.bytes(NotebookArchive.magic)
-    w.u16(1); w.u16(0); w.u32(1)
+    w.u16(UInt16(NotebookArchive.currentVersion)); w.u16(0); w.u32(1)
+    let newPageTemplate = Data(doc.newPageTemplate.string.utf8)
+    w.varint(UInt64(newPageTemplate.count)); w.bytes(newPageTemplate)
     var payload = NotebookArchive.encodePage(doc.pages[0], strokes: store.strokes(on: doc.pages[0].id)!.strokes)
     payload.append(contentsOf: [9, 9, 9, 9, 9])   // a later version's extra column
     w.u32(UInt32(payload.count))
@@ -104,6 +106,91 @@ final class ArchiveTests: XCTestCase {
     w.u32(CRC32.checksum(w.data))
     let back = try NotebookArchive.decode(w.data)
     XCTAssertEqual(back.strokes[doc.pages[0].id]?.count, 5)
+  }
+
+  // MARK: Templates (version 2)
+
+  func testEveryTemplateRoundTripsOnItsPageAndTheNewPageTemplateToo() throws {
+    for template in PageTemplate.all {
+      for next in PageTemplate.all {
+        let doc = Document(pageCount: 2, template: template)
+        doc.newPageTemplate = next
+        let back = try NotebookArchive.decode(NotebookArchive.encode(document: doc, strokes: StrokeStore()))
+        XCTAssertEqual(back.pages, doc.pages, template.string)
+        XCTAssertEqual(back.pages.map { $0.background.template }, [template, template])
+        XCTAssertEqual(back.pages.map(\.paper), doc.pages.map(\.paper), "the paper follows the template")
+        XCTAssertEqual(back.newPageTemplate, next)
+      }
+    }
+  }
+
+  func testMixedTemplatesAndACustomPaperRoundTrip() throws {
+    let custom = PaperSpec(fill: RGBA(hex: 0x4080C0), ruling: .lined(spacing: 12, lineWidth: 0.5, color: RGBA(hex: 0xFF0000)))
+    let doc = Document(pages: [Page(background: .template(.linedLight)), Page(background: .template(.gridLight)), Page(paper: custom), Page(background: .template(.blankDark))])
+    let back = try NotebookArchive.decode(NotebookArchive.encode(document: doc, strokes: StrokeStore()))
+    XCTAssertEqual(back.pages, doc.pages)
+    XCTAssertNil(back.pages[2].background.template, "a custom paper stays custom")
+    XCTAssertEqual(back.pages[2].paper, custom, "lined is stored, and so are the 8-bit colours")
+  }
+
+  func testApplyingAFileGivesTheDocumentItsNewPageTemplateAndItsPages() throws {
+    let doc = Document(pageCount: 2, template: .linedDark)
+    doc.newPageTemplate = .gridLight
+    let back = try NotebookArchive.decode(NotebookArchive.encode(document: doc, strokes: StrokeStore()))
+    let target = Document(pageCount: 1, template: .blankLight)
+    back.apply(to: target, strokes: StrokeStore())
+    XCTAssertEqual(target.pages, doc.pages)
+    XCTAssertEqual(target.newPageTemplate, .gridLight)
+    XCTAssertEqual(target.addPage().background.template, .gridLight)
+  }
+
+  /// A version 1 file, written the way step 2 wrote it: no template strings, no lined. A page whose paper is a
+  /// template's (step 2 wrote grid dark and blank dark only) comes back as that template, any other paper stays
+  /// custom exactly as stored, and the file leaves the document's new-page template alone.
+  func testAVersion1FileStillLoadsAndItsTemplatesAreRecognised() throws {
+    func payload(id: UUID, fill: RGBA, grid: (spacing: Double, lineWidth: Double, color: RGBA)?) -> Data {
+      var page = ByteWriter()
+      withUnsafeBytes(of: id.uuid) { page.bytes(Data($0)) }
+      page.f64(595); page.f64(842)
+      page.u32(InkColor(fill).packed)
+      if let grid {
+        page.u8(1)
+        page.f64(grid.spacing); page.f64(grid.lineWidth)
+        page.u32(InkColor(grid.color).packed)
+      } else {
+        page.u8(0)
+      }
+      page.varint(0)
+      return page.data
+    }
+    let ids = [UUID(), UUID(), UUID(), UUID()]
+    let payloads = [
+      payload(id: ids[0], fill: RGBA(hex: 0x2B2B2B), grid: (595 / 37.4, 0.7, RGBA(1, 1, 1, 0.17))),   // grid dark, as step 2 wrote it
+      payload(id: ids[1], fill: RGBA(hex: 0x2B2B2B), grid: nil),                                    // blank dark
+      payload(id: ids[2], fill: RGBA(hex: 0x123456), grid: nil),                                    // some other paper
+      payload(id: ids[3], fill: RGBA(hex: 0x2B2B2B), grid: (30, 0.7, RGBA(1, 1, 1, 0.17))),         // a grid at another pitch
+    ]
+    var file = ByteWriter()
+    file.bytes(NotebookArchive.magic)
+    file.u16(1); file.u16(0); file.u32(UInt32(payloads.count))
+    for p in payloads { file.u32(UInt32(p.count)); file.bytes(p) }
+    file.u32(CRC32.checksum(file.data))
+
+    let back = try NotebookArchive.decode(file.data)
+    XCTAssertEqual(back.pages.map { $0.id.raw }, ids)
+    XCTAssertEqual(back.pages.map { $0.background.templateString }, ["grid-dark", "dark", nil, nil])
+    XCTAssertEqual(back.pages.map(\.size), Array(repeating: Vec2(595, 842), count: 4), "a page keeps the size it was saved with")
+    XCTAssertEqual(back.pages[0].paper, PageTemplate.gridDark.paper(pageWidth: 595))
+    XCTAssertEqual(back.pages[2].paper.fill, RGBA(hex: 0x123456))
+    guard case .grid(let spacing, _, _) = back.pages[3].paper.ruling else { return XCTFail("the other grid is kept") }
+    XCTAssertEqual(spacing, 30)
+    XCTAssertNil(back.newPageTemplate)
+
+    let target = Document(pageCount: 1, template: .blankLight)
+    target.newPageTemplate = .gridLight
+    back.apply(to: target, strokes: StrokeStore())
+    XCTAssertEqual(target.pages, back.pages)
+    XCTAssertEqual(target.newPageTemplate, .gridLight, "a version 1 file leaves the default as the app had it")
   }
 
   func testCRC32KnownValue() {

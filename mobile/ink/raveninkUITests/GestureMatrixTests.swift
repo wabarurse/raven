@@ -9,6 +9,8 @@ final class GestureMatrixTests: InkTestCase {
   func testOpensFitToWidthAtTheTop() throws {
     let r = try launch()
     near(r.zoom, r.fit, 0.002, "opens at the fit")
+    // ravenh's fit: the page is 0.65 of the screen's width, centred (542 pt of an 834 pt iPad).
+    near(r.content.width * r.zoom, 0.65 * r.viewport.width, 0.5, "the page is 65 % of the viewport's width")
     near(Double(r.centre.x), r.pageMidX, 0.5, "page centred across")
     near(Double(r.centre.y), r.viewport.height / 2 / r.zoom, 0.5, "top of the first page at the top of the screen")
     XCTAssertEqual(r.pages, 5)
@@ -97,7 +99,8 @@ final class GestureMatrixTests: InkTestCase {
   func testPinchPastTheMaximumBouncesBack() throws {
     let r0 = try launch()
     let at = r0.screenCentre
-    MultiTouch.pinch(at: at, from: 30, to: 330, duration: 0.8, settle: 1.6)
+    // 20x the spread: well past the maximum (about 9.5x the fit).
+    MultiTouch.pinch(at: at, from: 20, to: 400, duration: 0.8, settle: 1.6)
     let r = try atRest("zoom bounce settles")
     near(r.zoom, r0.maxZoom, r0.maxZoom * 0.002, "bounced back to the maximum")
     assertSmooth(r, "pinch past max")
@@ -153,10 +156,10 @@ final class GestureMatrixTests: InkTestCase {
     f.hold(until: 1.3)
     MultiTouch.perform([f], settle: 0.5)
     let r = try readout(where: { $0.pages == 3 && $0.phase == "idle" }, "a third page is added and the view settles", timeout: 12)
-    // The new page's top (less the 20-unit top padding; two pages of 842 + 20 gaps above it) is at
+    // The new page's top (less the 20-unit top padding; two Letter pages of 792 + 18 gaps above it) is at
     // the top of the screen, unless the screen is taller than the page (an iPhone in portrait):
     // then the camera stops at the end of the notebook, with the whole new page in view.
-    let top = 20.0 + 2 * (842.0 + 20.0) - 20.0
+    let top = 20.0 + 2 * (792.0 + 18.0) - 20.0
     let visibleHeight = r.viewport.height / r.zoom
     let expected = min(top, r.content.height - visibleHeight)
     near(Double(r.centre.y) - visibleHeight / 2, expected, 1.0, "the view glided to the top of the new page")
@@ -202,7 +205,7 @@ final class GestureMatrixTests: InkTestCase {
     let r0 = try launch()
     XCUIDevice.shared.orientation = .landscapeLeft
     let after = try readout(where: { $0.viewport.width > $0.viewport.height && $0.phase == "idle" }, "the view rotated", timeout: 12)
-    near(after.zoom, after.viewport.width / r0.content.width, 0.002, "the page fills the new width")
+    near(after.zoom, 0.65 * after.viewport.width / r0.content.width, 0.002, "the page is 65 % of the new width")
     near(Double(after.centre.x), r0.pageMidX, 0.5, "still centred")
     XCUIDevice.shared.orientation = .portrait
     let back = try readout(where: { $0.viewport.width < $0.viewport.height && $0.phase == "idle" }, "rotated back", timeout: 12)
