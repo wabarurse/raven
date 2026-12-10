@@ -59,7 +59,8 @@ final class LimitsTests: XCTestCase {
     XCTAssertEqual(limits.fitZoom, 834.0 * 0.65 / 612.0, accuracy: 1e-12)
     XCTAssertEqual(limits.fitZoom * 612, 834 * 0.65, accuracy: 1e-9)
     XCTAssertEqual(limits.minZoom, limits.fitZoom)
-    XCTAssertEqual(limits.maxZoom, limits.fitZoom * CameraLimits.maxZoomFactor, accuracy: 1e-12)
+    // The maximum is absolute: step 1's 6 x an edge-to-edge A4 page (834 / 595 x 6 pt per unit).
+    XCTAssertEqual(limits.maxZoom, 834.0 / 595.0 * 6, accuracy: 1e-12)
   }
 
   func testOpeningCameraIsFitAtTheTopCentred() {

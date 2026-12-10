@@ -171,7 +171,8 @@ final class MovementTests: XCTestCase {
   func testZoomBounceKeepsThePinchPointInPlace() {
     let c = makeController()
     let mid = Vec2(300, 500)
-    pinch(c, from: mid, to: mid, spread: 50, to: 50 * 6 * 2.2)
+    // 2.2 x past the maximum (which is about 9.5 x the fit).
+    pinch(c, from: mid, to: mid, spread: 50, to: 50 * (c.limits.maxZoom / c.limits.fitZoom) * 2.2)
     XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom * 1.3)
     let p = c.camera.notebookPoint(fromView: mid)
     c.step(at: clock)

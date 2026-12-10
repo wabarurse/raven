@@ -59,13 +59,16 @@ final class OpenCameraTests: XCTestCase {
     }
   }
 
-  func testZoomLimitsStayRelativeToTheFit() {
+  func testMinZoomIsTheFitAndMaxZoomKeepsStepOnesAbsoluteMaximum() {
     for viewport in [portrait, landscape] {
       let limits = session(viewport).movement.limits
       XCTAssertEqual(limits.minZoom, limits.fitZoom)
-      XCTAssertEqual(limits.maxZoom, limits.fitZoom * 6, accuracy: 1e-12)
-      // Top zoom: the page is 6 x its fit width.
-      XCTAssertEqual(612 * limits.maxZoom, viewport.x * 0.65 * 6, accuracy: 1e-9)
+      // Step 1 allowed 6 x an edge-to-edge A4 page: viewport / 595 x 6 pt per page unit. The 0.65
+      // fit does not lower it (6 x the new fit would be 5.3 pt per unit in portrait).
+      XCTAssertEqual(limits.maxZoom, viewport.x / 595 * 6, accuracy: 1e-12)
+      XCTAssertEqual(limits.maxZoom / limits.fitZoom, 612 / (595.0 / 6 * 0.65), accuracy: 1e-9)
+      // Not below ravenh's: 5 x its natural page (short screen side - 32) over 612 Letter units.
+      XCTAssertGreaterThan(limits.maxZoom, 5 * (834.0 - 32) / 612)
     }
   }
 
