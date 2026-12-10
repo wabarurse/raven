@@ -1306,3 +1306,17 @@ page deletion or reordering, garbage collection of assets, hysteresis between tw
 it), prefetching tiles ahead of a fling (the whole-page raster shows until the tile lands), colour management beyond the sRGB bitmap (a PDF in CMYK is converted by CoreGraphics), a
 copy or screenshot of a PDF page (it draws whatever is resident: a page whose raster has not landed copies as white paper), rendering a PDF's pages for `renderRegion` on first draw
 synchronously, and the mip chain's gamma-space averaging (the step 6 note: a 1-pixel hairline in a minified PDF is slightly dark).
+
+## 21. Step 7 review (simulators, 2026-12-10)
+
+Opus review on iPad Pro 11 and iPhone 17 Pro simulators and the Mac (no iPad, no Pencil), on top of step 6 at 38b8121a. Fixed: `swift test` did not compile
+(an extension outside `#if canImport(UIKit)`); a PDF page under 200 points was drawn at its own size in the middle of its page (`getDrawingTransform` never
+scales up); at the greatest zoom the neighbours' whole pages were rastered and evicted every frame, so the screen never came to rest (they are now asked for only
+into free room); "open in" left every PDF in Documents/Inbox; test bugs (two ImageFileTests, the pull and iPhone geometry of the PDF UI tests, the pdf button in the
+picture comparisons).
+
+Corrections to section 20: at the greatest zoom of an iPad Pro 11 (16.8 px a unit) the view draws **88** level-5 tiles with the overscan (127 MB), not about 30;
+with the page's whole raster that is 144 of the 160 MB, so no neighbour's whole page fits and a pan or fling onto the next page shows it white for a few frames.
+CoreGraphics does NOT decode a scanned page's JPEG again for every tile: the first tile of a page costs the decode (20-25 ms on an M5), the next ones 0.1-0.4 ms.
+Measured, settled frames of the per-frame trace equal a synchronous reference everywhere (no seam, no wrong tile); a page whose whole raster has not landed is
+white for 1 frame (text) to 6 frames (scan) after an import and 2-4 frames when a fling outruns the scan's 40-60 ms raster. Notebook page: see the review report.
