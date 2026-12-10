@@ -14,8 +14,12 @@ public struct CameraLimits: Equatable {
   public let minZoom: Double
   public let maxZoom: Double
 
-  /// Zoom limits are relative to the fit: the user may zoom in to `maxZoomFactor` times the fit.
-  public static let maxZoomFactor = 6.0
+  /// The most the user may zoom in, as the narrowest strip of page that may fill the viewport's
+  /// width: 99.2 page units (595 / 6), the step-1 maximum (6 x an edge-to-edge A4 page), kept in
+  /// absolute terms when the fit dropped to 0.65 of the width (it would otherwise have fallen to
+  /// 5.3 pt per unit on an iPad Pro 11, below step 1's 8.4 and ravenh's 6.6). 9.5 x the fit
+  /// in either orientation: `maxZoom = viewport.x / this`.
+  public static let narrowestVisibleWidth = PageSize.a4.x / 6
 
   public init(content: Rect, viewport: Vec2, fitWidthFraction: Double = PageFit.minimumPageWidthFraction) {
     self.content = content
@@ -24,7 +28,7 @@ public struct CameraLimits: Equatable {
     let fit = PageFit.zoom(viewportWidth: viewport.x, contentWidth: content.width, fraction: fitWidthFraction)
     fitZoom = fit
     minZoom = fit
-    maxZoom = fit * Self.maxZoomFactor
+    maxZoom = max(fit, viewport.x > 0 ? viewport.x / Self.narrowestVisibleWidth : fit)
   }
 
   public init(layout: NotebookLayout, viewport: Vec2) {

@@ -8,8 +8,8 @@ import Foundation
 /// the page was 834 pt wide where ravenh's is 542 pt. Same constant, same number here.
 ///
 /// The fraction lives in `LayoutMetrics.fitWidthFraction` (so a test or a later step can ask for
-/// another), and `CameraLimits` turns it into the fit zoom. Zoom limits stay relative to the fit:
-/// the minimum is the fit, the maximum `CameraLimits.maxZoomFactor` times it.
+/// another), and `CameraLimits` turns it into the fit zoom. The minimum zoom is the fit; the
+/// maximum is absolute (`CameraLimits.narrowestVisibleWidth`).
 public enum PageFit {
   /// The fully zoomed-out page's width as a fraction of the viewport's width.
   public static let minimumPageWidthFraction = 0.65
