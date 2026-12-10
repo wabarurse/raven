@@ -2,14 +2,18 @@ import Foundation
 
 /// The notebook on disk: pages and their strokes in page units, nothing else (no zoom, no camera).
 ///
-/// Format "RINK", version 1, little-endian, column-oriented:
+/// Format "RINK", version 2, little-endian, column-oriented:
 ///
 ///     "RINK"  u16 version  u16 flags(0)  u32 pageCount
+///     v2 only: string newPageTemplate   (varint byte count, utf8: ravenh's template string, e.g. "grid-dark";
+///                                        the template pages added next get)
 ///     pageCount x ( u32 length  payload[length] )
 ///     u32 CRC-32 of every byte before it
 ///
 ///     page payload: uuid[16]  f64 width  f64 height
-///                   paper: rgba8 fill, u8 ruling (0 none, 1 grid), grid: f64 spacing, f64 lineWidth, rgba8
+///                   paper: rgba8 fill, u8 ruling (0 none, 1 grid, 2 lined; 2 is v2 only),
+///                          grid or lined: f64 spacing, f64 lineWidth, rgba8
+///                   v2 only: u8 hasTemplate, then if 1: string template (the page's template, ravenh's string)
 ///                   varint strokeCount
 ///                   then, when strokeCount > 0, whole columns across the page's strokes:
 ///                     ids          zigzag varint, difference from the previous id
@@ -22,9 +26,14 @@ import Foundation
 /// without touching the rest) and the per-page frames let a reader load pages lazily, which step 2
 /// does not need yet (it loads them all). Floats are written bit for bit, so a round trip is exact.
 /// Versions: a file with a higher version than `currentVersion` is refused with `.unsupportedVersion`,
-/// never half read; a lower one is read by the code for its version (there is only version 1 so far).
+/// never half read; a lower one is read by the code for its version.
+///
+/// Version 2 (step 1's owner feedback, page templates) added the template strings and the lined
+/// ruling. A version 1 file has no template: each of its pages loads as a custom paper exactly as
+/// stored (what it looked like when saved), and it leaves the document's new-page template as it
+/// is (the app's default, grid dark, or the last one picked).
 public enum NotebookArchive {
-  public static let currentVersion = 1
+  public static let currentVersion = 2
   static let magic = Data("RINK".utf8)
 
   public enum Failure: Error, Equatable, CustomStringConvertible {
@@ -49,25 +58,29 @@ public enum NotebookArchive {
   public struct Contents: Equatable {
     public var pages: [Page]
     public var strokes: [PageID: [Stroke]]
+    /// The template pages added next get; nil for a version 1 file (it stored none).
+    public var newPageTemplate: PageTemplate?
 
-    public init(pages: [Page], strokes: [PageID: [Stroke]]) {
+    public init(pages: [Page], strokes: [PageID: [Stroke]], newPageTemplate: PageTemplate? = nil) {
       self.pages = pages
       self.strokes = strokes
+      self.newPageTemplate = newPageTemplate
     }
   }
 
   // MARK: Encode
 
   public static func encode(document: Document, strokes: StrokeStore) -> Data {
-    encode(pages: document.pages, strokes: strokes)
+    encode(pages: document.pages, strokes: strokes, newPageTemplate: document.newPageTemplate)
   }
 
-  public static func encode(pages: [Page], strokes store: StrokeStore) -> Data {
+  public static func encode(pages: [Page], strokes store: StrokeStore, newPageTemplate: PageTemplate = .gridDark) -> Data {
     var out = ByteWriter()
     out.bytes(magic)
     out.u16(UInt16(currentVersion))
     out.u16(0)
     out.u32(UInt32(pages.count))
+    writeString(newPageTemplate.string, to: &out)
     for page in pages {
       let payload = encodePage(page, strokes: store.strokes(on: page.id)?.strokes ?? [])
       out.u32(UInt32(payload.count))
@@ -91,6 +104,17 @@ public enum NotebookArchive {
       w.f64(spacing)
       w.f64(lineWidth)
       w.u32(InkColor(color).packed)
+    case .lined(let spacing, let lineWidth, let color):
+      w.u8(2)
+      w.f64(spacing)
+      w.f64(lineWidth)
+      w.u32(InkColor(color).packed)
+    }
+    if let template = page.background.templateString {
+      w.u8(1)
+      writeString(template, to: &w)
+    } else {
+      w.u8(0)
     }
     w.varint(UInt64(strokes.count))
     guard !strokes.isEmpty else { return w.data }
@@ -124,21 +148,23 @@ public enum NotebookArchive {
 
     let pageCount = Int(try r.u32())
     guard pageCount <= r.remaining / 4 else { throw Failure.corrupt("page count \(pageCount) is larger than the file") }
+    var newPageTemplate: PageTemplate?
+    if version >= 2 { newPageTemplate = PageTemplate(string: try readString(&r)) }
     var pages: [Page] = []
     var strokes: [PageID: [Stroke]] = [:]
     for _ in 0..<pageCount {
       let length = Int(try r.u32())
       guard length <= r.remaining - 4 else { throw Failure.truncated }
       var page = ByteReader(try r.bytes(length))
-      let (decoded, pageStrokes) = try decodePage(&page)
+      let (decoded, pageStrokes) = try decodePage(&page, version: version)
       pages.append(decoded)
       if !pageStrokes.isEmpty { strokes[decoded.id] = pageStrokes }
     }
     guard r.remaining == 4 else { throw Failure.corrupt("\(r.remaining - 4) stray bytes after the last page") }
-    return Contents(pages: pages, strokes: strokes)
+    return Contents(pages: pages, strokes: strokes, newPageTemplate: newPageTemplate)
   }
 
-  static func decodePage(_ r: inout ByteReader) throws -> (Page, [Stroke]) {
+  static func decodePage(_ r: inout ByteReader, version: Int = currentVersion) throws -> (Page, [Stroke]) {
     let uuidBytes = try r.bytes(16)
     let uuid = uuidBytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     let size = Vec2(try r.f64(), try r.f64())
@@ -152,10 +178,20 @@ public enum NotebookArchive {
       let spacing = try r.f64()
       let lineWidth = try r.f64()
       ruling = .grid(spacing: spacing, lineWidth: lineWidth, color: rgba(InkColor(packed: try r.u32())))
+    case 2 where version >= 2:
+      let spacing = try r.f64()
+      let lineWidth = try r.f64()
+      ruling = .lined(spacing: spacing, lineWidth: lineWidth, color: rgba(InkColor(packed: try r.u32())))
     default:
       throw Failure.corrupt("ruling kind")
     }
-    let page = Page(id: PageID(uuid), size: size, paper: PaperSpec(fill: fill, ruling: ruling))
+    let paper = PaperSpec(fill: fill, ruling: ruling)
+    let page: Page
+    if version >= 2, try r.u8() == 1 {
+      page = Page(id: PageID(uuid), size: size, background: .template(PageTemplate(string: try readString(&r))))
+    } else {
+      page = Page(id: PageID(uuid), size: size, paper: paper)
+    }
     let n = try r.count()
     guard n > 0 else { return (page, []) }
 
@@ -194,6 +230,19 @@ public enum NotebookArchive {
     return (page, out)
   }
 
+  private static func writeString(_ string: String, to w: inout ByteWriter) {
+    let utf8 = Data(string.utf8)
+    w.varint(UInt64(utf8.count))
+    w.bytes(utf8)
+  }
+
+  private static func readString(_ r: inout ByteReader) throws -> String {
+    let length = try r.varint()
+    guard length <= UInt64(r.remaining) else { throw Failure.truncated }
+    guard let string = String(data: try r.bytes(Int(length)), encoding: .utf8) else { throw Failure.corrupt("template string") }
+    return string
+  }
+
   private static func rgba(_ c: InkColor) -> RGBA {
     RGBA(Double(c.red) / 255, Double(c.green) / 255, Double(c.blue) / 255, Double(c.alpha) / 255)
   }
@@ -203,7 +252,7 @@ extension NotebookArchive.Contents {
   /// Replaces the notebook's pages and the store's strokes with these.
   public func apply(to document: Document, strokes store: StrokeStore) {
     store.removeAll()
-    document.replacePages(pages)
+    document.replacePages(pages, newPageTemplate: newPageTemplate)
     for page in pages {
       if let list = strokes[page.id] { store.append(contentsOf: list, to: page.id) }
     }
