@@ -179,6 +179,24 @@ final class SelectionTests: XCTestCase {
     XCTAssertEqual(strokes(rig, rig.second).count, 9)
   }
 
+  /// A resize or a turn never changes the page: a selection near the bottom of page 1 grown about its top corner until its middle is
+  /// below the page stays on page 1 (clipped by its edge), where it jumped to page 2 before.
+  func testAResizeOrATurnStaysOnTheSelectionsPage() throws {
+    let rig = makeRig()
+    _ = fill(rig, count: 24, y: 690)
+    rig.controller.select(loop: square(0, 670, 540, 745), on: rig.first)
+    let box = try XCTUnwrap(rig.controller.selection).bounds
+    rig.controller.beginDrag()
+    rig.controller.updateDrag(.scale(30, about: Vec2(box.minX, box.minY)))
+    XCTAssertGreaterThan(rig.first.rect.minY + box.minY + 30 * (box.mid.y - box.minY), rig.first.rect.maxY, "the middle is below page 1")
+    XCTAssertEqual(rig.controller.state.targetPage, rig.first.id)
+    rig.controller.updateDrag(.rotation(2, about: Vec2(box.mid.x, box.maxY + 200)))
+    XCTAssertEqual(rig.controller.state.targetPage, rig.first.id)
+    rig.controller.updateDrag(.translation(Vec2(0, rig.second.rect.minY - rig.first.rect.minY)))
+    XCTAssertEqual(rig.controller.state.targetPage, rig.second.id, "a move still goes to the page under the middle")
+    rig.controller.cancelDrag()
+  }
+
   func testOverAGapTheSelectionBelongsToTheNearestPage() {
     let rig = makeRig()
     fill(rig, count: 6)

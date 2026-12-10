@@ -122,8 +122,11 @@ public final class SelectionController: CommandStackObserver {
   /// The lifted selection is drawn with `t` (page units of its page). Costs the page lookup of the target and one uniform.
   public func updateDrag(_ t: Similarity2D) {
     guard let selection = state.selection, state.isLifted, let source = frame(of: selection.page) else { return }
+    // Only a move changes the page: a resize or a turn stays on the selection's page (a selection near the bottom of a page grown about
+    // its top corner would otherwise jump to the next page, all of it, as soon as its middle passed the edge).
+    let moves = abs(t.a - 1) < 1e-12 && abs(t.b) < 1e-12
     let middle = source.rect.origin + t.apply(selection.bounds.mid)
-    let target = frame(nearest: middle) ?? source
+    let target = moves ? frame(nearest: middle) ?? source : source
     state.move(to: t, target: target.id, offset: source.rect.origin - target.rect.origin)
     pending = nil
   }
