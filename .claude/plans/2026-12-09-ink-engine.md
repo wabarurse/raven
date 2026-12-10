@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§10, §12, §14), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written, not built or run by its author (§15), awaiting its reviewer; the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§10, §12, §14), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§15), reviewed on simulators (§16), not yet on the iPad; the stack is exactly seven PRs, one per owner step; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -773,3 +773,38 @@ in the menu; the share sheet's accessibility ids in the UI test (`ActivityListVi
 a frame; that `frame(nearest:)` by y alone picks the right page for a selection dragged sideways beyond the page (pages are stacked vertically and centred, so it does); the cost of the first selection's grid on a page whose
 grid is not built (the idle task builds it); the two-finger behaviour when the second finger lands exactly as a lift begins; `Rect`/`Similarity2D` precision at 10 000 strokes carried through many drops (the layer's carried base is composed in Double
 and rounded to Float once per frame).
+
+## 16. Step 5 review (simulators, 2026-12-10)
+
+Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GPU (M5 Pro) and a Release-simulator trace build; no iPad, no Pencil.
+§15 stands as written except where this section corrects it.
+
+- **Builds.** Package, shaders (the transform branch and the overlay compile at first use: every pipeline builds), app and tests built as written.
+  Two unit tests were wrong (the factory list, a loop point compared without rounding); the lasso UI tests had bugs of their own (colour match, look
+  timing, sub-pixel offsets, the overlay over a thin line, loops through the toolbar, empty-paper taps, generated pages never saved).
+- **Fixed in the review.** (1) `StrokeEdit` merged touching changes by copying the run at every append: a drop, delete or cut of a whole page was
+  O(n²) (10 060 strokes: 348 ms, now 3.2 ms on a Mac). (2) A tap on the selection's menu was also a lasso tap on the page under it (delete then
+  selected the stroke under the button); a pinch with one finger on the menu could fire a button. (3) The picture of a region (screenshot, the
+  copy's PNG) used a shared render target, which the simulator's device refuses (nothing happened); it now renders privately and reads back by a
+  blit, and it no longer counts as a screen frame (it overwrote the HUD and could evict pages in view). (4) A touch in the middle of a small
+  selection (a word at the fit) resized it: inside the box a corner reaches a quarter of the shorter side. (5) A resize or a turn could move the
+  selection to the next page (only a move changes the page now). (6) The picture's scale is chosen for the part on the page. (7) A menu button acts only for a lone finger. (8) On an iPhone the menu shows symbols
+  alone when its row is wider than the screen.
+- **Correction to §15, z-order.** Lifting is the page's own picture bit for bit only when nothing unselected lies over the selection: at the lift
+  (after 3 points of travel) the selection is drawn on top, so where a selected stroke was under an unselected one of another colour the picture
+  changes then (10 000 strokes, half selected: 13 161 px at 2 px a unit), not at the drop. The lifted frame equals, bit for bit, the page with the
+  selected strokes moved to the top; the drop then changes nothing (at most 1/255 in about 100 px).
+- **Measured** (numbers in the review notebook page): every frame of the app read back while selecting, lifting, dragging, dropping, dragging
+  again at once, pinching and panning with a selection up (3 000 and 10 000 strokes, whole and part selections): at most 2/255 from a reference
+  rendered from the strokes moved on the CPU, in every frame. Drag CPU per frame does not depend on the count (0.002 ms controller, 0.005 ms
+  encode on a Mac; 0.011-0.017 ms encode, Release simulator); the GPU cost of a lifted selection is that of the same strokes at rest.
+  Lift 1.1 ms (10 000, Mac, the hidden list), layer 0.5 ms / 4 MB; drop 3.2 ms + 1.0 ms mirror replay (10 000, Mac); selection of 10 000 in
+  0.5-0.9 ms. GPU layer vs CPU transform: at most 1/255 for scale and rotation. Undo/redo of every action exact (pixels, ids, order); a property
+  test of 300 random pen, erase, select, move, resize, cut, paste, delete, duplicate, undo and redo steps held every invariant.
+- **The eraser after the follow-ups.** The Pencil erases in its touch-down batch (still tap, resting press, drag; nothing is scheduled for it,
+  tested). A finger with "pencil only" off: a tap erases at lift, a resting finger at 0.16 s, a moving finger after 3 points; a pinch's first finger
+  never cuts. Band 22.000 units at every zoom, same-frame removal at 3 000 and 10 000 strokes and undo identity as in §14; mirror and draw plan per
+  edited frame 0.033 ms mean at 10 000 strokes (0.141 ms before the persistent list). Files of PR 3 and PR 4 builds open identical and re-save
+  byte for byte.
+- **Open for the author / the iPad.** See the review notebook page (step 6 seams, minimum size, the box of a thin line, copy of 10 000 strokes on
+  the main thread, the deferred commit landing in a frame).
