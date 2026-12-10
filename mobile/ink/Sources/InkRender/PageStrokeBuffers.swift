@@ -56,8 +56,18 @@ final class IndexRing {
 /// plus one memory move of the page's run list: proportional to the strokes touched, not to the page.
 ///
 /// **z-order.** A page nobody has edited (strokes only appended: `isPristine`) draws instances 0..<written in order. An edited
-/// page draws through an index list in z-order built from the runs (a ring of buffers, rewritten when the page changed), with
-/// the same vertex code, so a piece lands exactly where the stroke it replaces was in the stack.
+/// page draws through an index list in z-order, with the same vertex code, so a piece lands exactly where the stroke it replaces
+/// was in the stack. The list is PERSISTENT: it is built once from the runs (the first edit that is not an append) and from then
+/// on every edit patches it in place, exactly as the edit patches `runs` (`orderStart` says where each run's first index is in it),
+/// so an edited frame costs the instances that came in and went out, plus the two memory moves a contiguous list needs (the
+/// tail of the list in the patch, the list into the next buffer of a ring so a frame in flight never reads bytes being
+/// written: 4 bytes per live instance, 18 us at 90 000 instances on a Mac). Before this the list was rebuilt element by
+/// element from the runs in every edited frame (0.14 ms at 10 000 strokes on a Mac).
+///
+/// **Hidden strokes** (`setHidden`): a lasso selection that is being moved is drawn by the selection layer; its strokes stay in
+/// the page and in the instance buffer but are left out of the draw list. A page with hidden strokes builds its list from the
+/// runs (the hidden positions skipped) when the hidden set or the page changes, and does not patch it: those are single user
+/// actions (lift, drop, undo), never one edit per frame.
 ///
 /// **Atomic.** All the edits since the last frame are applied in `update`, on the thread that encodes the frame, before the
 /// page's draw is encoded: a frame shows the page before them or after them, never a stroke gone with its pieces not there.
@@ -95,15 +105,27 @@ final class PageStrokeBuffers {
   var isStale = true
   private var epoch: UInt64 = 0
   private var sequence = 0
-  private var orderDirty = true
+  /// The draw list: instance indices in z-order, hidden strokes left out. Valid when `orderValid`.
+  private(set) var order: [UInt32] = []
+  /// Parallel to `runs`: where each run's first index is in `order` (empty while strokes are hidden: a list with holes is never patched).
+  private(set) var orderStart: [Int] = []
+  private var orderValid = false
+  /// `order` changed since it was copied into the ring.
+  private var orderUploadNeeded = true
   private let orderRing: IndexRing
   private var orderBuffer: MTLBuffer?
-  private var orderScratch: [UInt32] = []
+  /// Whole-list builds from the runs, and list elements written or removed by patches (tests and the HUD: an edit must not move the first).
+  private(set) var orderBuilds = 0
+  private(set) var orderElementsPatched = 0
+  /// Strokes the selection layer draws instead of the page.
+  private(set) var hidden: Set<StrokeID> = []
+  private var hiddenRevision = 0
 
   private var window: MTLBuffer?
   private var windowCount = 0
   private var windowRange: SpatialGrid.CellRange?
   private var windowRevision: UInt64 = 0
+  private var windowHiddenRevision = -1
   private var windowPageSize = Vec2.zero
   private let windowRing: IndexRing
 
@@ -118,6 +140,8 @@ final class PageStrokeBuffers {
   }
 
   var gpuBytes: Int { (instances?.length ?? 0) + orderRing.gpuBytes + windowRing.gpuBytes }
+  /// The runs, for tests (where each stroke's instances are).
+  var runsForTesting: [Run] { runs }
   /// Instances something draws.
   var liveInstanceCount: Int { instanceCount - deadInstances }
   var runCount: Int { runs.count }
@@ -156,7 +180,7 @@ final class PageStrokeBuffers {
     }
     isPristine = true
     isStale = false
-    orderDirty = true
+    orderValid = false
     epoch = strokes.epoch
     sequence = strokes.journalEnd
   }
@@ -190,6 +214,12 @@ final class PageStrokeBuffers {
     }
     let tailAppend = edit.changes.count == 1 && edit.changes[0].removed.isEmpty && edit.changes[0].index == runs.count
     for c in edit.changes { for r in runs[c.index..<(c.index + c.removed.count)] { deadInstances += Int(r.count) } }
+    if !tailAppend { isPristine = false }
+    if orderValid && !orderStart.isEmpty && hidden.isEmpty && !isPristine {
+      patchOrder(edit, fresh: fresh)
+    } else {
+      orderValid = false
+    }
     if edit.changes.count <= PageStrokes.inPlaceChangeLimit {
       for (c, made) in zip(edit.changes, fresh).reversed() { runs.replaceSubrange(c.index..<(c.index + c.removed.count), with: made) }
     } else {
@@ -204,8 +234,6 @@ final class PageStrokeBuffers {
       merged.append(contentsOf: runs[cursor...])
       runs = merged
     }
-    if !tailAppend { isPristine = false }
-    orderDirty = true
     window = nil
     windowRange = nil
     counters.editsApplied += 1
@@ -220,6 +248,96 @@ final class PageStrokeBuffers {
     if keeping > 0, let old = instances { memcpy(buffer.contents(), old.contents(), keeping * StrokeInstances.stride) }
     instances = buffer
     capacity = max(newCapacity, 1)
+  }
+
+  // MARK: The draw list
+
+  /// Patches `order` and `orderStart` for `edit`, before `runs` changes (they describe the list as it was). In place for a few
+  /// changes (each moves the tail of the list once, last change first so the positions of the others still hold); one merging
+  /// pass over the list for many.
+  private func patchOrder(_ edit: StrokeEdit, fresh: [[Run]]) {
+    func length(_ range: Range<Int>) -> Int { runs[range].reduce(0) { $0 + Int($1.count) } }
+    func indices(of made: [Run]) -> [UInt32] {
+      var out: [UInt32] = []
+      out.reserveCapacity(made.reduce(0) { $0 + Int($1.count) })
+      for run in made { for k in 0..<run.count { out.append(run.start + k) } }
+      return out
+    }
+    if edit.changes.count <= PageStrokes.inPlaceChangeLimit {
+      for (c, made) in zip(edit.changes, fresh).reversed() {
+        let end = c.index + c.removed.count
+        let p = c.index < runs.count ? orderStart[c.index] : order.count
+        let removedLength = length(c.index..<end)
+        let incoming = indices(of: made)
+        order.replaceSubrange(p..<(p + removedLength), with: incoming)
+        var starts: [Int] = []
+        starts.reserveCapacity(made.count)
+        var at = p
+        for run in made { starts.append(at); at += Int(run.count) }
+        orderStart.replaceSubrange(c.index..<end, with: starts)
+        let delta = incoming.count - removedLength
+        if delta != 0 { for i in (c.index + made.count)..<orderStart.count { orderStart[i] += delta } }
+        orderElementsPatched += removedLength + incoming.count
+      }
+    } else {
+      var newOrder: [UInt32] = []
+      newOrder.reserveCapacity(order.count + edit.insertedCount * 12)
+      var newStart: [Int] = []
+      newStart.reserveCapacity(runs.count + edit.insertedCount)
+      var cursor = 0
+      func copyUntouched(through stop: Int) {
+        guard cursor < stop else { return }
+        let from = orderStart[cursor]
+        let to = stop < runs.count ? orderStart[stop] : order.count
+        let base = newOrder.count - from
+        newOrder.append(contentsOf: order[from..<to])
+        for i in cursor..<stop { newStart.append(orderStart[i] + base) }
+      }
+      for (c, made) in zip(edit.changes, fresh) {
+        copyUntouched(through: c.index)
+        for run in made {
+          newStart.append(newOrder.count)
+          for k in 0..<run.count { newOrder.append(run.start + k) }
+        }
+        orderElementsPatched += length(c.index..<(c.index + c.removed.count)) + made.reduce(0) { $0 + Int($1.count) }
+        cursor = c.index + c.removed.count
+      }
+      copyUntouched(through: runs.count)
+      order = newOrder
+      orderStart = newStart
+    }
+    orderUploadNeeded = true
+  }
+
+  /// The list from scratch: the runs in z-order, the hidden strokes' skipped.
+  private func rebuildOrder(from strokes: PageStrokes) {
+    var skip: [Int] = hidden.isEmpty ? [] : hidden.compactMap { strokes.index(of: $0) }.sorted()
+    skip.append(Int.max)
+    var next = 0
+    order.removeAll(keepingCapacity: true)
+    order.reserveCapacity(liveInstanceCount)
+    orderStart.removeAll(keepingCapacity: true)
+    let keepStarts = hidden.isEmpty
+    if keepStarts { orderStart.reserveCapacity(runs.count) }
+    for (i, run) in runs.enumerated() {
+      if i == skip[next] { next += 1; continue }
+      if keepStarts { orderStart.append(order.count) }
+      for k in 0..<run.count { order.append(run.start + k) }
+    }
+    orderValid = true
+    orderUploadNeeded = true
+    orderBuilds += 1
+  }
+
+  /// Leaves `ids` out of the draw list (the selection layer draws them), or puts them back (an empty set). The page's own
+  /// strokes keep their instances: nothing is written, nothing is moved in the instance buffer.
+  func setHidden(_ ids: Set<StrokeID>) {
+    guard ids != hidden else { return }
+    hidden = ids
+    hiddenRevision += 1
+    orderValid = false
+    window = nil
+    windowRange = nil
   }
 
   // MARK: Compaction
@@ -241,15 +359,13 @@ final class PageStrokeBuffers {
   func drawPlan(for strokes: PageStrokes, pageSize: Vec2, visible: Rect) -> DrawPlan {
     update(from: strokes)
     if let list = windowList(for: strokes, pageSize: pageSize, visible: visible) { return DrawPlan(listed: true, indices: list.buffer, count: list.count) }
-    if isPristine { return DrawPlan(listed: false, indices: nil, count: instanceCount) }
-    if orderDirty {
-      orderScratch.removeAll(keepingCapacity: true)
-      orderScratch.reserveCapacity(liveInstanceCount)
-      for run in runs { for k in 0..<run.count { orderScratch.append(run.start + k) } }
-      orderBuffer = orderRing.write(orderScratch)
-      orderDirty = false
+    if isPristine && hidden.isEmpty { return DrawPlan(listed: false, indices: nil, count: instanceCount) }
+    if !orderValid { rebuildOrder(from: strokes) }
+    if orderUploadNeeded {
+      orderBuffer = orderRing.write(order)
+      orderUploadNeeded = false
     }
-    return DrawPlan(listed: true, indices: orderBuffer, count: orderScratch.count)
+    return DrawPlan(listed: true, indices: orderBuffer, count: order.count)
   }
 
   /// The instances (in z-order) of the strokes in the cells covering `visible` (page units), or nil when drawing everything
@@ -267,9 +383,9 @@ final class PageStrokeBuffers {
       windowRange = nil
       return nil
     }
-    if windowRange == range, windowRevision == strokes.revision, windowPageSize == pageSize { return (window, windowCount) }
+    if windowRange == range, windowRevision == strokes.revision, windowPageSize == pageSize, windowHiddenRevision == hiddenRevision { return (window, windowCount) }
     var positions: [Int] = []
-    for id in strokes.strokeIDs(in: range, pageSize: pageSize) { if let i = strokes.index(of: id) { positions.append(i) } }
+    for id in strokes.strokeIDs(in: range, pageSize: pageSize) where !hidden.contains(id) { if let i = strokes.index(of: id) { positions.append(i) } }
     positions.sort()
     var list: [UInt32] = []
     for i in positions {
@@ -281,6 +397,7 @@ final class PageStrokeBuffers {
     windowRange = range
     windowRevision = strokes.revision
     windowPageSize = pageSize
+    windowHiddenRevision = hiddenRevision
     return (window, windowCount)
   }
 
