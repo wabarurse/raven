@@ -65,9 +65,33 @@ final class LassoTests: InkTestCase {
   /// page's top corner is under the status bar and the toolbar).
   func emptyPaper(_ r: Readout) -> CGPoint {
     let corner = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
-    let below = (toolbarFrames.map { $0.maxY }.filter { $0 < r.viewport.height / 2 }.max() ?? 0) + 30
-    return CGPoint(x: corner.x, y: max(corner.y, below))
+    let first = CGPoint(x: corner.x, y: max(corner.y, belowToolbar(r) + 30))
+    // In the page's left margin, clear of the selection's box and its menu (on an iPhone's 261-point page the menu reaches the margin).
+    var avoid: [CGRect] = []
+    if let box = r.selViewBox { avoid.append(box.insetBy(dx: -12, dy: -12)) }
+    if app.otherElements["lasso-menu"].exists { avoid.append(app.otherElements["lasso-menu"].frame.insetBy(dx: -12, dy: -12)) }
+    let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.viewport.height - 60)
+    var y = first.y
+    while y < bottom {
+      let p = CGPoint(x: first.x, y: y)
+      if !avoid.contains(where: { $0.contains(p) }) { return p }
+      y += 10
+    }
+    return first
   }
+
+  /// The lowest edge of the toolbar's buttons in the top half of the screen (view points).
+  func belowToolbar(_ r: Readout) -> CGFloat { toolbarFrames.map { $0.maxY }.filter { $0 < r.viewport.height / 2 }.max() ?? 0 }
+
+  /// Page rect `rectInPage` (page units, page 1) moved down just enough that its top is 16 points below the toolbar: on an iPhone at the
+  /// 0.65 fit page 1's top 200 units are under the toolbar, and a loop that starts there is the toolbar's, not the lasso's.
+  func clearOfToolbar(_ rectInPage: CGRect, _ r: Readout) -> CGRect {
+    let lowest = r.pagePoint(under: CGPoint(x: 0, y: belowToolbar(r) + 16)).y - Self.pageTop
+    return rectInPage.offsetBy(dx: 0, dy: max(0, lowest - rectInPage.minY))
+  }
+
+  /// A page about as wide as the screen (an iPad at the 0.65 fit) or narrower (an iPhone: 261 points).
+  func roomy(_ r: Readout) -> Bool { r.content.width * r.zoom > 500 }
 
   func scale(_ shot: Pixels, _ r: Readout) -> Double { Double(shot.width) / Double(r.viewport.width) }
 
@@ -136,6 +160,7 @@ final class LassoTests: InkTestCase {
 
   func selectOnFilledPage(strokes n: Int = 3000, relativeTo rectInPage: CGRect = CGRect(x: 40, y: 60, width: 300, height: 260)) throws -> (Readout, CGRect) {
     let r0 = try launch(extra: Self.filled(n))
+    let rectInPage = clearOfToolbar(rectInPage, r0)
     let a = r0.viewPoint(of: CGPoint(x: rectInPage.minX, y: Self.pageTop + rectInPage.minY))
     let rect = CGRect(x: a.x, y: a.y, width: rectInPage.width * r0.zoom, height: rectInPage.height * r0.zoom)
     let r = try lasso(rect)
@@ -148,7 +173,8 @@ final class LassoTests: InkTestCase {
     let r0 = try launch(extra: Self.filled(3000))
     XCTAssertGreaterThanOrEqual(r0.strokes, 3000)
     let before = try screenshot()
-    let top = r0.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60))
+    let inPage = clearOfToolbar(CGRect(x: 40, y: 60, width: 300, height: 260), r0)
+    let top = r0.viewPoint(of: CGPoint(x: inPage.minX, y: Self.pageTop + inPage.minY))
     let rect = CGRect(x: top.x, y: top.y, width: 300 * r0.zoom, height: 260 * r0.zoom)
     var r = try lasso(rect)
     XCTAssertGreaterThan(r.selected, 20)
@@ -161,7 +187,8 @@ final class LassoTests: InkTestCase {
 
     // Drag it by (d.x, d.y) in steps with a rest at each: the selection follows the finger exactly and nothing stays behind.
     // Thirds of the offset are whole device pixels (75 and 90 points at 2 px a point): a half-pixel shift of thin ink fails the comparison.
-    let d = CGVector(dx: 225, dy: 270)
+    // On an iPhone's 261-point page a third of that leaves the page (clipped by design): (75, 90) stays on it.
+    let d = roomy(r0) ? CGVector(dx: 225, dy: 270) : CGVector(dx: 75, dy: 90)
     let start = CGPoint(x: box.midX, y: box.midY)
     var f = MultiTouch.Finger(start: start, lift: 0)
     var shots: [(CGFloat, Pixels, Readout)] = []
@@ -430,7 +457,9 @@ final class LassoTests: InkTestCase {
     // A finger outside the selection pans (the page moves under it).
     let centre0 = r.centre
     let outside = CGPoint(x: r.viewport.width * 0.8, y: min(b.maxY + 120, r.viewport.height - 80))
-    MultiTouch.perform([path([outside, CGPoint(x: outside.x, y: outside.y - 90)], over: 0.4)], settle: 1.0)
+    // A pan with a rest before the lift (no fling): at the 0.65 fit the page is short enough that a flick carried the
+    // selection off the top of the screen, and the finger meant for it landed above the screen.
+    MultiTouch.perform([path([outside, CGPoint(x: outside.x, y: outside.y - 90)], over: 0.4, hold: 0.3)], settle: 1.0)
     r = try atRest("panned or at the limit")
     XCTAssertEqual(r.selected > 0, true, "a pan does not clear the selection")
     if r.zoom > r.fit * 1.02 { XCTAssertNotEqual(r.centre.y, centre0.y, "the page moved") }
@@ -450,13 +479,16 @@ final class LassoTests: InkTestCase {
     let name = "lasso-\(UUID().uuidString.prefix(8))"
     let extra = Self.filled(400) + ["-RAVENINK_NOTEBOOK", name]
     var r = try launch(extra: extra + ["-RAVENINK_FRESH", "1"])
-    let top = r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60))
+    let inPage = clearOfToolbar(CGRect(x: 40, y: 60, width: 300, height: 260), r)
+    let top = r.viewPoint(of: CGPoint(x: inPage.minX, y: Self.pageTop + inPage.minY))
+    let small = !roomy(r)
     r = try lasso(CGRect(x: top.x, y: top.y, width: 300 * r.zoom, height: 260 * r.zoom))
     let total = r.strokes
     let n = r.selected
     let b = try XCTUnwrap(r.selViewBox)
     var f = MultiTouch.Finger(start: CGPoint(x: b.midX, y: b.midY), lift: 0)
-    f.move(to: CGPoint(x: b.midX + 120, y: b.midY + 200), over: 0.7)
+    // (Within page 1 on an iPhone's 261-point page too.)
+    f.move(to: CGPoint(x: b.midX + (small ? 50 : 120), y: b.midY + (small ? 60 : 200)), over: 0.7)
     f.hold(until: 1.1)
     MultiTouch.perform([f], settle: 0.8)
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
@@ -472,7 +504,8 @@ final class LassoTests: InkTestCase {
     r = try launch(extra: extra)
     // Launch content is saved only on pages that were changed (`applyLaunchContent`): page 1 (moved and deleted on) is in the file, the
     // generated page 2 below it, which is in view at the fit, is not, so it reopens empty.
-    XCTAssertEqual(r.strokes, strokes - 400, "page 1's strokes are as they were left (\(r.raw))")
+    // (Page 1 had 400; the generated pages in view, one on an iPad and two on an iPhone, are not in the file.)
+    XCTAssertEqual(r.strokes, 400 - n, "page 1's strokes are as they were left (\(r.raw); \(strokes) before the relaunch)")
     let reopened = try screenshot()
     let s = scale(reopened, r)
     let pageTwo = r.viewPoint(of: CGPoint(x: 0, y: Self.pageTop + 792))
@@ -486,11 +519,14 @@ final class LassoTests: InkTestCase {
     let r0 = try launch(extra: Self.filled(n))
     // A loop just inside the page's edge: every stroke is inside it.
     // The top edge stays below the toolbar (y 14...40): a finger that lands on it is the toolbar's, and the path was no loop.
-    let tl = r0.viewPoint(of: CGPoint(x: 6, y: max(Self.pageTop + 6, r0.pagePoint(under: CGPoint(x: 0, y: 64)).y)))
+    // (On an iPhone the toolbar sits below the Dynamic Island, down to y 100, over page 1's top 200 units at the 0.65 fit.)
+    let tl = r0.viewPoint(of: CGPoint(x: 6, y: max(Self.pageTop + 6, r0.pagePoint(under: CGPoint(x: 0, y: max(64, belowToolbar(r0) + 16))).y)))
     // The bottom edge stays 50 points clear of the screen's edge (the system's home-indicator zone: a finger path through it was not a loop).
     let br = r0.viewPoint(of: CGPoint(x: 606, y: min(Self.pageTop + 786, r0.pagePoint(under: CGPoint(x: 0, y: r0.viewport.height - 50)).y)))
     var r = try lasso(CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y), over: 2.2)
-    XCTAssertGreaterThan(r.selected, n * 9 / 10, "the loop took nearly all of the \(n) strokes (\(r.selected))")
+    // Nearly all the strokes the loop could reach (all of them on an iPad; the part of the page below the toolbar on an iPhone).
+    let reach = Double(r0.pagePoint(under: br).y - r0.pagePoint(under: tl).y) / 792
+    XCTAssertGreaterThan(Double(r.selected), Double(n) * 0.9 * min(1, reach + 0.02), "the loop took nearly all of the \(n) strokes it went round (\(r.selected), \(reach) of the page)")
     print("\(what): selecting \(r.selected) strokes took \(r.selectMs) ms")
     let b = try XCTUnwrap(r.selViewBox)
     var f = MultiTouch.Finger(start: CGPoint(x: b.midX, y: b.midY), lift: 0)
