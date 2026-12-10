@@ -94,8 +94,8 @@ public final class PageItemRegistry {
 
   public init(handlers: [PageItemHandler]) { self.handlers = handlers.enumerated().sorted(by: Self.bottomUp).map { $0.element } }
 
-  /// Today's: the strokes (the images are added by the app, which owns an image store).
-  public static func standard() -> PageItemRegistry { PageItemRegistry(handlers: [StrokeItemHandler()]) }
+  /// The kinds the engine has: the images under the strokes.
+  public static func standard() -> PageItemRegistry { PageItemRegistry(handlers: [ImageItemHandler(), StrokeItemHandler()]) }
 
   /// Adds a handler, or replaces the one of its kind; the order follows the ranks, not the call order.
   public func register(_ handler: PageItemHandler) {

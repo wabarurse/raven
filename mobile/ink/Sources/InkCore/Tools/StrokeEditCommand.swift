@@ -5,7 +5,7 @@ import Foundation
 /// restores the exact strokes (ids, nodes, colours) at their exact places of the z-order, on every page it touched.
 ///
 /// An edit applies only to the list it was made for; commands are used in stack order, so each meets the page as it left it.
-public class StrokeEditCommand: Command {
+public class StrokeEditCommand: RenamableCommand {
   public struct Step: Equatable {
     public let page: PageID
     public let edit: StrokeEdit
@@ -30,6 +30,13 @@ public class StrokeEditCommand: Command {
 
   public func revert(in context: CommandContext) {
     for step in steps.reversed() { context.store.apply(step.edit.inverse, on: step.page) }
+  }
+
+  /// The same edit under another name, of the same kind of command (the lasso's actions name one edit "move", "resize", "cut"...).
+  public func renamed(to name: String) -> Command {
+    if self is DeleteCommand { return DeleteCommand(name: name, steps: steps) }
+    if self is PasteCommand { return PasteCommand(name: name, steps: steps) }
+    return TransformCommand(name: name, steps: steps)
   }
 }
 

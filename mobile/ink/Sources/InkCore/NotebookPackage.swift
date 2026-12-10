@@ -5,10 +5,11 @@ import Foundation
 /// written whole: about a second each way for 200 pages of 3 000 strokes, three on an A12X, on the main thread).
 ///
 ///     name.inkbook/
-///       manifest.rinkm      "RINM"  u16 version(2)  u16 flags(0)  u32 pageCount  u64 nextStrokeID
-///                           pageCount x ( u32 strokeCount  u32 length  page header[length] )
+///       manifest.rinkm      "RINM"  u16 version(3)  u16 flags(0)  u32 pageCount  u64 nextStrokeID
+///                           pageCount x ( u32 strokeCount  [version 3: u32 imageCount]  u32 length  page header[length] )
 ///                           u32 CRC-32 of every byte before it
-///       pages/<uuid>.rinkp  "RINP"  u16 version(2)  u16 flags(0)  u32 length  payload[length]  u32 CRC-32 of every byte before it
+///       pages/<uuid>.rinkp  "RINP"  u16 version(3)  u16 flags(0)  u32 length  payload[length]  u32 CRC-32 of every byte before it
+///       assets/<sha-256>.img  the bytes of one image exactly as imported (JPEG, PNG or HEIC), named by their SHA-256, written once
 ///
 /// The page header is the version 1 page payload (`NotebookArchive.encodePage`) with no strokes: id, size,
 /// paper. A page file's payload is the same payload with the page's strokes, so both generations share
@@ -19,10 +20,12 @@ import Foundation
 /// before the manifest, and a page file is trusted by its own checksum alone (a crash between the two
 /// leaves a manifest one save behind and a page file one save ahead, which is the newer, valid one).
 /// A newer version than `currentVersion` is refused (`unsupportedVersion`), never half read; a lower
-/// one is read by the code for its version. Version 1 (the single file) is still read by
+/// one is read by the code for its version. Version 3 (ink step 6, images) adds the images to a page file (the payload's tag 2, see
+/// `NotebookArchive`) and the count of a page's images to its manifest entry; version 2 files (PR 3-5 builds) read unchanged: their
+/// pages have no images. Version 1 (the single file) is still read by
 /// `NotebookFile.load`, and still written by the debug save.
 public enum NotebookPackage {
-  public static let currentVersion = 2
+  public static let currentVersion = 3
   static let manifestMagic = Data("RINM".utf8)
   static let pageMagic = Data("RINP".utf8)
   public static let manifestName = "manifest.rinkm"
@@ -32,10 +35,12 @@ public enum NotebookPackage {
   public struct Entry: Equatable {
     public var page: Page
     public var strokeCount: Int
+    public var imageCount: Int
 
-    public init(page: Page, strokeCount: Int) {
+    public init(page: Page, strokeCount: Int, imageCount: Int = 0) {
       self.page = page
       self.strokeCount = strokeCount
+      self.imageCount = imageCount
     }
   }
 
@@ -53,6 +58,7 @@ public enum NotebookPackage {
     for entry in entries {
       let header = NotebookArchive.encodePage(entry.page, strokes: [])
       w.u32(UInt32(entry.strokeCount))
+      w.u32(UInt32(entry.imageCount))
       w.u32(UInt32(header.count))
       w.bytes(header)
     }
@@ -79,11 +85,12 @@ public enum NotebookPackage {
     var entries: [Entry] = []
     for _ in 0..<count {
       let strokeCount = Int(try r.u32())
+      let imageCount = version >= 3 ? Int(try r.u32()) : 0
       let length = Int(try r.u32())
       guard length <= r.remaining - 4 else { throw NotebookArchive.Failure.truncated }
       var header = ByteReader(try r.bytes(length))
       let (page, _) = try NotebookArchive.decodePage(&header)
-      entries.append(Entry(page: page, strokeCount: strokeCount))
+      entries.append(Entry(page: page, strokeCount: strokeCount, imageCount: imageCount))
     }
     guard r.remaining == 4 else { throw NotebookArchive.Failure.corrupt("stray bytes after the last page") }
     return (entries, nextStrokeID)
@@ -91,8 +98,8 @@ public enum NotebookPackage {
 
   // MARK: Page files
 
-  public static func encodePageFile(_ page: Page, strokes: [Stroke]) -> Data {
-    let payload = NotebookArchive.encodePage(page, strokes: strokes)
+  public static func encodePageFile(_ page: Page, strokes: [Stroke], images: [ImageItem] = []) -> Data {
+    let payload = NotebookArchive.encodePage(page, strokes: strokes, images: images)
     var w = ByteWriter()
     w.bytes(pageMagic)
     w.u16(UInt16(currentVersion))
@@ -104,6 +111,12 @@ public enum NotebookPackage {
   }
 
   public static func decodePageFile(_ data: Data) throws -> (page: Page, strokes: [Stroke]) {
+    let d = try decodePageFileContent(data, strokes: true, images: false)
+    return (d.page, d.strokes)
+  }
+
+  /// A page file read for what is wanted of it (a stroke source skips the images, an image source skips the strokes' columns).
+  static func decodePageFileContent(_ data: Data, strokes: Bool, images: Bool) throws -> NotebookArchive.DecodedPage {
     var r = ByteReader(data)
     guard data.count >= 4, try r.bytes(4) == pageMagic else { throw NotebookArchive.Failure.badMagic }
     let version = Int(try r.u16())
@@ -116,17 +129,18 @@ public enum NotebookPackage {
     let length = Int(try r.u32())
     guard length == r.remaining - 4 else { throw NotebookArchive.Failure.corrupt("page length") }
     var payload = ByteReader(try r.bytes(length))
-    return try NotebookArchive.decodePage(&payload)
+    return try NotebookArchive.decodePageContent(&payload, strokes: strokes, images: images)
   }
 }
 
 /// An open notebook directory: the pages from its manifest, the strokes of a page on request, and
 /// the writes of what changed. Safe to use from two threads: reads (any thread) and `write` (the
 /// autosave queue) meet only at a lock around the stroke counts, and page files are replaced atomically.
-public final class NotebookStorage: PageStrokeSource {
+public final class NotebookStorage: PageStrokeSource, PageImageSource {
   public let url: URL
   private let lock = NSLock()
   private var counts: [PageID: Int] = [:]
+  private var imageCounts: [PageID: Int] = [:]
   /// Pages that have a file in `pages/`, found when the notebook was opened and kept up to date by `write`. The
   /// manifest's stroke count can be one save behind a page file (a crash between the two writes, a page going from
   /// no strokes to some), and the file is the truth then: a page is read if either says it has strokes.
@@ -167,17 +181,23 @@ public final class NotebookStorage: PageStrokeSource {
     guard FileManager.default.fileExists(atPath: url.appendingPathComponent(NotebookPackage.manifestName).path) else { throw Failure.missing }
     let (storage, pages) = try open(at: url, makePages: { [] })
     var strokes: [PageID: [Stroke]] = [:]
+    var images: [PageID: [ImageItem]] = [:]
     for page in pages {
       let list = try storage.readStrokes(for: page.id)
       if !list.isEmpty { strokes[page.id] = list }
+      let pictures = try storage.readImages(for: page.id)
+      if !pictures.isEmpty { images[page.id] = pictures }
     }
-    return NotebookArchive.Contents(pages: pages, strokes: strokes)
+    return NotebookArchive.Contents(pages: pages, strokes: strokes, images: images)
   }
 
   init(url: URL, entries: [NotebookPackage.Entry], nextStrokeID: UInt64 = 1) {
     self.url = url
     storedNextID = max(nextStrokeID, 1)
-    for entry in entries { counts[entry.page.id] = entry.strokeCount }
+    for entry in entries {
+      counts[entry.page.id] = entry.strokeCount
+      imageCounts[entry.page.id] = entry.imageCount
+    }
     let directory = url.appendingPathComponent(NotebookPackage.pagesDirectory)
     for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".rinkp") {
       if let id = UUID(uuidString: String(name.dropLast(".rinkp".count))) { onDisk.insert(PageID(id)) }
@@ -210,34 +230,71 @@ public final class NotebookStorage: PageStrokeSource {
     return try NotebookPackage.decodePageFile(try Data(contentsOf: file)).strokes
   }
 
+  // MARK: PageImageSource
+
+  /// A page has images when the manifest says so, or when its file is ahead of the manifest (a page file that no manifest counts yet:
+  /// a crash between the two writes) and may hold some.
+  public func hasImages(on page: PageID) -> Bool {
+    lock.lock(); defer { lock.unlock() }
+    if (imageCounts[page] ?? 0) > 0 { return true }
+    return onDisk.contains(page) && (counts[page] ?? 0) == 0
+  }
+
+  public func readImages(for page: PageID) throws -> [ImageItem] {
+    guard hasImages(on: page) else { return [] }
+    let file = url.appendingPathComponent(NotebookPackage.pagesDirectory).appendingPathComponent(NotebookPackage.fileName(for: page))
+    guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+    return try NotebookPackage.decodePageFileContent(try Data(contentsOf: file), strokes: false, images: true).images
+  }
+
   // MARK: Writing
+
+  /// What the autosave hands the storage for a page: its whole content (a page file replaces the page's file).
+  public struct PageSnapshot {
+    public var strokes: [Stroke]
+    public var images: [ImageItem]
+
+    public init(strokes: [Stroke], images: [ImageItem] = []) {
+      self.strokes = strokes
+      self.images = images
+    }
+  }
 
   /// Writes the page files of `strokes` (a page's whole stroke list, replacing its file) and then the manifest for
   /// `pages`. Pages not in `strokes` keep their files. Called on the autosave queue, never on the main thread.
   public func write(pages: [Page], strokes: [PageID: [Stroke]]) throws {
+    try write(pages: pages, content: strokes.mapValues { PageSnapshot(strokes: $0) })
+  }
+
+  /// The same with each page's images too: a page with neither strokes nor images has no file.
+  public func write(pages: [Page], content: [PageID: PageSnapshot]) throws {
     let fm = FileManager.default
     let directory = url.appendingPathComponent(NotebookPackage.pagesDirectory)
     try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-    var newCounts: [PageID: Int] = [:]
+    var newCounts: [PageID: (strokes: Int, images: Int)] = [:]
     var highest: UInt64 = 0
-    for (id, list) in strokes {
-      for stroke in list { highest = max(highest, stroke.id.raw) }
+    for (id, snapshot) in content {
+      for stroke in snapshot.strokes { highest = max(highest, stroke.id.raw) }
       guard let page = pages.first(where: { $0.id == id }) else { continue }
       let file = directory.appendingPathComponent(NotebookPackage.fileName(for: id))
-      if list.isEmpty {
+      let empty = snapshot.strokes.isEmpty && snapshot.images.isEmpty
+      if empty {
         try? fm.removeItem(at: file)
       } else {
-        try NotebookPackage.encodePageFile(page, strokes: list).write(to: file, options: .atomic)
+        try NotebookPackage.encodePageFile(page, strokes: snapshot.strokes, images: snapshot.images).write(to: file, options: .atomic)
       }
-      newCounts[id] = list.count
+      newCounts[id] = (snapshot.strokes.count, snapshot.images.count)
       lock.lock()
-      if list.isEmpty { onDisk.remove(id) } else { onDisk.insert(id) }
+      if empty { onDisk.remove(id) } else { onDisk.insert(id) }
       lock.unlock()
     }
     lock.lock()
-    for (id, count) in newCounts { counts[id] = count }
+    for (id, count) in newCounts {
+      counts[id] = count.strokes
+      imageCounts[id] = count.images
+    }
     storedNextID = max(storedNextID, highest + 1)
-    let entries = pages.map { NotebookPackage.Entry(page: $0, strokeCount: counts[$0.id] ?? 0) }
+    let entries = pages.map { NotebookPackage.Entry(page: $0, strokeCount: counts[$0.id] ?? 0, imageCount: imageCounts[$0.id] ?? 0) }
     let nextID = storedNextID
     lock.unlock()
     try NotebookPackage.encodeManifest(entries, nextStrokeID: nextID).write(to: url.appendingPathComponent(NotebookPackage.manifestName), options: .atomic)

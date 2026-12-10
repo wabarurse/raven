@@ -7,6 +7,7 @@ final class PageContentTests: XCTestCase {
   /// A context that counts how often its strokes are asked for.
   final class CountingContent: PageContent {
     let inner: StrokeStore
+    let images = ImageStore()
     var accesses = 0
     init(_ inner: StrokeStore) { self.inner = inner }
     var strokes: StrokeStore { accesses += 1; return inner }

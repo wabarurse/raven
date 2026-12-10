@@ -27,6 +27,9 @@ public final class SelectionController: CommandStackObserver {
   /// on "copy" does not hitch; nil encodes on the calling thread (the unit tests). The clipboard is written back on the main queue, and a
   /// paste before that uses the copy straight from memory, so nothing is ever pasted stale.
   public var copyQueue: DispatchQueue?
+  /// What to do with a picture another app put on the clipboard when the user pastes (the app imports it off the main thread and then
+  /// places it with `place`): the bytes as they were copied, and the notebook point the paste was asked at.
+  public var pasteImage: ((_ data: Data, _ point: Vec2) -> Void)?
   /// Runs `work` soon on the main queue (the app: the next turn; a test: whenever it likes).
   public var schedule: (_ work: @escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
   /// The page-units offset of a duplicate from its original.
@@ -73,7 +76,7 @@ public final class SelectionController: CommandStackObserver {
 
   public var selection: Selection? { state.selection }
   /// Something can be pasted: a copy being written, or ink of this engine on the clipboard.
-  public var hasClip: Bool { pendingClip != nil || clipboard.hasInk }
+  public var hasClip: Bool { pendingClip != nil || clipboard.hasInk || (pasteImage != nil && clipboard.hasImage) }
   public var hasPendingDrop: Bool { pending != nil }
 
   // MARK: Layout helpers
@@ -177,13 +180,7 @@ public final class SelectionController: CommandStackObserver {
     var made: [Relocation] = []
     for set in selection.sets { if let r = set.relocated(by: moved, onto: drop.target, content: content) { made.append(r) } }
     guard !made.isEmpty else { state.select(selection); return }
-    let command: Command
-    if made.count == 1, let only = made[0].command as? StrokeEditCommand {
-      command = TransformCommand(name: drop.name, steps: only.steps)
-    } else {
-      command = CompositeCommand(name: drop.name, children: made.map { $0.command })
-    }
-    perform(command)
+    perform(made.count == 1 ? Self.renamed(made[0].command, drop.name) : CompositeCommand(name: drop.name, children: made.map { $0.command }))
     state.drop(replacing: Selection(page: drop.target, sets: made.map { $0.result }), carrying: moved)
     statistics.recordDrop(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000)
   }
@@ -254,8 +251,9 @@ public final class SelectionController: CommandStackObserver {
     return insert(items, onto: frame.id, offset: offset, name: "duplicate")
   }
 
-  /// Pastes the clipboard centred on the notebook point `point` (on the page under it, or the nearest), as the new selection. False if
-  /// the clipboard holds nothing this app can paste.
+  /// Pastes the clipboard centred on the notebook point `point` (on the page under it, or the nearest), as the new selection. The engine's
+  /// own copy first (ink and images); failing that, a picture another app copied is handed to `pasteImage`. False if the clipboard holds
+  /// nothing this app can paste.
   @discardableResult
   public func paste(at point: Vec2) -> Bool {
     flush()
@@ -264,12 +262,23 @@ public final class SelectionController: CommandStackObserver {
       items = waiting
     } else if let data = clipboard.readArchive(), let decoded = try? ClipboardArchive.decode(data, registry: registry) {
       items = decoded
+    } else if let pasteImage, clipboard.hasImage, let data = clipboard.readImageData() {
+      pasteImage(data, point)
+      return true
     } else {
       return false
     }
+    return place(items, centredAt: point, name: "paste")
+  }
+
+  /// Puts new items made from `items` (a clip, or an image just imported) centred on the notebook point, on the page under it or the
+  /// nearest, moved the least that keeps them on the page, as the new selection. One undo step named `name`.
+  @discardableResult
+  public func place(_ items: [ClipItem], centredAt point: Vec2, name: String) -> Bool {
+    flush()
     guard let box = ClipboardArchive.bounds(of: items), let frame = frame(nearest: point) else { return false }
     let offset = Self.placement(box, centre: point - frame.rect.origin, page: frame.rect.size)
-    return insert(items, onto: frame.id, offset: offset, name: "paste")
+    return insert(items, onto: frame.id, offset: offset, name: name)
   }
 
   private func insert(_ items: [ClipItem], onto page: PageID, offset: Vec2, name: String) -> Bool {
@@ -306,10 +315,5 @@ public final class SelectionController: CommandStackObserver {
     return offset
   }
 
-  private static func renamed(_ command: Command, _ name: String) -> Command {
-    guard let c = command as? StrokeEditCommand else { return command }
-    if c is DeleteCommand { return DeleteCommand(name: name, steps: c.steps) }
-    if c is PasteCommand { return PasteCommand(name: name, steps: c.steps) }
-    return TransformCommand(name: name, steps: c.steps)
-  }
+  private static func renamed(_ command: Command, _ name: String) -> Command { (command as? RenamableCommand)?.renamed(to: name) ?? command }
 }

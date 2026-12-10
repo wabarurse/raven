@@ -15,6 +15,14 @@ final class SystemClipboard: ClipboardStore {
   var hasInk: Bool { board.contains(pasteboardTypes: [ClipboardArchive.typeIdentifier]) }
   var changeCount: Int { board.changeCount }
 
+  var hasImage: Bool { board.hasImages }
+
+  /// The picture as the app that copied it wrote it (a photo from Photos is HEIC or JPEG), PNG and TIFF last.
+  func readImageData() -> Data? {
+    for type in ["public.heic", "public.jpeg", "public.png", "public.tiff"] { if let data = board.data(forPasteboardType: type) { return data } }
+    return board.image?.pngData()
+  }
+
   func readArchive() -> Data? { board.data(forPasteboardType: ClipboardArchive.typeIdentifier) }
 
   @discardableResult

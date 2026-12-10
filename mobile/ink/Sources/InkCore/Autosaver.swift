@@ -11,10 +11,11 @@ import Foundation
 ///
 /// Not an edit, so not saved: the live stroke (until pen-up folds it into the page) and strokes read
 /// from the file.
-public final class Autosaver: StrokeStoreObserver, DocumentObserver {
+public final class Autosaver: StrokeStoreObserver, ImageStoreObserver, DocumentObserver {
   public let storage: NotebookStorage
   private let document: Document
   private let store: StrokeStore
+  private let images: ImageStore?
   public var delay: TimeInterval
   public var maximumDelay: TimeInterval
   private let queue: DispatchQueue
@@ -30,14 +31,16 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
   /// Called on the main thread after each completed write.
   public var onSaved: (() -> Void)?
 
-  public init(storage: NotebookStorage, document: Document, store: StrokeStore, delay: TimeInterval = 1.0, maximumDelay: TimeInterval = 5.0) {
+  public init(storage: NotebookStorage, document: Document, store: StrokeStore, images: ImageStore? = nil, delay: TimeInterval = 1.0, maximumDelay: TimeInterval = 5.0) {
     self.storage = storage
     self.document = document
     self.store = store
+    self.images = images
     self.delay = delay
     self.maximumDelay = maximumDelay
     queue = DispatchQueue(label: "ink.autosave", qos: .utility)
     store.observers.add(self)
+    images?.observers.add(self)
     document.observers.add(self)
   }
 
@@ -56,6 +59,14 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
       dirty.insert(page)
       touched()
     }
+  }
+
+  /// An edit of a page's images saves the page (its file holds the strokes and the images); a page read from the file is not an edit.
+  public func imageStore(_ store: ImageStore, page: PageID, didChange change: ImageChange) {
+    if case .loaded = change { return }
+    if store.unreadablePages.contains(page) || self.store.unreadablePages.contains(page) { heldBackPages.insert(page); return }
+    dirty.insert(page)
+    touched()
   }
 
   public func document(_ document: Document, didChange change: DocumentChange) {
@@ -85,8 +96,13 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
   public func flush() {
     guard hasUnsavedChanges else { return }
     let pages = document.pages
-    var snapshots: [PageID: [Stroke]] = [:]
-    for id in dirty where !store.unreadablePages.contains(id) { snapshots[id] = store.strokes(on: id)?.strokes ?? [] }
+    var snapshots: [PageID: NotebookStorage.PageSnapshot] = [:]
+    for id in dirty where !store.unreadablePages.contains(id) && !(images?.unreadablePages.contains(id) ?? false) {
+      // A page file holds both: whichever kind was edited, the other is read first if it is not in memory (never saved as empty).
+      store.ensureLoaded(id)
+      images?.ensureLoaded(id)
+      snapshots[id] = NotebookStorage.PageSnapshot(strokes: store.strokes(on: id)?.strokes ?? [], images: images?.images(on: id) ?? [])
+    }
     dirty.removeAll()
     manifestDirty = false
     firstDirty = nil
@@ -94,7 +110,7 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
     let storage = storage
     queue.async { [weak self] in
       var failure: String?
-      do { try storage.write(pages: pages, strokes: snapshots) } catch { failure = "\(error)" }
+      do { try storage.write(pages: pages, content: snapshots) } catch { failure = "\(error)" }
       DispatchQueue.main.async {
         guard let self else { return }
         if let failure {

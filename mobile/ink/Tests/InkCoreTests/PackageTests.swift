@@ -56,11 +56,11 @@ final class PackageTests: XCTestCase {
 
     // A newer version in the header (and a matching checksum, so only the version can be the reason).
     var newer = data
-    newer[4] = 3
+    newer[4] = UInt8(NotebookPackage.currentVersion + 1)
     let body = newer.prefix(newer.count - 4)
     var crc = CRC32.checksum(Data(body)).littleEndian
     newer.replaceSubrange((newer.count - 4)..<newer.count, with: withUnsafeBytes(of: &crc) { Data($0) })
-    XCTAssertThrowsError(try NotebookPackage.decodeManifest(newer)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(3)) }
+    XCTAssertThrowsError(try NotebookPackage.decodeManifest(newer)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(NotebookPackage.currentVersion + 1)) }
 
     data[data.count / 2] ^= 0xFF
     XCTAssertThrowsError(try NotebookPackage.decodeManifest(data)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .checksumMismatch) }

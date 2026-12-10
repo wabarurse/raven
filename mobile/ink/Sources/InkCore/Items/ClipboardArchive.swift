@@ -101,6 +101,15 @@ public protocol ClipboardStore: AnyObject {
   @discardableResult func write(archive: Data, image: Data?) -> Int
   /// Adds the image to what `write` made, if `changeCount` is still the one `write` returned.
   func attachImage(_ png: Data, ifUnchangedSince changeCount: Int)
+  /// A picture is on the clipboard (copied in another app, or by this one next to its archive). Never reads it.
+  var hasImage: Bool { get }
+  /// The bytes of the picture on the clipboard as its app wrote them (HEIC, JPEG, PNG...), or nil. May make the system ask the user.
+  func readImageData() -> Data?
+}
+
+public extension ClipboardStore {
+  var hasImage: Bool { false }
+  func readImageData() -> Data? { nil }
 }
 
 /// A clipboard in memory (tests, and the app when the system pasteboard is not wanted).
@@ -108,16 +117,21 @@ public final class MemoryClipboard: ClipboardStore {
   public private(set) var archive: Data?
   public private(set) var image: Data?
   public private(set) var changeCount = 0
+  /// A picture another app put there (the archive stays empty).
+  public var foreignImage: Data?
 
   public init() {}
 
   public var hasInk: Bool { archive != nil }
+  public var hasImage: Bool { foreignImage != nil || image != nil }
+  public func readImageData() -> Data? { foreignImage ?? image }
   public func readArchive() -> Data? { archive }
 
   @discardableResult
   public func write(archive: Data, image: Data?) -> Int {
     self.archive = archive
     self.image = image
+    foreignImage = nil
     changeCount += 1
     return changeCount
   }
