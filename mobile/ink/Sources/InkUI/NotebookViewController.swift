@@ -44,6 +44,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var insertion: ImageInsertionController?
   /// PDFs into the notebook as pages (the document picker, "open in", a test's generated PDF).
   private var pdfImport: PDFImportController?
+  private var pendingPDFURLs: [URL] = []
   /// The top strip the toolbar covers, shared with the lasso tool (which is built before the view exists).
   private let reservedTop = ReservedTop()
 
@@ -147,6 +148,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     renderer?.onContentReady = { [weak self] in self?.coordinator?.setNeedsRender() }
     insertion = ImageInsertionController(selection: selectionController, assets: context.assets, options: options, host: self)
     pdfImport = PDFImportController(document: session.document, commands: commands, assets: context.assets, options: options, host: self)
+    for url in pendingPDFURLs { pdfImport?.open(url: url) }
+    pendingPDFURLs = []
     self.coordinator = coordinator
 
     applyLaunchContent()
@@ -555,8 +558,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The toolbar's "pdf" button: the document picker (a generated PDF in a test run).
   public func presentPDFPicker() { pdfImport?.present() }
 
-  /// A PDF file another app handed over ("open in", the share sheet): its pages go after the page in the middle of the view.
-  public func importPDF(at url: URL) { pdfImport?.open(url: url) }
+  /// A PDF file another app handed over ("open in", the share sheet): its pages go after the page in the middle of the view. (One that arrives
+  /// before the view has loaded, a cold launch from "open in", waits for it.)
+  public func importPDF(at url: URL) {
+    guard let pdfImport else { pendingPDFURLs.append(url); return }
+    pdfImport.open(url: url)
+  }
 
   /// A picture on the system pasteboard, at the middle of the view.
   public func pasteImageAtViewCentre() { insertion?.pasteFromPasteboard() }
