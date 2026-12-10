@@ -143,18 +143,21 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(try XCTUnwrap(outline(boxShot, r)).right, Double(box.maxX), accuracy: 12)
 
     // Drag it by (d.x, d.y) in steps with a rest at each: the selection follows the finger exactly and nothing stays behind.
-    let d = CGVector(dx: 220, dy: 260)
+    // Thirds of the offset are whole device pixels (75 and 90 points at 2 px a point): a half-pixel shift of thin ink fails the comparison.
+    let d = CGVector(dx: 225, dy: 270)
     let start = CGPoint(x: box.midX, y: box.midY)
     var f = MultiTouch.Finger(start: start, lift: 0)
     var shots: [(CGFloat, Pixels, Readout)] = []
     var looks: [(TimeInterval, () -> Void)] = []
-    for (k, t) in [(1, 0.8), (2, 1.8), (3, 2.8)] as [(Int, TimeInterval)] {
-      f.move(to: CGPoint(x: start.x + d.dx * CGFloat(k) / 3, y: start.y + d.dy * CGFloat(k) / 3), over: 0.5)
-      f.hold(until: t + 0.3)
+    // Each move takes 0.4 s and is followed by a 1.4 s rest; the look is asked for 0.1 s into the rest (an XCUITest screenshot is taken up to
+    // half a second after it is asked for: with short rests the finger was already on its way to the next place).
+    for k in 1...3 {
+      let arrival = 0.4 + Double(k - 1) * 1.8
+      f.move(to: CGPoint(x: start.x + d.dx * CGFloat(k) / 3, y: start.y + d.dy * CGFloat(k) / 3), over: 0.4)
+      f.hold(until: arrival + 1.4)
       let fraction = CGFloat(k) / 3
-      looks.append((t, { if let shot = try? self.screenshot(), let live = self.currentReadout() { shots.append((fraction, shot, live)) } }))
+      looks.append((arrival + 0.1, { if let shot = try? self.screenshot(), let live = self.currentReadout() { shots.append((fraction, shot, live)) } }))
     }
-    f.hold(until: 3.3)
     MultiTouch.perform([f], settle: 1.0, during: looks)
     XCTAssertEqual(shots.count, 3, "three looks while the finger rested")
     for (fraction, shot, live) in shots {
