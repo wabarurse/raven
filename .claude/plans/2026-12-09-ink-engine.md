@@ -1320,3 +1320,10 @@ with the page's whole raster that is 144 of the 160 MB, so no neighbour's whole 
 CoreGraphics does NOT decode a scanned page's JPEG again for every tile: the first tile of a page costs the decode (20-25 ms on an M5), the next ones 0.1-0.4 ms.
 Measured, settled frames of the per-frame trace equal a synchronous reference everywhere (no seam, no wrong tile); a page whose whole raster has not landed is
 white for 1 frame (text) to 6 frames (scan) after an import and 2-4 frames when a fling outruns the scan's 40-60 ms raster. Notebook page: see the review report.
+
+Follow-up fixes (same review): a tile may be magnified up to 1.1x (`PDFTileScheme.maximumMagnification`), so the greatest zoom of an iPad Pro 11 takes
+level 4: 30 tiles on the glass instead of 88 (43 MB instead of 127), a text edge still one device pixel wide (gradient energy 0.995 of CoreGraphics at the
+glass's density). The whole pages in view and their neighbours are pinned (tiles are evicted first, a neighbour takes the room of pages left behind);
+the PDF's whole pages are asked for two screens ahead in the direction the view moves; a memory warning drops everything the last frame did not draw
+(137 -> 58 MB at the greatest zoom) and pauses the neighbours for 10 s; a PDF file is opened outside the rasteriser's lock. White frames in the trace
+(text / scan / mixed): 5 / 30 / 4 before, 2 / 2 / 2 after, all right after an import (the first page's whole raster), none in flings or pans.
