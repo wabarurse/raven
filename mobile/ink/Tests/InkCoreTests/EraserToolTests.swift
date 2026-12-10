@@ -224,20 +224,87 @@ final class EraserToolTests: XCTestCase {
     XCTAssertEqual(rig.commands.undoCount, 0)
   }
 
-  func testAFingerTouchThatBecomesAPinchIsTakenBackButAPencilGestureIsKept() {
+  func testAPencilGestureIsKeptWhenInterrupted() {
     let (rig, box) = makeRig()
-    let lines = fillLines(rig)
-    let before = page(rig).strokes
-    rig.tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250, 100))]))
-    XCTAssertEqual(page(rig).count, lines.count + 1)
-    rig.tool.stylusCancelled(.secondFinger)
-    XCTAssertEqual(page(rig).strokes, before, "the first finger of a pinch erased nothing after all")
-    XCTAssertEqual(rig.commands.undoCount, 0)
-
+    _ = fillLines(rig)
     rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, 100))]))
     rig.tool.stylusCancelled(.appResigned)
     XCTAssertEqual(rig.commands.undoCount, 1, "an interrupted Pencil gesture keeps what it erased")
     XCTAssertNil(rig.cursor.ring)
+  }
+
+  // MARK: The first finger of a pinch
+
+  func testAFingerHoldsItsEraseBackUntilItIsMoreThanThePinchFinger() {
+    let (rig, box) = makeRig()
+    let lines = fillLines(rig)
+    let before = page(rig).strokes
+    let journalBefore = rig.store.strokes(on: rig.document.pages[0].id)!.journalEnd
+    rig.tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250, 100), t: 100)]))
+    XCTAssertEqual(page(rig).strokes, before, "the finger's erase waits: no cut at touch-down")
+    XCTAssertNotNil(rig.cursor.ring, "the ring shows at touch-down all the same")
+    rig.tool.stylusCancelled(.secondFinger)
+    XCTAssertEqual(page(rig).strokes, before, "the first finger of a pinch: nothing was ever cut, so nothing is restored")
+    XCTAssertEqual(rig.store.strokes(on: rig.document.pages[0].id)!.journalEnd, journalBefore, "no edit was made and none undone")
+    XCTAssertEqual(rig.commands.undoCount, 0)
+    XCTAssertNil(rig.cursor.ring)
+    XCTAssertEqual(lines.count, page(rig).count)
+  }
+
+  func testATapErasesAtLiftAndALongPressAtFifteenHundredthsOfASecond() {
+    let (rig, box) = makeRig()
+    _ = fillLines(rig)
+    let count = page(rig).count
+    // A tap: down, up 80 ms later without moving.
+    rig.tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250, 100), t: 100)]))
+    XCTAssertEqual(page(rig).count, count)
+    rig.tool.stylusEnded(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250, 100), t: 100.08)]))
+    XCTAssertEqual(page(rig).count, count + 1, "the tap erased at lift (the stroke is cut in two)")
+    XCTAssertEqual(rig.commands.undoCount, 1)
+
+    // A resting finger: the scheduled release erases it without any event.
+    var scheduled: [(TimeInterval, () -> Void)] = []
+    let environment = ToolEnvironment(
+      store: rig.store, commands: rig.commands, configuration: PenConfigurationStore(defaults: UserDefaults(suiteName: "ink-eraser-hold-\(UUID().uuidString)")!),
+      layout: { rig.layout }, camera: { _ in box.camera }, eraser: rig.eraser, cursor: rig.cursor, eraserStatistics: rig.statistics)
+    var held = environment
+    held.schedule = { delay, work in scheduled.append((delay, work)) }
+    let tool = EraserTool(held)
+    let now = page(rig).count
+    tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250, 140), t: 200)]))
+    XCTAssertEqual(page(rig).count, now, "nothing yet")
+    XCTAssertEqual(scheduled.count, 1)
+    XCTAssertEqual(scheduled[0].0, PenTool.accidentalDuration, accuracy: 0.02, "the release is at 0.15 s")
+    scheduled[0].1()
+    XCTAssertEqual(page(rig).count, now + 1, "a finger that rests erases when the 0.15 s are up")
+    tool.stylusEnded(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250, 140), t: 201)]))
+    XCTAssertEqual(rig.commands.undoCount, 2, "one undo step for the press")
+  }
+
+  func testAFingerThatMovesThreePointsErasesTheWholePathIncludingTheStart() {
+    let (rig, box) = makeRig(size: 10)
+    _ = fillLines(rig)
+    let count = page(rig).count
+    // Down at x = 250 on the line y = 100, then 1 pt right (still held), then 6 pt right in the same batch.
+    rig.tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250, 100), t: 100)]))
+    rig.tool.stylusMoved(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(250.5, 100), t: 100.01)]))
+    XCTAssertEqual(page(rig).count, count, "half a unit is under the 3-point slop")
+    rig.tool.stylusMoved(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(260, 100), t: 100.02)]))
+    XCTAssertGreaterThan(page(rig).count, count, "past 3 points the kept path is erased at once")
+    // The ink between the start and the end of the path is gone: no piece lies across x = 250...260 on the line.
+    for s in page(rig).strokes where abs(Double(s.nodes[0].y) - 100) < 3 {
+      for n in s.nodes { XCTAssertFalse(n.x > 247 && n.x < 263 && abs(n.y - 100) < 1, "ink is left on the swept path at x = \(n.x)") }
+    }
+    rig.tool.stylusEnded(StylusBatch(kind: .finger, samples: [sample(rig, box, Vec2(260, 100), t: 100.03)]))
+    XCTAssertEqual(rig.commands.undoCount, 1)
+  }
+
+  func testAPencilErasesAtTouchDownWithNoHold() {
+    let (rig, box) = makeRig()
+    let lines = fillLines(rig)
+    rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, 100))]))
+    XCTAssertEqual(page(rig).count, lines.count + 1, "the Pencil's erase is at once")
+    rig.tool.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, 100), t: 100.05)]))
   }
 
   // MARK: Stroke mode, statistics, tools

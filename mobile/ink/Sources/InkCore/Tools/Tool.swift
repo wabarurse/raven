@@ -87,6 +87,11 @@ public struct ToolEnvironment {
   public var eraser: EraserConfigurationStore
   public var cursor: ToolCursor
   public var eraserStatistics: EraserStatistics
+  /// Runs `work` on the main queue after `delay` seconds: how a tool acts on a deadline with no event and no frame (the eraser
+  /// releases a resting finger's erase at 0.15 s). The app uses the main queue; a test passes its own clock.
+  public var schedule: (_ delay: TimeInterval, _ work: @escaping () -> Void) -> Void = { delay, work in
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
 
   public init(
     store: StrokeStore, commands: CommandStack, configuration: PenConfigurationStore,
