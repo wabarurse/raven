@@ -352,11 +352,21 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
   limits, movement physics (`MovementController`), frame statistics; `swift test` runs `Tests/InkCoreTests`
-  on the Mac. `InkRender`: Metal (shaders are a Swift string compiled at start-up), page layers behind
-  `PageLayerRenderer` (factory `PageLayerFactory`, decorators for ruling and shadow). `InkUI` (compiled
+  on the Mac; `Tests/InkRenderTests` renders every template offscreen with the Mac's GPU against a CPU reference. `InkRender`: Metal (shaders are a Swift string compiled at start-up), page layers behind
+  `PageLayerRenderer` (factory `PageLayerFactory`, decorators for ruling (grid, lined) and shadow). `InkUI` (compiled
   only where UIKit exists): `NotebookViewController`, the Metal-backed view, the finger recognizer, the
   display link, the pull-to-add hint, the debug HUD, the test readout. `mobile/ink/ravenink` = the host app,
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
+- The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
+  542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), zoom limits relative to
+  the fit (min = fit, max = 6 x fit). Page templates are ravenh's strings (`PageTemplate(string:)`: blank, grid, lined,
+  dark, grid-dark, lined-dark; empty/unknown = blank; fills white / #2b2b2b, ruling black 16 % / white 17 %), one
+  per page (`Page.background`, a `PageBackground` kind: today a template, step 7 adds PDF), drawn by the page
+  layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
+  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left) sets the page
+  in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
+  the app default (`ravenink.newPageTemplate`, UserDefaults) is the only thing saved in step 1. The ground behind
+  pages is #222224 whatever the template. Plan section 9 has the numbers.
 - The coordinate rule: all model data is in page units; zoom and pan live only in `Camera` (centre in
   notebook space + zoom), applied at draw time and never baked into data. Never write a screen-point
   value into the model; never rebuild content because the zoom changed.
@@ -366,7 +376,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Redraw is on demand: the CADisplayLink sleeps unless the camera or document changed or physics is
   running. Do not add a continuous render loop; "nothing is drawn while idle" is a requirement.
 - Launch flags (UserDefaults): `-RAVENINK_UI_TEST 1` (publishes the `ink-readout` label: camera, pages,
-  phase, frame statistics), `-RAVENINK_HUD 1`, `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`. The HUD
+  phase, frame statistics), `-RAVENINK_HUD 1`, `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_TEMPLATE <ravenh string>` (the readout also carries `template=` and `newtemplate=`). The HUD
   (fps, worst frame, dropped, zoom, centre) has a Debug-only toggle in the app.
 - Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,
   `RAVENINK_FRAME_BUDGET_MS` / `RAVENINK_WORK_BUDGET_MS`: 50 / 25 on the simulator, use 12 / 5 on an iPad Pro).

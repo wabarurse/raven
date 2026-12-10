@@ -59,29 +59,39 @@ enum ShaderSource {
 
   // Exact box-filter coverage of a line of width w (device px) whose centre is d device px from
   // the pixel centre: the overlap of [d - 0.5, d + 0.5] with [-w/2, w/2].
-  inline float lineCoverage(float coord, float spacing, float width, float devicePxPerUnit, thread bool &isFirst) {
+  inline float lineCoverage(float coord, float spacing, float width, float devicePxPerUnit, float pixelsPerPoint) {
     float t = coord / spacing;
-    float nearest = round(t);
-    isFirst = nearest < 0.5;
-    float d = abs(t - nearest) * spacing * devicePxPerUnit;
-    float w = width * devicePxPerUnit;
+    float d = abs(t - round(t)) * spacing * devicePxPerUnit;
+    // The width is a fraction of the page width (so it zooms with the page); it is never thinner
+    // than half a point (ravenh's floor), which only matters below the fit.
+    float w = max(width * devicePxPerUnit, 0.5 * pixelsPerPoint);
     float lo = max(d - 0.5, -0.5 * w);
     float hi = min(d + 0.5, 0.5 * w);
     return clamp(hi - lo, 0.0, 1.0);
   }
 
+  // Zoomed far out the cells shrink to a few pixels: fade the ruling out between 9 and 3 device
+  // pixels per cell rather than let it moire. At and above the fit a cell is about 29 px.
+  inline float rulingFade(float spacing, float devicePxPerUnit) {
+    return smoothstep(3.0, 9.0, spacing * devicePxPerUnit);
+  }
+
+  // The lines sit at multiples of the pitch from the page's top-left, including the page's own
+  // left and top edge (half of it shows), like ravenh's.
   fragment float4 gridRulingFragment(VertexOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]]) {
     float px = u.scale * u.pixelsPerPoint;
-    bool firstX = false, firstY = false;
-    float cx = lineCoverage(in.local.x, u.spacing, u.lineWidth, px, firstX);
-    float cy = lineCoverage(in.local.y, u.spacing, u.lineWidth, px, firstY);
-    // No line on the page's own left and top edge.
-    if (firstX) { cx = 0.0; }
-    if (firstY) { cy = 0.0; }
+    float cx = lineCoverage(in.local.x, u.spacing, u.lineWidth, px, u.pixelsPerPoint);
+    float cy = lineCoverage(in.local.y, u.spacing, u.lineWidth, px, u.pixelsPerPoint);
     float coverage = 1.0 - (1.0 - cx) * (1.0 - cy);
-    // Zoomed far out the cells shrink to a few pixels: fade the ruling rather than let it moire.
-    float fade = smoothstep(3.0, 9.0, u.spacing * px);
-    float a = coverage * fade * u.ink.a * edgeCoverage(in.local, u.size, px);
+    float a = coverage * rulingFade(u.spacing, px) * u.ink.a * edgeCoverage(in.local, u.size, px);
+    return float4(u.ink.rgb * a, a);
+  }
+
+  // Horizontal rules only.
+  fragment float4 linedRulingFragment(VertexOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]]) {
+    float px = u.scale * u.pixelsPerPoint;
+    float cy = lineCoverage(in.local.y, u.spacing, u.lineWidth, px, u.pixelsPerPoint);
+    float a = cy * rulingFade(u.spacing, px) * u.ink.a * edgeCoverage(in.local, u.size, px);
     return float4(u.ink.rgb * a, a);
   }
 

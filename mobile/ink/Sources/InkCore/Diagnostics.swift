@@ -9,14 +9,20 @@ public struct DiagnosticsSnapshot: Equatable {
   public var phase: MovementPhase
   public var pull: Double
   public var frame: FrameSnapshot
+  /// The template string of the page nearest the screen centre, and of pages added next.
+  public var template: String
+  public var newPageTemplate: String
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot) {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot,
+              template: String = "", newPageTemplate: String = "") {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
     self.phase = phase
     self.pull = pull
     self.frame = frame
+    self.template = template
+    self.newPageTemplate = newPageTemplate
   }
 
   public var readout: String {
@@ -36,6 +42,8 @@ public struct DiagnosticsSnapshot: Equatable {
       "worstMs=\(f(frame.maxIntervalMs, 1))",
       "workMs=\(f(frame.maxWorkMs, 1))",
       "dropped=\(frame.dropped)",
+      "template=\(template.isEmpty ? "-" : template)",
+      "newtemplate=\(newPageTemplate.isEmpty ? "-" : newPageTemplate)",
     ].joined(separator: " ")
   }
 

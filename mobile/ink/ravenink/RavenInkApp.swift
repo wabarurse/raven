@@ -42,7 +42,7 @@ private struct NotebookRepresentable: UIViewControllerRepresentable {
 
   func makeUIViewController(context: Context) -> NotebookViewController {
     let options = InkLaunchOptions.current
-    let controller = NotebookViewController(document: Document(pageCount: options.pageCount), options: options)
+    let controller = NotebookViewController(document: Document(pageCount: options.pageCount, template: options.initialTemplate()), options: options)
     return controller
   }
 

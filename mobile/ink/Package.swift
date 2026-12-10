@@ -19,5 +19,7 @@ let package = Package(
     .target(name: "InkRender", dependencies: ["InkCore"]),
     .target(name: "InkUI", dependencies: ["InkCore", "InkRender"]),
     .testTarget(name: "InkCoreTests", dependencies: ["InkCore"]),
+    // Renders the page layers offscreen with the Mac's GPU and compares them with a CPU reference.
+    .testTarget(name: "InkRenderTests", dependencies: ["InkCore", "InkRender"]),
   ]
 )

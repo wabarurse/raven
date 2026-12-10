@@ -20,6 +20,8 @@ public enum Ruling: Hashable {
   case none
   /// Square grid. `spacing` and `lineWidth` are page units, so the grid zooms with the page.
   case grid(spacing: Double, lineWidth: Double, color: RGBA)
+  /// Horizontal rules only, at the grid's pitch (ravenh's legacy "lined").
+  case lined(spacing: Double, lineWidth: Double, color: RGBA)
 }
 
 /// What a page's paper looks like: a fill and a ruling. Everything is in page units.
@@ -33,30 +35,27 @@ public struct PaperSpec: Hashable {
   }
 }
 
-/// The paper templates a page can be created from (the factory: a name in, a `PaperSpec` out).
-/// Later steps add lined, dotted and imported-PDF papers here without touching the renderer's
-/// callers.
+/// The first two papers ravenink shipped (dark blank and dark grid), kept for callers that name
+/// them. The full set is `PageTemplate` (ravenh's blank/grid/lined × light/dark, from its strings).
 public enum PaperTemplate: String, CaseIterable {
   case blank
   case grid
 
-  public static let darkFill = RGBA(hex: 0x2B2B2B)
-  public static let gridLine = RGBA(hex: 0x4A4A4F)
+  public static let darkFill = PagePalette.ravenh.darkFill
+  public static let gridLine = PagePalette.ravenh.darkLine
 
-  public func makePaper() -> PaperSpec {
-    switch self {
-    case .blank:
-      return PaperSpec(fill: Self.darkFill, ruling: .none)
-    case .grid:
-      // 37.4 cells across the page width, like ravenh's GoodNotes-style grid.
-      return PaperSpec(fill: Self.darkFill, ruling: .grid(spacing: PageSize.a4.x / 37.4, lineWidth: 0.7, color: Self.gridLine))
-    }
-  }
+  public var pageTemplate: PageTemplate { self == .blank ? .blankDark : .gridDark }
+
+  public func makePaper() -> PaperSpec { pageTemplate.paper(pageWidth: PageSize.standard.x) }
 }
 
 public enum PageSize {
-  /// A4 in points (595.28 x 841.89), rounded: the unit every page is measured in.
+  /// A4 in points (595.28 x 841.89), rounded. No longer the default (see `letter`).
   public static let a4 = Vec2(595, 842)
+  /// US Letter in points, ravenh's page (its 8.5 : 11 aspect), the unit every page is measured in.
+  public static let letter = Vec2(612, 792)
+  /// The size a new page has.
+  public static let standard = letter
 }
 
 public struct PageID: Hashable {
@@ -69,17 +68,33 @@ public struct PageID: Hashable {
 public struct Page: Equatable {
   public let id: PageID
   public var size: Vec2
-  public var paper: PaperSpec
+  /// What is under the page's content (a template today, an imported PDF in step 7).
+  public private(set) var background: PageBackground
+  /// The paper the renderer draws: derived from `background` and the page's width.
+  public private(set) var paper: PaperSpec
 
-  public init(id: PageID = PageID(), size: Vec2 = PageSize.a4, paper: PaperSpec = PaperTemplate.grid.makePaper()) {
+  public init(id: PageID = PageID(), size: Vec2 = PageSize.standard, background: PageBackground) {
     self.id = id
     self.size = size
-    self.paper = paper
+    self.background = background
+    paper = background.paper(pageWidth: size.x)
+  }
+
+  public init(id: PageID = PageID(), size: Vec2 = PageSize.standard, paper: PaperSpec = PageTemplate.gridDark.paper(pageWidth: PageSize.standard.x)) {
+    self.init(id: id, size: size, background: .custom(paper))
+  }
+
+  /// Replaces the background; the paper follows.
+  public mutating func setBackground(_ background: PageBackground) {
+    self.background = background
+    paper = background.paper(pageWidth: size.x)
   }
 }
 
 public enum DocumentChange: Equatable {
   case pageAdded(index: Int)
+  /// A page's background changed (its template was switched); the layout is the same.
+  case pageChanged(index: Int)
 }
 
 /// Observer protocol for document changes: the view re-lays-out and redraws, a page counter updates.
@@ -97,19 +112,34 @@ public final class Document {
     self.pages = pages
   }
 
-  /// A notebook of `count` pages from one template.
-  public convenience init(pageCount: Int, template: PaperTemplate = .grid) {
-    self.init(pages: (0..<max(pageCount, 1)).map { _ in Page(paper: template.makePaper()) })
+  /// The template the next added page gets (pull to add uses it).
+  public var newPageTemplate: PageTemplate = .gridDark
+
+  /// A notebook of `count` pages from one template (also the template of pages added later).
+  public convenience init(pageCount: Int, template: PageTemplate) {
+    self.init(pages: (0..<max(pageCount, 1)).map { _ in Page(background: .template(template)) })
+    newPageTemplate = template
   }
 
-  /// Appends a page like the last one (same size and paper) and tells the observers.
+  public convenience init(pageCount: Int, template: PaperTemplate = .grid) {
+    self.init(pageCount: pageCount, template: template.pageTemplate)
+  }
+
+  /// Appends a page of `newPageTemplate` and tells the observers.
   @discardableResult
   public func addPage() -> Page {
-    let last = pages.last
-    let page = Page(size: last?.size ?? PageSize.a4, paper: last?.paper ?? PaperTemplate.grid.makePaper())
+    let page = Page(size: pages.last?.size ?? PageSize.standard, background: .template(newPageTemplate))
     pages.append(page)
     let index = pages.count - 1
     observers.notify { $0.document(self, didChange: .pageAdded(index: index)) }
     return page
+  }
+
+  /// Gives page `index` a template, and (`andNewPages`) makes it the template of pages added next.
+  public func setTemplate(_ template: PageTemplate, forPageAt index: Int, andNewPages: Bool = true) {
+    if andNewPages { newPageTemplate = template }
+    guard pages.indices.contains(index), pages[index].background != .template(template) else { return }
+    pages[index].setBackground(.template(template))
+    observers.notify { $0.document(self, didChange: .pageChanged(index: index)) }
   }
 }
