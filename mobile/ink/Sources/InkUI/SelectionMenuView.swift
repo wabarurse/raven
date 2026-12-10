@@ -24,6 +24,8 @@ final class SelectionMenuView: UIView {
   var onAction: ((SelectionAction, UIView) -> Void)?
   private let stack = UIStackView()
   private var buttons: [SelectionAction: UIButton] = [:]
+  /// The press on a button began while another finger was on the glass.
+  private var shared = false
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -57,10 +59,8 @@ final class SelectionMenuView: UIView {
         let button = UIButton(configuration: configuration)
         button.accessibilityIdentifier = "lasso-\(action.rawValue)"
         button.accessibilityLabel = action.rawValue
-        button.addAction(UIAction { [weak self, weak button] _ in
-          guard let button else { return }
-          self?.onAction?(action, button)
-        }, for: .touchUpInside)
+        button.addTarget(self, action: #selector(pressed(_:event:)), for: .touchDown)
+        button.addTarget(self, action: #selector(tapped(_:event:)), for: .touchUpInside)
         stack.addArrangedSubview(button)
         buttons[action] = button
       }
@@ -71,6 +71,19 @@ final class SelectionMenuView: UIView {
   }
 
   func button(for action: SelectionAction) -> UIButton? { buttons[action] }
+
+  /// A button's tap is an action only when it was the one finger on the glass: a finger of a pinch that happens to land on the menu (the
+  /// menu sits beside the selection, where a pinch often starts) lifts inside a button as the fingers part, and must not delete or cut.
+  @objc private func pressed(_ button: UIButton, event: UIEvent?) {
+    shared = (event?.allTouches?.count ?? 1) > 1
+  }
+
+  @objc private func tapped(_ button: UIButton, event: UIEvent?) {
+    let fingers = event?.allTouches?.filter { $0.phase != .cancelled }.count ?? 1
+    defer { shared = false }
+    guard !shared, fingers <= 1, let action = buttons.first(where: { $0.value === button })?.key else { return }
+    onAction?(action, button)
+  }
 
   /// Puts the menu with its bottom centre at `anchor` (view points), kept inside `container` with a margin.
   func place(above anchor: CGPoint, inside container: CGRect, below fallback: CGPoint? = nil, minimumTop: CGFloat = 76) {

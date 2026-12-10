@@ -495,6 +495,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   }
 
   private func perform(_ action: SelectionAction, from button: UIView) {
+    // Not while a finger is moving the selection or its drop is waiting (the other finger of a two-finger touch that began on the menu).
+    guard !tools.isBusy, !selectionController.state.isLifted, !selectionController.hasPendingDrop else { return }
     switch action {
     case .screenshot: shareScreenshot(from: button)
     case .cut: selectionController.cut()
