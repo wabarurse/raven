@@ -17,9 +17,11 @@ import Metal
 final class TemplateRenderTests: XCTestCase {
   /// The fit on an 834 pt wide iPad: the zoom a notebook opens at.
   static let fit = 834.0 * 0.65 / 612.0
-  /// (name, zoom as a multiple of the fit). 1 = opens here; 6 = the maximum; below 1 is the
-  /// rubber band under the minimum, down to where the ruling has faded away.
-  static let zooms: [(String, Double)] = [("fit", 1), ("1.3x", 1.3), ("2x", 2), ("max", 6), ("half-fit", 0.5), ("quarter-fit", 0.25), ("faded", 0.12)]
+  /// The maximum zoom as a multiple of the fit on that iPad (about 9.5: `CameraLimits`).
+  static let maxFactor = CameraLimits(content: Rect(x: 0, y: 0, width: 612, height: 792), viewport: Vec2(834, 1194)).maxZoom / fit
+  /// (name, zoom as a multiple of the fit). 1 = opens here; below 1 is the rubber band under the
+  /// minimum, down to where the ruling has faded away.
+  static let zooms: [(String, Double)] = [("fit", 1), ("1.3x", 1.3), ("2x", 2), ("max", maxFactor), ("half-fit", 0.5), ("quarter-fit", 0.25), ("faded", 0.12)]
 
   let points = 120.0
   let scale = 2.0
