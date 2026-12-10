@@ -80,17 +80,20 @@ final class PDFTests: InkTestCase {
     var r = try launch(pages: 3, extra: ["-RAVENINK_TEST_PDF", "3"])
     XCTAssertTrue(app.buttons["pdf-button"].exists, "the toolbar has a pdf button")
     XCTAssertEqual(r.pages, 3)
+    // The page in the middle of the view (three Letter pages, 18 apart, from 20): the first on an iPad at the fit, the second on an iPhone
+    // (the whole notebook is in view there).
+    let middle = min(max(Int(((Double(r.centre.y) - 20 + 9) / (792 + 18)).rounded(.down)), 0), 2)
     r = try importPDF(pages: 3)
-    XCTAssertEqual(r.pages, 6, "three pages went in, after the first (the page in view)")
+    XCTAssertEqual(r.pages, 6, "three pages went in, after the page in the middle of the view")
     XCTAssertEqual(field(r, "pdfTotal"), 3)
     XCTAssertEqual(field(r, "pdfImported"), 1)
     XCTAssertEqual(field(r, "pdfImportFailures"), 0)
     XCTAssertEqual(r.undo, 1, "one undo step for the whole file")
     XCTAssertEqual(r.assetFiles, 1, "the PDF is stored once")
     XCTAssertEqual(r.content.width, 842, accuracy: 0.5, "the notebook is as wide as its widest page: the A4 landscape one")
-    // The view glided to the top of the first new page (page 2 of the notebook).
+    // The view glided to the top of the first new page.
     let visibleHeight = r.viewport.height / r.zoom
-    near(Double(r.centre.y) - visibleHeight / 2, 20 + 792 + 18 - 20, 1.5, "the first imported page's top is at the top of the screen")
+    near(Double(r.centre.y) - visibleHeight / 2, 20 + Double(middle + 1) * (792 + 18) - 20, 1.5, "the first imported page's top is at the top of the screen")
     // 3 ordinary pages, then Letter (792), A4 landscape (595), Letter turned (612) in, and two more ordinary ones: the content's height.
     let heights: Double = 792 + 792 + 595 + 612 + 792 + 792
     near(r.content.height, 20 + heights + 5 * 18 + 20, 1, "the pages stack at their own sizes")
@@ -181,8 +184,10 @@ final class PDFTests: InkTestCase {
 
     // The lasso takes the ink and only the ink.
     app.buttons["lasso-button"].tap()
-    let loop = [CGPoint(x: from.x - 30, y: from.y - 40), CGPoint(x: to.x + 30, y: from.y - 40), CGPoint(x: to.x + 30, y: from.y + 50), CGPoint(x: from.x - 30, y: from.y + 50), CGPoint(x: from.x - 30, y: from.y - 40)]
-    stroke(loop, over: 0.8)
+    // The loop in page units (20...300 across, 220...380 down): it must start on the page; on an iPhone at the fit 30 points left of the
+    // stroke is already off the page's edge, and a loop begun off a page draws nothing.
+    let loop = [CGPoint(x: 20, y: 220), CGPoint(x: 300, y: 220), CGPoint(x: 300, y: 380), CGPoint(x: 20, y: 380), CGPoint(x: 20, y: 220)].map { onGlass(r, page: o, $0) }
+    stroke(loop, over: 1.6)
     r = try readout(where: { $0.selected >= 1 }, "the ink is selected")
     XCTAssertEqual(r.pages, 2, "no page came or went")
     tap(CGPoint(x: r.viewport.width * 0.9, y: r.viewport.height * 0.9))   // deselect, on the page
@@ -238,7 +243,11 @@ final class PDFTests: InkTestCase {
     var r = try launch(pages: 1, extra: ["-RAVENINK_TEST_PDF", "1"])
     r = try importPDF(pages: 1)
     let atFit = r.zoom
-    MultiTouch.pinch(at: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.45), from: 60, to: 300, duration: 0.9, settle: 1.6)
+    // Into the PDF page's middle (page 2 of the notebook), wherever it is on the screen (an iPhone at the fit shows both pages, and the middle
+    // of the screen is on page 1).
+    let middleOfPDF = onGlass(r, page: CGPoint(x: 0, y: 20 + 792 + 18), CGPoint(x: 306, y: 396))
+    let at = CGPoint(x: middleOfPDF.x, y: min(max(middleOfPDF.y, r.viewport.height * 0.3), r.viewport.height * 0.8))
+    MultiTouch.pinch(at: at, from: 60, to: 300, duration: 0.9, settle: 1.6)
     r = try readout(where: { self.quiet($0) && $0.zoom > atFit * 3 && (self.field($0, "pdfTiles") ?? 0) >= 1 }, "zoomed in and the tiles have landed", timeout: 40)
     assertSmooth(r, "pinch into a PDF page")
     XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024, "within the PDF cache's budget")
@@ -247,8 +256,9 @@ final class PDFTests: InkTestCase {
     let s = Double(shot.width) / Double(r.viewport.width)
     // The red/blue boundary is a vertical line through the page's middle: crisp (a pixel or two wide) at this zoom, whatever the page was
     // rasterised at before.
-    let y = Int(Double(r.viewport.height) * 0.45 * s)
-    let mid = shot.width / 2
+    // The pinch kept the page point under its fingers (led in 24 points down): the boundary is under the pinch's x, on the row it ended on.
+    let y = Int(Double(at.y + 24) * s)
+    let mid = Int(Double(at.x) * s)
     var transitional = 0, reds = 0, blues = 0
     for x in (mid - 160)..<(mid + 160) {
       let i = (y * shot.width + x) * 4
