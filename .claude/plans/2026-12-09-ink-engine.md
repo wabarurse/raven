@@ -625,3 +625,30 @@ keeps the pen path under 1 ms; that `swift test`'s 10 000-stroke eraser cost is 
 screenshot taken during a hold, the inner 60 % band, the popover's segmented control found by `segmentedControls["eraser-mode"]`, closing a popover by a tap at the
 screen's corner); the sample interval the synthesizer plays; the guess that the rotation flake in `ContentMatrixTests` comes from no frame being drawn after a layout
 that changes only the drawable size (`viewportChanged` now asks for one: speculative, nothing in the code proves it); `StrokeBuilder.radiusError` on corners with a taper cut.
+
+## 14. Step 4 review (simulators, 2026-12-09)
+
+Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5) and the Mac GPU; no iPad, no Pencil. §13 stands as written except
+where this section corrects it (undo, the rotation flake).
+
+- **Builds.** Package, app, tests built as written (no compile error). One step-3 test still expected only the pen from the factory.
+- **Undo is now one folded edit per page** (`StrokeEditComposer`): the gesture's frame edits are folded at lift (originals keep their z keys,
+  pieces get keys inside their stroke's gap, so originals and survivors fall into runs between untouched strokes; binary search over the
+  keys places each run; the result is checked with `fits`, and a page whose keys were renumbered during the gesture keeps its edits one by
+  one). 10 000 strokes, a 459-frame gesture: undo 14 ms plus a page rebuild (the 480 edits overflowed the 512-entry journal) became
+  0.7 ms (store) + 0.6 ms (mirror), no rebuild; lift pays 0.7 ms (Mac, -O). Tested over 12 random gestures that cross a page edge and scrub.
+- **The rotation flake** (ContentMatrix, since PR 2) was the test: the readout reports landscape when the app lays out, and the system then
+  animates the window for about half a second; a screenshot in that time shows the app's (correct) last frame rotated by the compositor.
+  Evidence: 0.48 s after the readout said landscape, frame count 62, bars missing; 0.55 s later, still frame 62, every bar 0.0 px from the
+  camera (6 runs). The test now waits for a still screen. The speculative `viewportChanged` frame request was reverted.
+- **The grid** of the pages in view is built at the idle moment (it was built by the first eraser touch: 1.4 ms Mac, about 10 ms on an A12X).
+- **Measured.** Same-frame removal (engine level, 3 000 and 10 000 strokes, every frame rendered and read back): no ink deeper than graze +
+  1.5 px inside the swept area in any frame, the mirror equal to a fresh build byte for byte in every frame, nothing reappears; outside
+  the swept area plus two stroke radii at most 2/255 differs (pieces get their own union tokens). In the app (finger, 3 000 and 10 000
+  strokes, whole drawable read back each frame): the same, plus the ring is drawn in every frame from touch-down and gone in the frame after
+  lift, and the first frame after a still touch-down already shows the disc erased. Band width on the page 22.000 units (size 20 + 2 r) at
+  zoom 0.9, fit, 2x, 8.4, 11.8. Eraser CPU per batch at 300 / 3 000 / 10 000 strokes (Mac -O): mean 0.008 / 0.030 / 0.077 ms, worst 0.07 /
+  0.39 / 1.0 ms; mirror and draw plan 0.005 / 0.043 / 0.141 ms per frame (the z-order list is rebuilt from the runs, O(live instances), in each
+  edited frame). Compaction runs at idle: 0.3-0.8 ms per page. Pen per batch 2.4 us (1.5 us at step 3) with the 6 % radius bound; pressure
+  detail on a 60-unit straight line: 7 nodes before, 15-83 now, and the width range follows the force.
+- **Open for the author / the iPad.** See the review notebook page; the A12X figures are estimates (about three times the Mac).
