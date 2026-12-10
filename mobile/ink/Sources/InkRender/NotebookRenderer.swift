@@ -135,6 +135,8 @@ public final class NotebookRenderer {
   }
 
   /// The pages in view, each through its layer stack, then (for the screen, not for a screenshot) the tools' marks.
+  /// `overlays` false is a picture (a screenshot, the copy's PNG): no tool marks, and it is not a frame of the screen, so it neither
+  /// starts nor ends the content's frame (the HUD's statistics and the least-recently-drawn eviction stay the screen's).
   private func encodeScene(scene: NotebookScene, camera: Camera, pixelsPerPoint: Float, into encoder: MTLRenderCommandEncoder, overlays: Bool) {
     var base = PageUniforms()
     base.viewport = simd2f(camera.viewport)
@@ -142,7 +144,7 @@ public final class NotebookRenderer {
     base.pixelsPerPoint = pixelsPerPoint
     let margin = overscan / camera.zoom
     let visible = camera.visibleRect.insetBy(dx: -margin, dy: -margin)
-    content?.beginFrame()
+    if overlays { content?.beginFrame() }
     let frames = scene.layout.visibleFrames(in: visible)
     for frame in frames {
       let page = scene.pages[frame.index]
@@ -181,21 +183,28 @@ public final class NotebookRenderer {
     // The camera that puts exactly the region on the texture: one view point per device pixel.
     let camera = Camera(
       centre: frame.rect.origin + (lo + hi) / 2, zoom: Double(width) / (hi.x - lo.x), viewport: Vec2(Double(width), Double(height)))
+    // A private render target read back through a blit into a shared buffer: works on every Metal device (a shared-storage render
+    // target needs unified memory, which the iOS Simulator's device does not report, so the screenshot and the copy's PNG did nothing there).
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: context.pixelFormat, width: width, height: height, mipmapped: false)
     descriptor.usage = .renderTarget
-    descriptor.storageMode = .shared
-    guard context.device.hasUnifiedMemory, let texture = context.device.makeTexture(descriptor: descriptor),
+    descriptor.storageMode = .private
+    let rowBytes = width * 4
+    guard let texture = context.device.makeTexture(descriptor: descriptor),
+          let readback = context.device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
           let pass = context.makePass(color: texture, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)),
           let commands = context.queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
     strokeResources?.drawsSelection = false
     encodeScene(scene: scene, camera: camera, pixelsPerPoint: 1, into: encoder, overlays: false)
-    content?.endFrame()
     strokeResources?.drawsSelection = true
     encoder.endEncoding()
+    guard let blit = commands.makeBlitCommandEncoder() else { return nil }
+    blit.copy(
+      from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: width, height: height, depth: 1),
+      to: readback, destinationOffset: 0, destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * height)
+    blit.endEncoding()
     commands.commit()
     commands.waitUntilCompleted()
-    var bytes = [UInt8](repeating: 0, count: width * height * 4)
-    texture.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+    let bytes = [UInt8](UnsafeBufferPointer(start: readback.contents().bindMemory(to: UInt8.self, capacity: rowBytes * height), count: rowBytes * height))
     return RenderedImage(width: width, height: height, bytes: bytes)
   }
 }
