@@ -20,6 +20,13 @@ public protocol Tool: StylusInputSink {
   var identifier: ToolID { get }
   /// A stroke or gesture of this tool is in progress.
   var isBusy: Bool { get }
+  /// Whether a finger that lands at `view` (view points) is this tool's even though "draw with Pencil only" is on: the lasso's
+  /// selection box and handles are grabbed by one finger, where a finger elsewhere moves the page. Nothing else claims a touch.
+  func claimsTouch(atView view: Vec2, time: TimeInterval) -> Bool
+}
+
+extension Tool {
+  public func claimsTouch(atView view: Vec2, time: TimeInterval) -> Bool { false }
 }
 
 /// The Pencil actions the app follows (the system's preferred tap and squeeze actions; the others are the system's own business).
@@ -82,6 +89,8 @@ public final class ToolController: StylusInputSink {
 
   public var isBusy: Bool { active.isBusy }
 
+  public func claimsTouch(atView view: Vec2, time: TimeInterval) -> Bool { active.claimsTouch(atView: view, time: time) }
+
   public func stylusBegan(_ batch: StylusBatch) { active.stylusBegan(batch) }
   public func stylusMoved(_ batch: StylusBatch) { active.stylusMoved(batch) }
   public func stylusEnded(_ batch: StylusBatch) { active.stylusEnded(batch) }
@@ -100,6 +109,8 @@ public struct ToolEnvironment {
   public var eraser: EraserConfigurationStore
   public var cursor: ToolCursor
   public var eraserStatistics: EraserStatistics
+  /// The lasso's selection: its state (which the renderer, the menu and the HUD observe) and what it does to the notebook.
+  public var selection: SelectionController
   /// Runs `work` on the main queue after `delay` seconds: how a tool acts on a deadline with no event and no frame (the eraser
   /// releases a resting finger's erase at 0.15 s). The app uses the main queue; a test passes its own clock.
   public var schedule: (_ delay: TimeInterval, _ work: @escaping () -> Void) -> Void = { delay, work in
@@ -110,7 +121,7 @@ public struct ToolEnvironment {
     store: StrokeStore, commands: CommandStack, configuration: PenConfigurationStore,
     layout: @escaping () -> NotebookLayout, camera: @escaping (TimeInterval) -> Camera,
     eraser: EraserConfigurationStore = EraserConfigurationStore(), cursor: ToolCursor = ToolCursor(),
-    eraserStatistics: EraserStatistics = EraserStatistics()
+    eraserStatistics: EraserStatistics = EraserStatistics(), selection: SelectionController? = nil
   ) {
     self.store = store
     self.commands = commands
@@ -120,12 +131,13 @@ public struct ToolEnvironment {
     self.eraser = eraser
     self.cursor = cursor
     self.eraserStatistics = eraserStatistics
+    self.selection = selection ?? SelectionController(store: store, commands: commands, layout: layout)
   }
 }
 
-/// Factory: the tools of an environment. A later step adds its tool here and nowhere else.
+/// Factory: the tools of an environment (the pen, the eraser, the lasso). A later step adds its tool here and nowhere else.
 public enum ToolFactory {
   public static func makeTools(_ environment: ToolEnvironment) -> [Tool] {
-    [PenTool(environment), EraserTool(environment)]
+    [PenTool(environment), EraserTool(environment), LassoTool(environment)]
   }
 }

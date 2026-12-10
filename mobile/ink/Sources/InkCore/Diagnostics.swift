@@ -36,8 +36,9 @@ public struct DiagnosticsSnapshot: Equatable {
   public var content: ContentStatistics
   public var pen: PenPathSnapshot
   public var eraser: EraserSnapshot
+  public var selection: SelectionSnapshot
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty) {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty, selection: SelectionSnapshot = .empty) {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
@@ -47,6 +48,7 @@ public struct DiagnosticsSnapshot: Equatable {
     self.content = content
     self.pen = pen
     self.eraser = eraser
+    self.selection = selection
   }
 
   public var readout: String {
@@ -89,6 +91,16 @@ public struct DiagnosticsSnapshot: Equatable {
       "eraserCut=\(eraser.cut)",
       "eraserRemoved=\(eraser.removed)",
       "eraserFragments=\(eraser.fragments)",
+      "selected=\(selection.selected)",
+      "selLifted=\(selection.lifted ? 1 : 0)",
+      "selLayer=\(selection.layerInstances)",
+      "selBox=\(selection.box.map { "\(f($0.minX + selection.boxOrigin.x, 2)),\(f($0.minY + selection.boxOrigin.y, 2)),\(f($0.width, 2)),\(f($0.height, 2))" } ?? "none")",
+      "selectMs=\(f(selection.selectMs, 3))",
+      "liftMs=\(f(selection.liftMs, 3))",
+      "dragMs=\(f(selection.dragMs, 3))",
+      "dragWorstMs=\(f(selection.dragWorstMs, 3))",
+      "dropMs=\(f(selection.dropMs, 3))",
+      "drops=\(selection.drops)",
     ].joined(separator: " ")
   }
 

@@ -28,6 +28,8 @@ public protocol TouchArbiterObserver: AnyObject {
 ///     the pen tool's to commit: the recognizer tells it), and they keep moving it until they lift.
 public final class TouchArbiter {
   public var pencilOnly: Bool
+  /// Whether a lone finger at a view point (at a time) belongs to the tool in hand although "pencil only" is on (see rule 5).
+  public var stylusClaim: ((Vec2, TimeInterval) -> Bool)?
   public let grace: TimeInterval
   public let palmRadius: Double
   public let observers = ObserverList<TouchArbiterObserver>()
@@ -78,14 +80,27 @@ public final class TouchArbiter {
 
   /// A finger landed: its role for the rest of its life (a finger may be promoted from drawing to moving).
   @discardableResult
-  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval) -> TouchRole {
+  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval, position: Vec2? = nil) -> TouchRole {
     // Both recognizers see every touch and each reports it: the first report decides, the second reads it back.
     if let known = roles[id] { return known }
     let role: TouchRole
     if majorRadius >= palmRadius || isPencilActive(at: time) {
       role = .ignored
     } else if pencilOnly {
-      role = .movement
+      let others = roles.filter { $0.key != id && $0.value != .ignored }
+      if others.isEmpty, let position, stylusClaim?(position, time) == true {
+        role = .stylus
+      } else {
+        role = .movement
+        var changed = false
+        for (finger, other) in others where other == .stylus {
+          roles[finger] = .movement
+          changed = true
+        }
+        roles[id] = role
+        if changed { observers.notify { $0.touchArbiterDidChangeRoles(self) } }
+        return role
+      }
     } else {
       let others = roles.filter { $0.key != id && $0.value != .ignored }
       if others.isEmpty {

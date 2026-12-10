@@ -42,7 +42,8 @@ final class MovementGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     for touch in touches where !held.contains(where: { $0 === touch }) {
       held.append(touch)
-      arbiter.fingerBegan(StylusGestureRecognizer.id(touch), majorRadius: Double(touch.majorRadius), at: event.timestamp)
+      let point = touch.location(in: view)
+      arbiter.fingerBegan(StylusGestureRecognizer.id(touch), majorRadius: Double(touch.majorRadius), at: event.timestamp, position: Vec2(Double(point.x), Double(point.y)))
     }
     if state == .possible { state = .began } else { state = .changed }
     refresh(at: event.timestamp)
