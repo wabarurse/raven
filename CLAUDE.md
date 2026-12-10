@@ -358,12 +358,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   display link, the pull-to-add hint, the debug HUD, the test readout. `mobile/ink/ravenink` = the host app,
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
 - The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
-  542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), zoom limits relative to
-  the fit (min = fit, max = 6 x fit). Page templates are ravenh's strings (`PageTemplate(string:)`: blank, grid, lined,
+  542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), min zoom = the fit, max
+  zoom absolute = step 1's (viewport / 99.2 page units, `CameraLimits.narrowestVisibleWidth`, about 9.5 x the fit).
+  Page templates are ravenh's strings (`PageTemplate(string:)`: blank, grid, lined,
   dark, grid-dark, lined-dark; empty/unknown = blank; fills white / #2b2b2b, ruling black 16 % / white 17 %), one
   per page (`Page.background`, a `PageBackground` kind: today a template, step 7 adds PDF), drawn by the page
   layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
-  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left) sets the page
+  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
   in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
   the app default (`ravenink.newPageTemplate`, UserDefaults) is the only thing saved in step 1. The ground behind
   pages is #222224 whatever the template. Plan section 9 has the numbers.

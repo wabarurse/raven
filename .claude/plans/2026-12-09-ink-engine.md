@@ -273,6 +273,10 @@ What changed (all additive; no file moved or renamed):
   so **zoom limits stay relative to the fit**. Consequence: the maximum page width on screen is 6 x 542 =
   3253 pt portrait (was 5004; ravenh allows 5 x 802 = 4010). The owner said the movement feels good, so the
   factor 6 stays; raising it is one constant (`CameraLimits.maxZoomFactor`).
+  **Reviewer change (2026-12-10):** that lowered the absolute maximum (5.3 pt per page unit in portrait, below
+  step 1's 8.4 and ravenh's 6.6), so the maximum is absolute again, step 1's: the narrowest strip of page that
+  fills the viewport's width is 595 / 6 = 99.2 units (`CameraLimits.narrowestVisibleWidth`; `maxZoomFactor` is
+  gone). maxZoom = viewport.x / 99.2: 8.41 pt/unit portrait, 12.04 landscape, about 9.5 x the fit either way.
 - Snap-back to the middle, the pull to add a page, rubber bands, rotation keeping the centre: no code change
   (they read `centreRange` / `fitZoom`; a page narrower than the screen is the "content smaller than the
   viewport: centre is a point" case they already handled). A page is narrower than the screen up to
@@ -292,7 +296,7 @@ What changed (all additive; no file moved or renamed):
 ### 9.2 Page templates
 
 ravenh's set, as its stored strings: `blank`, `grid` (light), `dark` (= blank dark), `grid-dark`, and the legacy
-`lined` / `lined-dark` (its picker lists the first four; ravenink's lists all six). Anything else, and the empty
+`lined` / `lined-dark` (its picker lists the first four, and so does ravenink's after review: lined still draws, as in ravenh). Anything else, and the empty
 string, is blank (the fill still follows a `-dark` suffix, as in `ravenh/Canvas/Model/PageBackground.swift`).
 
 | template | fill | ruling colour | ruling |
@@ -328,8 +332,8 @@ The rule for crisp, stable lines at every zoom:
    shows moire; at the fit a cell is 29 px, so the fade never touches a usable zoom (it applies below ~0.3 of
    the fit, which only a pinch in the rubber band reaches).
 
-UI: `TemplatePickerButton` (`InkUI`), a small round button at the top left with a `UIMenu` of the six
-templates (lowercase labels "blank light", ..., SF Symbols `square`, `square.grid.3x3`, `line.3.horizontal`,
+UI: `TemplatePickerButton` (`InkUI`), a small round button at the top left with a `UIMenu` of ravenh's four
+templates (`PageTemplate.picker`; lined is drawn, not offered) (lowercase labels "blank light", ..., SF Symbols `square`, `square.grid.3x3`, `line.3.horizontal`,
 the current page's marked). Choosing one sets the template of the page in the middle of the screen
 (`NotebookSession.currentPageIndex`) **and** the template of pages added from now on (pull to add uses it).
 ravenh's pull to add copies the active page's template; this is the brief's "template used for new pages",
