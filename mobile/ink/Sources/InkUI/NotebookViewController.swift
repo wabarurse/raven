@@ -10,7 +10,7 @@ import InkRender
 /// business (display link, needs-render flag, frame statistics), what moves the camera is the
 /// session's `MovementDriver`, what the stylus does is the `ToolController`'s (the pen today), who owns a
 /// touch is the `TouchArbiter`'s, and drawing is the `NotebookRenderer`'s.
-public final class NotebookViewController: UIViewController, PullToAddObserver, UIGestureRecognizerDelegate, InkPreferencesObserver, CommandStackObserver, PenConfigurationObserver, EraserConfigurationObserver, ToolControllerObserver, UIPencilInteractionDelegate {
+public final class NotebookViewController: UIViewController, PullToAddObserver, UIGestureRecognizerDelegate, InkPreferencesObserver, CommandStackObserver, PenConfigurationObserver, EraserConfigurationObserver, ToolControllerObserver {
   public let session: NotebookSession
   /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
   public let strokes: StrokeStore
@@ -51,7 +51,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var hudTimer: Timer?
   private var lastReadout: TimeInterval = 0
   private var placedStart = false
-  private var prefetching = false
+  private var idleWork: IdleWork?
+  private var pencilAdapter: PencilInteractionAdapter?
 
   public init(context: InkNotebookContext) {
     self.context = context
@@ -77,7 +78,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       store: context.strokes, commands: context.commands, configuration: context.configuration,
       layout: { session.layout }, camera: { time in recorder.camera(at: time) },
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics)
-    tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool ?? "pen")
+    tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool.map { ToolID($0) } ?? .pen)
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -97,6 +98,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       context.configure(metalView.metalLayer)
       renderer = try NotebookRenderer.inkRenderer(context: context, strokes: strokes)
       renderer?.cursor = toolCursor
+      if let renderer { idleWork = makeIdleWork(renderer: renderer) }
     } catch {
       showFailure("metal unavailable: \(error)")
     }
@@ -110,7 +112,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     coordinator.onTick = { [weak self] drew, started in self?.frameTicked(drew: drew, frameStart: started) }
     coordinator.onSleep = { [weak self] in
       self?.refreshReadout()
-      self?.prefetchWhenIdle()
+      self?.idleWork?.schedule()
     }
     coordinator.toolCursorDidChange(toolCursor)
     toolCursor.observers.add(coordinator)
@@ -133,9 +135,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     penConfiguration.observers.add(self)
     eraserConfiguration.observers.add(self)
     tools.observers.add(self)
-    let pencil = UIPencilInteraction()
-    pencil.delegate = self
-    metalView.addInteraction(pencil)
+    let adapter = PencilInteractionAdapter(tools: tools)
+    adapter.install(on: metalView)
+    pencilAdapter = adapter
     applyLatencyPolicy()
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
@@ -187,32 +189,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   public func toolControllerDidSelect(_ controller: ToolController) { refreshReadout() }
 
-  // MARK: The Pencil's own buttons
-
-  /// The Pencil's double tap follows the system's preferred action (Settings > Apple Pencil): switch to the eraser (and back
-  /// on the next tap), or to the previous tool; the actions that open palettes are the system's, not this app's.
-  public func pencilInteractionDidTap(_ interaction: UIPencilInteraction) {
-    tools.perform(Self.shortcut(for: UIPencilInteraction.preferredTapAction))
-  }
-
-  /// The squeeze of a Pencil Pro (iOS 17.5 and later) does the same with its own preferred action.
-  @available(iOS 17.5, *)
-  public func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
-    guard squeeze.phase == .ended else { return }
-    tools.perform(Self.shortcut(for: UIPencilInteraction.preferredSqueezeAction))
-  }
-
-  static func shortcut(for action: UIPencilPreferredAction) -> PencilShortcut {
-    switch action {
-    case .switchEraser: return .switchEraser
-    case .switchPrevious: return .switchPrevious
-    default: return .ignore
-    }
-  }
-
   /// The tool in hand, by identifier (the toolbar's buttons).
-  public func selectTool(_ identifier: String) { tools.select(identifier) }
-  public var activeToolIdentifier: String { tools.active.identifier }
+  public func selectTool(_ identifier: ToolID) { tools.select(identifier) }
+  public var activeToolIdentifier: ToolID { tools.active.identifier }
 
   public override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
@@ -381,39 +360,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   // MARK: Frames
 
-  /// After a run of frames, builds the buffers of the pages just outside the view one at a time (each
-  /// is a main-queue hop, so a touch is never queued behind more than one), so the next movement
-  /// meets them already built. It draws nothing, and an idle notebook stays at 0 frames.
-  private func prefetchWhenIdle() {
-    guard !prefetching else { return }
-    prefetching = true
-    DispatchQueue.main.async { [weak self] in self?.prefetchStep() }
-  }
-
-  private func prefetchStep() {
-    guard let renderer, session.movement.phase == .idle else {
-      prefetching = false
-      return
-    }
-    // Neighbouring pages first; then, with no stroke or erasing in progress, one page's dead instances (strokes erased or
-    // cut) are freed: a rewrite of one page's buffer that changes no pixel, never done inside a frame the user is watching.
-    guard renderer.prepareNeighbours(scene: session.scene, camera: session.movement.camera) || (!tools.isBusy && renderer.compactWhenIdle())
-            || prepareGridOfAPageInView() else {
-      prefetching = false
-      return
-    }
-    DispatchQueue.main.async { [weak self] in self?.prefetchStep() }
-  }
-
-  /// Builds the spatial grid of one page in view that has strokes and no grid yet (true if it did): the eraser's first touch on
-  /// a page finds its candidates through the grid, and building it then would cost the first frame of the gesture.
-  private func prepareGridOfAPageInView() -> Bool {
-    let layout = session.layout
-    for frame in layout.visibleFrames(in: session.movement.camera.visibleRect) {
-      guard strokes.isLoaded(frame.id), let page = strokes.strokes(on: frame.id), page.count > 0 else { continue }
-      if page.prepareGrid(pageSize: frame.rect.size) { return true }
-    }
-    return false
+  /// After a run of frames, the idle moment's work (neighbour pages, compaction, grids) is scheduled one piece per main-queue turn.
+  private func makeIdleWork(renderer: NotebookRenderer) -> IdleWork {
+    IdleWork(
+      tasks: [NeighbourPrefetchTask(renderer: renderer, session: session), CompactionTask(renderer: renderer, tools: tools), GridBuildTask(strokes: strokes, session: session)],
+      isAtRest: { [weak self] in self?.session.movement.phase == .idle })
   }
 
   private func viewportChanged(_ size: CGSize) {
@@ -462,7 +413,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "saveError=\(autosaver?.lastError == nil ? 0 : 1)",
       "unsaved=\(autosaver?.hasUnsavedChanges == true ? 1 : 0)",
       "held=\(autosaver?.heldBackPages.count ?? 0)",
-      "tool=\(tools.active.identifier)",
+      "tool=\(tools.active.identifier.rawValue)",
       "eraser=\(f(eraserConfiguration.configuration.size))/\(eraserConfiguration.configuration.mode.rawValue)",
       "ring=\(toolCursor.ring == nil ? 0 : 1)",
     ].joined(separator: " ")

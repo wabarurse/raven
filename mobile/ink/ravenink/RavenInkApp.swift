@@ -27,7 +27,7 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
   let context = InkNotebookContext.open()
   @Published private(set) var configuration: PenConfiguration
   @Published private(set) var eraser: EraserConfiguration
-  @Published private(set) var activeTool = "pen"
+  @Published private(set) var activeTool = ToolID.pen
   @Published private(set) var canUndo = false
   @Published private(set) var canRedo = false
   @Published private(set) var pencilOnly: Bool
@@ -37,7 +37,7 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
   init() {
     configuration = context.configuration.configuration
     eraser = context.eraser.configuration
-    activeTool = context.options.tool ?? "pen"
+    activeTool = context.options.tool.map { ToolID($0) } ?? .pen
     pencilOnly = context.preferences.drawWithPencilOnly
     context.configuration.observers.add(self)
     context.eraser.observers.add(self)
@@ -65,7 +65,7 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
   func setColor(_ color: InkColor) { context.configuration.configuration.color = color }
   func setEraserSize(_ v: Double) { context.eraser.configuration.size = v }
   func setEraserMode(_ mode: EraserMode) { context.eraser.configuration.mode = mode }
-  func selectTool(_ identifier: String) { controller?.selectTool(identifier) }
+  func selectTool(_ identifier: ToolID) { controller?.selectTool(identifier) }
   func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
   func undo() { controller?.undo() }
   func redo() { controller?.redo() }

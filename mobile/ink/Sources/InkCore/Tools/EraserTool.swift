@@ -24,7 +24,7 @@ import simd
 /// frame or two of a drag). A second finger before then discards what was kept: nothing was ever cut. The ring shows from
 /// touch-down (it is not an edit). The Pencil never holds back: it erases at touch-down.
 public final class EraserTool: Tool {
-  public let identifier = "eraser"
+  public let identifier = ToolID.eraser
   private let environment: ToolEnvironment
 
   private final class Session {

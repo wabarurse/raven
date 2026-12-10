@@ -278,7 +278,7 @@ final class PenToolTests: XCTestCase {
 
   func testTheControllerForwardsToTheActiveToolAndSwitchingFinishesTheStroke() {
     final class Other: Tool {
-      let identifier = "other"
+      let identifier: ToolID = "other"
       var isBusy = false
       var began = 0
       func stylusBegan(_ batch: StylusBatch) { began += 1 }
