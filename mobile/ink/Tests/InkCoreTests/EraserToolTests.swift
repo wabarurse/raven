@@ -307,6 +307,35 @@ final class EraserToolTests: XCTestCase {
     rig.tool.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, 100), t: 100.05)]))
   }
 
+  /// The owner's rule (step 4): the eraser erases at touch-down. The finger's hold must never reach the Pencil: a still tap, a press that
+  /// rests and the first batch of a drag all cut in the touch-down batch, and no deadline is ever scheduled for a Pencil gesture.
+  func testThePencilNeverHoldsBackAStillTapARestingPressOrADrag() {
+    let (rig, box) = makeRig()
+    _ = fillLines(rig)
+    var scheduled = 0
+    var environment = ToolEnvironment(
+      store: rig.store, commands: rig.commands, configuration: PenConfigurationStore(defaults: UserDefaults(suiteName: "ink-eraser-pencil-\(UUID().uuidString)")!),
+      layout: { rig.layout }, camera: { _ in box.camera }, eraser: rig.eraser, cursor: rig.cursor, eraserStatistics: rig.statistics)
+    environment.schedule = { _, _ in scheduled += 1 }
+    let tool = EraserTool(environment)
+    for (k, y) in [100.0, 140.0, 180.0].enumerated() {
+      let count = page(rig).count
+      let t0 = 100.0 + Double(k)
+      tool.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, y), t: t0)]))
+      XCTAssertEqual(page(rig).count, count + 1, "gesture \(k): cut in the touch-down batch, before any move, lift or deadline")
+      XCTAssertNotNil(rig.cursor.ring)
+      switch k {
+      case 0: tool.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, y), t: t0 + 0.03)]))
+      case 1: tool.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, y), t: t0 + 0.5)]))
+        tool.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, y), t: t0 + 0.6)]))
+      default: tool.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(251, y), t: t0 + 0.008)]))
+        tool.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(252, y), t: t0 + 0.016)]))
+      }
+    }
+    XCTAssertEqual(scheduled, 0, "a Pencil gesture never asks for a deadline")
+    XCTAssertEqual(rig.commands.undoCount, 3)
+  }
+
   // MARK: Stroke mode, statistics, tools
 
   func testStrokeModeRemovesWholeStrokesAndCountsThem() {
