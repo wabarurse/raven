@@ -439,7 +439,9 @@ change) loads each page as a custom paper exactly as saved (what it looked like)
 new-page template as the app had it (`grid-dark` unless the last pick says otherwise); version 2 pages whose
 template string is empty are custom too. A version 1 page whose paper is exactly a template's (blank dark, grid dark
 at its own width: what step 2 wrote) comes back as that template (`PageTemplate.matching`: 8-bit colours, pitch and line
-width within 2 %). Step 3's notebook directory (`NotebookPackage`) goes to **version 3** the same way: manifest and
+width within 2 %; steps 2-5 drew grid dark's lines in opaque #4A4A4F, accepted as grid dark's line too: without
+it every grid page of an old notebook came back custom, measured on files written by the 3bdf317c, 5ec1de69 and
+b0c9d664 builds). Step 3's notebook directory (`NotebookPackage`) goes to **version 3** the same way: manifest and
 page files carry payload version 2 and the manifest the new-page template; a version 2 package reads as above, and its
 new-page template is nil (the launch default, `TemplatePreferences`, seeds it). `DocumentChange.newPageTemplateChanged`
 exists so that a pick that changes only the template of pages added next is saved too. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
