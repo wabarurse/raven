@@ -31,7 +31,8 @@ final class ImageFileTests: XCTestCase {
   // MARK: The payload
 
   func testAPageWithStrokesAndImagesRoundTripsBitForBit() throws {
-    let page = Page()
+    // A template page: a custom paper stores its colours as 8-bit channels, so `Page()`'s grid line alpha (0.17) comes back as 43/255.
+    let page = Page(background: .template(.gridDark))
     let store = StrokeStore()
     let ink = strokes(store)
     let pictures = [image(11), image(12, x: 99.999, angle: -3.0, n: 2)]
@@ -331,9 +332,11 @@ final class ImageFileTests: XCTestCase {
     let freshStrokes = StrokeStore(), freshImages = ImageStore()
     contents.apply(to: Document(pageCount: 1), strokes: freshStrokes, images: freshImages)
     XCTAssertEqual(freshImages.totalCount, 2)
-    // A version 1 file (no extension) has none.
+    // The same bytes under the previous single-file version (its page payload is laid out the same for template pages) still read: the
+    // version gates what a reader refuses and which payload layout it expects, not the extensions. (Version 1's payload has no
+    // background byte, so these bytes are not a version 1 file.)
     var old = data
-    old[4] = 1
+    old[4] = UInt8(NotebookArchive.versionTemplatesAndImages)
     let patched = Data(old.prefix(old.count - 4))
     var crc = CRC32.checksum(patched).littleEndian
     old.replaceSubrange((old.count - 4)..<old.count, with: withUnsafeBytes(of: &crc) { Data($0) })
