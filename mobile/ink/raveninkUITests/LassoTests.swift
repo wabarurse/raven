@@ -57,7 +57,7 @@ final class LassoTests: InkTestCase {
 
   /// The toolbar's buttons (their frames, view points): left out of picture comparisons (undo turns on and off) and of taps.
   var toolbarFrames: [CGRect] {
-    ["pen-button", "eraser-button", "lasso-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
+    ["pen-button", "eraser-button", "lasso-button", "image-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
       .map { app.buttons[$0] }.filter { $0.exists }.map { $0.frame.insetBy(dx: -6, dy: -6) }
   }
 
@@ -88,12 +88,14 @@ final class LassoTests: InkTestCase {
   }
 
   /// Of the pixels that show ink in `a` inside `area`, the share that show ink in `b` when moved by (dx, dy) device pixels.
-  func movedInkMatches(_ a: Pixels, _ b: Pixels, in area: (x0: Int, y0: Int, x1: Int, y1: Int), dx: Int, dy: Int) -> Double {
+  /// `covered`: device-pixel rectangles (the toolbar's buttons) whose white glyphs are not ink, on either picture.
+  func movedInkMatches(_ a: Pixels, _ b: Pixels, in area: (x0: Int, y0: Int, x1: Int, y1: Int), dx: Int, dy: Int, covered: [CGRect] = []) -> Double {
     var ink = 0, kept = 0
     for y in max(area.y0, 0)..<min(area.y1, a.height) {
       for x in max(area.x0, 0)..<min(area.x1, a.width) where a.coverage(x, y) > 0.8 {
         let bx = x + dx, by = y + dy
         guard bx >= 0, by >= 0, bx < b.width, by < b.height else { continue }
+        if covered.contains(where: { $0.contains(CGPoint(x: x, y: y)) || $0.contains(CGPoint(x: bx, y: by)) }) { continue }
         ink += 1
         if b.coverage(bx, by) > 0.6 { kept += 1 }
       }
@@ -180,7 +182,8 @@ final class LassoTests: InkTestCase {
       XCTAssertGreaterThan(live.selLayer, live.selected, "the selection layer draws its instances (\(live.selLayer) for \(live.selected) strokes)")
       let dx = Int(Double(d.dx * fraction) * s), dy = Int(Double(d.dy * fraction) * s)
       let area = px(box, s)
-      XCTAssertGreaterThan(movedInkMatches(before, shot, in: area, dx: dx, dy: dy), 0.9, "the selection's ink is under the finger's offset (\(fraction))")
+      let buttons = toolbarFrames.map { CGRect(x: $0.minX * s, y: $0.minY * s, width: $0.width * s, height: $0.height * s) }
+      XCTAssertGreaterThan(movedInkMatches(before, shot, in: area, dx: dx, dy: dy, covered: buttons), 0.9, "the selection's ink is under the finger's offset (\(fraction))")
       XCTAssertEqual(live.strokes, r0.strokes, "no stroke missing or doubled in the count")
       let moved = box.offsetBy(dx: d.dx * fraction, dy: d.dy * fraction)
       let changed = changedOutside(before, shot, scale: s, holes: [box.insetBy(dx: -30, dy: -50), moved.insetBy(dx: -30, dy: -50)])

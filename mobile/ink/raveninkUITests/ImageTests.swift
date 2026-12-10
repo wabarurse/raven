@@ -140,7 +140,7 @@ final class ImageTests: InkTestCase {
     let box = try XCTUnwrap(r.selViewBox)
     let before = try screenshot(), s = scale(before, r)
     let inner = box.insetBy(dx: box.width * 0.12, dy: box.height * 0.12)
-    let d = CGVector(dx: 90, dy: 120)
+    let d = CGVector(dx: 90, dy: -120)   // up: on an iPhone the page ends about 150 points below the middle, and a picture past it is clipped
     let start = CGPoint(x: box.midX, y: box.midY)
     var f = MultiTouch.Finger(start: start, lift: 0)
     var shots: [(CGFloat, Pixels, Readout)] = []
@@ -375,6 +375,7 @@ final class ImageTests: InkTestCase {
   }
 
   func testAPictureAndItsEditsSurviveARelaunch() throws {
+    UIPasteboard.general.items = []   // else the tap that deselects may offer "paste" (a menu in one screenshot and not the other)
     let name = "images-\(UUID().uuidString.prefix(8))"
     let extra = ["-RAVENINK_NOTEBOOK", name]
     var r = try startRun(extra: extra + ["-RAVENINK_FRESH", "1"])
@@ -430,10 +431,12 @@ final class ImageTests: InkTestCase {
     }
     var kinds: [(String, Data)] = [("public.png", picture.pngData()!), ("public.jpeg", picture.jpegData(compressionQuality: 0.9)!)]
     if let h = heic(picture) { kinds.append(("public.heic", h)) }
+    // The simulator's pasteboard outlives the test: leave it empty (a picture on it makes a tap on empty paper offer "paste" in later tests).
+    defer { UIPasteboard.general.items = [] }
     var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso"])
     for (n, (type, data)) in kinds.enumerated() {
       UIPasteboard.general.setData(data, forPasteboardType: type)
-      let spot = CGPoint(x: r.screenCentre.x - 120 + CGFloat(n) * 120, y: r.screenCentre.y - 200 + CGFloat(n) * 200)
+      let spot = CGPoint(x: r.screenCentre.x, y: r.screenCentre.y - 40)
       tap(spot)
       r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered for \(type)")
       app.buttons["lasso-paste"].tap()
@@ -447,8 +450,8 @@ final class ImageTests: InkTestCase {
       let shot = try screenshot(), s = scale(shot, r)
       assertColor(color(shot, at: at(box, 0.25, 0.5), scale: s), (230, 38, 38), "\(type): its left half")
       assertColor(color(shot, at: at(box, 0.75, 0.5), scale: s), (38, 77, 230), "\(type): its right half")
-      tap(CGPoint(x: 60, y: r.viewport.height - 200))   // deselect
-      r = try readout(where: { $0.selected == 0 }, "deselected")
+      app.buttons["lasso-delete"].tap()   // the next tap lands on empty paper again (the file stays: undo may want it)
+      r = try readout(where: { $0.selected == 0 && $0.imagesTotal == 0 }, "deleted")
     }
     XCTAssertEqual(r.assetFiles, kinds.count)
     XCTAssertEqual(r.importFailures, 0)
