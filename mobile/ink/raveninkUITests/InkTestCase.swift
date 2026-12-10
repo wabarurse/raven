@@ -58,6 +58,20 @@ class InkTestCase: XCTestCase {
     var dropMs = 0.0
     var selectMs = 0.0
     var drops = 0
+    /// Images: drawn this frame, drawn as placeholders, textures resident, their bytes, decodes under way, in the notebook, selected, files and
+    /// their bytes on disk, the app's footprint in MB, pictures inserted and insert failures.
+    var images = 0
+    var imgPlaceholders = 0
+    var imgTextures = 0
+    var imgBytes = 0
+    var imgPending = 0
+    var imagesTotal = 0
+    var selImages = 0
+    var assetFiles = 0
+    var assetBytes = 0
+    var footprintMB = 0.0
+    var imported = 0
+    var importFailures = 0
     var raw = ""
 
     init?(_ label: String) {
@@ -108,6 +122,18 @@ class InkTestCase: XCTestCase {
         case "dropMs": dropMs = Double(kv[1]) ?? 0
         case "selectMs": selectMs = Double(kv[1]) ?? 0
         case "drops": drops = Int(kv[1]) ?? 0
+        case "images": images = Int(kv[1]) ?? 0
+        case "imgPlaceholders": imgPlaceholders = Int(kv[1]) ?? 0
+        case "imgTextures": imgTextures = Int(kv[1]) ?? 0
+        case "imgBytes": imgBytes = Int(kv[1]) ?? 0
+        case "imgPending": imgPending = Int(kv[1]) ?? 0
+        case "imagesTotal": imagesTotal = Int(kv[1]) ?? 0
+        case "selImages": selImages = Int(kv[1]) ?? 0
+        case "assetFiles": assetFiles = Int(kv[1]) ?? 0
+        case "assetBytes": assetBytes = Int(kv[1]) ?? 0
+        case "footprintMB": footprintMB = Double(kv[1]) ?? 0
+        case "imported": imported = Int(kv[1]) ?? 0
+        case "importFailures": importFailures = Int(kv[1]) ?? 0
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
         case "content": if let p = pair("x") { content = CGSize(width: p.0, height: p.1) }
         case "pages": pages = Int(kv[1]) ?? 0

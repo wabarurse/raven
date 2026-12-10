@@ -206,7 +206,7 @@ public final class SelectionStatistics {
   public func snapshot(of state: SelectionState, layout: NotebookLayout) -> SelectionSnapshot {
     let origin = state.selection.flatMap { s in layout.frames.first { $0.id == s.page }?.rect.origin } ?? .zero
     return SelectionSnapshot(
-      selected: state.selection?.count ?? 0, images: state.selection?.imageCount ?? 0, layerInstances: state.isLifted ? state.selection?.segmentCount ?? 0 : 0, box: state.selection?.bounds, boxOrigin: origin,
+      selected: state.selection?.count ?? 0, images: state.selection?.imageCount ?? 0, layerInstances: state.isLifted ? (state.selection?.segmentCount ?? 0) + (state.selection?.imageCount ?? 0) : 0, box: state.selection?.bounds, boxOrigin: origin,
       lifted: state.isLifted, selectMs: selectMs, liftMs: liftMs, dropMs: dropMs, dragMs: dragMs, dragWorstMs: dragWorstMs, drops: drops, candidates: candidates)
   }
 }

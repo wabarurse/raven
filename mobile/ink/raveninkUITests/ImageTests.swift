@@ -1,0 +1,431 @@
+import XCTest
+import UIKit
+
+/// Images on pages, driven by a finger. The photo picker cannot be driven, so the app is started with `-RAVENINK_TEST_IMAGE WxH`: the
+/// toolbar's image button then inserts a generated picture through the same road a picked photo takes (import, store, place, select).
+/// The generated picture's quadrants are red, green, blue and yellow, rotated by the number of the insert, a white frame round it and a
+/// black dot in its top-left quadrant, so a move, a resize or a turn can be read off the glass.
+///
+/// What these prove is the app's side: where a picture lands and how big, that it follows a finger (looked at while the finger rests
+/// between moves: an XCUITest screenshot arrives up to half a second late, so a frame-exact claim is in the engine's render tests, which
+/// read every frame back), resizing about a corner with the aspect kept, turning, undo and redo of each, ink over a picture and under
+/// it after the picture moved, the eraser leaving pictures alone, the lasso's actions, a relaunch, and memory with twenty large pictures.
+final class ImageTests: InkTestCase {
+  static let flags = ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_TEST_IMAGE", "1200x800"]
+  static let penFlags = ["-RAVENINK_PEN", "thickness=6,sensitivity=0,sharpness=0,color=FFFFFF"]
+
+  override func setUp() {
+    super.setUp()
+    panWithTwoFingers = true
+  }
+
+  // MARK: Helpers
+
+  /// The generated picture of insert `n` (1, 2, ...): its quadrant colours, top-left first (the palette rotated by `n`).
+  func quadrants(_ n: Int) -> [(Int, Int, Int)] {
+    let palette = [(230, 40, 40), (40, 200, 70), (50, 90, 235), (240, 210, 40)]
+    return (0..<4).map { palette[(n + $0) % 4] }
+  }
+
+  @discardableResult
+  func insert(_ n: Int = 1) throws -> Readout {
+    app.buttons["image-button"].tap()
+    return try readout(
+      where: { $0.imported >= n && $0.selImages >= 1 && !$0.selLifted && $0.imgPending == 0 && $0.imgPlaceholders == 0 && $0.images >= 1 },
+      "picture \(n) is in, selected and drawn", timeout: 25)
+  }
+
+  func currentReadout() -> Readout? { Readout(app.staticTexts["ink-readout"].label) }
+
+  func path(_ points: [CGPoint], over duration: TimeInterval, hold: TimeInterval = 0) -> MultiTouch.Finger {
+    var f = MultiTouch.Finger(start: points[0], lift: 0)
+    let step = duration / Double(max(points.count - 1, 1))
+    for p in points.dropFirst() { f.move(to: p, over: step) }
+    if hold > 0 { f.hold(until: duration + hold) }
+    return f
+  }
+
+  func tap(_ p: CGPoint) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: 0.08)
+    MultiTouch.perform([f], settle: 0.5)
+  }
+
+  func color(_ shot: Pixels, at p: CGPoint, scale s: Double) -> (Int, Int, Int) {
+    let x = min(max(Int(Double(p.x) * s), 0), shot.width - 1), y = min(max(Int(Double(p.y) * s), 0), shot.height - 1)
+    let i = (y * shot.width + x) * 4
+    return (Int(shot.data[i]), Int(shot.data[i + 1]), Int(shot.data[i + 2]))
+  }
+
+  func assertColor(_ got: (Int, Int, Int), _ want: (Int, Int, Int), _ what: String, tolerance: Int = 45, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(
+      abs(got.0 - want.0) <= tolerance && abs(got.1 - want.1) <= tolerance && abs(got.2 - want.2) <= tolerance,
+      "\(what): \(got) is not \(want)", file: file, line: line)
+  }
+
+  /// The point at fractions (fx, fy) of a box (view points).
+  func at(_ box: CGRect, _ fx: CGFloat, _ fy: CGFloat) -> CGPoint { CGPoint(x: box.minX + fx * box.width, y: box.minY + fy * box.height) }
+
+  func scale(_ shot: Pixels, _ r: Readout) -> Double { Double(shot.width) / Double(r.viewport.width) }
+
+  /// The share of the pixels of `area` (view points) that are in `b`, offset by (dx, dy) view points, the colour they are in `a`.
+  func rigidShare(_ a: Pixels, _ b: Pixels, in area: CGRect, dx: Double, dy: Double, scale s: Double) -> Double {
+    var same = 0, total = 0
+    let ox = Int((dx * s).rounded()), oy = Int((dy * s).rounded())
+    for y in stride(from: Int(area.minY * s), to: Int(area.maxY * s), by: 3) {
+      for x in stride(from: Int(area.minX * s), to: Int(area.maxX * s), by: 3) {
+        let bx = x + ox, by = y + oy
+        guard x >= 0, y >= 0, x < a.width, y < a.height, bx >= 0, by >= 0, bx < b.width, by < b.height else { continue }
+        let i = (y * a.width + x) * 4, j = (by * b.width + bx) * 4
+        total += 1
+        if abs(Int(a.data[i]) - Int(b.data[j])) <= 14, abs(Int(a.data[i + 1]) - Int(b.data[j + 1])) <= 14, abs(Int(a.data[i + 2]) - Int(b.data[j + 2])) <= 14 { same += 1 }
+      }
+    }
+    return total > 0 ? Double(same) / Double(total) : 0
+  }
+
+  func startRun(extra: [String] = []) throws -> Readout { try launch(extra: Self.flags + extra) }
+
+  // MARK: Inserting
+
+  func testTheImageButtonPutsAPictureInTheMiddleOfTheViewSelectedAndDrawnInItsOwnColours() throws {
+    var r = try startRun(extra: ["-RAVENINK_CALIBRATION", "1"])
+    XCTAssertEqual(r.imagesTotal, 0)
+    let empty = try screenshot()
+    XCTAssertTrue(app.buttons["image-button"].exists, "the toolbar has an image button")
+    r = try insert()
+    XCTAssertEqual(r.imagesTotal, 1)
+    XCTAssertEqual(r.selected, 1)
+    XCTAssertEqual(r.undo, 1, "one undo step: image")
+    XCTAssertEqual(r.assetFiles, 1)
+    XCTAssertEqual(r.importFailures, 0)
+    XCTAssertTrue(r.menuUp, "the selection's menu is up beside it")
+    XCTAssertEqual(r.tool, "lasso", "the lasso is in hand so the picture can be moved and resized at once")
+    let box = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(box.midX), r.viewport.width / 2, accuracy: 12, "in the middle of the view")
+    XCTAssertEqual(Double(box.midY), r.viewport.height / 2, accuracy: 12)
+    // 1200 x 800 pixels: 60 % of the page's width (357 units) and its aspect.
+    XCTAssertEqual(Double(box.width) / r.zoom, 357, accuracy: 2)
+    XCTAssertEqual(Double(box.width / box.height), 1.5, accuracy: 0.02)
+    let shot = try screenshot(), s = scale(shot, r)
+    let q = quadrants(1)
+    assertColor(color(shot, at: at(box, 0.40, 0.40), scale: s), q[0], "top-left quadrant")
+    assertColor(color(shot, at: at(box, 0.60, 0.40), scale: s), q[1], "top-right quadrant")
+    assertColor(color(shot, at: at(box, 0.40, 0.65), scale: s), q[2], "bottom-left quadrant")
+    assertColor(color(shot, at: at(box, 0.60, 0.65), scale: s), q[3], "bottom-right quadrant")
+    assertColor(color(shot, at: at(box, 0.25, 0.25), scale: s), (0, 0, 0), "the dot in the top-left quadrant", tolerance: 60)
+    XCTAssertGreaterThan(differingPixels(empty, shot, belowRow: 120), 5000, "the page changed where the picture is")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.imagesTotal == 0 && $0.undo == 0 }, "undone")
+  }
+
+  func testTwoInsertsAreTwoPicturesTheNewestOnTopOfTheOther() throws {
+    var r = try startRun()
+    r = try insert(1)
+    let first = try XCTUnwrap(r.selViewBox)
+    r = try insert(2)
+    XCTAssertEqual(r.imagesTotal, 2)
+    XCTAssertEqual(r.assetFiles, 2, "two different pictures, two files")
+    XCTAssertEqual(r.selected, 1, "the new one is what is selected")
+    let shot = try screenshot(), s = scale(shot, r)
+    assertColor(color(shot, at: at(first, 0.40, 0.40), scale: s), quadrants(2)[0], "the second picture covers the first (it is newest, so on top)")
+  }
+
+  // MARK: Moving
+
+  func testADragMovesTheImageUnderTheFingerAndTheDropChangesNothing() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    let before = try screenshot(), s = scale(before, r)
+    let inner = box.insetBy(dx: box.width * 0.12, dy: box.height * 0.12)
+    let d = CGVector(dx: 90, dy: 120)
+    let start = CGPoint(x: box.midX, y: box.midY)
+    var f = MultiTouch.Finger(start: start, lift: 0)
+    var shots: [(CGFloat, Pixels, Readout)] = []
+    var looks: [(TimeInterval, () -> Void)] = []
+    for k in 1...3 {
+      let arrival = 0.4 + Double(k - 1) * 1.8
+      f.move(to: CGPoint(x: start.x + d.dx * CGFloat(k) / 3, y: start.y + d.dy * CGFloat(k) / 3), over: 0.4)
+      f.hold(until: arrival + 1.4)
+      let fraction = CGFloat(k) / 3
+      looks.append((arrival + 0.1, { if let shot = try? self.screenshot(), let live = self.currentReadout() { shots.append((fraction, shot, live)) } }))
+    }
+    MultiTouch.perform([f], settle: 1.0, during: looks)
+    XCTAssertEqual(shots.count, 3, "three looks while the finger rested")
+    for (fraction, shot, live) in shots {
+      XCTAssertTrue(live.selLifted, "lifted while it is dragged (\(live.raw))")
+      XCTAssertGreaterThanOrEqual(live.selLayer, 1, "the lifted layer draws the picture")
+      XCTAssertGreaterThan(rigidShare(before, shot, in: inner, dx: Double(d.dx * fraction), dy: Double(d.dy * fraction), scale: s), 0.93, "the picture is under the finger's offset (\(fraction))")
+      XCTAssertEqual(live.imagesTotal, 1, "none missing or doubled")
+    }
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selImages == 1 }, "the drop was committed")
+    XCTAssertEqual(r.undo, 2, "the insert and ONE step for the whole drag")
+    XCTAssertEqual(Double(r.selViewBox?.minX ?? 0), Double(box.minX + d.dx), accuracy: 6, "selected where it landed")
+    assertSmooth(r, "the drag")
+    XCTAssertLessThan(r.dragWorstMs, 5, "a drag step costs \(r.dragWorstMs) ms of CPU, whatever the picture's size")
+    try waitForStillScreen()
+    let after = try screenshot()
+    XCTAssertGreaterThan(rigidShare(before, after, in: inner, dx: Double(d.dx), dy: Double(d.dy), scale: s), 0.95, "the frame after the drop is the picture where the finger left it")
+  }
+
+  func testAnImageMovesAloneInkOverItStaysWhereItWasAndStaysOnTop() throws {
+    var r = try startRun(extra: Self.penFlags)
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    app.buttons["pen-button"].tap()
+    r = try readout(where: { $0.tool == "pen" }, "the pen is in hand")
+    let y = box.minY + box.height * 0.75
+    MultiTouch.perform([path([CGPoint(x: box.minX - 30, y: y), CGPoint(x: box.midX, y: y), CGPoint(x: box.maxX + 30, y: y)], over: 0.7, hold: 0.2)], settle: 0.8)
+    r = try readout(where: { $0.strokes == 1 }, "one stroke across the picture")
+    app.buttons["lasso-button"].tap()
+    r = try readout(where: { $0.tool == "lasso" }, "the lasso is in hand")
+    tap(at(box, 0.5, 0.15))   // a tap away from the ink: the picture
+    r = try readout(where: { $0.selImages == 1 && $0.selected == 1 }, "the picture alone is selected (the ink is not)")
+    let s = scale(try screenshot(), r)
+    var f = MultiTouch.Finger(start: at(box, 0.5, 0.3), lift: 0)
+    f.move(to: CGPoint(x: at(box, 0.5, 0.3).x + 25, y: at(box, 0.5, 0.3).y + 30), over: 0.5)
+    f.hold(until: 0.9)
+    MultiTouch.perform([f], settle: 1.0)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
+    XCTAssertEqual(r.strokes, 1)
+    try waitForStillScreen()
+    let after = try screenshot()
+    // The line is where it was, white, over the picture and beyond its edges.
+    for x in [box.minX - 20, box.midX, box.maxX - 30, box.maxX + 20] {
+      let c = color(after, at: CGPoint(x: x, y: y), scale: s)
+      XCTAssertGreaterThan(c.0, 215, "ink at x = \(x) is still there and on top of the picture (\(c))")
+      XCTAssertGreaterThan(c.1, 215)
+    }
+    // The picture is a little lower and to the right: its top-left quadrant is under (box + offset).
+    assertColor(color(after, at: CGPoint(x: box.minX + box.width * 0.4 + 25, y: box.minY + box.height * 0.4 + 30), scale: s), quadrants(1)[0], "the picture moved")
+    XCTAssertEqual(r.undo, 3, "insert, stroke, move")
+  }
+
+  func testPenWritesOnTopOfAPictureAndTheEraserLeavesThePictureAlone() throws {
+    var r = try startRun(extra: Self.penFlags + ["-RAVENINK_ERASER", "size=40,mode=stroke"])
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    app.buttons["pen-button"].tap()
+    let y = box.minY + box.height * 0.75
+    MultiTouch.perform([path([CGPoint(x: box.minX + 10, y: y), CGPoint(x: box.maxX - 10, y: y)], over: 0.6, hold: 0.2)], settle: 0.8)
+    r = try readout(where: { $0.strokes == 1 }, "the pen wrote on the picture")
+    var shot = try screenshot()
+    var s = scale(shot, r)
+    XCTAssertGreaterThan(color(shot, at: CGPoint(x: box.midX, y: y), scale: s).0, 215, "white ink over the picture")
+    app.buttons["eraser-button"].tap()
+    r = try readout(where: { $0.tool == "eraser" }, "the eraser is in hand")
+    // A sweep across the whole picture and the ink.
+    MultiTouch.perform([path([CGPoint(x: box.minX - 20, y: y), CGPoint(x: box.midX, y: y), CGPoint(x: box.maxX + 20, y: y)], over: 0.7, hold: 0.2)], settle: 1.0)
+    r = try readout(where: { $0.strokes == 0 }, "the ink was erased")
+    XCTAssertEqual(r.imagesTotal, 1, "the picture was not")
+    try waitForStillScreen()
+    shot = try screenshot()
+    s = scale(shot, r)
+    assertColor(color(shot, at: at(box, 0.40, 0.40), scale: s), quadrants(1)[0], "the picture is as it was")
+    assertColor(color(shot, at: at(box, 0.40, 0.70), scale: s), quadrants(1)[2], "also where the eraser passed")
+  }
+
+  // MARK: Resizing and turning
+
+  func testACornerHandleResizesAboutTheOppositeCornerAndKeepsTheAspect() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    let grab = CGPoint(x: box.maxX, y: box.maxY)
+    var f = MultiTouch.Finger(start: grab, lift: 0)
+    f.move(to: CGPoint(x: grab.x + box.width * 0.2, y: grab.y + box.height * 0.2), over: 0.7)   // 1.2 along the diagonal
+    f.hold(until: 1.1)
+    MultiTouch.perform([f], settle: 1.0)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selImages == 1 }, "resized")
+    let after = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(after.minX), Double(box.minX), accuracy: 4, "the top-left corner did not move")
+    XCTAssertEqual(Double(after.minY), Double(box.minY), accuracy: 4)
+    XCTAssertEqual(Double(after.width / box.width), 1.2, accuracy: 0.03)
+    XCTAssertEqual(Double(after.width / after.height), Double(box.width / box.height), accuracy: 0.02, "aspect kept")
+    try waitForStillScreen()
+    let shot = try screenshot(), s = scale(shot, r)
+    assertColor(color(shot, at: at(after, 0.60, 0.65), scale: s), quadrants(1)[3], "the picture was scaled with its box")
+    XCTAssertEqual(r.undo, 2)
+  }
+
+  func testTheRotateHandleTurnsThePictureAndUndoPutsItBack() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    let q = quadrants(1)
+    let handle = CGPoint(x: box.midX, y: box.minY - 36)
+    let toRight = CGPoint(x: box.midX + 120, y: box.midY)   // a quarter turn clockwise
+    var f = MultiTouch.Finger(start: handle, lift: 0)
+    f.move(to: CGPoint(x: box.midX + 90, y: box.midY - 90), over: 0.4)
+    f.move(to: toRight, over: 0.4)
+    f.hold(until: 1.3)
+    MultiTouch.perform([f], settle: 1.0)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selImages == 1 }, "turned")
+    let after = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(after.width), Double(box.height), accuracy: Double(box.height) * 0.05, "a quarter turn swaps the box's sides")
+    XCTAssertEqual(Double(after.height), Double(box.width), accuracy: Double(box.width) * 0.05)
+    try waitForStillScreen()
+    let shot = try screenshot(), s = scale(shot, r)
+    // Clockwise, the top-left quadrant is the top-right one now: the point (0.4, 0.4) of the old picture is (0.6, 0.4) of the new box.
+    assertColor(color(shot, at: at(after, 0.60, 0.40), scale: s), q[0], "the top-left quadrant turned to the top-right")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.undo == 1 && $0.imagesTotal == 1 }, "the turn undone")
+    try waitForStillScreen()
+    let back = try screenshot()
+    assertColor(color(back, at: at(box, 0.40, 0.40), scale: s), q[0], "back where it was")
+  }
+
+  // MARK: Undo and redo
+
+  func testUndoAndRedoOfInsertMoveAndResize() throws {
+    var r = try startRun(extra: ["-RAVENINK_CALIBRATION", "1"])
+    r = try insert()
+    var box = try XCTUnwrap(r.selViewBox)
+    var f = MultiTouch.Finger(start: CGPoint(x: box.midX, y: box.midY), lift: 0)
+    f.move(to: CGPoint(x: box.midX + 60, y: box.midY + 50), over: 0.5)
+    f.hold(until: 0.9)
+    MultiTouch.perform([f], settle: 0.8)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
+    box = try XCTUnwrap(r.selViewBox)
+    var g = MultiTouch.Finger(start: CGPoint(x: box.maxX, y: box.maxY), lift: 0)
+    g.move(to: CGPoint(x: box.maxX - box.width * 0.15, y: box.maxY - box.height * 0.15), over: 0.5)
+    g.hold(until: 0.9)
+    MultiTouch.perform([g], settle: 0.8)
+    r = try readout(where: { $0.drops == 2 && !$0.selLifted }, "resized")
+    let final = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(r.undo, 3)
+    for expected in [2, 1, 0] {
+      app.buttons["undo-button"].tap()
+      r = try readout(where: { $0.undo == expected }, "undone to \(expected)")
+    }
+    XCTAssertEqual(r.imagesTotal, 0, "everything undone: the picture is gone")
+    for expected in [1, 2, 3] {
+      app.buttons["redo-button"].tap()
+      r = try readout(where: { $0.undo == expected }, "redone to \(expected)")
+    }
+    XCTAssertEqual(r.imagesTotal, 1)
+    try waitForStillScreen()
+    let shot = try screenshot(), s = scale(shot, r)
+    assertColor(color(shot, at: at(final, 0.40, 0.40), scale: s), quadrants(1)[0], "redone: the picture is where the last edit left it")
+    assertColor(color(shot, at: CGPoint(x: final.maxX + 25, y: final.maxY + 25), scale: s), (43, 43, 43), "and not larger", tolerance: 30)
+  }
+
+  // MARK: Actions
+
+  func testDuplicateCopyPasteCutAndDeleteWorkOnAPicture() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    app.buttons["lasso-duplicate"].tap()
+    r = try readout(where: { $0.imagesTotal == 2 && $0.selected == 1 }, "duplicated: the copy is selected")
+    XCTAssertEqual(r.assetFiles, 1, "a copy shares the picture's file")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.imagesTotal == 1 }, "duplicate undone")
+    tap(CGPoint(x: box.midX, y: box.midY))
+    r = try readout(where: { $0.selImages == 1 }, "selected by a tap on the picture")
+    app.buttons["lasso-cut"].tap()
+    r = try readout(where: { $0.imagesTotal == 0 && $0.selected == 0 && $0.clipboardHasInk }, "cut")
+    // Paste where nothing is: a tap on empty paper offers it.
+    tap(CGPoint(x: 40, y: r.viewport.height * 0.55))
+    r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered")
+    app.buttons["lasso-paste"].tap()
+    r = try readout(where: { $0.imagesTotal == 1 && $0.selImages == 1 }, "pasted, selected")
+    XCTAssertEqual(r.assetFiles, 1, "still one file")
+    app.buttons["lasso-delete"].tap()
+    r = try readout(where: { $0.imagesTotal == 0 }, "deleted")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.imagesTotal == 1 }, "delete undone")
+  }
+
+  func testTheScreenshotOfASelectedPictureIsRenderedWithThePictureInIt() throws {
+    var r = try startRun()
+    r = try insert()
+    app.buttons["lasso-screenshot"].tap()
+    let sheet = app.otherElements["ActivityListView"]
+    let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
+    XCTAssertTrue(appeared, "the share sheet is up")
+    XCTAssertFalse(app.alerts.count > 0, "no Photos permission alert")
+    if let live = currentReadout() { r = live }
+    XCTAssertTrue(r.raw.contains("shot=") && !r.raw.contains("shot=none"), "a picture of the selection was rendered")
+  }
+
+  // MARK: Pan, zoom, relaunch, memory
+
+  func testThePictureStaysWithItsPageThroughAPinchAndStaysSharpAfterIt() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selBox)
+    MultiTouch.pinch(at: r.screenCentre, from: 80, to: 240, duration: 0.8, settle: 1.4)
+    r = try readout(where: { $0.phase == "idle" && $0.zoom > r.zoom * 1.5 && $0.imgPending == 0 }, "zoomed in, the sharper texture arrived")
+    XCTAssertEqual(r.selBox, box, "the selection is the same notebook box")
+    try waitForStillScreen()
+    let shot = try screenshot(), s = scale(shot, r)
+    let view = try XCTUnwrap(r.selViewBox)
+    // Zoomed in, the box may run off the screen: a point of the picture that is on it still has its quadrant's colour.
+    let probe = at(view, 0.40, 0.40)
+    if CGRect(origin: .zero, size: r.viewport).insetBy(dx: 20, dy: 140).contains(probe) {
+      assertColor(color(shot, at: probe, scale: s), quadrants(1)[0], "the picture followed the zoom")
+    }
+    XCTAssertEqual(r.imgPlaceholders, 0)
+    MultiTouch.twoFingerDrag(from: r.screenCentre, by: CGVector(dx: -60, dy: -80), duration: 0.6, settle: 1.2)
+    r = try atRest("panned")
+    XCTAssertEqual(r.selBox, box)
+  }
+
+  func testAPictureAndItsEditsSurviveARelaunch() throws {
+    let name = "images-\(UUID().uuidString.prefix(8))"
+    let extra = ["-RAVENINK_NOTEBOOK", name]
+    var r = try startRun(extra: extra + ["-RAVENINK_FRESH", "1"])
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    var f = MultiTouch.Finger(start: CGPoint(x: box.midX, y: box.midY), lift: 0)
+    f.move(to: CGPoint(x: box.midX + 50, y: box.midY + 70), over: 0.5)
+    f.hold(until: 0.9)
+    MultiTouch.perform([f], settle: 0.8)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
+    let moved = try XCTUnwrap(r.selViewBox)
+    tap(CGPoint(x: 40, y: r.viewport.height * 0.8))   // deselect
+    r = try readout(where: { $0.selected == 0 && $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
+    try waitForStillScreen()
+    let saved = try screenshot(), s = scale(saved, r)
+    app.terminate()
+    r = try launch(extra: Self.flags + extra)
+    r = try readout(where: { $0.imagesTotal == 1 }, "the picture is back")
+    r = try readout(where: { $0.images >= 1 && $0.imgPlaceholders == 0 && $0.imgPending == 0 }, "its texture was decoded again from the file", timeout: 20)
+    XCTAssertEqual(r.assetFiles, 1)
+    try waitForStillScreen()
+    let reopened = try screenshot()
+    assertColor(color(reopened, at: at(moved, 0.40, 0.40), scale: s), quadrants(1)[0], "where the move left it")
+    let toolbar = ["pen-button", "eraser-button", "lasso-button", "image-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
+      .map { app.buttons[$0] }.filter { $0.exists }.map { $0.frame.insetBy(dx: -6, dy: -6) }
+    var changed = 0
+    for y in 120..<saved.height {
+      for x in 0..<saved.width {
+        let i = (y * saved.width + x) * 4
+        if abs(Int(saved.data[i]) - Int(reopened.data[i])) > 12 {
+          let p = CGPoint(x: Double(x) / s, y: Double(y) / s)
+          if !toolbar.contains(where: { $0.contains(p) }) { changed += 1 }
+        }
+      }
+    }
+    XCTAssertLessThan(changed, 400, "the page looks the same after a relaunch (\(changed) pixels differ)")
+  }
+
+  func testTwentyLargePicturesStayWithinTheMemoryBudgetAtTheFitAndZoomedIn() throws {
+    var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_TEST_IMAGE", "3000x2000"])
+    for n in 1...20 { r = try insert(n) }
+    XCTAssertEqual(r.imagesTotal, 20)
+    XCTAssertEqual(r.assetFiles, 20, "twenty different pictures")
+    XCTAssertEqual(r.importFailures, 0)
+    XCTAssertLessThan(r.footprintMB, 1200, "the app stays under 1.2 GB of footprint (\(r.footprintMB) MB)")
+    // Zoom in to the greatest: the textures want their sharpest tier, the budget decides what they get.
+    MultiTouch.pinch(at: r.screenCentre, from: 60, to: 320, duration: 0.9, settle: 1.6)
+    MultiTouch.pinch(at: r.screenCentre, from: 60, to: 320, duration: 0.9, settle: 1.6)
+    r = try readout(where: { $0.phase == "idle" && $0.zoom > $0.fit * 3 && $0.imgPending == 0 }, "zoomed in and every wanted texture has arrived", timeout: 40)
+    XCTAssertLessThanOrEqual(r.imgBytes, 192 * 1024 * 1024 + 8 * 1024 * 1024, "textures within 192 MB (\(r.imgBytes) bytes)")
+    XCTAssertLessThan(r.footprintMB, 1200, "and the app within 1.2 GB (\(r.footprintMB) MB)")
+    XCTAssertEqual(r.imagesTotal, 20)
+    assertSmooth(r, "the zoom with twenty pictures")
+  }
+}
