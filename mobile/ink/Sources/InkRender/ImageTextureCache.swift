@@ -123,9 +123,13 @@ public final class ImageTextureCache {
     let estimate = ImageTextureCache.textureBytes(width: tier, height: tier * 3 / 4)
     if tier <= ImageTextureCache.firstTier { return true }
     let current = entries[asset]?.bytes ?? 0
-    // What the newest frame drew cannot be freed to make room; the rest can.
+    // What the newest frame drew cannot be freed to make room; the rest can. A decode under way for one of those counts at the size it will
+    // land at (several images of one frame asking for a sharp tier together must not all be started on the room that is there now).
     let newestFrame = entries.values.map { $0.lastUsed }.max() ?? 0
-    let kept = entries.filter { $0.key != asset && $0.value.lastUsed == newestFrame }.reduce(0) { $0 + $1.value.bytes }
+    let kept = entries.filter { $0.key != asset && $0.value.lastUsed == newestFrame }.reduce(0) { total, item in
+      let landing = item.value.pending.map { ImageTextureCache.textureBytes(width: $0, height: $0 * 3 / 4) } ?? 0
+      return total + max(item.value.bytes, landing)
+    }
     return kept + estimate - current <= budget
   }
 

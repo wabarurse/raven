@@ -99,6 +99,33 @@ final class ImageCacheTests: XCTestCase {
     XCTAssertFalse(pixels.requests.contains { $0.maxSide == 4096 }, "never even decoded")
   }
 
+  /// Four large pictures in one frame, all shown large enough to want 4096 (a zoom over a page of photos): upgrades already under way count
+  /// against the budget, so the textures that land fit it (before, each upgrade saw only the textures already there: 4 x 67 MB started).
+  func testUpgradesUnderWayCountAgainstTheBudget() throws {
+    guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("no Metal device") }
+    let pixels = PatternPixelSource()
+    pixels.nativeSize = (4096, 3072)
+    let budget = 100 * 1024 * 1024
+    let cache = ImageTextureCache(device: device, queue: queue, source: pixels, budget: budget, synchronous: false)
+    let assets = (1...4).map { asset(UInt8($0)) }
+    func settle() {
+      let deadline = Date().addingTimeInterval(20)
+      while cache.statistics.pending > 0 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    }
+    for a in assets { _ = cache.texture(for: a, wantTier: 4096, ceiling: 4096, frame: 1) }
+    cache.endFrame(1)
+    settle()
+    XCTAssertEqual(cache.statistics.textures, 4, "first textures at 1024")
+    for a in assets { _ = cache.texture(for: a, wantTier: 4096, ceiling: 4096, frame: 2) }
+    cache.endFrame(2)
+    settle()
+    for a in assets { _ = cache.texture(for: a, wantTier: 4096, ceiling: 4096, frame: 3) }
+    cache.endFrame(3)
+    settle()
+    XCTAssertLessThanOrEqual(cache.statistics.bytes, budget, "what landed fits the budget: \(cache.statistics.bytes / 1_048_576) MB, tiers \(assets.map { cache.tier(of: $0) })")
+    XCTAssertTrue(assets.contains { cache.tier(of: $0) >= 2048 }, "and something was still sharpened")
+  }
+
   func testAFailedPictureIsMarkedAndNotAskedForAgain() throws {
     let pixels = PatternPixelSource()
     pixels.failing = [asset(1)]
