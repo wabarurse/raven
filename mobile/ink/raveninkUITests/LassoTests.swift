@@ -65,7 +65,19 @@ final class LassoTests: InkTestCase {
   /// page's top corner is under the status bar and the toolbar).
   func emptyPaper(_ r: Readout) -> CGPoint {
     let corner = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
-    return CGPoint(x: corner.x, y: max(corner.y, belowToolbar(r) + 30))
+    let first = CGPoint(x: corner.x, y: max(corner.y, belowToolbar(r) + 30))
+    // In the page's left margin, clear of the selection's box and its menu (on an iPhone's 261-point page the menu reaches the margin).
+    var avoid: [CGRect] = []
+    if let box = r.selViewBox { avoid.append(box.insetBy(dx: -12, dy: -12)) }
+    if app.otherElements["lasso-menu"].exists { avoid.append(app.otherElements["lasso-menu"].frame.insetBy(dx: -12, dy: -12)) }
+    let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.viewport.height - 60)
+    var y = first.y
+    while y < bottom {
+      let p = CGPoint(x: first.x, y: y)
+      if !avoid.contains(where: { $0.contains(p) }) { return p }
+      y += 10
+    }
+    return first
   }
 
   /// The lowest edge of the toolbar's buttons in the top half of the screen (view points).
