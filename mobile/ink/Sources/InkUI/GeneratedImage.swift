@@ -31,6 +31,10 @@ enum GeneratedImage {
     context.stroke(CGRect(x: frame / 2, y: frame / 2, width: w - frame, height: h - frame))
     context.setFillColor(red: 0, green: 0, blue: 0, alpha: 1)
     context.fillEllipse(in: CGRect(x: w / 4 - frame / 2, y: h * 3 / 4 - frame / 2, width: frame, height: frame))
+    // The seed itself, in the bottom row of the frame (a pixel per bit, barely off white): the colours repeat every four seeds, the files
+    // must not (the notebook keeps one file per distinct picture).
+    context.setFillColor(red: 0.9, green: 0.9, blue: 0.9, alpha: 1)
+    for bit in 0..<16 where seed >> bit & 1 == 1 { context.fill(CGRect(x: CGFloat(bit), y: 0, width: 1, height: 1)) }
     guard let cg = context.makeImage() else { return nil }
     let out = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
