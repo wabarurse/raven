@@ -32,6 +32,12 @@ public final class StrokeRenderResources: PageContentResources {
   let listedSegments: MTLRenderPipelineState
   private var pages: [PageID: PageStrokeBuffers] = [:]
   private let liveBuffer: LiveStrokeBuffer
+  private let layer: SelectionLayer
+  /// The lasso's selection, if the app has one: its lifted strokes are left out of their page and drawn by the selection layer.
+  public var selection: SelectionState?
+  /// Off while a picture of a page is made (a screenshot shows the page as it is, not a selection lifted in the middle of a drag).
+  var drawsSelection = true
+  private var shown: SelectionState? { drawsSelection ? selection : nil }
   private let counters = BufferCounters()
   private var frame: UInt64 = 0
   private var drawing = ContentStatistics()
@@ -43,6 +49,7 @@ public final class StrokeRenderResources: PageContentResources {
     allSegments = try context.pipeline(vertex: "strokeSegmentVertex", fragment: "strokeSegmentFragment", writesUnion: true)
     listedSegments = try context.pipeline(vertex: "strokeSegmentIndexedVertex", fragment: "strokeSegmentFragment", writesUnion: true)
     liveBuffer = LiveStrokeBuffer(device: context.device)
+    layer = SelectionLayer(device: context.device)
   }
 
   /// Whole-page builds so far (the first build of each page, a restart after a clear), compactions and edits replayed: a
@@ -50,12 +57,18 @@ public final class StrokeRenderResources: PageContentResources {
   public var rebuildCount: Int { counters.rebuilds }
   public var compactionCount: Int { counters.compactions }
   public var editsAppliedCount: Int { counters.editsApplied }
+  /// The selection layer: instances now, buffers built, milliseconds of the last build (tests, the HUD).
+  public var selectionLayerInstances: Int { layer.instanceCount }
+  public var selectionLayerBuilds: Int { layer.builds }
+  public var selectionLayerBuildMs: Double { layer.buildMs }
 
   // MARK: Frames
 
   public func beginFrame() {
     frame += 1
     drawing = ContentStatistics()
+    // A selection's instances are built the first frame that shows it (never in the frame it lifts: that is a hide and a draw call).
+    if let selection { layer.prepare(for: selection) }
   }
 
   public func endFrame() {
@@ -64,7 +77,7 @@ public final class StrokeRenderResources: PageContentResources {
       for (id, _) in evictable.prefix(pages.count - Self.maximumResidentPages) { pages.removeValue(forKey: id) }
     }
     drawing.residentPages = pages.count
-    drawing.gpuBytes = pages.values.reduce(0) { $0 + $1.gpuBytes }
+    drawing.gpuBytes = pages.values.reduce(0) { $0 + $1.gpuBytes } + layer.gpuBytes
     drawing.deadInstances = pages.values.reduce(0) { $0 + $1.deadInstances }
     drawing.rebuilds = counters.rebuilds
     drawing.compactions = counters.compactions
@@ -109,6 +122,11 @@ public final class StrokeRenderResources: PageContentResources {
     if let strokes = store.strokes(on: page.id), strokes.count > 0 {
       encodeCommitted(strokes, page: page, geometry: geometry, visible: visible, into: encoder)
     }
+    // The lifted selection, over the page's own ink and under the stroke being drawn, on the page it will drop on.
+    if let selection = shown, selection.isLifted, (selection.targetPage ?? selection.selection?.page) == page.id {
+      let n = layer.encode(state: selection, geometry: geometry, pipeline: allSegments, into: encoder)
+      drawing.instancesDrawn += n
+    }
     encodeLive(on: page, geometry: geometry, into: encoder)
   }
 
@@ -132,6 +150,7 @@ public final class StrokeRenderResources: PageContentResources {
     let buffers = pages[page.id] ?? PageStrokeBuffers(device: device, counters: counters)
     pages[page.id] = buffers
     buffers.lastUsedFrame = frame
+    if let selection = shown { buffers.setHidden(selection.hidden(on: page.id), revision: selection.hiddenPage == page.id ? selection.hiddenRevision : -1) } else { buffers.setHidden([], revision: -1) }
     let plan = buffers.drawPlan(for: strokes, pageSize: page.size, visible: visible)
     drawing.strokes += strokes.count
     drawing.segments += buffers.liveInstanceCount

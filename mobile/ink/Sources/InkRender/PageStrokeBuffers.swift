@@ -120,6 +120,7 @@ final class PageStrokeBuffers {
   /// Strokes the selection layer draws instead of the page.
   private(set) var hidden: Set<StrokeID> = []
   private var hiddenRevision = 0
+  private var hiddenSource = Int.min
 
   private var window: MTLBuffer?
   private var windowCount = 0
@@ -331,7 +332,10 @@ final class PageStrokeBuffers {
 
   /// Leaves `ids` out of the draw list (the selection layer draws them), or puts them back (an empty set). The page's own
   /// strokes keep their instances: nothing is written, nothing is moved in the instance buffer.
-  func setHidden(_ ids: Set<StrokeID>) {
+  /// `revision` (the selection state's count of changes of what is hidden) lets a frame that has nothing new skip the set comparison.
+  func setHidden(_ ids: Set<StrokeID>, revision: Int? = nil) {
+    if let revision, revision == hiddenSource { return }
+    hiddenSource = revision ?? Int.min
     guard ids != hidden else { return }
     hidden = ids
     hiddenRevision += 1

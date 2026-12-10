@@ -117,6 +117,8 @@ public final class PageStrokes {
   static let keyStride: Int64 = 1 << 24
   /// Edits kept for mirrors; a mirror further behind starts again.
   static let journalLimit = 512
+  /// An edit that takes out and brings in more strokes than this invalidates the grid (rebuilt on next use, at the idle moment) instead of patching it.
+  public static let bulkEditLimit = 1024
   /// Up to this many changes an edit moves the list's tail once per change; more are applied by one merging pass.
   public static let inPlaceChangeLimit = 6
 
@@ -310,6 +312,9 @@ public final class PageStrokes {
         needsRenumber = true
       }
     }
+    // A bulk edit (a lasso drop of thousands of strokes) throws the grid away instead of updating it stroke by stroke: removing a stroke
+    // scans its cells' lists (100 entries or more on a dense page), which costs more than a frame. It is rebuilt at the idle moment.
+    if edit.removedCount + edit.insertedCount > Self.bulkEditLimit { grid = nil }
     for c in edit.changes {
       for stroke in c.removed {
         keyByID.removeValue(forKey: stroke.id)

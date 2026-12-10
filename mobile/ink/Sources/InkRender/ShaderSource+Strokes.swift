@@ -33,11 +33,24 @@ extension ShaderSource {
     uint flags [[flat]];
   };
 
+  inline float2 placed(float2 p, float4 t) { return float2(t.x * p.x - t.y * p.y + t.z, t.y * p.x + t.x * p.y + t.w); }
+
   inline StrokeVertexOut strokeVertexBody(uint vid, SegmentInstance s, constant PageUniforms &u) {
     float2 a = float2(s.ax, s.ay);
-    float2 q1 = float2(s.bx, s.by) - a;
-    float2 q2 = float2(s.cx, s.cy) - a;
-    float rmax = max(s.ar, max(s.br, s.cr));
+    float2 b = float2(s.bx, s.by);
+    float2 c = float2(s.cx, s.cy);
+    float3 radii = float3(s.ar, s.br, s.cr);
+    // The lifted selection (the selection layer) is drawn with a similarity: nodes moved, radii scaled. Uniform across the draw,
+    // so the branch costs nothing; every other draw has the identity and takes the plain path, bit for bit as before.
+    if (u.transform.x != 1.0 || u.transform.y != 0.0 || u.transform.z != 0.0 || u.transform.w != 0.0) {
+      a = placed(a, u.transform);
+      b = placed(b, u.transform);
+      c = placed(c, u.transform);
+      radii *= length(u.transform.xy);
+    }
+    float2 q1 = b - a;
+    float2 q2 = c - a;
+    float rmax = max(radii.x, max(radii.y, radii.z));
     float devicePerUnit = u.scale * u.pixelsPerPoint;
     float pad = rmax + 1.0 / devicePerUnit;
     float2 lo = min(float2(0.0), min(q1, q2)) - pad;
@@ -56,7 +69,7 @@ extension ShaderSource {
     out.start = a;
     out.q1 = q1;
     out.q2 = q2;
-    out.radii = float3(s.ar, s.br, s.cr);
+    out.radii = radii;
     out.color = unpack_unorm4x8_to_float(s.color);
     out.flags = s.flags;
     return out;

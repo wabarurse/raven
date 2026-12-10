@@ -3,7 +3,7 @@ import Metal
 import InkCore
 
 /// The data both Swift and the shaders read for one page quad. Field order and sizes mirror
-/// `PageUniforms` in ShaderSource.swift: 96 bytes, with explicit padding so no side guesses.
+/// `PageUniforms` in ShaderSource.swift: 112 bytes, with explicit padding so no side guesses.
 public struct PageUniforms {
   public var originInView = SIMD2<Float>(0, 0)
   public var size = SIMD2<Float>(0, 0)
@@ -20,6 +20,10 @@ public struct PageUniforms {
   var pad0: Float = 0
   var pad1: Float = 0
   var pad2: Float = 0
+  /// A similarity applied to every stroke instance drawn with these uniforms (page units to page units): (a, b, tx, ty) with
+  /// x' = a x - b y + tx, y' = b x + a y + ty, and every radius times hypot(a, b). The identity for every page; the selection layer
+  /// draws the lifted selection with the transform being dragged, which is how moving thousands of strokes costs one uniform.
+  public var transform = SIMD4<Float>(1, 0, 0, 0)
 
   public init() {}
 }

@@ -11,7 +11,7 @@ enum ShaderSource {
   #include <metal_stdlib>
   using namespace metal;
 
-  // Mirrors PageUniforms in PageLayerRenderer.swift field for field (96 bytes).
+  // Mirrors PageUniforms in PageLayerRenderer.swift field for field (112 bytes).
   struct PageUniforms {
     float2 originInView;     // the page's top-left, in view points
     float2 size;             // the page, in page units
@@ -28,6 +28,7 @@ enum ShaderSource {
     float pad0;
     float pad1;
     float pad2;
+    float4 transform;        // a, b, tx, ty of the similarity the stroke vertex stage applies to every instance (identity: 1, 0, 0, 0)
   };
 
   // 1 inside the page, 0 outside, a one-device-pixel ramp across the edge.
@@ -159,6 +160,88 @@ enum ShaderSource {
   }
   """
 
+  /// What the lasso draws over the pages: lines (the loop, the selection's box), dashed or solid, and discs (the handles). One instanced
+  /// quad per primitive, positions in view points (the CPU put them through the camera), analytic in device pixels like the ring.
+  static let overlay = """
+  #include <metal_stdlib>
+  using namespace metal;
+
+  // Mirrors OverlayUniforms in OverlayRenderer.swift (16 bytes).
+  struct OverlayUniforms {
+    float2 viewport;
+    float pixelsPerPoint;
+    float pad;
+  };
+
+  // Mirrors OverlayPrimitive in OverlayRenderer.swift field for field (80 bytes).
+  struct OverlayPrimitive {
+    float2 p0;               // a line's start, a disc's centre (view points)
+    float2 p1;               // a line's end
+    float4 color;            // premultiplied: a line's colour, a disc's fill
+    float4 outline;          // a disc's outline colour (premultiplied)
+    float width;             // a line's width, a disc's outline width (view points)
+    float radius;            // a disc's radius inside its outline; 0 for a line
+    float dashOn;            // view points of a dash (0: solid)
+    float dashOff;           // view points between dashes
+    float s0;                // arc length of the line's start along its loop, view points (the dash phase)
+    uint kind;
+    float pad0;
+    float pad1;
+  };
+
+  struct OverlayOut {
+    float4 position [[position]];
+    float2 view [[flat]];    // unused (kept so the fragment can read the point below)
+    float2 point;            // view points
+    uint index [[flat]];
+  };
+
+  vertex OverlayOut overlayVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+      constant OverlayUniforms &u [[buffer(0)]], device const OverlayPrimitive *items [[buffer(1)]]) {
+    OverlayPrimitive p = items[iid];
+    float reach = (p.kind == 0u ? 0.5 * p.width : p.radius + p.width) + 2.0;
+    float2 lo = p.kind == 0u ? min(p.p0, p.p1) : p.p0;
+    float2 hi = p.kind == 0u ? max(p.p0, p.p1) : p.p0;
+    float2 corner = float2(float(vid & 1u), float(vid >> 1));
+    float2 point = mix(lo - reach, hi + reach, corner);
+    OverlayOut out;
+    out.position = float4(point.x / u.viewport.x * 2.0 - 1.0, 1.0 - point.y / u.viewport.y * 2.0, 0.0, 1.0);
+    out.view = float2(0.0);
+    out.point = point;
+    out.index = iid;
+    return out;
+  }
+
+  inline float edge(float distance, float ppp) { return clamp(0.5 - distance * ppp, 0.0, 1.0); }
+
+  fragment float4 overlayFragment(OverlayOut in [[stage_in]], constant OverlayUniforms &u [[buffer(0)]], device const OverlayPrimitive *items [[buffer(1)]]) {
+    OverlayPrimitive p = items[in.index];
+    float ppp = u.pixelsPerPoint;
+    if (p.kind == 1u) {
+      float d = length(in.point - p.p0);
+      float fill = edge(d - p.radius, ppp);
+      float whole = edge(d - (p.radius + p.width), ppp);
+      float ring = max(whole - fill, 0.0);
+      return p.color * fill + p.outline * ring;
+    }
+    float2 ab = p.p1 - p.p0;
+    float len2 = dot(ab, ab);
+    float t = len2 > 1e-8 ? clamp(dot(in.point - p.p0, ab) / len2, 0.0, 1.0) : 0.0;
+    float d = length(in.point - (p.p0 + ab * t));
+    float cover = edge(d - 0.5 * p.width, ppp);
+    if (p.dashOn > 0.0) {
+      float period = p.dashOn + p.dashOff;
+      float s = p.s0 + t * sqrt(len2);
+      float phase = s - period * floor(s / period);
+      float dash = phase < p.dashOn
+        ? clamp(0.5 + min(phase, p.dashOn - phase) * ppp, 0.0, 1.0)
+        : clamp(0.5 - min(phase - p.dashOn, period - phase) * ppp, 0.0, 1.0);
+      cover *= dash;
+    }
+    return p.color * cover;
+  }
+  """
+
   /// Every source the context compiles, in order.
-  static let all = [pages, strokes, cursor]
+  static let all = [pages, strokes, cursor, overlay]
 }
