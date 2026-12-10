@@ -6,8 +6,8 @@ import Foundation
 /// `wholePageLongSide` pixels): always the first thing asked for, drawn under everything else, so a page is never blank. And, when
 /// the zoom needs more than that, square **tiles** of `tileSize` pixels at a power-of-two **level**: level `k` is `2^k` pixels to a
 /// page unit (so 512 units a tile at level 0, 16 at level 5). The level in use is the smallest whose density covers the pixels
-/// the glass shows per page unit (`level(forDensity:)`), so a tile is never magnified and at most 2x minified (its mip chain makes
-/// that smooth). Level 5 (32 pixels a unit) is past the greatest zoom of any viewport (the camera's maximum is 99 units across).
+/// the glass shows per page unit (`level(forDensity:)`), allowing `maximumMagnification` (1.1x), so a tile is magnified at most 1.1x and
+/// minified at most 1.8x (its mip chain makes that smooth). Level 5 (32 pixels a unit) is past the greatest zoom of any viewport (the camera's maximum is 99 units across).
 ///
 /// **Gutters.** A tile's texture is `tileSize + 2 * gutter` pixels: it holds `gutter` pixels of its neighbours' content on every side,
 /// and the quad shows only the middle `tileSize`, so a bilinear or trilinear tap at a tile's edge reads the neighbour's pixels, not a
@@ -29,10 +29,16 @@ public enum PDFTileScheme {
   /// Pixels a page unit in level `level`.
   public static func density(ofLevel level: Int) -> Double { Double(1 << min(max(level, 0), 30)) }
 
-  /// The level whose density is the least that is at least `density` (device pixels a page unit), within `levels`.
+  /// How much a tile may be magnified on the glass. Without any (the level whose density is at least the glass's), the greatest zoom of an
+  /// iPad Pro 11 (16.8 pixels a unit) took level 5 (32), minified 1.9x: 88 tiles and 127 MB for one screen, the cache's whole budget, so the
+  /// neighbours' whole pages had no room and a pan onto the next page showed it white. With 1.1 it takes level 4, magnified 1.05x: about 30 tiles
+  /// (43 MB); a text edge stays one device pixel wide (measured against CoreGraphics at the glass's density).
+  public static let maximumMagnification = 1.1
+
+  /// The least level whose density, magnified at most `maximumMagnification`, covers `density` (device pixels a page unit), within `levels`.
   public static func level(forDensity density: Double) -> Int {
     guard density.isFinite, density > 0 else { return levels.lowerBound }
-    let level = Int(log2(density).rounded(.up))
+    let level = Int((log2(density / maximumMagnification) - 1e-9).rounded(.up))
     return min(max(level, levels.lowerBound), levels.upperBound)
   }
 

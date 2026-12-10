@@ -16,10 +16,11 @@ final class PDFTileTests: XCTestCase {
 
   func testTheLevelIsTheSmallestDensityThatCoversWhatTheGlassShows() {
     XCTAssertEqual(PDFTileScheme.level(forDensity: 2), 1)
-    XCTAssertEqual(PDFTileScheme.level(forDensity: 2.01), 2)
+    XCTAssertEqual(PDFTileScheme.level(forDensity: 2.01), 1, "magnified up to 1.1x")
+    XCTAssertEqual(PDFTileScheme.level(forDensity: 2.21), 2)
     XCTAssertEqual(PDFTileScheme.level(forDensity: 4), 2)
     XCTAssertEqual(PDFTileScheme.level(forDensity: 5), 3)
-    XCTAssertEqual(PDFTileScheme.level(forDensity: 16.8), 5, "the greatest zoom of an iPad Pro 11 is 16.8 pixels a unit")
+    XCTAssertEqual(PDFTileScheme.level(forDensity: 16.8), 4, "the greatest zoom of an iPad Pro 11 is 16.8 pixels a unit: level 4 magnified 1.05x")
     XCTAssertEqual(PDFTileScheme.level(forDensity: 27.5), 5, "and of a 12.9: still level 5 (32 pixels a unit)")
     XCTAssertEqual(PDFTileScheme.level(forDensity: 1000), 5, "never past the finest level")
     XCTAssertEqual(PDFTileScheme.level(forDensity: 0.3), 0)
@@ -127,7 +128,7 @@ final class PDFTileTests: XCTestCase {
     XCTAssertEqual(p.wanted.count, 4)
     XCTAssertEqual(p.fallbacks, 4)
     // Two levels coarser works too.
-    let q = plan(density: 8.5, visible: Rect(x: 0, y: 0, width: 100, height: 100), ready: [key(1, 0, 0)])
+    let q = plan(density: 9, visible: Rect(x: 0, y: 0, width: 100, height: 100), ready: [key(1, 0, 0)])
     XCTAssertEqual(q.level, 4)
     XCTAssertEqual(q.draw, [key(1, 0, 0)])
   }
