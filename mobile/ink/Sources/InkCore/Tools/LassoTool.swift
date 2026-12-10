@@ -86,7 +86,9 @@ public final class LassoTool: Tool {
   // MARK: Claiming touches
 
   public func claimsTouch(atView view: Vec2, time: TimeInterval) -> Bool {
-    guard session == nil, let selection = controller.selection, let frame = controller.frame(of: selection.page) else { return false }
+    guard session == nil else { return false }
+    controller.flush()   // a drop waiting for its commit: the box is where the drop left it
+    guard let selection = controller.selection, let frame = controller.frame(of: selection.page) else { return false }
     let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin)
     return geometry.hit(view, camera: environment.camera(time)) != nil
   }

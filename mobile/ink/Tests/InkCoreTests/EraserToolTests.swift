@@ -369,7 +369,7 @@ final class EraserToolTests: XCTestCase {
 
   func testTheEraserIsATool() {
     let (rig, _) = makeRig()
-    XCTAssertEqual(rig.controller.identifiers, ["eraser", "pen"])
+    XCTAssertEqual(rig.controller.identifiers, ["eraser", "lasso", "pen"])
     XCTAssertEqual(rig.controller.active.identifier, "eraser")
     rig.controller.select("pen")
     XCTAssertEqual(rig.controller.previousIdentifier, "eraser")
