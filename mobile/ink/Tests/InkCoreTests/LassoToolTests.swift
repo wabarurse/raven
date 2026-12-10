@@ -97,7 +97,7 @@ final class LassoToolTests: XCTestCase {
     rig.tool.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(260, 50), t: 1.01)]))
     rig.tool.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(260, 160), t: 1.02)]))
     XCTAssertEqual(rig.cursor.loop?.points.count, 3, "the loop is on the page while it is drawn (in notebook units)")
-    XCTAssertEqual(rig.cursor.loop?.points[0], rig.first.rect.origin + Vec2(50, 50))
+    XCTAssertEqual(simd_distance(rig.cursor.loop?.points[0] ?? .zero, rig.first.rect.origin + Vec2(50, 50)), 0, accuracy: 1e-9, "view to notebook through the camera: equal up to rounding")
     XCTAssertTrue(rig.tool.isBusy)
     rig.tool.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(50, 160), t: 1.03)]))
     rig.tool.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(50, 50), t: 1.04)]))

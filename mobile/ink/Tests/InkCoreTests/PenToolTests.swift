@@ -307,10 +307,10 @@ final class PenToolTests: XCTestCase {
     XCTAssertEqual(controller.identifiers, ["other", "pen"])
   }
 
-  func testTheFactoryMakesThePenAndTheEraser() {
+  func testTheFactoryMakesThePenTheEraserAndTheLasso() {
     let (rig, box) = makeRig()
     _ = box
     let environment = ToolEnvironment(store: rig.store, commands: rig.commands, configuration: rig.configuration, layout: { rig.layout }, camera: { _ in rig.camera })
-    XCTAssertEqual(ToolFactory.makeTools(environment).map { $0.identifier }, ["pen", "eraser"])
+    XCTAssertEqual(ToolFactory.makeTools(environment).map { $0.identifier }, ["pen", "eraser", "lasso"])
   }
 }
