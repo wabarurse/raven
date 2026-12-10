@@ -2,8 +2,8 @@ import XCTest
 @testable import InkCore
 
 /// The notebook formats' version history. Two changes were both numbered 2 (the single file) and 3 (the notebook directory) in their own
-/// PRs: the page templates (step 1's owner feedback, PRs 2-5) and the images (step 6). The merged build writes archive 3 / package 4 and
-/// reads every one of them; these tests write each older layout by hand and read it back:
+/// PRs: the page templates (step 1's owner feedback, PRs 2-5) and the images (step 6). Step 7 (PDF pages) added archive 4 / package 5, and the
+/// build reads every one of them (`PDFStorageTests` has the PDF side); the merged build of 6 wrote archive 3 / package 4; these tests write each older layout by hand and read it back:
 ///
 ///     single file  1   papers only                     -> pages with a template's paper are that template, no new-page template
 ///                  2   templates (header string, payload 2)
@@ -133,7 +133,7 @@ final class StorageVersionTests: XCTestCase {
     XCTAssertEqual(strokesOf(c), f.pages.map { f.strokes[$0.id] ?? [] })
   }
 
-  func testTheCurrentArchiveWritesVersion3AndRoundTripsEveryTemplateAndImages() throws {
+  func testTheCurrentArchiveWritesTheCurrentVersionAndRoundTripsEveryTemplateAndImages() throws {
     let f = fixture(templates: true, images: true)
     let document = Document(pages: f.pages)
     document.newPageTemplate = .blankLight
@@ -142,7 +142,7 @@ final class StorageVersionTests: XCTestCase {
     let pictures = ImageStore()
     for (id, list) in f.images { pictures.append(list, to: id) }
     let data = NotebookArchive.encode(document: document, strokes: strokes, images: pictures)
-    XCTAssertEqual(data[4], 3)
+    XCTAssertEqual(data[4], UInt8(NotebookArchive.currentVersion))
     let back = try NotebookArchive.decode(data)
     XCTAssertEqual(back.pages, f.pages)
     XCTAssertEqual(back.images, f.images)
@@ -209,7 +209,7 @@ final class StorageVersionTests: XCTestCase {
     }
   }
 
-  func testTheFirstSaveOfAnOlderPackageWritesVersion4AndLosesNothing() throws {
+  func testTheFirstSaveOfAnOlderPackageWritesTheCurrentVersionAndLosesNothing() throws {
     let f = fixture(templates: true, images: true)
     for layout in [PackageLayout.v2, .v3Templates, .v3Images] {
       try? FileManager.default.removeItem(at: directory)
@@ -271,8 +271,8 @@ final class StorageVersionTests: XCTestCase {
   func testNewerVersionsAreRefusedByBothFormats() throws {
     let f = fixture(templates: true, images: false)
     var single = archive(.v3, f)
-    single[4] = 4
-    XCTAssertThrowsError(try NotebookArchive.decode(single)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(4)) }
+    single[4] = UInt8(NotebookArchive.currentVersion + 1)
+    XCTAssertThrowsError(try NotebookArchive.decode(single)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(NotebookArchive.currentVersion + 1)) }
     var file = NotebookPackage.encodePageFile(f.pages[0], strokes: f.strokes[f.pages[0].id] ?? [])
     file[4] = UInt8(NotebookPackage.currentVersion + 1)
     XCTAssertThrowsError(try NotebookPackage.decodePageFileContent(file, strokes: true, images: false)) {

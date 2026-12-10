@@ -44,7 +44,8 @@ public enum PDFTileScheme {
   /// The whole-page raster's size in pixels.
   public static func wholePagePixels(pageSize: Vec2) -> (width: Int, height: Int) {
     let d = wholePageDensity(pageSize: pageSize)
-    return (max(Int((pageSize.x * d).rounded(.up)), 1), max(Int((pageSize.y * d).rounded(.up)), 1))
+    // (A hair under before rounding up: 792 x (2048 / 792) must not become 2049.)
+    return (max(Int((pageSize.x * d - 1e-6).rounded(.up)), 1), max(Int((pageSize.y * d - 1e-6).rounded(.up)), 1))
   }
 
   /// Whether the glass (`density` device pixels a page unit) wants more than the whole-page raster has.

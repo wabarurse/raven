@@ -166,7 +166,7 @@ final class ImageFileTests: XCTestCase {
     XCTAssertEqual(entries.map { $0.page.id }, [page.id])
     XCTAssertEqual(next, 9)
     XCTAssertEqual(template, .gridDark, "the manifest keeps the template of pages added next")
-    XCTAssertEqual(NotebookPackage.currentVersion, 4)
+    XCTAssertEqual(NotebookPackage.currentVersion, 5, "step 7's PDF pages took 5; images' and templates' 4 is NotebookPackage.versionTemplatesAndImages")
   }
 
   func testNewerPageFilesAreRefusedAndDamageIsAnError() throws {
