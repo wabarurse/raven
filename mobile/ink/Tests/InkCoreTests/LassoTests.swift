@@ -112,6 +112,27 @@ final class LassoTests: XCTestCase {
     XCTAssertNil(StrokeSelector.stroke(at: Vec2(10, 10), reach: 4, in: list, pageSize: size))
   }
 
+  // MARK: Handles
+
+  /// A word at the fit (30 x 10 units at zoom 1.4: 42 x 14 points): every corner's 24-point reach covers its middle, so a touch there
+  /// resized the word instead of moving it. Inside the box a corner reaches a quarter of the shorter side; outside, its full reach.
+  func testATouchInTheMiddleOfASmallSelectionMovesItAndItsCornersStillResize() {
+    let camera = Camera(centre: Vec2(100, 100), zoom: 1.4, viewport: Vec2(834, 1210))
+    let geometry = SelectionGeometry(base: Rect(x: 85, y: 95, width: 30, height: 10), pageOrigin: .zero)
+    let c = geometry.viewCorners(camera)
+    let mid = (c[0] + c[2]) / 2
+    XCTAssertEqual(geometry.hit(mid, camera: camera), .body, "the middle of a word moves it")
+    XCTAssertEqual(geometry.hit(mid + Vec2(15, 0), camera: camera), .body)
+    XCTAssertEqual(geometry.hit(c[2] + Vec2(6, 6), camera: camera), .corner(2), "just outside a corner: that corner, full reach")
+    XCTAssertEqual(geometry.hit(c[2] + Vec2(-2, -2), camera: camera), .corner(2), "just inside it too")
+    XCTAssertEqual(geometry.hit(c[0] + Vec2(-15, -15), camera: camera), .corner(0))
+    // A big box is unchanged: 24 points inside a corner still grab it.
+    let big = SelectionGeometry(base: Rect(x: 0, y: 0, width: 300, height: 200), pageOrigin: .zero)
+    let bc = big.viewCorners(camera)
+    XCTAssertEqual(big.hit(bc[2] + Vec2(-15, -15), camera: camera), .corner(2))
+    XCTAssertEqual(big.hit((bc[0] + bc[2]) / 2, camera: camera), .body)
+  }
+
   // MARK: The similarity
 
   func testSimilarityComposesInvertsAndKeepsItsFixedPoint() {

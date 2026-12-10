@@ -53,11 +53,17 @@ public struct SelectionGeometry: Equatable {
   public func hit(_ view: Vec2, camera: Camera) -> SelectionHandle? {
     let c = viewCorners(camera)
     var best: (SelectionHandle, Double)?
-    func consider(_ handle: SelectionHandle, _ p: Vec2) {
+    func consider(_ handle: SelectionHandle, _ p: Vec2, reach: Double = Self.handleReach) {
       let d = simd_length(view - p)
-      if d <= Self.handleReach, best == nil || d < best!.1 { best = (handle, d) }
+      if d <= reach, best == nil || d < best!.1 { best = (handle, d) }
     }
-    for i in 0..<4 { consider(.corner(i), c[i]) }
+    // Inside the box a corner only reaches a quarter of the shorter side: on a small selection (a word at the fit is about 40 x 14
+    // points) the full reach of every corner covers the whole box, and a touch in its middle would resize it instead of moving it.
+    // Outside the box the corners keep their full reach.
+    let inside = contains(view, camera: camera)
+    let side = min(simd_length(c[1] - c[0]), simd_length(c[3] - c[0]))
+    let cornerReach = inside ? min(Self.handleReach, side / 4) : Self.handleReach
+    for i in 0..<4 { consider(.corner(i), c[i], reach: cornerReach) }
     consider(.rotate, rotateHandle(camera))
     if let best { return best.0 }
     return contains(view, camera: camera, slop: Self.bodySlop) ? .body : nil
