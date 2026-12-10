@@ -21,6 +21,8 @@ public final class NotebookRenderer {
   private var participants: [SelectionParticipant] = []
   /// A tool's ring (the eraser's area) and loop (the lasso's) to draw over the pages, if it has one up.
   public var cursor: ToolCursor?
+  /// The top strip (view points) the app's toolbar covers: the selection's rotate handle stays out of it.
+  public var topClearance = 0.0
   /// The lasso's selection: every registered kind hides its lifted items from their page while it is lifted and draws them with its
   /// transform; the renderer draws the box and handles over the pages.
   public var selection: SelectionState? {
@@ -173,7 +175,7 @@ public final class NotebookRenderer {
     guard overlays else { return }
     // The tool's ring last: over the ink, through the camera that drew the pages.
     if let ring = cursor?.ring { ringRenderer.encode(ring, camera: camera, pixelsPerPoint: pixelsPerPoint, into: encoder) }
-    overlayRenderer.encode(cursor: cursor, selection: selection, layout: scene.layout, camera: camera, pixelsPerPoint: pixelsPerPoint, into: encoder)
+    overlayRenderer.encode(cursor: cursor, selection: selection, layout: scene.layout, camera: camera, topClearance: topClearance, pixelsPerPoint: pixelsPerPoint, into: encoder)
   }
 
   // MARK: A picture of part of a page

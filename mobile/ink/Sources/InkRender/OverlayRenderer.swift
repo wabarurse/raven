@@ -46,7 +46,7 @@ public final class OverlayRenderer {
   }
 
   /// Everything the lasso shows for this frame, as primitives (the same list a test reads).
-  static func primitives(cursor: ToolCursor?, selection: SelectionState?, layout: NotebookLayout, camera: Camera) -> [OverlayPrimitive] {
+  static func primitives(cursor: ToolCursor?, selection: SelectionState?, layout: NotebookLayout, camera: Camera, topClearance: Double = 0) -> [OverlayPrimitive] {
     var out: [OverlayPrimitive] = []
     func premultiplied(_ c: SIMD4<Float>, _ alpha: Float = 1) -> SIMD4<Float> { SIMD4<Float>(c.x * c.w * alpha, c.y * c.w * alpha, c.z * c.w * alpha, c.w * alpha) }
     func f2(_ v: Vec2) -> SIMD2<Float> { SIMD2<Float>(Float(v.x), Float(v.y)) }
@@ -87,24 +87,24 @@ public final class OverlayRenderer {
 
     // The selection's box and its handles.
     if let state = selection, let selected = state.selection, let frame = layout.frames.first(where: { $0.id == selected.page }) {
-      let geometry = SelectionGeometry(base: selected.bounds, transform: state.isLifted ? state.transform : .identity, pageOrigin: frame.rect.origin)
+      let geometry = SelectionGeometry(base: selected.bounds, transform: state.isLifted ? state.transform : .identity, pageOrigin: frame.rect.origin, topClearance: topClearance)
       let c = geometry.viewCorners(camera)
       for i in 0..<4 {
         line(c[i], c[(i + 1) % 4], width: 3.6, color: halo)
         line(c[i], c[(i + 1) % 4], width: 1.6, color: accent)
       }
-      let rotate = geometry.rotateHandle(camera)
-      let topMid = (c[0] + c[1]) / 2
-      line(topMid, rotate, width: 3.6, color: halo)
-      line(topMid, rotate, width: 1.4, color: accent)
+      let stem = geometry.rotateStem(camera)
+      let rotate = stem.to
+      line(stem.from, rotate, width: 3.6, color: halo)
+      line(stem.from, rotate, width: 1.4, color: accent)
       for i in 0..<4 { disc(c[i], radius: 6, fill: SIMD4<Float>(1, 1, 1, 1), outline: accent, width: 2) }
       disc(rotate, radius: 6, fill: SIMD4<Float>(1, 1, 1, 1), outline: accent, width: 2)
     }
     return out
   }
 
-  func encode(cursor: ToolCursor?, selection: SelectionState?, layout: NotebookLayout, camera: Camera, pixelsPerPoint: Float, into encoder: MTLRenderCommandEncoder) {
-    let list = Self.primitives(cursor: cursor, selection: selection, layout: layout, camera: camera)
+  func encode(cursor: ToolCursor?, selection: SelectionState?, layout: NotebookLayout, camera: Camera, topClearance: Double = 0, pixelsPerPoint: Float, into encoder: MTLRenderCommandEncoder) {
+    let list = Self.primitives(cursor: cursor, selection: selection, layout: layout, camera: camera, topClearance: topClearance)
     primitivesDrawn = list.count
     guard !list.isEmpty else { return }
     let needed = list.count * MemoryLayout<OverlayPrimitive>.stride

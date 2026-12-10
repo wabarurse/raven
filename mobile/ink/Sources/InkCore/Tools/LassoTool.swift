@@ -89,7 +89,7 @@ public final class LassoTool: Tool {
     guard session == nil else { return false }
     controller.flush()   // a drop waiting for its commit: the box is where the drop left it
     guard let selection = controller.selection, let frame = controller.frame(of: selection.page) else { return false }
-    let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin)
+    let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin, topClearance: environment.topClearance())
     return geometry.hit(view, camera: environment.camera(time)) != nil
   }
 
@@ -103,7 +103,7 @@ public final class LassoTool: Tool {
     let notebook = camera.notebookPoint(fromView: first.position)
     var mode: Mode?
     if let selection = controller.selection, let frame = controller.frame(of: selection.page) {
-      let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin)
+      let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin, topClearance: environment.topClearance())
       if let handle = geometry.hit(first.position, camera: camera),
          let gesture = SelectionGesture(handle: handle, base: selection.bounds, start: notebook - frame.rect.origin, smallestScale: selection.smallestScale) {
         mode = .manipulate(Manipulation(gesture: gesture, frame: frame, start: notebook))

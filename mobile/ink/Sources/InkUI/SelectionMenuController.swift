@@ -15,6 +15,8 @@ final class SelectionMenuController {
     /// The view the menu sits in (its bounds keep the menu on screen).
     var menuContainer: UIView { get }
     var menuCamera: Camera { get }
+    /// The top strip (view points) the app's toolbar covers.
+    var menuTopClearance: Double { get }
     /// Nothing is moving the page and no tool is working: the only time the menu is shown.
     var menuIsStill: Bool { get }
     /// A tool is working (a finger is moving the selection, a stroke is being drawn).
@@ -55,7 +57,7 @@ final class SelectionMenuController {
     let container = host.menuContainer.bounds
     let still = host.menuIsStill && !state.isLifted && !selection.hasPendingDrop
     if still, let current = state.selection, let frame = selection.frame(of: current.page) {
-      let geometry = SelectionGeometry(base: current.bounds, pageOrigin: frame.rect.origin)
+      let geometry = SelectionGeometry(base: current.bounds, pageOrigin: frame.rect.origin, topClearance: host.menuTopClearance)
       let corners = geometry.viewCorners(camera)
       let handle = geometry.rotateHandle(camera)
       view.actions = [.screenshot, .cut, .copy, .duplicate, .delete]

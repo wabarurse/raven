@@ -111,6 +111,8 @@ public struct ToolEnvironment {
   public var eraserStatistics: EraserStatistics
   /// The lasso's selection: its state (which the renderer, the menu and the HUD observe) and what it does to the notebook.
   public var selection: SelectionController
+  /// The top strip of the screen (view points) that the app's toolbar covers; the lasso keeps its rotate handle out of it.
+  public var topClearance: () -> Double = { 0 }
   /// Runs `work` on the main queue after `delay` seconds: how a tool acts on a deadline with no event and no frame (the eraser
   /// releases a resting finger's erase at 0.15 s). The app uses the main queue; a test passes its own clock.
   public var schedule: (_ delay: TimeInterval, _ work: @escaping () -> Void) -> Void = { delay, work in

@@ -27,11 +27,14 @@ public struct SelectionGeometry: Equatable {
   public var base: Rect
   public var transform: Similarity2D
   public var pageOrigin: Vec2
+  /// The top strip of the screen (view points) that the app's toolbar covers: a handle that would land in it goes under the box instead.
+  public var topClearance: Double
 
-  public init(base: Rect, transform: Similarity2D = .identity, pageOrigin: Vec2) {
+  public init(base: Rect, transform: Similarity2D = .identity, pageOrigin: Vec2, topClearance: Double = 0) {
     self.base = base
     self.transform = transform
     self.pageOrigin = pageOrigin
+    self.topClearance = topClearance
   }
 
   /// The box's corners in the notebook (top-left, top-right, bottom-right, bottom-left of the box as it was before the transform).
@@ -39,16 +42,26 @@ public struct SelectionGeometry: Equatable {
 
   public func viewCorners(_ camera: Camera) -> [Vec2] { notebookCorners.map { camera.viewPoint(fromNotebook: $0) } }
 
-  /// The rotate handle: out from the middle of the top edge, away from the box's middle.
-  public func rotateHandle(_ camera: Camera) -> Vec2 {
+  /// The rotate handle and the point of the box's edge its stem starts at: out from the middle of the top edge, away from the box's
+  /// middle. When that lands in the top strip the toolbar covers (the iPhone's, under the Dynamic Island: a selection near the top of the
+  /// screen had a handle nobody could touch), the handle goes out from the middle of the bottom edge instead.
+  public func rotateStem(_ camera: Camera) -> (from: Vec2, to: Vec2) {
     let c = viewCorners(camera)
-    let topMid = (c[0] + c[1]) / 2
+    let topMid = (c[0] + c[1]) / 2, bottomMid = (c[3] + c[2]) / 2
     let mid = (c[0] + c[2]) / 2
     var away = topMid - mid
     let length = simd_length(away)
     away = length > 1e-6 ? away / length : Vec2(0, -1)
-    return topMid + away * Self.rotateOffset
+    let above = topMid + away * Self.rotateOffset
+    if topClearance > 0, above.y < topClearance {
+      let below = bottomMid - away * Self.rotateOffset
+      // Only when the other side is any better (a box that fills the screen has no good side: keep the usual one).
+      if below.y > above.y { return (bottomMid, below) }
+    }
+    return (topMid, above)
   }
+
+  public func rotateHandle(_ camera: Camera) -> Vec2 { rotateStem(camera).to }
 
   public func hit(_ view: Vec2, camera: Camera) -> SelectionHandle? {
     let c = viewCorners(camera)
