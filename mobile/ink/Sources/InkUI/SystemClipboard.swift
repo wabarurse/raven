@@ -15,7 +15,9 @@ final class SystemClipboard: ClipboardStore {
   var hasInk: Bool { board.contains(pasteboardTypes: [ClipboardArchive.typeIdentifier]) }
   var changeCount: Int { board.changeCount }
 
-  var hasImage: Bool { board.hasImages }
+  /// `hasImages` does not count a picture that is only HEIC (what a camera photo is), so those types are asked for by name. Neither question
+  /// shows the paste prompt; reading does.
+  var hasImage: Bool { board.hasImages || board.contains(pasteboardTypes: ["public.heic", "public.heif"]) }
 
   /// The picture as the app that copied it wrote it (a photo from Photos is HEIC or JPEG), PNG and TIFF last.
   func readImageData() -> Data? {

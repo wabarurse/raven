@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import ImageIO
 
 /// Images on pages, driven by a finger. The photo picker cannot be driven, so the app is started with `-RAVENINK_TEST_IMAGE WxH`: the
 /// toolbar's image button then inserts a generated picture through the same road a picked photo takes (import, store, place, select).
@@ -410,6 +411,47 @@ final class ImageTests: InkTestCase {
       }
     }
     XCTAssertLessThan(changed, 400, "the page looks the same after a relaunch (\(changed) pixels differ)")
+  }
+
+  /// A picture another app copied (PNG, JPEG, HEIC: the system pasteboard is shared with the test runner on the simulator) is offered by a
+  /// tap on empty paper and pasted where the tap was, selected; the system's "allow paste" question is answered when it comes.
+  func testAPictureOnThePasteboardIsPastedWhereTheTapWas() throws {
+    let picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: {
+      let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
+    }()).image { c in
+      UIColor(red: 0.9, green: 0.15, blue: 0.15, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 300, height: 400))
+      UIColor(red: 0.15, green: 0.3, blue: 0.9, alpha: 1).setFill(); c.fill(CGRect(x: 300, y: 0, width: 300, height: 400))
+    }
+    func heic(_ image: UIImage) -> Data? {
+      let out = NSMutableData()
+      guard let cg = image.cgImage, let d = CGImageDestinationCreateWithData(out, "public.heic" as CFString, 1, nil) else { return nil }
+      CGImageDestinationAddImage(d, cg, nil)
+      return CGImageDestinationFinalize(d) ? out as Data : nil
+    }
+    var kinds: [(String, Data)] = [("public.png", picture.pngData()!), ("public.jpeg", picture.jpegData(compressionQuality: 0.9)!)]
+    if let h = heic(picture) { kinds.append(("public.heic", h)) }
+    var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso"])
+    for (n, (type, data)) in kinds.enumerated() {
+      UIPasteboard.general.setData(data, forPasteboardType: type)
+      let spot = CGPoint(x: r.screenCentre.x - 120 + CGFloat(n) * 120, y: r.screenCentre.y - 200 + CGFloat(n) * 200)
+      tap(spot)
+      r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered for \(type)")
+      app.buttons["lasso-paste"].tap()
+      let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+      if allow.waitForExistence(timeout: 3) { allow.tap() }
+      r = try readout(where: { $0.imported == n + 1 && $0.selImages == 1 && $0.imgPending == 0 && $0.imgPlaceholders == 0 }, "\(type) pasted", timeout: 20)
+      let box = try XCTUnwrap(r.selViewBox)
+      XCTAssertEqual(Double(box.midX), Double(spot.x), accuracy: 30, "\(type): centred on the tap")
+      XCTAssertEqual(Double(box.width / box.height), 1.5, accuracy: 0.02, "\(type): its own aspect")
+      try waitForStillScreen()
+      let shot = try screenshot(), s = scale(shot, r)
+      assertColor(color(shot, at: at(box, 0.25, 0.5), scale: s), (230, 38, 38), "\(type): its left half")
+      assertColor(color(shot, at: at(box, 0.75, 0.5), scale: s), (38, 77, 230), "\(type): its right half")
+      tap(CGPoint(x: 60, y: r.viewport.height - 200))   // deselect
+      r = try readout(where: { $0.selected == 0 }, "deselected")
+    }
+    XCTAssertEqual(r.assetFiles, kinds.count)
+    XCTAssertEqual(r.importFailures, 0)
   }
 
   func testTwentyLargePicturesStayWithinTheMemoryBudgetAtTheFitAndZoomedIn() throws {
