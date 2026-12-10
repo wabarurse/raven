@@ -204,6 +204,31 @@ final class PDFTests: InkTestCase {
     r = try readout(where: { $0.strokes == before + 1 }, "undo gives the ink back")
   }
 
+  func testUndoingTheImportWithASelectionOnItsPageLeavesNoSelectionBehind() throws {
+    var r = try launch(pages: 1, extra: Self.pen + ["-RAVENINK_TEST_PDF", "1"])
+    r = try importPDF(pages: 1)
+    let o = CGPoint(x: 0, y: 20 + 792 + 18)
+    let from = onGlass(r, page: o, CGPoint(x: 60, y: 300)), to = onGlass(r, page: o, CGPoint(x: 260, y: 300))
+    stroke([from, CGPoint(x: (from.x + to.x) / 2, y: from.y + 6), to], over: 0.7)
+    r = try readout(where: { $0.strokes == 1 }, "a stroke on the PDF page")
+    app.buttons["lasso-button"].tap()
+    let loop = [CGPoint(x: 20, y: 220), CGPoint(x: 300, y: 220), CGPoint(x: 300, y: 380), CGPoint(x: 20, y: 380), CGPoint(x: 20, y: 220)].map { onGlass(r, page: o, $0) }
+    stroke(loop, over: 1.6)
+    r = try readout(where: { $0.selected >= 1 }, "the ink is selected")
+    // Undo twice with the selection up: the stroke, then the import (its page goes).
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.strokes == 0 }, "the stroke is undone")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.pages == 1 && self.field($0, "pdfTotal") == 0 }, "the import is undone")
+    XCTAssertEqual(r.selected, 0, "nothing is selected on a page that is gone")
+    XCTAssertNil(r.selViewBox, "and no selection box is drawn")
+    XCTAssertEqual(text(r, "menu"), "0", "nor its menu shown")
+    // Redo puts the page back; nothing selected appears with it, and the pen still draws.
+    app.buttons["redo-button"].tap()
+    r = try readout(where: { $0.pages == 2 }, "redone")
+    XCTAssertEqual(r.selected, 0)
+  }
+
   func testPullingPastTheEndAfterAPDFPageAddsALetterPageOfTheNewPageTemplate() throws {
     var r = try launch(pages: 1, extra: ["-RAVENINK_TEST_PDF", "2"])
     r = try importPDF(pages: 2)   // [page, Letter, A4 landscape]
