@@ -135,12 +135,14 @@ final class ContentMatrixTests: InkTestCase {
 
     // Back to the top-left, then pinch below the fit and let it spring back.
     r = try align(CGPoint(x: 300, y: 105), to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height / 3))
-    MultiTouch.pinch(at: r.screenCentre, from: 240, to: 70, settle: 1.8)
+    // About the bars, so they stay in view: about the screen centre, zooming out to the iPhone's 0.427 fit
+    // left the camera at notebook y 1280, a page below the bars (the iPad's taller fit page kept them in view).
+    MultiTouch.pinch(at: r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105)), from: 240, to: 70, settle: 1.8)
     r = try atRest("spring back settles")
     near(r.zoom, r.fit, 0.002, "back at the fit")
     assertSmooth(r, "spring back with 3 000 strokes")
     let h = try verifyBars(r, "after the spring back").horizontal
-    XCTAssertGreaterThan(h, 0)
+    XCTAssertGreaterThan(h, 0, "a horizontal bar in view after the spring back (\(r.raw))")
     checked += h
 
     // Pinch + pan in one gesture.
