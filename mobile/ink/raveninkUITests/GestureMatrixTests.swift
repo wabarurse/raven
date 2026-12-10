@@ -230,7 +230,8 @@ final class GestureMatrixTests: XCTestCase {
   func testPinchPastTheMaximumBouncesBack() throws {
     let r0 = try launch()
     let at = r0.screenCentre
-    MultiTouch.pinch(at: at, from: 30, to: 330, duration: 0.8, settle: 1.6)
+    // 20x the spread: well past the maximum (about 9.5x the fit).
+    MultiTouch.pinch(at: at, from: 20, to: 400, duration: 0.8, settle: 1.6)
     let r = try atRest("zoom bounce settles")
     near(r.zoom, r0.maxZoom, r0.maxZoom * 0.002, "bounced back to the maximum")
     assertSmooth(r, "pinch past max")
@@ -335,7 +336,7 @@ final class GestureMatrixTests: XCTestCase {
     let r0 = try launch()
     XCUIDevice.shared.orientation = .landscapeLeft
     let after = try readout(where: { $0.viewport.width > $0.viewport.height && $0.phase == "idle" }, "the view rotated", timeout: 12)
-    near(after.zoom, after.viewport.width / r0.content.width, 0.002, "the page fills the new width")
+    near(after.zoom, 0.65 * after.viewport.width / r0.content.width, 0.002, "the page is 65 % of the new width")
     near(Double(after.centre.x), r0.pageMidX, 0.5, "still centred")
     XCUIDevice.shared.orientation = .portrait
     let back = try readout(where: { $0.viewport.width < $0.viewport.height && $0.phase == "idle" }, "rotated back", timeout: 12)

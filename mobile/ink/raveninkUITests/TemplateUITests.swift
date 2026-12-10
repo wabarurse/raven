@@ -112,7 +112,8 @@ final class TemplateUITests: XCTestCase {
   }
 
   func lineViewX(_ r: Readout, k: Int) -> Double {
-    (Double(k) * Self.pitch - Double(r.centre.x) + Self.pageWidth / 2) * r.zoom + Double(r.viewport.width) / 2
+    // Page units start at the page's left edge (the readout's centre x is 306 at the fit).
+    (Double(k) * Self.pitch - Double(r.centre.x)) * r.zoom + Double(r.viewport.width) / 2
   }
 
   /// The ruling line nearest the screen's middle: (k, view y) for page 0, and a column between two
