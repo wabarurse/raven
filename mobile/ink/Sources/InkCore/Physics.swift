@@ -125,25 +125,18 @@ extension RubberBand {
   /// Pulls `raw` back inside `range` the way the finger-to-screen mapping does: inside, 1:1;
   /// past an edge, the iOS rubber band. `scale` converts the axis' units to screen points
   /// (zoom for a position axis, 1 for log-zoom) and `limit` is the most the band shows, in points.
-  /// `strength` (0...1) scales the shown band: 1 is iOS's, 0 pins the axis to its edge (a native
-  /// scroll view whose content is exactly as wide as the screen does not move sideways).
-  public static func apply(_ raw: Double, in range: Interval, scale: Double, limit: Double, strength: Double = 1) -> Double {
+  public static func apply(_ raw: Double, in range: Interval, scale: Double, limit: Double) -> Double {
     let over = range.overshoot(raw)
     if over == 0 { return raw }
     let bound = over < 0 ? range.lower : range.upper
-    guard strength > 0 else { return bound }
-    return bound + strength * displayed(over * scale, limit: limit) / scale
+    return bound + displayed(over * scale, limit: limit) / scale
   }
 
   /// The raw (finger) value that `apply` shows as `shown`.
-  public static func remove(_ shown: Double, in range: Interval, scale: Double, limit: Double, strength: Double = 1) -> Double {
+  public static func remove(_ shown: Double, in range: Interval, scale: Double, limit: Double) -> Double {
     let over = range.overshoot(shown)
     if over == 0 { return shown }
     let bound = over < 0 ? range.lower : range.upper
-    guard strength > 0 else { return bound }
-    // A displayed distance beyond what this strength can show (the camera got there with a
-    // stronger band, e.g. two fingers) is read as the most it can show.
-    let shownPoints = min(abs(over * scale) / strength, limit * 0.999)
-    return bound + finger(forDisplayed: over < 0 ? -shownPoints : shownPoints, limit: limit) / scale
+    return bound + finger(forDisplayed: over * scale, limit: limit) / scale
   }
 }

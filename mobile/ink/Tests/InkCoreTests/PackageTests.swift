@@ -345,7 +345,7 @@ final class PackageTests: XCTestCase {
   }
 
   func testAVersion2PackageStillOpensWithItsTemplatesRecognisedAndNoNewPageTemplate() throws {
-    let a4Grid = Ruling.grid(spacing: 595 / 37.4, lineWidth: 0.7, color: RGBA(1, 1, 1, 0.17))
+    let a4Grid = Ruling.grid(spacing: 595 / 37.4, lineWidth: 0.7, color: RGBA(hex: 0x4A4A4F))  // steps 2-5's grid dark line
     let odd = RGBA(hex: 0x123456)
     let ids = [UUID(), UUID(), UUID()]
     try writeVersion2Package(pages: [
