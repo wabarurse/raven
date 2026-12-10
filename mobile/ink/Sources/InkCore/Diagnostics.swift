@@ -18,6 +18,14 @@ public struct ContentStatistics: Equatable {
   public var rebuilds = 0
   public var compactions = 0
   public var editsApplied = 0
+  /// Images drawn this frame (the pages in view), how many of them stood in a placeholder because their texture was not ready, the textures
+  /// resident and their bytes (mips included), decodes under way, and the milliseconds the last decode took.
+  public var images = 0
+  public var imagePlaceholders = 0
+  public var imageTextures = 0
+  public var imageBytes = 0
+  public var imagePending = 0
+  public var imageDecodeMs = 0.0
   /// Strokes are composited as the exact union of their segments (framebuffer fetch; off on the iOS Simulator).
   public var exactUnion = false
 
@@ -36,6 +44,12 @@ public struct ContentStatistics: Equatable {
     compactions += other.compactions
     editsApplied += other.editsApplied
     exactUnion = exactUnion || other.exactUnion
+    images += other.images
+    imagePlaceholders += other.imagePlaceholders
+    imageTextures += other.imageTextures
+    imageBytes += other.imageBytes
+    imagePending += other.imagePending
+    imageDecodeMs = max(imageDecodeMs, other.imageDecodeMs)
   }
 }
 
@@ -88,6 +102,12 @@ public struct DiagnosticsSnapshot: Equatable {
       "drawn=\(content.instancesDrawn)",
       "gpuBytes=\(content.gpuBytes)",
       "union=\(content.exactUnion ? 1 : 0)",
+      "images=\(content.images)",
+      "imgPlaceholders=\(content.imagePlaceholders)",
+      "imgTextures=\(content.imageTextures)",
+      "imgBytes=\(content.imageBytes)",
+      "imgPending=\(content.imagePending)",
+      "imgDecodeMs=\(f(content.imageDecodeMs, 1))",
       "live=\(content.liveSegments)",
       "penFrames=\(pen.frames)",
       "penCpuMs=\(f(pen.cpuMs, 3))",

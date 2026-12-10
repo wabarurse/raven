@@ -55,6 +55,30 @@ public final class NotebookRenderer {
     return renderer
   }
 
+  /// A renderer that draws paper, then the images of `content.images` over it, then its strokes over those. `pixels` is where the images'
+  /// pixels come from (the notebook's asset files in the app, a formula in a test).
+  public static func contentRenderer(
+    context: MetalContext, content: PageContent, pixels: ImagePixelSource, textureBudget: Int = ImageTextureCache.defaultBudget, synchronousImages: Bool = false
+  ) throws -> NotebookRenderer {
+    let ink = try StrokeRenderResources(context: context, store: content.strokes)
+    let pictures = try ImageRenderResources(context: context, images: content.images, pixels: pixels, budget: textureBudget, synchronous: synchronousImages)
+    let layers = StrokeLayerFactory(base: ImageLayerFactory(base: DefaultPageLayerFactory(context: context), resources: pictures), resources: ink)
+    // The images come first in everything that visits the kinds (their pages are prepared before the ink's, as they are drawn before it).
+    let renderer = try NotebookRenderer(context: context, factory: layers, content: CompositePageContent([pictures, ink]))
+    renderer.register(pictures)
+    renderer.register(ink)
+    renderer.imageResources = pictures
+    return renderer
+  }
+
+  /// The images' resources (the texture cache's numbers, the callback for a texture that has arrived), if this renderer draws images.
+  public private(set) var imageResources: ImageRenderResources?
+
+  /// Called on the main queue when something drawn is ready that was not (an image's texture): a frame should be drawn.
+  public var onContentReady: (() -> Void)? {
+    didSet { imageResources?.onNeedsRender = onContentReady }
+  }
+
   /// Registers a kind of content that takes part in the lift: its lifted layer is prepared at the idle moment and counted in the HUD.
   /// (The kind's page layer, which draws the page's own items and calls the layer, is in the factory.)
   public func register(_ participant: SelectionParticipant) {
