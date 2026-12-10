@@ -219,7 +219,7 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name`, `-RAVENINK_SEED n`). The calibration page has bars 1, 2, 4
    and 8 units wide at known places and a ruler (ticks every 10, long ticks every 50) on blank paper.
    *Persistence format.* `NotebookArchive` (see the doc comment in `NotebookArchive.swift`): "RINK",
-   version, per-page framed chunks, strokes as whole columns (ids as delta varints, colours, node counts,
+   version (2 since the page templates, section 9.2), per-page framed chunks, strokes as whole columns (ids as delta varints, colours, node counts,
    then x, y and radius as Float32 columns), CRC-32 trailer; exact round trip, a newer version is refused,
    damage is an error. Step 2 ships the format, its tests, and save/load of the sample notebook; wiring
    autosave to the pen is step 3.
@@ -440,7 +440,13 @@ ravenh's pull to add copies the active page's template; this is the brief's "tem
 which is the same thing until a page other than the last is switched.
 Persistence: step 1 has no notebook storage, so the **app default** is saved: `TemplatePreferences`
 (UserDefaults `ravenink.newPageTemplate`, default `grid-dark`, the step-1 look) is what a fresh launch gives
-every page of its notebook. Per-page templates are not saved until step 2 gives the notebook a file.
+every page of a NEW notebook. Per-page templates are saved from step 2 on: `NotebookArchive` **version 2** adds the
+ruling kind 2 (lined), per page a `hasTemplate` byte + the template string, and in the header the new-page template
+string (`Document.newPageTemplate`, restored by `Contents.apply`). A version 1 file (written by step 2 before this
+change) loads each page as a custom paper exactly as saved (what it looked like) and leaves the document's
+new-page template as the app had it (`grid-dark` unless the last pick says otherwise); version 2 pages whose
+template string is empty are custom too. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
+that is generated, never to one that is loaded.
 `-RAVENINK_TEMPLATE <string>` starts every page from a template (tests); a `-RAVENINK_UI_TEST` run never saves.
 The readout gains `template=` (page in the middle) and `newtemplate=`.
 

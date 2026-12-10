@@ -60,7 +60,7 @@ final class ContentMatrixTests: InkTestCase {
     return Pixels(width: w, height: h, data: data)
   }
 
-  /// Measures every calibration bar whose probe is on screen (clear of the debug buttons) against
+  /// Measures every calibration bar whose probe is on screen (clear of the debug buttons and the picker) against
   /// what the camera in `r` predicts; returns how many horizontal and vertical bars it could check.
   @discardableResult
   func verifyBars(_ r: Readout, _ what: String, file: StaticString = #filePath, line: UInt = #line) throws -> (horizontal: Int, vertical: Int) {
@@ -77,6 +77,8 @@ final class ContentMatrixTests: InkTestCase {
       // On screen with room to scan, and not under the debug buttons (top right).
       guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > 40, Double(view.y) < vh - 40 else { continue }
       guard !(Double(view.x) > vw - 240 && Double(view.y) < 80) else { continue }
+      // Nor under the template picker (top left).
+      guard !(Double(view.x) < 100 && Double(view.y) < 80) else { continue }
       let centrePx = Double(bar.horizontal ? view.y : view.x) * scale
       let lo = Int((centrePx - reach).rounded(.down)), hi = Int((centrePx + reach).rounded(.up))
       let limit = bar.horizontal ? pixels.height : pixels.width
@@ -114,7 +116,9 @@ final class ContentMatrixTests: InkTestCase {
     var previousError = Double.infinity
     for _ in 0..<6 {
       let here = r.viewPoint(of: CGPoint(x: page.x, y: Self.pageTop + page.y))
-      let canMoveSideways = r.zoom > r.fit * 1.02
+      // The page can be moved sideways once it is wider than the screen. (At the fit it is 0.65 of
+      // the screen's width, and a drag there only bands and springs back.)
+      let canMoveSideways = r.content.width * r.zoom > r.viewport.width * 1.02
       var dx = canMoveSideways ? Double(target.x - here.x) : 0
       var dy = Double(target.y - here.y)
       let error = hypot(dx, dy)

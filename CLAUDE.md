@@ -370,7 +370,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
   box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
   in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
-  the app default (`ravenink.newPageTemplate`, UserDefaults) is the only thing saved in step 1. The ground behind
+  the app default (`ravenink.newPageTemplate`, UserDefaults) seeds NEW notebooks only; a notebook file (`NotebookArchive`
+  v2) stores every page's template string and the new-page template, and a v1 file loads its pages as custom
+  papers as saved and leaves the new-page template alone. The ground behind
   pages is #222224 whatever the template. Plan section 9 has the numbers.
 - The coordinate rule: all model data is in page units; zoom and pan live only in `Camera` (centre in
   notebook space + zoom), applied at draw time and never baked into data. Never write a screen-point

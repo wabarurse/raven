@@ -60,8 +60,8 @@ final class ArchiveTests: XCTestCase {
     let (doc, store) = makeNotebook()
     var data = NotebookArchive.encode(document: doc, strokes: store)
     // A newer version is refused as such (and its checksum is not even looked at).
-    data[4] = 2
-    XCTAssertThrowsError(try NotebookArchive.decode(data)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(2)) }
+    data[4] = UInt8(NotebookArchive.currentVersion + 1)
+    XCTAssertThrowsError(try NotebookArchive.decode(data)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(NotebookArchive.currentVersion + 1)) }
     data[4] = 0
     XCTAssertThrowsError(try NotebookArchive.decode(data))
   }
@@ -96,7 +96,9 @@ final class ArchiveTests: XCTestCase {
     SampleContent.fillWithHandwriting(page: doc.pages[0], count: 5, seed: 2, store: store)
     var w = ByteWriter()
     w.bytes(NotebookArchive.magic)
-    w.u16(1); w.u16(0); w.u32(1)
+    w.u16(UInt16(NotebookArchive.currentVersion)); w.u16(0); w.u32(1)
+    let newPageTemplate = Data(doc.newPageTemplate.string.utf8)
+    w.varint(UInt64(newPageTemplate.count)); w.bytes(newPageTemplate)
     var payload = NotebookArchive.encodePage(doc.pages[0], strokes: store.strokes(on: doc.pages[0].id)!.strokes)
     payload.append(contentsOf: [9, 9, 9, 9, 9])   // a later version's extra column
     w.u32(UInt32(payload.count))
@@ -104,6 +106,79 @@ final class ArchiveTests: XCTestCase {
     w.u32(CRC32.checksum(w.data))
     let back = try NotebookArchive.decode(w.data)
     XCTAssertEqual(back.strokes[doc.pages[0].id]?.count, 5)
+  }
+
+  // MARK: Templates (version 2)
+
+  func testEveryTemplateRoundTripsOnItsPageAndTheNewPageTemplateToo() throws {
+    for template in PageTemplate.all {
+      for next in PageTemplate.all {
+        let doc = Document(pageCount: 2, template: template)
+        doc.newPageTemplate = next
+        let back = try NotebookArchive.decode(NotebookArchive.encode(document: doc, strokes: StrokeStore()))
+        XCTAssertEqual(back.pages, doc.pages, template.string)
+        XCTAssertEqual(back.pages.map { $0.background.template }, [template, template])
+        XCTAssertEqual(back.pages.map(\.paper), doc.pages.map(\.paper), "the paper follows the template")
+        XCTAssertEqual(back.newPageTemplate, next)
+      }
+    }
+  }
+
+  func testMixedTemplatesAndACustomPaperRoundTrip() throws {
+    let custom = PaperSpec(fill: RGBA(hex: 0x4080C0), ruling: .lined(spacing: 12, lineWidth: 0.5, color: RGBA(hex: 0xFF0000)))
+    let doc = Document(pages: [Page(background: .template(.linedLight)), Page(background: .template(.gridLight)), Page(paper: custom), Page(background: .template(.blankDark))])
+    let back = try NotebookArchive.decode(NotebookArchive.encode(document: doc, strokes: StrokeStore()))
+    XCTAssertEqual(back.pages, doc.pages)
+    XCTAssertNil(back.pages[2].background.template, "a custom paper stays custom")
+    XCTAssertEqual(back.pages[2].paper, custom, "lined is stored, and so are the 8-bit colours")
+  }
+
+  func testApplyingAFileGivesTheDocumentItsNewPageTemplateAndItsPages() throws {
+    let doc = Document(pageCount: 2, template: .linedDark)
+    doc.newPageTemplate = .gridLight
+    let back = try NotebookArchive.decode(NotebookArchive.encode(document: doc, strokes: StrokeStore()))
+    let target = Document(pageCount: 1, template: .blankLight)
+    back.apply(to: target, strokes: StrokeStore())
+    XCTAssertEqual(target.pages, doc.pages)
+    XCTAssertEqual(target.newPageTemplate, .gridLight)
+    XCTAssertEqual(target.addPage().background.template, .gridLight)
+  }
+
+  /// A version 1 file, written the way step 2 wrote it: no template strings, no lined. Its pages load
+  /// as custom papers exactly as stored, and it leaves the document's new-page template alone.
+  func testAVersion1FileStillLoadsWithoutTemplates() throws {
+    let id = UUID()
+    var page = ByteWriter()
+    withUnsafeBytes(of: id.uuid) { page.bytes(Data($0)) }
+    page.f64(595); page.f64(842)
+    page.u32(InkColor(RGBA(hex: 0x2B2B2B)).packed)
+    page.u8(1)
+    page.f64(15.9); page.f64(0.7)
+    page.u32(InkColor(RGBA(1, 1, 1, 0.17)).packed)
+    page.varint(0)
+    var file = ByteWriter()
+    file.bytes(NotebookArchive.magic)
+    file.u16(1); file.u16(0); file.u32(1)
+    file.u32(UInt32(page.data.count))
+    file.bytes(page.data)
+    file.u32(CRC32.checksum(file.data))
+
+    let back = try NotebookArchive.decode(file.data)
+    XCTAssertEqual(back.pages.count, 1)
+    XCTAssertEqual(back.pages[0].id, PageID(id))
+    XCTAssertEqual(back.pages[0].size, Vec2(595, 842), "a page keeps the size it was saved with")
+    XCTAssertNil(back.pages[0].background.template, "no template was stored")
+    XCTAssertEqual(back.pages[0].paper.fill, RGBA(hex: 0x2B2B2B))
+    guard case .grid(let spacing, let lineWidth, _) = back.pages[0].paper.ruling else { return XCTFail("the grid ruling is kept") }
+    XCTAssertEqual(spacing, 15.9)
+    XCTAssertEqual(lineWidth, 0.7)
+    XCTAssertNil(back.newPageTemplate)
+
+    let target = Document(pageCount: 1, template: .blankLight)
+    target.newPageTemplate = .gridDark
+    back.apply(to: target, strokes: StrokeStore())
+    XCTAssertEqual(target.pages, back.pages)
+    XCTAssertEqual(target.newPageTemplate, .gridDark, "the default stays what the app had")
   }
 
   func testCRC32KnownValue() {

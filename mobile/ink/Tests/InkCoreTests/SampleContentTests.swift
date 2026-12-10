@@ -4,7 +4,7 @@ import XCTest
 final class SampleContentTests: XCTestCase {
   func generate(seed: UInt64, count: Int = 300) -> [Stroke] {
     var next: UInt64 = 0
-    return HandwritingGenerator(seed: seed).strokes(count: count, in: Rect(x: 30, y: 30, width: 535, height: 782)) { next += 1; return StrokeID(next) }
+    return HandwritingGenerator(seed: seed).strokes(count: count, in: Rect(x: 30, y: 30, width: 552, height: 732)) { next += 1; return StrokeID(next) }
   }
 
   func testSameSeedSameStrokesDifferentSeedDifferent() {
@@ -31,9 +31,9 @@ final class SampleContentTests: XCTestCase {
         for n in s.nodes { XCTAssertGreaterThan(n.r, 0.1) }
       }
       XCTAssertGreaterThanOrEqual(box.minX, 10, "count \(count)")
-      XCTAssertLessThanOrEqual(box.maxX, 585)
+      XCTAssertLessThanOrEqual(box.maxX, PageSize.letter.x - 10)
       XCTAssertGreaterThanOrEqual(box.minY, 10)
-      XCTAssertLessThanOrEqual(box.maxY, 832)
+      XCTAssertLessThanOrEqual(box.maxY, PageSize.letter.y - 10)
       XCTAssertLessThan(longest, 30, "short segments keep each quad small")
     }
   }
