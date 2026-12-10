@@ -191,6 +191,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The finger recognizer and the Pencil recognizer run side by side: the arbiter decides who owns which touch.
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
+  /// A touch on the selection's menu is the menu's: the canvas's recognizers (on the menu's superview) would otherwise see the tap on a
+  /// button as a lasso tap on the page under it (deleting a selection then selected the stroke under the delete button).
+  public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    !(touch.view?.isDescendant(of: menu) ?? false)
+  }
+
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {
     arbiter.pencilOnly = preferences.drawWithPencilOnly
     refreshReadout()
