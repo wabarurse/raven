@@ -1,0 +1,176 @@
+import XCTest
+import Metal
+import InkCore
+@testable import InkRender
+
+/// The PDF texture cache: its memory budget and what is evicted first, what the frame being drawn keeps, the order rasters run in and
+/// what is dropped from the queue, a failed raster, the purge.
+final class PDFCacheTests: XCTestCase {
+  let size = Vec2(612, 792)
+  let page = PDFPageRef(asset: AssetID(bytes: [UInt8](repeating: 3, count: 32))!, index: 0)
+
+  func makeCache(budget: Int, source: PDFPageRasterizer, synchronous: Bool) throws -> PDFTextureCache {
+    guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("no Metal device") }
+    return PDFTextureCache(device: device, queue: queue, source: source, budget: budget, synchronous: synchronous)
+  }
+
+  func tileJob(_ tile: PDFTileKey) -> PDFRasterJob {
+    PDFRasterJob(page: page, pageSize: size, region: tile.rasterRegion, pixelWidth: PDFTileScheme.textureSize, pixelHeight: PDFTileScheme.textureSize)
+  }
+
+  func wholeJob() -> PDFRasterJob {
+    let p = PDFTileScheme.wholePagePixels(pageSize: size)
+    return PDFRasterJob(page: page, pageSize: size, region: Rect(origin: .zero, size: size), pixelWidth: p.width, pixelHeight: p.height)
+  }
+
+  func key(_ level: Int, _ x: Int, _ y: Int = 0) -> PDFTileKey { PDFTileKey(level: level, x: x, y: y) }
+
+  // MARK: Memory
+
+  func testATextureIsCountedWithItsMipChainAndTheBudgetHoldsFewerThanAHundredTiles() throws {
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: FormulaPDFRasterizer(), synchronous: true)
+    cache.beginFrame()
+    cache.want(tileJob(key(2, 0)), tile: key(2, 0), priority: 1)
+    cache.want(wholeJob(), tile: nil, priority: 0)
+    cache.endFrame(1)
+    XCTAssertEqual(cache.statistics.textures, 2)
+    XCTAssertEqual(cache.statistics.tiles, 1)
+    let pixels = PDFTileScheme.wholePagePixels(pageSize: size)
+    XCTAssertEqual(cache.statistics.bytes, PDFTileScheme.tileBytes + PDFTileScheme.textureBytes(width: pixels.width, height: pixels.height))
+    XCTAssertEqual(PDFTextureCache.defaultBudget / PDFTileScheme.tileBytes, 116, "160 MB is 116 tiles of 1.44 MB: a view at the greatest zoom needs about 30")
+  }
+
+  func testWhatTheFrameDrewStaysAndTheRestGoesDownToTheBudget() throws {
+    let budget = PDFTileScheme.tileBytes * 4 + 1000
+    let cache = try makeCache(budget: budget, source: FormulaPDFRasterizer(), synchronous: true)
+    let tiles = (0..<10).map { key(3, $0) }
+    cache.beginFrame()
+    for (rank, tile) in tiles.enumerated() { cache.want(tileJob(tile), tile: tile, priority: Double(rank)) }
+    cache.endFrame(1)
+    XCTAssertEqual(cache.statistics.textures, 4, "ten were made and none drawn: the budget keeps four")
+    XCTAssertLessThanOrEqual(cache.statistics.bytes, budget)
+    XCTAssertEqual(cache.statistics.evictions, 6)
+
+    // Frame 2 draws six of what is there... only four are: ask again, draw all ten, in one frame: nothing the frame draws is evicted.
+    cache.beginFrame()
+    for (rank, tile) in tiles.enumerated() { cache.want(tileJob(tile), tile: tile, priority: Double(rank)) }
+    for tile in tiles { XCTAssertNotNil(cache.texture(PDFTextureKey(page: page, tile: tile), frame: 2), "\(tile) is drawn by frame 2") }
+    cache.endFrame(2)
+    XCTAssertEqual(cache.statistics.textures, 10, "a frame never loses a texture it is drawing, even over the budget")
+    XCTAssertGreaterThan(cache.statistics.bytes, budget)
+
+    // Frame 3 draws nothing: the cache is back within the budget.
+    cache.beginFrame()
+    cache.endFrame(3)
+    XCTAssertLessThanOrEqual(cache.statistics.bytes, budget)
+  }
+
+  func testOfTexturesDrawnEquallyLongAgoFinerTilesGoFirstAndWholePagesLast() throws {
+    let tile = PDFTileScheme.tileBytes
+    let whole = PDFTileScheme.textureBytes(width: PDFTileScheme.wholePagePixels(pageSize: size).width, height: PDFTileScheme.wholePagePixels(pageSize: size).height)
+    // Room for the whole page and two tiles.
+    let cache = try makeCache(budget: whole + tile * 2 + 1000, source: FormulaPDFRasterizer(), synchronous: true)
+    cache.beginFrame()
+    cache.want(wholeJob(), tile: nil, priority: 0)
+    for tile in [key(1, 0), key(3, 0), key(5, 0), key(2, 0)] { cache.want(tileJob(tile), tile: tile, priority: 1) }
+    // Drawn by frame 1 all alike.
+    for tile in [key(1, 0), key(3, 0), key(5, 0), key(2, 0)] { _ = cache.texture(PDFTextureKey(page: page, tile: tile), frame: 1) }
+    _ = cache.texture(.whole(page), frame: 1)
+    cache.endFrame(1)
+    XCTAssertEqual(cache.statistics.textures, 5, "frame 1 drew all five: kept")
+    cache.beginFrame()
+    cache.endFrame(2)
+    let kept = cache.residentKeys
+    XCTAssertTrue(kept.contains(.whole(page)), "the whole page is the last to go")
+    XCTAssertTrue(kept.contains(PDFTextureKey(page: page, tile: key(1, 0))), "the coarsest tile is next to last")
+    XCTAssertTrue(kept.contains(PDFTextureKey(page: page, tile: key(2, 0))))
+    XCTAssertFalse(kept.contains(PDFTextureKey(page: page, tile: key(5, 0))), "the finest went first")
+    XCTAssertFalse(kept.contains(PDFTextureKey(page: page, tile: key(3, 0))))
+    XCTAssertEqual(kept.count, 3)
+  }
+
+  func testAMemoryWarningDropsTilesAndWholePagesOutOfView() throws {
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: FormulaPDFRasterizer(), synchronous: true)
+    let other = PDFPageRef(asset: page.asset, index: 1)
+    cache.beginFrame()
+    cache.want(wholeJob(), tile: nil, priority: 0)
+    cache.want(tileJob(key(2, 0)), tile: key(2, 0), priority: 1)
+    cache.want(PDFRasterJob(page: other, pageSize: size, region: Rect(origin: .zero, size: size), pixelWidth: 100, pixelHeight: 130), tile: nil, priority: 2)
+    _ = cache.texture(.whole(page), frame: 5)
+    _ = cache.texture(PDFTextureKey(page: page, tile: key(2, 0)), frame: 5)
+    cache.endFrame(5)
+    XCTAssertEqual(cache.statistics.textures, 3)
+    cache.purge(keepingWholePagesUsedSince: 4)
+    XCTAssertEqual(cache.residentKeys, [.whole(page)], "the page in view keeps its whole raster (never blank); tiles and the other page's go")
+  }
+
+  // MARK: Scheduling
+
+  func testRastersRunInPriorityOrderAndWhatTheFrameNoLongerWantsIsDropped() throws {
+    let formula = FormulaPDFRasterizer()
+    let gate = DispatchSemaphore(value: 0)
+    formula.gate = gate
+    defer { for _ in 0..<50 { gate.signal() } }
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: formula, synchronous: false)
+    let tiles = (0..<5).map { key(3, $0) }
+    let priorities: [Double] = [3, 1, 2, 0, 4]
+
+    cache.beginFrame()
+    for (tile, priority) in zip(tiles, priorities) { cache.want(tileJob(tile), tile: tile, priority: priority) }
+    XCTAssertTrue(formula.requests.isEmpty, "inside a frame nothing starts until the frame has said everything it wants")
+    cache.endFrame(1)
+    XCTAssertTrue(spin { formula.requests.count == 2 })
+    XCTAssertEqual(Set(formula.requests.map { $0.region.minX }), Set([tiles[3], tiles[1]].map { $0.rasterRegion.minX }), "the two most urgent run first, two at a time")
+    XCTAssertEqual(cache.statistics.pending, 2)
+    XCTAssertEqual(cache.statistics.waiting, 3)
+
+    // The next frame wants only one of the three waiting: the other two are dropped.
+    cache.beginFrame()
+    cache.want(tileJob(tiles[2]), tile: tiles[2], priority: 0)
+    cache.endFrame(2)
+    XCTAssertEqual(cache.statistics.waiting, 1)
+    for _ in 0..<50 { gate.signal() }
+    XCTAssertTrue(spin { cache.statistics.pending == 0 && cache.statistics.waiting == 0 })
+    XCTAssertEqual(formula.requests.count, 3, "five were asked for, three were made")
+    XCTAssertTrue(cache.hasTexture(PDFTextureKey(page: page, tile: tiles[2])))
+    XCTAssertFalse(cache.hasTexture(PDFTextureKey(page: page, tile: tiles[0])))
+    XCTAssertFalse(cache.hasTexture(PDFTextureKey(page: page, tile: tiles[4])))
+  }
+
+  func testAtMostTwoRastersRunAtOnce() throws {
+    let formula = FormulaPDFRasterizer()
+    let gate = DispatchSemaphore(value: 0)
+    formula.gate = gate
+    defer { for _ in 0..<50 { gate.signal() } }
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: formula, synchronous: false)
+    for x in 0..<8 { cache.want(tileJob(key(3, x)), tile: key(3, x), priority: Double(x)) }
+    XCTAssertTrue(spin { formula.requests.count >= 2 })
+    Thread.sleep(forTimeInterval: 0.1)
+    XCTAssertEqual(formula.requests.count, 2, "the limit holds while both are busy")
+    XCTAssertEqual(PDFTextureCache.maximumConcurrentRasters, 2)
+  }
+
+  func testAFailedRasterIsCountedAndNeverAskedForAgain() throws {
+    let formula = FormulaPDFRasterizer()
+    formula.fails = { $0.pixelWidth == PDFTileScheme.textureSize }
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: formula, synchronous: true)
+    let tile = key(2, 0)
+    for _ in 0..<3 { cache.want(tileJob(tile), tile: tile, priority: 0) }
+    XCTAssertEqual(formula.requests.count, 1)
+    XCTAssertEqual(cache.statistics.failures, 1)
+    XCTAssertTrue(cache.isFailed(PDFTextureKey(page: page, tile: tile)))
+    XCTAssertFalse(cache.hasTexture(PDFTextureKey(page: page, tile: tile)))
+    cache.want(wholeJob(), tile: nil, priority: 0)
+    XCTAssertTrue(cache.hasTexture(.whole(page)), "one failure does not stop the others")
+  }
+
+  func testATextureThatArrivesWakesAFrame() throws {
+    let formula = FormulaPDFRasterizer()
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: formula, synchronous: false)
+    var woken = 0
+    cache.onReady = { woken += 1 }
+    cache.want(wholeJob(), tile: nil, priority: 0)
+    XCTAssertTrue(spin { woken >= 1 })
+    XCTAssertTrue(cache.hasTexture(.whole(page)))
+  }
+}

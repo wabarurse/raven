@@ -1,0 +1,306 @@
+import XCTest
+import UIKit
+
+/// PDFs as pages, driven through the app. The document picker cannot be driven, so the app is started with `-RAVENINK_TEST_PDF n`: the toolbar's
+/// pdf button then imports a PDF generated in code (n pages: Letter, A4 landscape, Letter turned a quarter, a page with a crop box, repeating;
+/// every page red on its left half, blue on its right, a green square at its top-left corner as the PDF is before the turn) through the road a
+/// picked file takes (read, measure, store by hash, insert after the page in the middle of the view, one undo step). "encrypted" is a PDF that
+/// needs a password and "broken" bytes that are no PDF: both are refused with a message.
+///
+/// What these prove is the app's side: the pages land, in order and at their own sizes, centred in a notebook of mixed widths; the page is
+/// drawn (colours read off the glass), sharp at a deep zoom (an edge a pixel or two wide), ink and the eraser and the lasso work on it, the eraser
+/// never takes the PDF, undo takes the whole import out, a relaunch finds the pages (rasterised again from the stored file), and the add-page
+/// pull after a PDF page makes a Letter page. The engine's frame-exact claims are in the render tests.
+final class PDFTests: InkTestCase {
+  static let red = (230, 26, 26), blue = (26, 26, 230), green = (26, 204, 26)
+  static let pen = ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_PEN", "thickness=6,sensitivity=0,sharpness=0,color=FFFFFF"]
+
+  override func setUp() {
+    super.setUp()
+    panWithTwoFingers = true
+  }
+
+  // MARK: Helpers
+
+  func field(_ r: Readout, _ key: String) -> Double? {
+    r.raw.split(separator: " ").first { $0.hasPrefix(key + "=") }.flatMap { Double($0.dropFirst(key.count + 1)) }
+  }
+
+  func text(_ r: Readout, _ key: String) -> String? {
+    r.raw.split(separator: " ").first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) }
+  }
+
+  func quiet(_ r: Readout) -> Bool {
+    r.phase == "idle" && field(r, "pdfPending") == 0 && field(r, "pdfWaiting") == 0
+  }
+
+  /// The pdf button, then until the pages are in, the view has settled on the first of them and its raster has landed.
+  @discardableResult
+  func importPDF(pages n: Int, timeout: TimeInterval = 40) throws -> Readout {
+    app.buttons["pdf-button"].tap()
+    return try readout(
+      where: { (self.field($0, "pdfPagesImported") ?? 0) >= Double(n) && self.quiet($0) && (self.field($0, "pdfTextures") ?? 0) >= 1 && (self.field($0, "pdfPages") ?? 0) >= 1 },
+      "\(n) pages are in and drawn", timeout: timeout)
+  }
+
+  func color(_ shot: Pixels, at p: CGPoint, scale s: Double) -> (Int, Int, Int) {
+    let x = min(max(Int(Double(p.x) * s), 0), shot.width - 1), y = min(max(Int(Double(p.y) * s), 0), shot.height - 1)
+    let i = (y * shot.width + x) * 4
+    return (Int(shot.data[i]), Int(shot.data[i + 1]), Int(shot.data[i + 2]))
+  }
+
+  func assertColor(_ got: (Int, Int, Int), _ want: (Int, Int, Int), _ what: String, tolerance: Int = 45, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(
+      abs(got.0 - want.0) <= tolerance && abs(got.1 - want.1) <= tolerance && abs(got.2 - want.2) <= tolerance,
+      "\(what): \(got) is not \(want)", file: file, line: line)
+  }
+
+  /// A point of a PDF page (page units from its top-left) on the glass, given where the page's top-left is in the notebook.
+  func onGlass(_ r: Readout, page origin: CGPoint, _ p: CGPoint) -> CGPoint { r.viewPoint(of: CGPoint(x: origin.x + p.x, y: origin.y + p.y)) }
+
+  /// The first imported page of the sample PDF (Letter) after page 1 (Letter) of a notebook whose widest page is the A4 landscape one (842).
+  static let firstImported = CGPoint(x: 115, y: 20 + 792 + 18)
+
+  func stroke(_ points: [CGPoint], over duration: TimeInterval, settle: TimeInterval = 0.8) {
+    var f = MultiTouch.Finger(start: points[0], lift: 0)
+    let step = duration / Double(points.count - 1)
+    for p in points.dropFirst() { f.move(to: p, over: step) }
+    MultiTouch.perform([f], settle: settle)
+  }
+
+  func tap(_ p: CGPoint) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: 0.08)
+    MultiTouch.perform([f], settle: 0.5)
+  }
+
+  // MARK: Import
+
+  func testTheToolbarHasAPDFButtonAndTheImportPutsThePagesAfterThePageInView() throws {
+    var r = try launch(pages: 3, extra: ["-RAVENINK_TEST_PDF", "3"])
+    XCTAssertTrue(app.buttons["pdf-button"].exists, "the toolbar has a pdf button")
+    XCTAssertEqual(r.pages, 3)
+    r = try importPDF(pages: 3)
+    XCTAssertEqual(r.pages, 6, "three pages went in, after the first (the page in view)")
+    XCTAssertEqual(field(r, "pdfTotal"), 3)
+    XCTAssertEqual(field(r, "pdfImported"), 1)
+    XCTAssertEqual(field(r, "pdfImportFailures"), 0)
+    XCTAssertEqual(r.undo, 1, "one undo step for the whole file")
+    XCTAssertEqual(r.assetFiles, 1, "the PDF is stored once")
+    XCTAssertEqual(r.content.width, 842, accuracy: 0.5, "the notebook is as wide as its widest page: the A4 landscape one")
+    // The view glided to the top of the first new page (page 2 of the notebook).
+    let visibleHeight = r.viewport.height / r.zoom
+    near(Double(r.centre.y) - visibleHeight / 2, 20 + 792 + 18 - 20, 1.5, "the first imported page's top is at the top of the screen")
+    // 3 ordinary pages, then Letter (792), A4 landscape (595), Letter turned (612) in, and two more ordinary ones: the content's height.
+    let heights: Double = 792 + 792 + 595 + 612 + 792 + 792
+    near(r.content.height, 20 + heights + 5 * 18 + 20, 1, "the pages stack at their own sizes")
+  }
+
+  func testTheImportedPagesAreDrawnAndEachIsCentredAtItsOwnSizeAndTurned() throws {
+    var r = try launch(pages: 1, extra: ["-RAVENINK_TEST_PDF", "3"])
+    r = try importPDF(pages: 3)
+    try waitForStillScreen()
+    var shot = try screenshot()
+    var s = Double(shot.width) / Double(r.viewport.width)
+    let o = Self.firstImported
+    assertColor(color(shot, at: onGlass(r, page: o, CGPoint(x: 150, y: 400)), scale: s), Self.red, "page 1 of the PDF: left half red")
+    assertColor(color(shot, at: onGlass(r, page: o, CGPoint(x: 460, y: 400)), scale: s), Self.blue, "right half blue")
+    // (The green square at the page's top-left is under the app's toolbar when the page is at the top of the screen: the render tests read it.)
+    // Page 2 is the A4 landscape page (842 wide: the widest, flush with the notebook's edges), page 3 the turned one (red on top, 25 in from the edge).
+    let second = CGPoint(x: 0, y: o.y + 792 + 18)
+    let third = CGPoint(x: 25, y: second.y + 595 + 18)
+    // Scroll down to them.
+    slowDrag(from: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.8), to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.8 - CGFloat((792 + 18) * r.zoom)), duration: 0.8, settle: 1.0)
+    r = try readout(where: { self.quiet($0) && (self.field($0, "pdfPages") ?? 0) >= 1 }, "scrolled, drawn", timeout: 20)
+    try waitForStillScreen()
+    shot = try screenshot()
+    s = Double(shot.width) / Double(r.viewport.width)
+    let screen = CGRect(origin: .zero, size: r.viewport).insetBy(dx: 10, dy: 140)
+    var probed = 0
+    for (page, spot, want, what) in [
+      (second, CGPoint(x: 150, y: 300), Self.red, "A4 landscape: red left"), (second, CGPoint(x: 700, y: 300), Self.blue, "A4 landscape: blue right"),
+      (third, CGPoint(x: 400, y: 100), Self.red, "turned: red on top"), (third, CGPoint(x: 400, y: 500), Self.blue, "turned: blue below"),
+    ] {
+      let p = onGlass(r, page: page, spot)
+      guard screen.contains(p) else { continue }
+      assertColor(color(shot, at: p, scale: s), want, what)
+      probed += 1
+    }
+    XCTAssertGreaterThanOrEqual(probed, 2, "the A4 landscape page is on screen after the scroll")
+  }
+
+  func testUndoTakesTheWholeImportOutAndRedoPutsItBack() throws {
+    var r = try launch(pages: 2, extra: ["-RAVENINK_TEST_PDF", "3"])
+    r = try importPDF(pages: 3)
+    XCTAssertEqual(r.pages, 5)
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.pages == 2 && $0.undo == 0 && $0.redo == 1 && self.field($0, "pdfTotal") == 0 }, "the import is undone")
+    XCTAssertEqual(r.assetFiles, 1, "the PDF's file stays in the notebook (nothing is collected yet)")
+    app.buttons["redo-button"].tap()
+    r = try readout(where: { $0.pages == 5 && self.field($0, "pdfTotal") == 3 }, "and redone")
+  }
+
+  func testAPasswordProtectedPDFIsRefusedWithAMessageAndNothingChanges() throws {
+    var r = try launch(pages: 2, extra: ["-RAVENINK_TEST_PDF", "encrypted"])
+    app.buttons["pdf-button"].tap()
+    let alert = app.alerts.firstMatch
+    XCTAssertTrue(alert.waitForExistence(timeout: 15), "a message says what is wrong")
+    XCTAssertTrue(alert.staticTexts.allElementsBoundByIndex.contains { $0.label.lowercased().contains("password") }, "and why: \(alert.debugDescription)")
+    alert.buttons.firstMatch.tap()
+    r = try readout(where: { self.field($0, "pdfImportFailures") == 1 }, "the failure is counted")
+    XCTAssertEqual(r.pages, 2, "no page was added")
+    XCTAssertEqual(r.undo, 0, "and no undo step")
+    XCTAssertEqual(field(r, "pdfTotal"), 0)
+    XCTAssertEqual(r.assetFiles, 0, "nothing was stored")
+  }
+
+  func testBytesThatAreNoPDFAreRefusedToo() throws {
+    var r = try launch(pages: 2, extra: ["-RAVENINK_TEST_PDF", "broken"])
+    app.buttons["pdf-button"].tap()
+    XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 15))
+    app.alerts.firstMatch.buttons.firstMatch.tap()
+    r = try readout(where: { self.field($0, "pdfImportFailures") == 1 }, "counted")
+    XCTAssertEqual(r.pages, 2)
+  }
+
+  // MARK: Behaving as a page
+
+  func testInkAndTheEraserAndTheLassoWorkOnAPDFPageAndThePDFIsNeverErased() throws {
+    var r = try launch(pages: 1, extra: Self.pen + ["-RAVENINK_TEST_PDF", "1", "-RAVENINK_ERASER", "size=60,mode=stroke"])
+    r = try importPDF(pages: 1)
+    let o = CGPoint(x: 0, y: 20 + 792 + 18)   // a single Letter page: the notebook is 612 wide
+    let from = onGlass(r, page: o, CGPoint(x: 60, y: 300)), to = onGlass(r, page: o, CGPoint(x: 260, y: 300))
+    let before = r.strokes
+    stroke([from, CGPoint(x: (from.x + to.x) / 2, y: from.y + 6), to], over: 0.7)
+    r = try readout(where: { $0.strokes == before + 1 }, "a stroke on the PDF page")
+    try waitForStillScreen()
+    var shot = try screenshot()
+    let s = Double(shot.width) / Double(r.viewport.width)
+    let mid = CGPoint(x: (from.x + to.x) / 2, y: from.y + 6)
+    assertColor(color(shot, at: mid, scale: s), (255, 255, 255), "white ink over the red PDF", tolerance: 50)
+
+    // The lasso takes the ink and only the ink.
+    app.buttons["lasso-button"].tap()
+    let loop = [CGPoint(x: from.x - 30, y: from.y - 40), CGPoint(x: to.x + 30, y: from.y - 40), CGPoint(x: to.x + 30, y: from.y + 50), CGPoint(x: from.x - 30, y: from.y + 50), CGPoint(x: from.x - 30, y: from.y - 40)]
+    stroke(loop, over: 0.8)
+    r = try readout(where: { $0.selected >= 1 }, "the ink is selected")
+    XCTAssertEqual(r.pages, 2, "no page came or went")
+    tap(CGPoint(x: r.viewport.width * 0.9, y: r.viewport.height * 0.9))   // deselect, on the page
+
+    // The eraser removes the stroke; the PDF under it is as it was.
+    app.buttons["eraser-button"].tap()
+    stroke([CGPoint(x: mid.x, y: mid.y - 50), CGPoint(x: mid.x, y: mid.y + 50)], over: 0.4)
+    r = try readout(where: { $0.strokes == before }, "the stroke is erased")
+    try waitForStillScreen()
+    shot = try screenshot()
+    assertColor(color(shot, at: mid, scale: s), Self.red, "the PDF is back under where the ink was: erasing never touches it")
+    assertColor(color(shot, at: onGlass(r, page: o, CGPoint(x: 460, y: 300)), scale: s), Self.blue, "and the rest of the page is as it was")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.strokes == before + 1 }, "undo gives the ink back")
+  }
+
+  func testPullingPastTheEndAfterAPDFPageAddsALetterPageOfTheNewPageTemplate() throws {
+    var r = try launch(pages: 1, extra: ["-RAVENINK_TEST_PDF", "2"])
+    r = try importPDF(pages: 2)   // [page, Letter, A4 landscape]
+    XCTAssertEqual(r.pages, 3)
+    near(r.content.height, 20 + 792 + 792 + 595 + 2 * 18 + 20, 1, "before")
+    // To the end of the notebook, then a long pull.
+    let x = r.viewport.width / 2
+    for _ in 0..<4 { slowDrag(from: CGPoint(x: x, y: r.viewport.height * 0.8), to: CGPoint(x: x, y: r.viewport.height * 0.15), duration: 0.5, settle: 0.7) }
+    r = try atRest("at the end")
+    var f = MultiTouch.Finger(start: CGPoint(x: x, y: r.viewport.height * 0.8), lift: 0)
+    f.move(to: CGPoint(x: x, y: r.viewport.height * 0.8 - 320), over: 0.8)
+    f.hold(until: 1.3)
+    MultiTouch.perform([f], settle: 0.5)
+    r = try readout(where: { $0.pages == 4 && $0.phase == "idle" }, "a fourth page is added and the view settles", timeout: 12)
+    near(r.content.height, 20 + 792 + 792 + 595 + 792 + 3 * 18 + 20, 1, "the new page is Letter (792 high), not the A4 landscape page's 595")
+    XCTAssertEqual(r.content.width, 842, accuracy: 0.5)
+    XCTAssertEqual(text(r, "template"), text(r, "newtemplate"), "it has the template pages added next get")
+  }
+
+  func testAPinchIntoAPDFPageIsSharpAtTheTopAndNothingIsBlank() throws {
+    var r = try launch(pages: 1, extra: ["-RAVENINK_TEST_PDF", "1"])
+    r = try importPDF(pages: 1)
+    let atFit = r.zoom
+    MultiTouch.pinch(at: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.45), from: 60, to: 300, duration: 0.9, settle: 1.6)
+    r = try readout(where: { self.quiet($0) && $0.zoom > atFit * 3 && (self.field($0, "pdfTiles") ?? 0) >= 1 }, "zoomed in and the tiles have landed", timeout: 40)
+    assertSmooth(r, "pinch into a PDF page")
+    XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024, "within the PDF cache's budget")
+    try waitForStillScreen()
+    let shot = try screenshot()
+    let s = Double(shot.width) / Double(r.viewport.width)
+    // The red/blue boundary is a vertical line through the page's middle: crisp (a pixel or two wide) at this zoom, whatever the page was
+    // rasterised at before.
+    let y = Int(Double(r.viewport.height) * 0.45 * s)
+    let mid = shot.width / 2
+    var transitional = 0, reds = 0, blues = 0
+    for x in (mid - 160)..<(mid + 160) {
+      let i = (y * shot.width + x) * 4
+      let c = (Int(shot.data[i]), Int(shot.data[i + 1]), Int(shot.data[i + 2]))
+      if c.0 > 150 && c.2 < 100 { reds += 1 } else if c.2 > 150 && c.0 < 100 { blues += 1 } else { transitional += 1 }
+    }
+    XCTAssertGreaterThan(reds, 40, "red on the left of the middle")
+    XCTAssertGreaterThan(blues, 40, "blue on its right")
+    XCTAssertLessThanOrEqual(transitional, 6, "the boundary is \(transitional) device pixels wide: sharp (an upscaled whole-page raster would be 20 or more)")
+  }
+
+  // MARK: A long PDF, and a relaunch
+
+  func testAFiftyPagePDFOpensAndFlingingThroughItKeepsTheCacheInItsBudget() throws {
+    var r = try launch(pages: 1, extra: ["-RAVENINK_TEST_PDF", "50"])
+    let started = Date()
+    r = try importPDF(pages: 50, timeout: 60)
+    let first = Date().timeIntervalSince(started)
+    XCTAssertLessThan(first, 30, "the first page is drawn (the plan's budget is 0.5 s on the iPad; a simulator under load is allowed far more)")
+    XCTAssertEqual(r.pages, 51)
+    XCTAssertEqual(field(r, "pdfTotal"), 50)
+    XCTAssertEqual(r.assetFiles, 1, "one file, fifty pages")
+    // Fling down through the pages.
+    for _ in 0..<5 {
+      var f = MultiTouch.Finger(start: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.85), lift: 0)
+      f.move(to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.15), over: 0.12)
+      MultiTouch.perform([f], settle: 1.2)
+    }
+    r = try readout(where: { self.quiet($0) && (self.field($0, "pdfPages") ?? 0) >= 1 }, "settled on a page, drawn", timeout: 40)
+    XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024)
+    XCTAssertEqual(field(r, "pdfFailures"), 0)
+    try waitForStillScreen()
+    let shot = try screenshot()
+    var coloured = 0
+    for y in stride(from: 150, to: shot.height, by: 6) {
+      for x in stride(from: 0, to: shot.width, by: 6) {
+        let i = (y * shot.width + x) * 4
+        let c = (Int(shot.data[i]), Int(shot.data[i + 1]), Int(shot.data[i + 2]))
+        if (c.0 > 150 && c.2 < 100) || (c.2 > 150 && c.0 < 100) { coloured += 1 }
+      }
+    }
+    XCTAssertGreaterThan(coloured, 500, "the page in view is drawn: red and blue halves are on the glass")
+  }
+
+  func testTheImportedPagesAndTheInkOnThemSurviveARelaunch() throws {
+    let name = "pdf-\(UUID().uuidString.prefix(8))"
+    let notebook = ["-RAVENINK_NOTEBOOK", name]
+    var r = try launch(pages: 1, extra: Self.pen + notebook + ["-RAVENINK_FRESH", "1", "-RAVENINK_TEST_PDF", "3"])
+    r = try importPDF(pages: 3)
+    let o = CGPoint(x: 115, y: 20 + 792 + 18)
+    let from = onGlass(r, page: o, CGPoint(x: 60, y: 300)), to = onGlass(r, page: o, CGPoint(x: 260, y: 300))
+    let before = r.strokes
+    stroke([from, CGPoint(x: (from.x + to.x) / 2, y: from.y + 5), to], over: 0.7)
+    r = try readout(where: { $0.strokes == before + 1 && $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
+    app.terminate()
+
+    // Relaunched without the PDF flag: nothing is imported again; the pages come from the notebook, their rasters from the stored file.
+    r = try launch(pages: 1, extra: Self.pen + notebook)
+    XCTAssertEqual(r.pages, 4, "the pages are back")
+    XCTAssertEqual(field(r, "pdfTotal"), 3)
+    XCTAssertEqual(r.assetFiles, 1)
+    XCTAssertEqual(r.content.width, 842, accuracy: 0.5)
+    slowDrag(from: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.85), to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.85 - CGFloat(792 * r.zoom) * 0.9), duration: 0.8, settle: 1.0)
+    r = try readout(where: { self.quiet($0) && (self.field($0, "pdfTextures") ?? 0) >= 1 && (self.field($0, "pdfPages") ?? 0) >= 1 }, "the PDF is drawn again", timeout: 40)
+    XCTAssertGreaterThanOrEqual(r.strokes, 1, "the ink on the PDF page is back")
+    try waitForStillScreen()
+    let shot = try screenshot()
+    let s = Double(shot.width) / Double(r.viewport.width)
+    assertColor(color(shot, at: onGlass(r, page: o, CGPoint(x: 460, y: 500)), scale: s), Self.blue, "the PDF page's right half, drawn again from the stored file")
+  }
+}
