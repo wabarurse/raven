@@ -126,6 +126,25 @@ final class ImageCacheTests: XCTestCase {
     XCTAssertTrue(assets.contains { cache.tier(of: $0) >= 2048 }, "and something was still sharpened")
   }
 
+  /// Twenty pictures stacked in one place, all drawn by every frame and all wanting their sharpest tier (the twenty-picture UI test zoomed
+  /// in): what the rest of a frame will draw counts too, not only what it drew so far (before: 294 MB of textures on a 192 MB budget).
+  func testWhatTheRestOfTheFrameDrawsCountsAgainstTheBudget() throws {
+    guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("no Metal device") }
+    let pixels = PatternPixelSource()
+    pixels.nativeSize = (3000, 2000)
+    let budget = ImageTextureCache.defaultBudget
+    let cache = ImageTextureCache(device: device, queue: queue, source: pixels, budget: budget, synchronous: false)
+    let assets = (1...20).map { asset(UInt8($0)) }
+    for frame in 1...6 {
+      for a in assets { _ = cache.texture(for: a, wantTier: 4096, ceiling: 4096, frame: UInt64(frame)) }
+      cache.endFrame(UInt64(frame))
+      let deadline = Date().addingTimeInterval(30)
+      while cache.statistics.pending > 0 && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+    }
+    XCTAssertEqual(cache.statistics.textures, 20)
+    XCTAssertLessThanOrEqual(cache.statistics.bytes, budget, "\(cache.statistics.bytes / 1_048_576) MB, tiers \(assets.map { cache.tier(of: $0) })")
+  }
+
   func testAFailedPictureIsMarkedAndNotAskedForAgain() throws {
     let pixels = PatternPixelSource()
     pixels.failing = [asset(1)]

@@ -92,7 +92,7 @@ public final class ImageTextureCache {
       entries[asset] = entry
       // The sharpest tier up to the goal that the budget can hold (a goal that is too big for it asks for the next one down).
       var tier = target
-      while tier > entry.tier, !canAfford(tier, excluding: asset) { tier = ImageTextureCache.tiers.last { $0 < tier } ?? 0 }
+      while tier > entry.tier, !canAfford(tier, excluding: asset, frame: frame) { tier = ImageTextureCache.tiers.last { $0 < tier } ?? 0 }
       if tier > entry.tier { request(asset, tier: tier) }
       entry = entries[asset] ?? entry
       entry.lastUsed = frame
@@ -118,15 +118,14 @@ public final class ImageTextureCache {
   public func tier(of asset: AssetID) -> Int { entries[asset]?.tier ?? 0 }
   public func isPending(_ asset: AssetID) -> Bool { entries[asset]?.pending != nil }
 
-  /// Whether an upgrade to `tier` fits the budget once every texture not used by the frame in hand has gone.
-  private func canAfford(_ tier: Int, excluding asset: AssetID) -> Bool {
+  /// Whether an upgrade to `tier` fits the budget once every texture that cannot be freed has been counted: those drawn by this frame so far
+  /// and by the one before (what the rest of this frame will draw: the end of a frame never evicts what it drew), at the size a decode under
+  /// way for one of them will land at (several images asking for a sharp tier together must not all be started on the room there is now).
+  private func canAfford(_ tier: Int, excluding asset: AssetID, frame: UInt64) -> Bool {
     let estimate = ImageTextureCache.textureBytes(width: tier, height: tier * 3 / 4)
     if tier <= ImageTextureCache.firstTier { return true }
     let current = entries[asset]?.bytes ?? 0
-    // What the newest frame drew cannot be freed to make room; the rest can. A decode under way for one of those counts at the size it will
-    // land at (several images of one frame asking for a sharp tier together must not all be started on the room that is there now).
-    let newestFrame = entries.values.map { $0.lastUsed }.max() ?? 0
-    let kept = entries.filter { $0.key != asset && $0.value.lastUsed == newestFrame }.reduce(0) { total, item in
+    let kept = entries.filter { $0.key != asset && $0.value.lastUsed + 1 >= frame }.reduce(0) { total, item in
       let landing = item.value.pending.map { ImageTextureCache.textureBytes(width: $0, height: $0 * 3 / 4) } ?? 0
       return total + max(item.value.bytes, landing)
     }
