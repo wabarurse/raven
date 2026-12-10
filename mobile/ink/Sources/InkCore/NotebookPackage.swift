@@ -145,6 +145,9 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
   /// manifest's stroke count can be one save behind a page file (a crash between the two writes, a page going from
   /// no strokes to some), and the file is the truth then: a page is read if either says it has strokes.
   private var onDisk: Set<PageID> = []
+  /// Page files written after the manifest (a crash between the two writes): their image count is not in the manifest yet, so their
+  /// images are read whatever it says (else the page shows none and its next save drops them).
+  private var aheadOfManifest: Set<PageID> = []
 
   public enum Failure: Error, Equatable, CustomStringConvertible {
     case notADirectory
@@ -198,9 +201,17 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
       counts[entry.page.id] = entry.strokeCount
       imageCounts[entry.page.id] = entry.imageCount
     }
+    let fm = FileManager.default
     let directory = url.appendingPathComponent(NotebookPackage.pagesDirectory)
-    for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".rinkp") {
-      if let id = UUID(uuidString: String(name.dropLast(".rinkp".count))) { onDisk.insert(PageID(id)) }
+    let manifestDate = (try? fm.attributesOfItem(atPath: url.appendingPathComponent(NotebookPackage.manifestName).path))?[.modificationDate] as? Date
+    let files = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    for file in files where file.pathExtension == "rinkp" {
+      guard let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else { continue }
+      onDisk.insert(PageID(id))
+      // A save writes the page files, then the manifest: a page file at least as new as the manifest is one it does not count.
+      if let manifestDate, let date = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, date >= manifestDate {
+        aheadOfManifest.insert(PageID(id))
+      }
     }
   }
 
@@ -237,7 +248,7 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
   public func hasImages(on page: PageID) -> Bool {
     lock.lock(); defer { lock.unlock() }
     if (imageCounts[page] ?? 0) > 0 { return true }
-    return onDisk.contains(page) && (counts[page] ?? 0) == 0
+    return onDisk.contains(page) && ((counts[page] ?? 0) == 0 || aheadOfManifest.contains(page))
   }
 
   public func readImages(for page: PageID) throws -> [ImageItem] {
@@ -292,6 +303,7 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
     for (id, count) in newCounts {
       counts[id] = count.strokes
       imageCounts[id] = count.images
+      aheadOfManifest.remove(id)
     }
     storedNextID = max(storedNextID, highest + 1)
     let entries = pages.map { NotebookPackage.Entry(page: $0, strokeCount: counts[$0.id] ?? 0, imageCount: imageCounts[$0.id] ?? 0) }

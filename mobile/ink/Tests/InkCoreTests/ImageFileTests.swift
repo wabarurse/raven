@@ -225,6 +225,40 @@ final class ImageFileTests: XCTestCase {
     XCTAssertEqual(all.images[pages[1].id]?.count, 1)
   }
 
+  /// A page with ink gets its first picture and the app dies after the page file is written and before the manifest: the manifest still
+  /// says strokes > 0, images 0. The picture must be read back, and the next ink edit must not save the page without it.
+  func testAnImageAddedToAnInkPageSurvivesACrashBeforeTheManifest() throws {
+    let document = Document(pageCount: 2)
+    let (storage, _) = try NotebookStorage.open(at: directory, makePages: { document.pages })
+    let strokeStore = StrokeStore()
+    let ink = strokes(strokeStore, count: 4)
+    strokeStore.append(contentsOf: ink, to: document.pages[0].id)
+    try storage.write(pages: document.pages, content: [document.pages[0].id: .init(strokes: ink)])
+    Thread.sleep(forTimeInterval: 0.01)
+    try NotebookPackage.encodePageFile(document.pages[0], strokes: ink, images: [image(7)]).write(to: pageFileURL(document.pages[0]), options: .atomic)
+
+    let (reopened, pages) = try NotebookStorage.open(at: directory, makePages: { [] })
+    XCTAssertTrue(reopened.hasImages(on: pages[0].id), "the page file is newer than the manifest: its images are read")
+    XCTAssertFalse(reopened.hasImages(on: pages[1].id))
+    let lazyStrokes = StrokeStore(), lazyImages = ImageStore()
+    lazyStrokes.attach(source: reopened)
+    lazyImages.attach(source: reopened)
+    let live = Document(pages: pages)
+    let saver = Autosaver(storage: reopened, document: live, store: lazyStrokes, images: lazyImages, delay: 60, maximumDelay: 60)
+    lazyStrokes.append(contentsOf: [Stroke(id: lazyStrokes.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: [StrokeNode(x: 5, y: 5, r: 1)])], to: pages[0].id)
+    saver.flush()
+    saver.waitUntilWritten()
+    let all = try NotebookStorage.readAll(at: directory)
+    XCTAssertEqual(all.images[pages[0].id], [image(7)], "the next save kept the picture")
+    XCTAssertEqual(all.strokes[pages[0].id]?.count, 5)
+    // And a normal save leaves no page "ahead": a page whose manifest counts it is read only if the count says so.
+    let (again, _) = try NotebookStorage.open(at: directory, makePages: { [] })
+    XCTAssertTrue(again.hasImages(on: pages[0].id))
+    try again.write(pages: pages, content: [pages[0].id: .init(strokes: ink)])
+    let (last, _) = try NotebookStorage.open(at: directory, makePages: { [] })
+    XCTAssertFalse(last.hasImages(on: pages[0].id), "saved without images, counted by the manifest")
+  }
+
   func testDeletingTheLastImageOfAPageRemovesItsFileAndAnEditOfAnotherKindKeepsTheOther() throws {
     let document = Document(pageCount: 2)
     let (storage, _) = try NotebookStorage.open(at: directory, makePages: { document.pages })
