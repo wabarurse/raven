@@ -399,7 +399,7 @@ and friends read from it, so the next round is a number.
 | ... to the 0.1 pt snap (was 0.05 pt) | | 0.31 s / 0.35 s |
 | glide to a new page: w | 14 | 26: 0.39 s over 1000 pt |
 | farthest a fling carries past an edge before the spring brings it back (3000 pt/s) | 79 pt | 37 pt |
-| pull to add a page | 100 pt shown, held 120 ms: 198 pt of finger | same threshold and hold: **347 pt of finger** (the band is firmer) |
+| pull to add a page | 100 pt shown, held 120 ms: 198 pt of finger | **200 pt of finger**, held 120 ms (reviewer: the threshold is measured in finger travel, `MovementTuning.pullFingerDistance`; the firmer band shows it as 65 pt past the end on the iPad, 61 on an iPhone; a 100 pt shown threshold would have needed 347 pt) |
 
 Springs stay critically damped (closed form, exact for any frame time): from rest they never cross the target,
 and the controller lands on the target when it is 0.1 pt away and slower than 10 pt/s (the old test was
@@ -432,12 +432,11 @@ exactly), below-fit snap (under 0.45 s, zoom only rises), zoom bounce (under 0.4
 the pull-to-add glide (under 0.5 s); a pinch from 0.7x the fit to 3x about an off-centre point: y exact at every
 sample, x exact wherever the camera is free, the drift and the centre never step by more than 4, exact at the end,
 reversible to the last digit; nothing moves after the last finger lifts (pinch in the narrow zone, pan when
-zoomed in); lifting one finger of two does not move the page. Existing tests moved: pull tests drag 520 pt
-(UI tests 480 pt), the zoom-bounce and below-fit assertions use the new band, the spring-back bound is 0.5 s.
+zoomed in); lifting one finger of two does not move the page. Existing tests moved (the reviewer moved the pull drags back to step 1's 300-340 pt, UI 320 pt, once the pull was measured in finger travel), the zoom-bounce and below-fit assertions use the new band, the spring-back bound is 0.5 s.
 
 **Unsure.** Whether 0.40 / 0.30 / w = 30 is "sharp" or now "dead" on the iPad (all constants above are one-line
-changes); the 347 pt pull may feel heavy; the firmer band shows less feedback at an edge; a fling into an edge
+changes); the pull (now 200 pt of finger) shows less of the gap past the end; the firmer band shows less feedback at an edge; a fling into an edge
 now bounces 37 pt (was 79); the pinch drift in the clamped zone (above); whether the glide at w = 26 over a
 whole page (about 11000 pt/s at its fastest) reads as a jump at 120 Hz; the first-frame behaviour when a finger
 lands on a band is by construction, not measured; the later PRs (#151-#155) copy `MovementController` call sites
-and pull-to-add tests with finger travel of 300-330 pt, which no longer arm a page (need 347+).
+and pull-to-add tests with finger travel of 300-330 pt; with the pull measured in finger travel (200 pt) they still arm, but `PullToAdd.threshold` (step 2+) must become the viewport-dependent `MovementTuning.pullThreshold(viewportHeight:)`.

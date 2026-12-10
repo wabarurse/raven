@@ -343,8 +343,8 @@ final class MovementTests: XCTestCase {
     let spy = Spy()
     c.delegate = spy
     c.jump(to: c.limits.bottomCamera)
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0.2, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, MovementController.pullThreshold)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.2, lift: false)
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, c.pullThreshold)
     XCTAssertTrue(c.isPullArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 1)
@@ -357,8 +357,8 @@ final class MovementTests: XCTestCase {
     let spy = Spy()
     c.delegate = spy
     c.jump(to: c.limits.bottomCamera)
-    drag(c, from: Vec2(400, 1000), to: Vec2(400, 520), duration: 0.12, rest: 0.0, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, MovementController.pullThreshold)
+    drag(c, from: Vec2(400, 1000), to: Vec2(400, 600), duration: 0.12, rest: 0.0, lift: false)
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, c.pullThreshold)
     XCTAssertFalse(c.isPullArmed, "past the threshold, but not for long enough")
     c.touchesEnded(at: clock + 0.008)
     settle(c)
@@ -377,14 +377,30 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.visibleRect.maxY, c.layout.content.maxY, accuracy: 1e-6)
   }
 
+  /// The pull is measured in finger travel past the end: 200 pt held arms (as in step 1, 198 pt),
+  /// 185 pt held does not, on the iPad and on an iPhone-sized screen.
+  func testAComfortablePullOfAboutTwoHundredPointsArms() {
+    for height in [1194.0, 874.0] {
+      for (finger, arms) in [(185.0, false), (215.0, true)] {
+        clock = 0
+        let c = MovementController(layout: NotebookLayout(pages: (0..<5).map { _ in Page() }), viewport: Vec2(834, height))
+        let spy = Spy()
+        c.delegate = spy
+        c.jump(to: c.limits.bottomCamera)
+        drag(c, from: Vec2(400, height - 100), to: Vec2(400, height - 100 - finger), duration: 0.5, rest: 0.2)
+        XCTAssertEqual(spy.requests, arms ? 1 : 0, "\(finger) pt of finger on a \(height) pt screen")
+      }
+    }
+  }
+
   func testPullingPastThenBackBeforeReleaseCancels() {
     let c = makeController()
     let spy = Spy()
     c.delegate = spy
     c.jump(to: c.limits.bottomCamera)
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0, lift: false)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0, lift: false)
     XCTAssertTrue(c.isPullArmed)
-    drag(c, from: Vec2(400, 380), to: Vec2(400, 820), duration: 0.4, rest: 0.2, lift: false)
+    drag(c, from: Vec2(400, 600), to: Vec2(400, 820), duration: 0.4, rest: 0.2, lift: false)
     XCTAssertFalse(c.isPullArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 0)
@@ -394,7 +410,7 @@ final class MovementTests: XCTestCase {
     let c = makeController()
     c.jump(to: c.limits.bottomCamera)
     XCTAssertEqual(c.pullProgress, 0)
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0.1, lift: false)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.1, lift: false)
     XCTAssertGreaterThanOrEqual(c.pullProgress, 1)
   }
 
@@ -404,7 +420,7 @@ final class MovementTests: XCTestCase {
     let c = session.movement
     c.jump(to: c.limits.bottomCamera)
     clock = 0
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0.2)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 560), duration: 0.5, rest: 0.2)
     XCTAssertEqual(doc.pages.count, 3)
     XCTAssertEqual(session.layout.frames.count, 3)
     XCTAssertTrue(c.isAnimating)

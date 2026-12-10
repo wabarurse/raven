@@ -61,8 +61,11 @@ final class SpringFeelTests: XCTestCase {
     XCTAssertEqual(RubberBand.displayed(100, limit: 1194, stiffness: 0.55), 52.6, accuracy: 0.2)
     XCTAssertEqual(RubberBand.displayed(300, limit: 1194, stiffness: 0.55), 145.0, accuracy: 0.2)
     XCTAssertEqual(RubberBand.displayed(600, limit: 1194, stiffness: 0.55), 258.5, accuracy: 0.2)
-    // A pull to add a page (100 pt shown) takes 347 pt of finger (was 198).
-    XCTAssertEqual(RubberBand.finger(forDisplayed: MovementTuning.pullThreshold, limit: limit), 346.8, accuracy: 0.5)
+    // A pull to add a page is measured in finger travel: 200 pt (step 1 armed at 198), which the
+    // firmer band shows as 65 pt past the end on this axis (a 100 pt threshold would need 347 pt).
+    XCTAssertEqual(MovementTuning.pullThreshold(viewportHeight: 1194), 65.4, accuracy: 0.1)
+    XCTAssertEqual(RubberBand.finger(forDisplayed: MovementTuning.pullThreshold(viewportHeight: 1194), limit: limit), 200, accuracy: 1e-6)
+    XCTAssertEqual(MovementTuning.pullThreshold(viewportHeight: 874), 61.3, accuracy: 0.1)
     // A short screen keeps the pull reachable.
     XCTAssertEqual(MovementTuning.bandTravel(extent: 393), MovementTuning.rubberBandMinimumTravel)
   }

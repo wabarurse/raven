@@ -376,7 +376,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   rubber band and deceleration constants, springs back; it is deterministic in time, so tests replay gestures.
   Feel is `MovementTuning` (`Physics.swift`, every constant and its measured duration in one place): band slope
   0.40 and travel 0.30 of the viewport, springs critically damped at w = 30 (about 0.25-0.3 s to a pixel), glide w = 26,
-  pull to add 100 pt shown (347 pt of finger) held 120 ms; a pinch clamps the zoom-driven centre hard, so nothing
+  pull to add at 200 pt of finger (`MovementTuning.pullFingerDistance`, about 65 pt shown) held 120 ms; a pinch clamps the zoom-driven centre hard, so nothing
   slides after the fact. Plan section 10.
 - Redraw is on demand: the CADisplayLink sleeps unless the camera or document changed or physics is
   running. Do not add a continuous render loop; "nothing is drawn while idle" is a requirement.

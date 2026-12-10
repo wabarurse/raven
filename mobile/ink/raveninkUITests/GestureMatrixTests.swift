@@ -283,7 +283,7 @@ final class GestureMatrixTests: XCTestCase {
     // mid-gesture (MultiTouch's `during`), XCUITest reported no `ink-pull-label` while a simulator
     // screenshot taken at the same moment showed it.
     var f = MultiTouch.Finger(start: CGPoint(x: x, y: r0.viewport.height * 0.8), lift: 0)
-    f.move(to: CGPoint(x: x, y: r0.viewport.height * 0.8 - 480), over: 0.8)
+    f.move(to: CGPoint(x: x, y: r0.viewport.height * 0.8 - 320), over: 0.8)
     f.hold(until: 1.3)
     MultiTouch.perform([f], settle: 0.5)
     let r = try readout(where: { $0.pages == 3 && $0.phase == "idle" }, "a third page is added and the view settles", timeout: 12)

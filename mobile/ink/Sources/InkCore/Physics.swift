@@ -18,8 +18,9 @@ import simd
 ///   bounce                0.80 s, the tail and a   at 0.31 s / 0.35 s
 ///                         0.05 pt snap)
 ///   glide to a new page   w = 14                   w = 26: 0.39 s over 1000 pt (to 0.5 pt)
-///   pull to add a page    threshold 100 pt shown,  same threshold and 120 ms hold; needs 346 pt
-///                         198 pt of finger         of finger on an 1194 pt axis (was 198)
+///   pull to add a page    threshold 100 pt shown,  200 pt of finger (65 pt shown on an 1194 pt
+///                         198 pt of finger, held   axis, 61 on an iPhone's 874), held 120 ms
+///                         120 ms
 ///   momentum              0.998 per ms             unchanged (the owner: movement feels good)
 public enum MovementTuning {
   /// Finger distance to shown distance near an edge (small distances): the shown distance is
@@ -41,13 +42,23 @@ public enum MovementTuning {
   public static let restSpeed = 10.0
   /// Momentum: velocity decays by this factor per millisecond (iOS's `.normal`).
   public static let decayPerMillisecond = 0.998
-  /// A release adds a page when the bottom is shown pulled this many points past the end...
-  public static let pullThreshold = 100.0
+  /// A release adds a page when the finger has pulled the bottom this many points past the end
+  /// (finger travel past the edge, before the band): measured in finger distance, so how hard the
+  /// pull is stays the same when the band's constants change. 200 pt is step 1's comfortable pull
+  /// (step 1 armed at 198 pt of finger); on the iPad Pro 11 portrait the page then shows 65 pt
+  /// past the end (`pullThreshold(viewportHeight:)`).
+  public static let pullFingerDistance = 200.0
   /// ...and has stayed there this long (seconds).
   public static let pullDwell = 0.12
 
   /// The most the position band shows on an axis of `extent` points.
   public static func bandTravel(extent: Double) -> Double { max(extent * rubberBandTravelFraction, rubberBandMinimumTravel) }
+
+  /// How far past the end (screen points, as shown) the bottom is when the finger has pulled
+  /// `pullFingerDistance`, on a viewport `height` points tall.
+  public static func pullThreshold(viewportHeight height: Double) -> Double {
+    RubberBand.displayed(pullFingerDistance, limit: bandTravel(extent: height))
+  }
 }
 
 /// The small closed-form pieces the movement controller is made of. Each is a pure function of

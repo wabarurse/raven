@@ -50,8 +50,9 @@ public final class MovementController: CameraSource {
   public let cameraObservers = ObserverList<CameraObserver>()
   public weak var delegate: MovementControllerDelegate?
 
-  /// Past this many screen points of bottom overscroll a release adds a page...
-  public static let pullThreshold = MovementTuning.pullThreshold
+  /// Past this many screen points of bottom overscroll (as shown) a release adds a page: where
+  /// `MovementTuning.pullFingerDistance` of finger puts the band on this screen...
+  public var pullThreshold: Double { MovementTuning.pullThreshold(viewportHeight: camera.viewport.y) }
   /// ...once the pull has stayed past it this long (seconds). A flick at the end of the notebook
   /// crosses the threshold for a few milliseconds before it lifts; without the dwell every such
   /// flick added a page (measured: three flicks on a one-page notebook made four pages).
@@ -105,7 +106,7 @@ public final class MovementController: CameraSource {
   /// 0 at rest, 1 when a release would add a page: how far the bottom is pulled, over the threshold.
   public var pullProgress: Double {
     guard phase != .idle else { return 0 }
-    return min(max(bottomOvershoot, 0) / Self.pullThreshold, 1.5)
+    return min(max(bottomOvershoot, 0) / pullThreshold, 1.5)
   }
 
   /// A release now would add a page.
@@ -222,7 +223,7 @@ public final class MovementController: CameraSource {
     }
     camera = Camera(centre: centre, zoom: zoom, viewport: vp)
     lastTouchTime = time
-    if bottomOvershoot >= Self.pullThreshold {
+    if bottomOvershoot >= pullThreshold {
       if pullPastSince == nil { pullPastSince = time }
     } else {
       pullPastSince = nil

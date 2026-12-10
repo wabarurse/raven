@@ -242,7 +242,7 @@ final class TemplateUITests: XCTestCase {
     // Pull past the end and hold: a fourth page, in the template last picked, not the last page's.
     let x = end.viewport.width / 2
     var pull = MultiTouch.Finger(start: CGPoint(x: x, y: end.viewport.height * 0.8), lift: 0)
-    pull.move(to: CGPoint(x: x, y: end.viewport.height * 0.8 - 480), over: 0.8)
+    pull.move(to: CGPoint(x: x, y: end.viewport.height * 0.8 - 320), over: 0.8)
     pull.hold(until: 1.3)
     MultiTouch.perform([pull], settle: 0.5)
     let added = try readout(where: { $0.pages == 4 && $0.phase == "idle" }, "a fourth page is added", timeout: 12)
