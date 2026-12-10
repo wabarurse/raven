@@ -169,10 +169,22 @@ final class TemplateUITests: XCTestCase {
     XCTAssertEqual(across.position, p.x, accuracy: 1.0, "line \(p.j) is at its page-unit position, x = \(p.x)")
   }
 
-  func testLinedHasHorizontalRulesOnlyAndDarkIsDark() throws {
+  func testThePickerOffersRavenhsFourTemplates() throws {
     _ = try launch(template: "blank")
-    pick("lined dark")
-    let lined = try readout(where: { self.field($0, "template") == "lined-dark" && $0.phase == "idle" }, "the page takes lined dark")
+    let picker = app.buttons["template-picker"]
+    XCTAssertTrue(picker.waitForExistence(timeout: 5))
+    picker.tap()
+    for label in ["blank light", "grid light", "blank dark", "grid dark"] {
+      XCTAssertTrue(app.buttons[label].firstMatch.waitForExistence(timeout: 5), "the picker lists \(label)")
+    }
+    XCTAssertFalse(app.buttons["lined light"].exists, "lined is not offered (ravenh hides it)")
+    XCTAssertFalse(app.buttons["lined dark"].exists, "lined is not offered (ravenh hides it)")
+  }
+
+  func testLinedHasHorizontalRulesOnlyAndDarkIsDark() throws {
+    // Not in the picker (as in ravenh), but a lined page still draws: start from it.
+    let lined = try launch(template: "lined-dark")
+    XCTAssertEqual(field(lined, "template"), "lined-dark")
     let shot = try Shot(app, viewport: lined.viewport)
     let dark = 0x2B * 1.0
     let p = probe(lined)
@@ -188,8 +200,8 @@ final class TemplateUITests: XCTestCase {
 
   func testPullToAddUsesTheTemplateLastPicked() throws {
     _ = try launch(template: "blank", pages: 2)
-    pick("lined dark")
-    _ = try readout(where: { self.field($0, "newtemplate") == "lined-dark" && $0.phase == "idle" }, "the new-page template is lined dark")
+    pick("grid dark")
+    _ = try readout(where: { self.field($0, "newtemplate") == "grid-dark" && $0.phase == "idle" }, "the new-page template is grid dark")
     // Down to the second page (still blank), short of a pull.
     let r0 = try readout(where: { $0.phase == "idle" }, "at rest")
     let x = r0.viewport.width / 2
@@ -205,6 +217,6 @@ final class TemplateUITests: XCTestCase {
     pull.hold(until: 1.3)
     MultiTouch.perform([pull], settle: 0.5)
     let added = try readout(where: { $0.pages == 3 && $0.phase == "idle" }, "a third page is added", timeout: 12)
-    XCTAssertEqual(field(added, "template"), "lined-dark", "the new page uses the template last picked")
+    XCTAssertEqual(field(added, "template"), "grid-dark", "the new page uses the template last picked")
   }
 }

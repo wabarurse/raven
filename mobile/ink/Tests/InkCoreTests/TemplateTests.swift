@@ -37,6 +37,8 @@ final class TemplateTests: XCTestCase {
     // ravenh's picker labels, in its order, then the legacy lined pair.
     XCTAssertEqual(PageTemplate.all.map(\.label), ["blank light", "grid light", "blank dark", "grid dark", "lined light", "lined dark"])
     XCTAssertEqual(Set(PageTemplate.all).count, 6)
+    // The picker offers ravenh's four; lined is drawn (and parsed) but not offered, as in ravenh.
+    XCTAssertEqual(PageTemplate.picker.map(\.label), ["blank light", "grid light", "blank dark", "grid dark"])
   }
 
   // MARK: Fills, colours, ruling
