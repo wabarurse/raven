@@ -151,13 +151,18 @@ public final class CGPDFPageRasterizer: PDFPageRasterizer {
     return try pool.withDocument { try Self.draw($0, job) }
   }
 
+  /// The open documents of `asset`. The file is read, hashed and parsed OUTSIDE the lock (a 50 MB scan takes a while, and the other raster
+  /// thread may want a PDF that is already open); two threads opening the same file at once keep the first pool made.
   private func pool(for asset: AssetID) throws -> PDFDocumentPool {
+    lock.lock()
+    if let pool = pools[asset] { lock.unlock(); return pool }
+    lock.unlock()
+    let made: PDFDocumentPool
+    do { made = try PDFDocumentPool(data: try assets.data(for: asset)) } catch let failure as PDFFailure { throw failure } catch { throw PDFFailure.unreadable }
     lock.lock(); defer { lock.unlock() }
     if let pool = pools[asset] { return pool }
-    let pool: PDFDocumentPool
-    do { pool = try PDFDocumentPool(data: try assets.data(for: asset)) } catch let failure as PDFFailure { throw failure } catch { throw PDFFailure.unreadable }
-    pools[asset] = pool
-    return pool
+    pools[asset] = made
+    return made
   }
 
   /// Draws `job.region` of the page into new pixels. Static and pure in its inputs, so the tests can call it with a document of their own.
