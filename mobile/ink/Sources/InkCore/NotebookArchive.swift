@@ -48,7 +48,7 @@ public enum NotebookArchive {
     public var description: String {
       switch self {
       case .badMagic: return "not an ink notebook file"
-      case .unsupportedVersion(let v): return "notebook file version \(v) is newer than this app reads (\(NotebookArchive.currentVersion))"
+      case .unsupportedVersion(let v): return "notebook file version \(v) is newer than this app reads"   // (the single file and the package count versions apart)
       case .truncated: return "the notebook file is cut short"
       case .checksumMismatch: return "the notebook file is damaged (checksum)"
       case .corrupt(let why): return "the notebook file is damaged (\(why))"
