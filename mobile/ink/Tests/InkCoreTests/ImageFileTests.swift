@@ -31,7 +31,7 @@ final class ImageFileTests: XCTestCase {
   // MARK: The payload
 
   func testAPageWithStrokesAndImagesRoundTripsBitForBit() throws {
-    // A template page: a custom paper stores its colours as 8-bit channels, so `Page()`'s grid line alpha (0.17) comes back as 43/255.
+    // A template page: `Page()` is a custom paper, kept to 8 bits a channel in a file (ruling alpha 0.17 comes back 43/255).
     let page = Page(background: .template(.gridDark))
     let store = StrokeStore()
     let ink = strokes(store)
