@@ -24,6 +24,18 @@ public final class StrokeSet: PageItemSet {
   public var count: Int { strokes.count }
   public var rawIDs: Set<UInt64> { Set(ids.map { $0.raw }) }
 
+  /// The thinnest radius of any node (for the resize floor), found once.
+  private lazy var thinnestRadius: Double = strokes.reduce(Double.infinity) { low, stroke in stroke.nodes.reduce(low) { min($0, Double($1.r)) } }
+
+  /// A resize may not take the box below `SelectionGesture.minimumBoxSide` on its longer side, nor the thinnest stroke below
+  /// `SelectionGesture.minimumRadius` (a set that is already smaller than either cannot shrink further at all).
+  public var smallestScale: Double {
+    let side = max(bounds.width, bounds.height)
+    var floor = side > 0 ? SelectionGesture.minimumBoxSide / side : 0
+    if thinnestRadius.isFinite, thinnestRadius > 0 { floor = max(floor, SelectionGesture.minimumRadius / thinnestRadius) }
+    return min(floor, 1)
+  }
+
   public static func bounds(of strokes: [Stroke]) -> Rect {
     var box: Rect?
     for stroke in strokes { if let b = stroke.bounds { box = box.map { $0.union(b) } ?? b } }

@@ -19,6 +19,7 @@ final class ItemZRankTests: XCTestCase {
     init(kind: PageItemKind, page: PageID) { self.kind = kind; self.page = page }
     var count: Int { 1 }
     var rawIDs: Set<UInt64> { [] }
+    var smallestScale: Double { 1 }
     var bounds: Rect { Rect(x: 0, y: 0, width: 1, height: 1) }
     func relocated(by t: Similarity2D, onto target: PageID, content: PageContent) -> Relocation? { nil }
     func removal(content: PageContent) -> Command? { nil }

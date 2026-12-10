@@ -19,6 +19,8 @@ public final class Selection {
   }
 
   public var count: Int { sets.reduce(0) { $0 + $1.count } }
+  /// The smallest factor a resize may scale the whole selection by: the most restrictive of its sets (at most 1).
+  public var smallestScale: Double { sets.map { $0.smallestScale }.max() ?? 1 }
   public var strokeSets: [StrokeSet] { sets.compactMap { $0 as? StrokeSet } }
   /// Instances the selection layer draws for it.
   public var segmentCount: Int { strokeSets.reduce(0) { $0 + $1.segmentCount } }

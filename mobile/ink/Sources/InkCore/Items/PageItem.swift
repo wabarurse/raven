@@ -51,6 +51,9 @@ public protocol PageItemSet: AnyObject {
   var rawIDs: Set<UInt64> { get }
   /// Everything the set draws, in page units of its page.
   var bounds: Rect { get }
+  /// The smallest factor (at most 1) a resize may scale the set by from where it is now: below it the set would shrink past what the
+  /// numbers can carry (a box of a fraction of a unit, a stroke radius of a millionth) and come back different when grown again.
+  var smallestScale: Double { get }
   /// The set moved by `t` onto `target` (a page of the notebook; the same page when it did not leave it): the command that does it
   /// and takes it back exactly (ids, order), and the set afterwards. The moved set is on top of everything on its page.
   func relocated(by t: Similarity2D, onto target: PageID, content: PageContent) -> Relocation?

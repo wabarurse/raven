@@ -11,6 +11,7 @@ final class HiddenPerKindTests: XCTestCase {
     let rawIDs: Set<UInt64>
     init(kind: PageItemKind, page: PageID, ids: Set<UInt64>) { self.kind = kind; self.page = page; rawIDs = ids }
     var count: Int { rawIDs.count }
+    var smallestScale: Double { 1 }
     var bounds: Rect { Rect(x: 0, y: 0, width: 10, height: 10) }
     func relocated(by t: Similarity2D, onto target: PageID, content: PageContent) -> Relocation? { nil }
     func removal(content: PageContent) -> Command? { nil }
