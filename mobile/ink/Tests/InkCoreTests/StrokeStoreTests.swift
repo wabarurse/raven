@@ -383,6 +383,18 @@ final class StrokeStoreTests: XCTestCase {
   /// replace, transform, and undo or redo of an earlier edit when it still fits) against a plain array. After each edit the
   /// list, the z-order lookup, the segment count and a mirror replaying the journal agree with the array; every 250 edits the
   /// grid is checked against a brute-force search and against a grid built from scratch.
+  func testTheGridCanBeBuiltAheadOfTheFirstQueryAndOnlyOnce() {
+    let store = StrokeStore()
+    let page = PageID()
+    store.append(contentsOf: (0..<20).map { stroke(store, x: Double($0) * 7) }, to: page)
+    let p = store.strokes(on: page)!
+    XCTAssertFalse(p.hasGrid)
+    XCTAssertTrue(p.prepareGrid(pageSize: Vec2(400, 400)))
+    XCTAssertFalse(p.prepareGrid(pageSize: Vec2(400, 400)), "already built")
+    _ = p.strokeIDs(near: Rect(x: 0, y: 0, width: 50, height: 50), pageSize: Vec2(400, 400))
+    XCTAssertEqual(p.gridBuilds, 1, "the first query found it built")
+  }
+
   func testTenThousandRandomEditsKeepEveryIndexConsistent() {
     let store = StrokeStore()
     let page = PageID()

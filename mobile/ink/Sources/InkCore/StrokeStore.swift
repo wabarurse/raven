@@ -187,6 +187,15 @@ public final class PageStrokes {
     return columns * rows
   }
 
+  /// Builds the grid now if the page has none (true if it built it): the idle moment's work, so the first eraser touch on
+  /// a page of thousands of strokes does not pay for it inside a frame (3 ms on a Mac for 10 000 strokes, about 10 on an A12X).
+  @discardableResult
+  public func prepareGrid(pageSize: Vec2) -> Bool {
+    if let g = grid, g.size == pageSize { return false }
+    ensureGrid(pageSize: pageSize)
+    return true
+  }
+
   /// Entries in the grid (0 if it was never built): for memory accounting.
   public var gridEntryCount: Int { grid?.entryCount ?? 0 }
   public var hasGrid: Bool { grid != nil }

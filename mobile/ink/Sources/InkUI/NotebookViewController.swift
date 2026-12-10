@@ -397,11 +397,23 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     }
     // Neighbouring pages first; then, with no stroke or erasing in progress, one page's dead instances (strokes erased or
     // cut) are freed: a rewrite of one page's buffer that changes no pixel, never done inside a frame the user is watching.
-    guard renderer.prepareNeighbours(scene: session.scene, camera: session.movement.camera) || (!tools.isBusy && renderer.compactWhenIdle()) else {
+    guard renderer.prepareNeighbours(scene: session.scene, camera: session.movement.camera) || (!tools.isBusy && renderer.compactWhenIdle())
+            || prepareGridOfAPageInView() else {
       prefetching = false
       return
     }
     DispatchQueue.main.async { [weak self] in self?.prefetchStep() }
+  }
+
+  /// Builds the spatial grid of one page in view that has strokes and no grid yet (true if it did): the eraser's first touch on
+  /// a page finds its candidates through the grid, and building it then would cost the first frame of the gesture.
+  private func prepareGridOfAPageInView() -> Bool {
+    let layout = session.layout
+    for frame in layout.visibleFrames(in: session.movement.camera.visibleRect) {
+      guard strokes.isLoaded(frame.id), let page = strokes.strokes(on: frame.id), page.count > 0 else { continue }
+      if page.prepareGrid(pageSize: frame.rect.size) { return true }
+    }
+    return false
   }
 
   private func viewportChanged(_ size: CGSize) {
