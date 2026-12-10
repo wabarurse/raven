@@ -391,6 +391,34 @@ final class LassoTests: InkTestCase {
     XCTAssertTrue(r.menuUp || r.selViewBox.map { !CGRect(origin: .zero, size: r.viewport).intersects($0) } == true, "the menu is back when the page is still")
   }
 
+  /// A pinch whose first finger lands on the selection's menu (on "delete") and whose second lands on the page a moment later zooms, through
+  /// the real recognizers: the selection is neither moved nor deleted, and the button does not fire.
+  func testAPinchThatStartsWithAFingerOnTheMenuZooms() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 600)
+    let box = try XCTUnwrap(r.selBox)
+    let selected = r.selected, undo = r.undo
+    XCTAssertTrue(r.menuUp)
+    let delete = app.buttons["lasso-delete"]
+    XCTAssertTrue(delete.waitForExistence(timeout: 5))
+    let onMenu = CGPoint(x: delete.frame.midX, y: delete.frame.midY)
+    // The second finger 260 points below the menu finger, away from the box; the fingers part along that line.
+    let other = CGPoint(x: onMenu.x, y: min(onMenu.y + 260, r.viewport.height - 160))
+    var a = MultiTouch.Finger(start: onMenu, lift: 0)
+    a.hold(until: 0.15)
+    a.move(to: CGPoint(x: onMenu.x, y: onMenu.y - 90), over: 0.7, startingAt: 0.15)
+    a.hold(until: 1.1)
+    var b = MultiTouch.Finger(start: other, lift: 0)
+    b.landing = 0.15
+    b.move(to: CGPoint(x: other.x, y: other.y + 90), over: 0.7, startingAt: 0.15)
+    b.hold(until: 1.1)
+    MultiTouch.perform([a, b], settle: 1.4)
+    r = try readout(where: { $0.phase == "idle" }, "at rest")
+    XCTAssertGreaterThan(r.zoom, r.fit * 1.25, "the pinch zoomed (\(r.raw))")
+    XCTAssertEqual(r.undo, undo, "delete did not fire (nothing was added to undo)")
+    XCTAssertEqual(r.selected, selected, "the selection is still up")
+    XCTAssertEqual(r.selBox, box, "and was not moved")
+  }
+
   func testInPencilOnlyModeAFingerOnTheSelectionMovesItAndElsewhereItStillPansThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
     app.buttons["pencil-only-toggle"].tap()

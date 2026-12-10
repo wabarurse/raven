@@ -19,6 +19,8 @@ enum MultiTouch {
     /// (point, seconds from the gesture's start) — strictly increasing times.
     var moves: [(CGPoint, TimeInterval)] = []
     var lift: TimeInterval
+    /// When it lands, in seconds from the start of the gesture (a second finger that arrives later).
+    var landing: TimeInterval = 0
 
     /// A straight move from the last point to `to`, spread over `duration`
     /// seconds in ~60 Hz steps (UIKit sees a smooth drag, not one jump).
@@ -82,7 +84,7 @@ enum MultiTouch {
       return XCTFail("XCPointerEventPath lacks moveToPoint:atOffset: / liftUpAtOffset:", file: file, line: line)
     }
     for finger in fingers {
-      guard let path = construct(pathClass, initPath, { raw, imp in unsafeBitCast(imp, to: InitPath.self)(raw, initPath, finger.start, 0) }) else {
+      guard let path = construct(pathClass, initPath, { raw, imp in unsafeBitCast(imp, to: InitPath.self)(raw, initPath, finger.start, finger.landing) }) else {
         return XCTFail("could not create XCPointerEventPath", file: file, line: line)
       }
       for (point, at) in finger.moves { unsafeBitCast(moveImp, to: MoveTo.self)(path, moveSel, point, at) }
