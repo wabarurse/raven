@@ -1,0 +1,442 @@
+import XCTest
+import UIKit
+
+/// The lasso, driven by a finger (the simulator has no Pencil; the app starts with "draw with Pencil only" off, so one finger draws the
+/// loop and moves the selection and two move the page). What these prove is the app's side of the lasso: a loop selects part of a
+/// 3 000-stroke page, a drag moves exactly the selection (what is held still while the finger is down is looked at: the box is where the
+/// finger put it, the selected ink is there and not where it was, everything else is unchanged), the drop changes no pixel, a handle
+/// resizes with the ink's widths, the actions and their undo, pan and zoom with a selection up, and the result survives a relaunch.
+/// Frame-exact claims (every frame of a drag, no frame with strokes missing or doubled) are in the engine's render tests, which draw
+/// each frame and read it back; here the screenshots are taken while the finger rests between moves.
+final class LassoTests: InkTestCase {
+  static let flags = ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso"]
+  static func filled(_ n: Int) -> [String] { flags + ["-RAVENINK_STROKES", "\(n)"] }
+  static let penFlags = ["-RAVENINK_PEN", "thickness=3,sensitivity=0,sharpness=0,color=FFFFFF"]
+  static let blankPage = ["-RAVENINK_CALIBRATION", "1"]
+
+  override func setUp() {
+    super.setUp()
+    panWithTwoFingers = true
+  }
+
+  // MARK: Helpers
+
+  func path(_ points: [CGPoint], over duration: TimeInterval, hold: TimeInterval = 0) -> MultiTouch.Finger {
+    var f = MultiTouch.Finger(start: points[0], lift: 0)
+    let step = duration / Double(max(points.count - 1, 1))
+    for p in points.dropFirst() { f.move(to: p, over: step) }
+    if hold > 0 { f.hold(until: duration + hold) }
+    return f
+  }
+
+  func rectangle(_ r: CGRect, perSide: Int = 8) -> [CGPoint] {
+    let corners = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+    var out: [CGPoint] = []
+    for i in 0..<4 {
+      let a = corners[i], b = corners[(i + 1) % 4]
+      for k in 0..<perSide { let t = CGFloat(k) / CGFloat(perSide); out.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
+    }
+    out.append(corners[0])
+    return out
+  }
+
+  /// A finger loop round `rect` (view points), then waits for the selection.
+  @discardableResult
+  func lasso(_ rect: CGRect, over duration: TimeInterval = 1.6) throws -> Readout {
+    MultiTouch.perform([path(rectangle(rect), over: duration)], settle: 0.8)
+    return try readout(where: { $0.selected > 0 && !$0.selLifted && !$0.loopUp }, "the loop selected something")
+  }
+
+  func tap(_ p: CGPoint) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: 0.08)
+    MultiTouch.perform([f], settle: 0.5)
+  }
+
+  func currentReadout() -> Readout? { Readout(app.staticTexts["ink-readout"].label) }
+
+  func scale(_ shot: Pixels, _ r: Readout) -> Double { Double(shot.width) / Double(r.viewport.width) }
+
+  func px(_ rect: CGRect, _ s: Double) -> (x0: Int, y0: Int, x1: Int, y1: Int) {
+    (Int(rect.minX * s), Int(rect.minY * s), Int(rect.maxX * s), Int(rect.maxY * s))
+  }
+
+  /// Share of the pixels of `area` (device pixels) that show ink (bright against the paper).
+  func inkShare(_ shot: Pixels, _ area: (x0: Int, y0: Int, x1: Int, y1: Int)) -> Double {
+    var ink = 0, total = 0
+    for y in max(area.y0, 0)..<min(area.y1, shot.height) {
+      for x in max(area.x0, 0)..<min(area.x1, shot.width) {
+        total += 1
+        if shot.coverage(x, y) > 0.5 { ink += 1 }
+      }
+    }
+    return total > 0 ? Double(ink) / Double(total) : 0
+  }
+
+  /// Of the pixels that show ink in `a` inside `area`, the share that show ink in `b` when moved by (dx, dy) device pixels.
+  func movedInkMatches(_ a: Pixels, _ b: Pixels, in area: (x0: Int, y0: Int, x1: Int, y1: Int), dx: Int, dy: Int) -> Double {
+    var ink = 0, kept = 0
+    for y in max(area.y0, 0)..<min(area.y1, a.height) {
+      for x in max(area.x0, 0)..<min(area.x1, a.width) where a.coverage(x, y) > 0.8 {
+        let bx = x + dx, by = y + dy
+        guard bx >= 0, by >= 0, bx < b.width, by < b.height else { continue }
+        ink += 1
+        if b.coverage(bx, by) > 0.6 { kept += 1 }
+      }
+    }
+    return ink > 0 ? Double(kept) / Double(ink) : 1
+  }
+
+  /// Pixels that differ between two screenshots outside `holes` (view points) and below the toolbar.
+  func changedOutside(_ a: Pixels, _ b: Pixels, scale s: Double, holes: [CGRect], top: Int = 120) -> Int {
+    var count = 0
+    for y in top..<a.height {
+      for x in 0..<a.width {
+        let i = (y * a.width + x) * 4
+        if abs(Int(a.data[i]) - Int(b.data[i])) <= 2 { continue }
+        let p = CGPoint(x: Double(x) / s, y: Double(y) / s)
+        if holes.contains(where: { $0.contains(p) }) { continue }
+        count += 1
+      }
+    }
+    return count
+  }
+
+  /// Where the selection's accent-coloured outline is on a screenshot: its left, right and bottom edges (view points), or nil.
+  func outline(_ shot: Pixels, _ r: Readout) -> (left: Double, right: Double, bottom: Double)? {
+    let s = scale(shot, r)
+    var minX = Int.max, maxX = -1, maxY = -1
+    for y in 100..<shot.height {
+      for x in 0..<shot.width {
+        let i = (y * shot.width + x) * 4
+        let red = Int(shot.data[i]), green = Int(shot.data[i + 1]), blue = Int(shot.data[i + 2])
+        if abs(red - 102) < 30, abs(green - 158) < 30, blue > 215 { minX = min(minX, x); maxX = max(maxX, x); maxY = max(maxY, y) }
+      }
+    }
+    return maxX < 0 ? nil : (Double(minX) / s, Double(maxX) / s, Double(maxY) / s)
+  }
+
+  func selectOnFilledPage(strokes n: Int = 3000, relativeTo rectInPage: CGRect = CGRect(x: 40, y: 60, width: 300, height: 260)) throws -> (Readout, CGRect) {
+    let r0 = try launch(extra: Self.filled(n))
+    let a = r0.viewPoint(of: CGPoint(x: rectInPage.minX, y: Self.pageTop + rectInPage.minY))
+    let rect = CGRect(x: a.x, y: a.y, width: rectInPage.width * r0.zoom, height: rectInPage.height * r0.zoom)
+    let r = try lasso(rect)
+    return (r, rect)
+  }
+
+  // MARK: Selecting and moving
+
+  func testALoopSelectsPartOfA3000StrokePageAndADragMovesExactlyTheSelection() throws {
+    let r0 = try launch(extra: Self.filled(3000))
+    XCTAssertGreaterThanOrEqual(r0.strokes, 3000)
+    let before = try screenshot()
+    let top = r0.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60))
+    let rect = CGRect(x: top.x, y: top.y, width: 300 * r0.zoom, height: 260 * r0.zoom)
+    var r = try lasso(rect)
+    XCTAssertGreaterThan(r.selected, 20)
+    XCTAssertLessThan(r.selected, r0.strokes / 2, "a loop round part of the page selects part of it (\(r.selected) of \(r0.strokes))")
+    let box = try XCTUnwrap(r.selViewBox)
+    let s = scale(before, r)
+    let boxShot = try screenshot()
+    XCTAssertEqual(try XCTUnwrap(outline(boxShot, r)).left, Double(box.minX), accuracy: 12, "the box is drawn where the selection is")
+    XCTAssertEqual(try XCTUnwrap(outline(boxShot, r)).right, Double(box.maxX), accuracy: 12)
+
+    // Drag it by (d.x, d.y) in steps with a rest at each: the selection follows the finger exactly and nothing stays behind.
+    let d = CGVector(dx: 220, dy: 260)
+    let start = CGPoint(x: box.midX, y: box.midY)
+    var f = MultiTouch.Finger(start: start, lift: 0)
+    var shots: [(CGFloat, Pixels, Readout)] = []
+    var looks: [(TimeInterval, () -> Void)] = []
+    for (k, t) in [(1, 0.8), (2, 1.8), (3, 2.8)] as [(Int, TimeInterval)] {
+      f.move(to: CGPoint(x: start.x + d.dx * CGFloat(k) / 3, y: start.y + d.dy * CGFloat(k) / 3), over: 0.5)
+      f.hold(until: t + 0.3)
+      let fraction = CGFloat(k) / 3
+      looks.append((t, { if let shot = try? self.screenshot(), let live = self.currentReadout() { shots.append((fraction, shot, live)) } }))
+    }
+    f.hold(until: 3.3)
+    MultiTouch.perform([f], settle: 1.0, during: looks)
+    XCTAssertEqual(shots.count, 3, "three looks while the finger rested")
+    for (fraction, shot, live) in shots {
+      XCTAssertTrue(live.selLifted, "the selection is lifted while it is dragged (\(live.raw))")
+      XCTAssertGreaterThan(live.selLayer, live.selected, "the selection layer draws its instances (\(live.selLayer) for \(live.selected) strokes)")
+      let dx = Int(Double(d.dx * fraction) * s), dy = Int(Double(d.dy * fraction) * s)
+      let area = px(box, s)
+      XCTAssertGreaterThan(movedInkMatches(before, shot, in: area, dx: dx, dy: dy), 0.9, "the selection's ink is under the finger's offset (\(fraction))")
+      XCTAssertEqual(live.strokes, r0.strokes, "no stroke missing or doubled in the count")
+      let moved = box.offsetBy(dx: d.dx * fraction, dy: d.dy * fraction)
+      let changed = changedOutside(before, shot, scale: s, holes: [box.insetBy(dx: -30, dy: -50), moved.insetBy(dx: -30, dy: -50)])
+      XCTAssertLessThan(changed, 40, "nothing outside the box, where it was and where it is, changed (\(changed) pixels)")
+    }
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selected > 0 }, "the drop was committed")
+    XCTAssertEqual(r.strokes, r0.strokes)
+    XCTAssertEqual(r.undo, 1, "ONE undo step for the whole drag")
+    XCTAssertEqual(r.selViewBox?.minX ?? 0, Double(box.minX + d.dx), accuracy: 6, "the selection is selected where it landed")
+    assertSmooth(r, "the drag")
+    XCTAssertLessThan(r.dragWorstMs, 5, "a drag step costs \(r.dragWorstMs) ms of CPU (worst), whatever the number of strokes")
+  }
+
+  func testTheFrameAfterTheDropIsTheFrameBefore() throws {
+    var (r, _) = try selectOnFilledPage()
+    let b = try XCTUnwrap(r.selViewBox)
+    let start = CGPoint(x: b.midX, y: b.midY)
+    var f = MultiTouch.Finger(start: start, lift: 0)
+    f.move(to: CGPoint(x: start.x + 150, y: start.y + 180), over: 0.7)
+    f.hold(until: 2.2)
+    var held: Pixels?
+    var heldReadout: Readout?
+    MultiTouch.perform([f], settle: 0.4, during: [(1.6, { held = try? self.screenshot(); heldReadout = self.currentReadout() })])
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "dropped")
+    let after = try screenshot()
+    let before = try XCTUnwrap(held)
+    XCTAssertEqual(try XCTUnwrap(heldReadout).selLifted, true)
+    // The menu appears after the drop (a UIKit overlay); everything else must be the same picture.
+    let menu = app.otherElements["lasso-menu"].exists ? app.otherElements["lasso-menu"].frame : .zero
+    let s = scale(after, r)
+    let changed = changedOutside(before, after, scale: s, holes: [menu.insetBy(dx: -4, dy: -4)])
+    XCTAssertLessThan(changed, 30, "frame after drop vs frame before it, outside the menu: \(changed) pixels differ")
+  }
+
+  func testNothingHappensToThePageBeforeADragStartsAndATapOnEmptyPaperClears() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 300)
+    XCTAssertEqual(r.undo, 0, "selecting is no undo step")
+    XCTAssertTrue(r.menuUp, "the menu is up beside the selection")
+    for name in ["screenshot", "cut", "copy", "duplicate", "delete"] { XCTAssertTrue(app.buttons["lasso-\(name)"].exists, "lasso-\(name) is in the menu") }
+    // A tap on empty paper (the margin of the page) clears it.
+    let corner = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
+    tap(corner)
+    r = try readout(where: { $0.selected == 0 }, "the tap cleared the selection")
+    XCTAssertFalse(r.menuUp)
+  }
+
+  // MARK: Resize
+
+  func testACornerHandleResizesAndTheInkWidthScalesWithIt() throws {
+    let r0 = try launch(extra: Self.flags + Self.penFlags + Self.blankPage)
+    var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
+    // A horizontal line, drawn with the pen (thickness 3 units), then selected with the lasso.
+    app.buttons["pen-button"].tap()
+    let c = r.screenCentre
+    let a = CGPoint(x: c.x - 80, y: c.y), b = CGPoint(x: c.x + 80, y: c.y)
+    MultiTouch.perform([path([a, b], over: 0.6)], settle: 0.8)
+    app.buttons["lasso-button"].tap()
+    r = try atRest("the line")
+    tap(CGPoint(x: c.x, y: c.y))
+    r = try readout(where: { $0.selected == 1 }, "the tap selected the stroke")
+    let width0 = try lineThickness(at: CGPoint(x: c.x, y: c.y), r)
+    let box = try XCTUnwrap(r.selViewBox)
+    let w0 = Double(box.width)
+    // Drag the bottom-right corner out along the diagonal to twice the box.
+    let corner = CGPoint(x: box.maxX, y: box.maxY)
+    var f = MultiTouch.Finger(start: corner, lift: 0)
+    f.move(to: CGPoint(x: box.minX + (corner.x - box.minX) * 2, y: box.minY + (corner.y - box.minY) * 2), over: 0.8)
+    f.hold(until: 1.2)
+    MultiTouch.perform([f], settle: 0.8)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "the resize dropped")
+    let factor = Double(try XCTUnwrap(r.selViewBox).width) / w0
+    XCTAssertEqual(factor, 2, accuracy: 0.15, "the box doubled")
+    let width1 = try lineThickness(at: CGPoint(x: box.minX + (c.x - box.minX) * factor, y: c.y + (box.midY - c.y) * 0), r, around: Double(try XCTUnwrap(r.selViewBox).midY))
+    XCTAssertEqual(width1 / width0, factor, accuracy: 0.25 * factor, "the stroke is \(width1 / width0) times as thick: widths scale with the ink (the box scaled by \(factor))")
+    XCTAssertEqual(r.undo, 2, "the line and the resize")
+  }
+
+  /// The vertical thickness (view points) of the ink column at `p` (the middle of a horizontal line), found around view y `y` (default p.y).
+  func lineThickness(at p: CGPoint, _ r: Readout, around y: Double? = nil) throws -> Double {
+    let shot = try screenshot()
+    let s = scale(shot, r)
+    let x = Int(Double(p.x) * s), centre = Int((y ?? Double(p.y)) * s)
+    var top = centre, bottom = centre
+    while top > 0, shot.coverage(x, top - 1) > 0.5 { top -= 1 }
+    while bottom < shot.height - 1, shot.coverage(x, bottom + 1) > 0.5 { bottom += 1 }
+    return Double(bottom - top + 1) / s
+  }
+
+  // MARK: Another page
+
+  func testADragOntoAnotherPageMovesTheSelectionThere() throws {
+    let r0 = try launch(pages: 3, extra: Self.flags + Self.penFlags + Self.blankPage)
+    // Zoom in so the end of page 1 and the start of page 2 are on the screen together, with the gap in the middle.
+    MultiTouch.pinch(at: r0.screenCentre, from: 60, to: 120, duration: 0.8, settle: 1.4)
+    var r = try atRest("zoomed")
+    r = try align(CGPoint(x: 300, y: 842 + 10), to: r.screenCentre)   // the bottom of page 1, the gap just below
+    app.buttons["pen-button"].tap()
+    let low = r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 780))
+    MultiTouch.perform([path([CGPoint(x: low.x - 50, y: low.y), CGPoint(x: low.x + 50, y: low.y)], over: 0.5)], settle: 0.8)
+    app.buttons["lasso-button"].tap()
+    tap(low)
+    r = try readout(where: { $0.selected == 1 }, "selected the line")
+    let box = try XCTUnwrap(r.selBox)
+    XCTAssertLessThan(box.maxY, Self.pageTop + 842 + 1, "it is on page 1")
+    let b = try XCTUnwrap(r.selViewBox)
+    // Drag it down by the height of the rest of page 1, the gap and some of page 2.
+    let down = CGFloat((842 - 780 + 20 + 60) * r.zoom)
+    var f = MultiTouch.Finger(start: CGPoint(x: b.midX, y: b.midY), lift: 0)
+    f.move(to: CGPoint(x: b.midX, y: b.midY + down), over: 0.9)
+    f.hold(until: 1.3)
+    MultiTouch.perform([f], settle: 0.8)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "dropped on page 2")
+    let landed = try XCTUnwrap(r.selBox)
+    XCTAssertGreaterThan(landed.minY, Self.pageTop + 842 + 20, "the selection is on page 2 now (\(landed))")
+    XCTAssertEqual(landed.minY - box.minY, Double(down) / r.zoom, accuracy: 4, "it moved by exactly the finger's travel")
+    XCTAssertEqual(r.undo, 2)
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.undo == 1 }, "undone")
+    XCTAssertEqual(r.selected, 0, "an undo ends the selection")
+    app.buttons["redo-button"].tap()
+    r = try readout(where: { $0.undo == 2 }, "redone")
+  }
+
+  // MARK: The actions
+
+  func testDeleteCutPasteDuplicateAndEachOnesUndoAndRedo() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 600)
+    let total = r.strokes
+    let n = r.selected
+    func state(_ what: String, _ predicate: @escaping (Readout) -> Bool) throws -> Readout { try readout(where: predicate, what) }
+
+    app.buttons["lasso-delete"].tap()
+    r = try state("deleted") { $0.strokes == total - n && $0.selected == 0 }
+    XCTAssertEqual(r.undo, 1)
+    app.buttons["undo-button"].tap()
+    r = try state("delete undone") { $0.strokes == total && $0.undo == 0 }
+    app.buttons["redo-button"].tap()
+    r = try state("delete redone") { $0.strokes == total - n }
+    app.buttons["undo-button"].tap()
+    r = try state("back") { $0.strokes == total }
+
+    // Duplicate: the copies are selected, a little off.
+    let r1 = try lasso(CGRect(x: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).x, y: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).y, width: 300 * r.zoom, height: 260 * r.zoom))
+    app.buttons["lasso-duplicate"].tap()
+    r = try state("duplicated") { $0.strokes == total + r1.selected && $0.selected == r1.selected }
+    app.buttons["undo-button"].tap()
+    r = try state("duplicate undone") { $0.strokes == total }
+
+    // Copy changes nothing; cut removes; a tap on empty paper offers paste; paste puts them back as the selection.
+    let r2 = try lasso(CGRect(x: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).x, y: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).y, width: 300 * r.zoom, height: 260 * r.zoom))
+    app.buttons["lasso-copy"].tap()
+    r = try state("copied") { $0.clipboardHasInk }
+    XCTAssertEqual(r.strokes, total)
+    app.buttons["lasso-cut"].tap()
+    r = try state("cut") { $0.strokes == total - r2.selected && $0.selected == 0 }
+    tap(r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 700)))
+    r = try state("paste offered") { $0.pasteOffered && $0.menuUp }
+    app.buttons["lasso-paste"].tap()
+    r = try state("pasted") { $0.strokes == total && $0.selected == r2.selected }
+    XCTAssertEqual(r.undo, 2, "the cut and the paste")
+    app.buttons["undo-button"].tap()
+    r = try state("paste undone") { $0.strokes == total - r2.selected }
+    app.buttons["undo-button"].tap()
+    r = try state("cut undone") { $0.strokes == total && $0.undo == 0 }
+  }
+
+  func testTheScreenshotButtonShowsTheSystemShareSheetWithoutAskingForPhotos() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 300)
+    app.buttons["lasso-screenshot"].tap()
+    let sheet = app.otherElements["ActivityListView"]
+    let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
+    XCTAssertTrue(appeared, "the share sheet is up")
+    XCTAssertFalse(app.alerts.count > 0, "no permission alert: the app asks for no Photos access")
+    if let live = currentReadout() { r = live }
+    XCTAssertTrue(r.raw.contains("shot=") && !r.raw.contains("shot=none"), "a picture was rendered (\(r.raw.split(separator: " ").first { $0.hasPrefix("shot=") } ?? ""))")
+  }
+
+  // MARK: Pan and zoom with a selection up
+
+  func testTwoFingersStillPanAndZoomWithASelectionUpAndTheBoxStaysWithThePage() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 600)
+    let box = try XCTUnwrap(r.selBox)
+    XCTAssertTrue(r.menuUp)
+    MultiTouch.pinch(at: CGPoint(x: r.viewport.width * 0.75, y: r.viewport.height * 0.5), from: 80, to: 200, duration: 0.8, settle: 1.4)
+    r = try readout(where: { $0.phase == "idle" && $0.zoom > r.zoom * 1.3 }, "zoomed in")
+    XCTAssertEqual(r.selBox, box, "the selection is the same notebook box")
+    XCTAssertEqual(r.selected, try XCTUnwrap(currentReadout()).selected)
+    let shot = try screenshot()
+    if let vb = r.selViewBox, vb.minX > 20, vb.maxX < r.viewport.width - 20 {
+      XCTAssertEqual(try XCTUnwrap(outline(shot, r)).left, Double(vb.minX), accuracy: 14, "the drawn box follows the page through the zoom")
+    }
+    MultiTouch.twoFingerDrag(from: r.screenCentre, by: CGVector(dx: -80, dy: -120), duration: 0.6, settle: 1.2)
+    r = try atRest("panned")
+    XCTAssertNotEqual(r.centre, CGPoint(x: 0, y: 0))
+    XCTAssertEqual(r.selBox, box)
+    XCTAssertTrue(r.menuUp || r.selViewBox.map { !CGRect(origin: .zero, size: r.viewport).intersects($0) } == true, "the menu is back when the page is still")
+  }
+
+  func testInPencilOnlyModeAFingerOnTheSelectionMovesItAndElsewhereItStillPansThePage() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 600)
+    app.buttons["pencil-only-toggle"].tap()
+    r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+    let b = try XCTUnwrap(r.selViewBox)
+    // A finger outside the selection pans (the page moves under it).
+    let centre0 = r.centre
+    let outside = CGPoint(x: r.viewport.width * 0.8, y: min(b.maxY + 120, r.viewport.height - 80))
+    MultiTouch.perform([path([outside, CGPoint(x: outside.x, y: outside.y - 90)], over: 0.4)], settle: 1.0)
+    r = try atRest("panned or at the limit")
+    XCTAssertEqual(r.selected > 0, true, "a pan does not clear the selection")
+    if r.zoom > r.fit * 1.02 { XCTAssertNotEqual(r.centre.y, centre0.y, "the page moved") }
+    // A finger on the selection moves it.
+    let inside = try XCTUnwrap(r.selViewBox)
+    var f = MultiTouch.Finger(start: CGPoint(x: inside.midX, y: inside.midY), lift: 0)
+    f.move(to: CGPoint(x: inside.midX + 90, y: inside.midY + 40), over: 0.6)
+    f.hold(until: 1.0)
+    MultiTouch.perform([f], settle: 0.8)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "the finger moved the selection in pencil-only mode")
+    XCTAssertEqual(r.selViewBox?.minX ?? 0, Double(inside.minX + 90), accuracy: 8)
+  }
+
+  // MARK: Relaunch
+
+  func testTheResultOfAMoveAndADeleteIsSavedAndSurvivesARelaunch() throws {
+    let name = "lasso-\(UUID().uuidString.prefix(8))"
+    let extra = Self.filled(400) + ["-RAVENINK_NOTEBOOK", name]
+    var r = try launch(extra: extra + ["-RAVENINK_FRESH", "1"])
+    let top = r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60))
+    r = try lasso(CGRect(x: top.x, y: top.y, width: 300 * r.zoom, height: 260 * r.zoom))
+    let total = r.strokes
+    let n = r.selected
+    let b = try XCTUnwrap(r.selViewBox)
+    var f = MultiTouch.Finger(start: CGPoint(x: b.midX, y: b.midY), lift: 0)
+    f.move(to: CGPoint(x: b.midX + 120, y: b.midY + 200), over: 0.7)
+    f.hold(until: 1.1)
+    MultiTouch.perform([f], settle: 0.8)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
+    app.buttons["lasso-delete"].tap()
+    r = try readout(where: { $0.strokes == total - n }, "deleted")
+    tap(r.viewPoint(of: CGPoint(x: 10, y: Self.pageTop + 10)))
+    r = try readout(where: { $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
+    let saved = try screenshot()
+    let strokes = r.strokes
+    app.terminate()
+    r = try launch(extra: extra)
+    XCTAssertEqual(r.strokes, strokes, "the strokes are as they were left")
+    let reopened = try screenshot()
+    let s = scale(reopened, r)
+    XCTAssertLessThan(changedOutside(saved, reopened, scale: s, holes: []), 60, "and the page looks the same after a relaunch")
+  }
+
+  // MARK: Frame budget with thousands of strokes carried
+
+  func dragEverything(strokes n: Int, what: String) throws {
+    let r0 = try launch(extra: Self.filled(n))
+    // A loop just inside the page's edge: every stroke is inside it.
+    let tl = r0.viewPoint(of: CGPoint(x: 6, y: Self.pageTop + 6))
+    let br = r0.viewPoint(of: CGPoint(x: 589, y: Self.pageTop + 836))
+    var r = try lasso(CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y), over: 2.2)
+    XCTAssertGreaterThan(r.selected, n * 9 / 10, "the loop took nearly all of the \(n) strokes (\(r.selected))")
+    print("\(what): selecting \(r.selected) strokes took \(r.selectMs) ms")
+    let b = try XCTUnwrap(r.selViewBox)
+    var f = MultiTouch.Finger(start: CGPoint(x: b.midX, y: b.midY), lift: 0)
+    f.move(to: CGPoint(x: b.midX - 40, y: b.midY - 60), over: 1.6)
+    f.move(to: CGPoint(x: b.midX + 40, y: b.midY + 60), over: 1.6)
+    f.hold(until: 3.5)
+    MultiTouch.perform([f], settle: 0.6)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "\(what): dropped", timeout: 20)
+    print("\(what): lift \(r.liftMs) ms, drag step mean \(r.dragMs) ms (worst \(r.dragWorstMs)), drop \(r.dropMs) ms, frames worst gap \(r.worstMs) ms, work \(r.workMs) ms")
+    assertSmooth(r, "dragging \(r.selected) strokes (\(what))")
+    XCTAssertLessThan(r.dragWorstMs, 5, "a drag step costs one uniform, not the strokes: \(r.dragWorstMs) ms")
+    XCTAssertLessThan(r.dropMs, Double(ProcessInfo.processInfo.environment["RAVENINK_DROP_BUDGET_MS"] ?? "") ?? 40, "the drop's store edit: \(r.dropMs) ms")
+    XCTAssertEqual(r.undo, 1)
+  }
+
+  func testDraggingThreeThousandSelectedStrokesKeepsTheFrameBudget() throws { try dragEverything(strokes: 3000, what: "3 000 strokes") }
+
+  func testDraggingTenThousandSelectedStrokesKeepsTheFrameBudget() throws { try dragEverything(strokes: 10000, what: "10 000 strokes") }
+}

@@ -47,6 +47,17 @@ class InkTestCase: XCTestCase {
     var rebuilds = 0
     var edits = 0
     var eraserSetting = ""
+    var selected = 0
+    var selLifted = false
+    var selLayer = 0
+    /// The selection's box in notebook units (x, y, width, height); nil when nothing is selected.
+    var selBox: CGRect?
+    var liftMs = 0.0
+    var dragMs = 0.0
+    var dragWorstMs = 0.0
+    var dropMs = 0.0
+    var selectMs = 0.0
+    var drops = 0
     var raw = ""
 
     init?(_ label: String) {
@@ -85,6 +96,18 @@ class InkTestCase: XCTestCase {
         case "dead": dead = Int(kv[1]) ?? 0
         case "rebuilds": rebuilds = Int(kv[1]) ?? 0
         case "edits": edits = Int(kv[1]) ?? 0
+        case "selected": selected = Int(kv[1]) ?? 0
+        case "selLifted": selLifted = kv[1] == "1"
+        case "selLayer": selLayer = Int(kv[1]) ?? 0
+        case "selBox":
+          let p = kv[1].split(separator: ",").compactMap { Double($0) }
+          selBox = p.count == 4 ? CGRect(x: p[0], y: p[1], width: p[2], height: p[3]) : nil
+        case "liftMs": liftMs = Double(kv[1]) ?? 0
+        case "dragMs": dragMs = Double(kv[1]) ?? 0
+        case "dragWorstMs": dragWorstMs = Double(kv[1]) ?? 0
+        case "dropMs": dropMs = Double(kv[1]) ?? 0
+        case "selectMs": selectMs = Double(kv[1]) ?? 0
+        case "drops": drops = Int(kv[1]) ?? 0
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
         case "content": if let p = pair("x") { content = CGSize(width: p.0, height: p.1) }
         case "pages": pages = Int(kv[1]) ?? 0
@@ -111,6 +134,16 @@ class InkTestCase: XCTestCase {
 
     /// The eraser's ring is up (a finger or Pencil is erasing).
     var ringUp: Bool { raw.contains("ring=1") }
+    var menuUp: Bool { raw.contains("menu=1") }
+    var clipboardHasInk: Bool { raw.contains("clip=1") }
+    var pasteOffered: Bool { raw.contains("pasteOffer=1") }
+    var loopUp: Bool { raw.contains("loop=1") }
+    /// The selection's box on the glass (view points).
+    var selViewBox: CGRect? {
+      guard let b = selBox else { return nil }
+      let a = viewPoint(of: CGPoint(x: b.minX, y: b.minY)), c = viewPoint(of: CGPoint(x: b.maxX, y: b.maxY))
+      return CGRect(x: a.x, y: a.y, width: c.x - a.x, height: c.y - a.y)
+    }
     var tool: String { raw.split(separator: " ").first { $0.hasPrefix("tool=") }.map { String($0.dropFirst(5)) } ?? "" }
     var pageMidX: Double { content.width / 2 }
     var screenCentre: CGPoint { CGPoint(x: viewport.width / 2, y: viewport.height / 2) }
