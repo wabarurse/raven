@@ -506,6 +506,11 @@ Measured on iPad Pro 11 and iPhone 17 Pro simulators; the iPad itself is still t
 - *The movement fixes.*
   - Lifting one of two fingers at the fit no longer jumps the page sideways.
   - A rotation during a spring back to the fit lands on the new fit.
+  - *Merge of the step 1 feedback (2026-12-10):* O2 is gone. It kept one finger from moving the page
+    sideways where the page was exactly as wide as the screen, which was the fit before the 0.65 fit; now
+    that zoom is about 1.54x the fit and pinning there was a dip nobody asked for. One finger bands sideways
+    exactly as two at every zoom, as step 1 (d18a6ded) does, whose movement the owner judged good. (ravenh,
+    a UIScrollView with `alwaysBounceHorizontal` off, does not move a narrower page sideways at all.)
 
 Open for step 3:
 - *Overlapping nodes over-blend.* The join compensation over-blends where more than two segments overlap.
