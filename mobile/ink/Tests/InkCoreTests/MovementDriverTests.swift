@@ -58,7 +58,7 @@ final class MovementDriverTests: XCTestCase {
       return d
     }
     guard let driver else { return XCTFail("the factory ran") }
-    let somewhere = Camera(centre: Vec2(297.5, 900), zoom: 2, viewport: Vec2(834, 1194))
+    let somewhere = Camera(centre: Vec2(306, 900), zoom: 2, viewport: Vec2(834, 1194))
     driver.show(somewhere)
     XCTAssertEqual(session.diagnostics(frame: FrameStatistics().snapshot(now: 0)).camera, somewhere)
 

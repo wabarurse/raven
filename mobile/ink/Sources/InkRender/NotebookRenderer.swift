@@ -21,16 +21,20 @@ public final class NotebookRenderer {
   /// View points beyond the screen edge still drawn, so a page's shadow does not pop in.
   private let overscan = 40.0
 
+  /// ravenh's ground (`Theme.Palette.ground`, #222224). It does not change with a page's template:
+  /// ravenh darkens nothing behind a dark page, and neither does ravenink.
+  public static let defaultGround = RGBA(hex: 0x222224)
+
   /// `content` gets a frame bracket and a chance to prepare pages about to come into view; with
   /// the stroke layer in `factory` it is the `StrokeRenderResources` (see `inkRenderer`).
-  public init(context: MetalContext, factory: PageLayerFactory? = nil, content: PageContentResources? = nil, ground: RGBA = RGBA(hex: 0x1A1A1C)) throws {
+  public init(context: MetalContext, factory: PageLayerFactory? = nil, content: PageContentResources? = nil, ground: RGBA = NotebookRenderer.defaultGround) throws {
     self.context = context
     self.factory = factory ?? DefaultPageLayerFactory(context: context)
     self.content = content
     self.ground = ground
     ringRenderer = try CursorRingRenderer(context: context)
     // Build the pipelines for the stock papers now, not in the middle of the first pan.
-    for template in PaperTemplate.allCases { _ = try layers(for: template.makePaper()) }
+    for template in PageTemplate.all { _ = try layers(for: template.paper(pageWidth: PageSize.standard.x)) }
   }
 
   /// A renderer that draws paper and the strokes of `store` over it.
@@ -89,15 +93,51 @@ public final class NotebookRenderer {
   public func render(scene: NotebookScene, camera: Camera, into layer: CAMetalLayer, presented: ((CFTimeInterval) -> Void)? = nil) -> Bool {
     guard camera.viewport.x > 0, camera.viewport.y > 0, layer.drawableSize.width > 0,
           let drawable = layer.nextDrawable(), let commands = context.queue.makeCommandBuffer() else { return false }
+    guard encode(scene: scene, camera: camera, pixelsPerPoint: Double(layer.contentsScale), into: drawable.texture, commands: commands) else { return false }
+    commands.present(drawable)
+    if let presented {
+      #if targetEnvironment(simulator)
+      // The simulator's SDK has no presented handler: report when the GPU finished the frame instead
+      // (an underestimate of touch-to-glass by the compositor's latency; the device reports the real one).
+      commands.addCompletedHandler { _ in presented(CACurrentMediaTime()) }
+      #else
+      drawable.addPresentedHandler { d in
+        if d.presentedTime > 0 { presented(d.presentedTime) }
+      }
+      #endif
+    }
+    commands.commit()
+    finishFrame(scene: scene, camera: camera)
+    return true
+  }
 
+  /// Renders one frame into `texture` (the viewport at `pixelsPerPoint`) and waits for it: the
+  /// path the render tests and screenshots use, no layer or window needed.
+  @discardableResult
+  public func render(scene: NotebookScene, camera: Camera, pixelsPerPoint: Double, into texture: MTLTexture) -> Bool {
+    guard camera.viewport.x > 0, camera.viewport.y > 0, let commands = context.queue.makeCommandBuffer() else { return false }
+    guard encode(scene: scene, camera: camera, pixelsPerPoint: pixelsPerPoint, into: texture, commands: commands) else { return false }
+    #if os(macOS)
+    if texture.storageMode == .managed, let blit = commands.makeBlitCommandEncoder() {
+      blit.synchronize(resource: texture)
+      blit.endEncoding()
+    }
+    #endif
+    commands.commit()
+    finishFrame(scene: scene, camera: camera)
+    commands.waitUntilCompleted()
+    return commands.status == .completed
+  }
+
+  private func encode(scene: NotebookScene, camera: Camera, pixelsPerPoint: Double, into target: MTLTexture, commands: MTLCommandBuffer) -> Bool {
     guard let pass = context.makePass(
-      color: drawable.texture, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)) else { return false }
+      color: target, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)) else { return false }
     guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
 
     var base = PageUniforms()
     base.viewport = simd2f(camera.viewport)
     base.scale = Float(camera.zoom)
-    base.pixelsPerPoint = Float(layer.contentsScale)
+    base.pixelsPerPoint = Float(pixelsPerPoint)
     let margin = overscan / camera.zoom
     let visible = camera.visibleRect.insetBy(dx: -margin, dy: -margin)
     content?.beginFrame()
@@ -114,23 +154,13 @@ public final class NotebookRenderer {
     // The tool's ring last: over the ink, through the camera that drew the pages.
     if let ring = cursor?.ring { ringRenderer.encode(ring, camera: camera, pixelsPerPoint: base.pixelsPerPoint, into: encoder) }
     encoder.endEncoding()
-    commands.present(drawable)
-    if let presented {
-      #if targetEnvironment(simulator)
-      // The simulator's SDK has no presented handler: report when the GPU finished the frame instead
-      // (an underestimate of touch-to-glass by the compositor's latency; the device reports the real one).
-      commands.addCompletedHandler { _ in presented(CACurrentMediaTime()) }
-      #else
-      drawable.addPresentedHandler { d in
-        if d.presentedTime > 0 { presented(d.presentedTime) }
-      }
-      #endif
-    }
-    commands.commit()
-    // With the GPU busy on this frame, get the next page ready (one per frame, never skipped for
-    // a page that is already in view: those were built above).
+    return true
+  }
+
+  /// With the GPU busy on the frame just committed, get the next page ready (one per frame, never
+  /// skipped for a page that is already in view: those were built in the frame) and close the bracket.
+  private func finishFrame(scene: NotebookScene, camera: Camera) {
     content?.prepare(neighbourIDs(scene: scene, camera: camera))
     content?.endFrame()
-    return true
   }
 }
