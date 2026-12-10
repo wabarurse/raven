@@ -53,8 +53,11 @@ public struct InkNotebookContext {
       let url = notebookURL(name)
       if options.fresh { try? FileManager.default.removeItem(at: url) }
       do {
-        let opened = try NotebookStorage.open(at: url, makePages: { document.pages })
+        let opened = try NotebookStorage.open(at: url, makePages: { document.pages }, newPageTemplate: document.newPageTemplate)
         document = Document(pages: opened.pages)
+        // The notebook keeps its own template for pages added next; the launch default (the last pick, or
+        // -RAVENINK_TEMPLATE) seeds only a notebook that has none (new, or written before manifests kept one).
+        document.newPageTemplate = opened.storage.newPageTemplate ?? options.initialTemplate()
         strokes.attach(source: opened.storage)
         storage = opened.storage
       } catch let problem {

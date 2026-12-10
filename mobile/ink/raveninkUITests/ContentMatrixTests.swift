@@ -26,7 +26,7 @@ final class ContentMatrixTests: InkTestCase {
   ]
   static let content = ["-RAVENINK_CALIBRATION", "1", "-RAVENINK_STROKES", "3000"]
 
-  /// Measures every calibration bar whose probe is on screen (clear of the debug buttons) against
+  /// Measures every calibration bar whose probe is on screen (clear of the debug buttons and the picker) against
   /// what the camera in `r` predicts; returns how many horizontal and vertical bars it could check.
   @discardableResult
   func verifyBars(_ r: Readout, _ what: String, file: StaticString = #filePath, line: UInt = #line) throws -> (horizontal: Int, vertical: Int) {
@@ -46,6 +46,8 @@ final class ContentMatrixTests: InkTestCase {
       let toolbarBand = vw < 500 ? 44.0...100.0 : 0.0...90.0
       guard !(Double(view.x) > vw - 240 && Double(view.y) < 80 && vw >= 500), !(Double(view.x) < 340 && toolbarBand.contains(Double(view.y))) else { continue }
       guard !(vw < 500 && Double(view.x) > vw - 240 && Double(view.y) > vh - 80) else { continue }
+      // Nor under the template picker (bottom left).
+      guard !(Double(view.x) < 100 && Double(view.y) > vh - 80) else { continue }
       let centrePx = Double(bar.horizontal ? view.y : view.x) * scale
       let lo = Int((centrePx - reach).rounded(.down)), hi = Int((centrePx + reach).rounded(.up))
       let limit = bar.horizontal ? pixels.height : pixels.width

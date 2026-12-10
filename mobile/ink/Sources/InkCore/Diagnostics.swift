@@ -29,8 +29,12 @@ public struct DiagnosticsSnapshot: Equatable {
   public var frame: FrameSnapshot
   public var content: ContentStatistics
   public var pen: PenPathSnapshot
+  /// The template string of the page nearest the screen centre, and of pages added next.
+  public var template: String
+  public var newPageTemplate: String
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty) {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot,
+              content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, template: String = "", newPageTemplate: String = "") {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
@@ -39,6 +43,8 @@ public struct DiagnosticsSnapshot: Equatable {
     self.frame = frame
     self.content = content
     self.pen = pen
+    self.template = template
+    self.newPageTemplate = newPageTemplate
   }
 
   public var readout: String {
@@ -70,6 +76,8 @@ public struct DiagnosticsSnapshot: Equatable {
       "penSamples=\(f(pen.samplesPerFrame, 1))",
       "penPredicted=\(pen.predicted)",
       "touchToPresentMs=\(f(pen.meanTouchToPresentMs, 1))",
+      "template=\(template.isEmpty ? "-" : template)",
+      "newtemplate=\(newPageTemplate.isEmpty ? "-" : newPageTemplate)",
     ].joined(separator: " ")
   }
 

@@ -54,16 +54,19 @@ final class LimitsTests: XCTestCase {
   lazy var layout = NotebookLayout(pages: (0..<5).map { _ in Page() })
   lazy var limits = CameraLimits(layout: layout, viewport: viewport)
 
-  func testFitZoomFillsTheWidth() {
-    XCTAssertEqual(limits.fitZoom, 834.0 / 595.0, accuracy: 1e-12)
+  func testFitZoomIsTheFractionOfTheWidthRavenhUses() {
+    // The fit page is 0.65 of the viewport's width (ravenh's PageFit), side margins either side.
+    XCTAssertEqual(limits.fitZoom, 834.0 * 0.65 / 612.0, accuracy: 1e-12)
+    XCTAssertEqual(limits.fitZoom * 612, 834 * 0.65, accuracy: 1e-9)
     XCTAssertEqual(limits.minZoom, limits.fitZoom)
-    XCTAssertEqual(limits.maxZoom, limits.fitZoom * CameraLimits.maxZoomFactor, accuracy: 1e-12)
+    // The maximum is absolute: step 1's 6 x an edge-to-edge A4 page (834 / 595 x 6 pt per unit).
+    XCTAssertEqual(limits.maxZoom, 834.0 / 595.0 * 6, accuracy: 1e-12)
   }
 
   func testOpeningCameraIsFitAtTheTopCentred() {
     let c = limits.openingCamera
     XCTAssertEqual(c.zoom, limits.fitZoom, accuracy: 1e-12)
-    XCTAssertEqual(c.centre.x, 297.5, accuracy: 1e-9)
+    XCTAssertEqual(c.centre.x, 306, accuracy: 1e-9)
     XCTAssertEqual(c.visibleRect.minY, 0, accuracy: 1e-9)
     XCTAssertTrue(limits.isAtRest(c))
   }
@@ -78,9 +81,9 @@ final class LimitsTests: XCTestCase {
     let z = limits.fitZoom * 0.6
     let r = limits.centreRange(axis: 0, zoom: z)
     XCTAssertTrue(r.isPoint)
-    XCTAssertEqual(r.lower, 297.5, accuracy: 1e-9)
+    XCTAssertEqual(r.lower, 306, accuracy: 1e-9)
     // At the fit it is (within rounding) a point too.
-    XCTAssertEqual(limits.centreRange(axis: 0, zoom: limits.fitZoom).lower, 297.5, accuracy: 1e-6)
+    XCTAssertEqual(limits.centreRange(axis: 0, zoom: limits.fitZoom).lower, 306, accuracy: 1e-6)
     // Zoomed in it is a real range.
     XCTAssertFalse(limits.centreRange(axis: 0, zoom: limits.fitZoom * 2).isPoint)
   }
@@ -94,7 +97,7 @@ final class LimitsTests: XCTestCase {
     let off = Camera(centre: Vec2(-900, 99999), zoom: 0.01, viewport: viewport)
     let c = limits.clamp(off)
     XCTAssertEqual(c.zoom, limits.minZoom)
-    XCTAssertEqual(c.centre.x, 297.5, accuracy: 1e-9)
+    XCTAssertEqual(c.centre.x, 306, accuracy: 1e-9)
     XCTAssertEqual(c.visibleRect.maxY, layout.content.maxY, accuracy: 1e-9)
     let high = limits.clamp(Camera(centre: Vec2(0, 0), zoom: 100, viewport: viewport))
     XCTAssertEqual(high.zoom, limits.maxZoom)
@@ -109,7 +112,7 @@ final class LimitsTests: XCTestCase {
     XCTAssertEqual(left.minX, 0, accuracy: 1e-9)
     XCTAssertEqual(left.minY, 0, accuracy: 1e-9)
     let right = Camera(centre: Vec2(r.x.upper, r.y.upper), zoom: z, viewport: viewport).visibleRect
-    XCTAssertEqual(right.maxX, 595, accuracy: 1e-9)
+    XCTAssertEqual(right.maxX, 612, accuracy: 1e-9)
     XCTAssertEqual(right.maxY, layout.content.maxY, accuracy: 1e-9)
   }
 }
