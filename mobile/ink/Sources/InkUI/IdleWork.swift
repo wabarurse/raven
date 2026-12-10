@@ -47,6 +47,13 @@ struct NeighbourPrefetchTask: IdleTask {
   func runOnce() -> Bool { renderer.prepareNeighbours(scene: session.scene, camera: session.movement.camera) }
 }
 
+/// The selection layer's instances for a selection just made (so that the first frame of a drag is a hide and a draw call).
+struct SelectionLayerTask: IdleTask {
+  let renderer: NotebookRenderer
+
+  func runOnce() -> Bool { renderer.prepareSelectionLayer() }
+}
+
 /// One page's dead instances (strokes erased or cut) freed: a rewrite of one page's buffer that changes no pixel, never done
 /// inside a frame the user is watching and never while a tool is working.
 struct CompactionTask: IdleTask {

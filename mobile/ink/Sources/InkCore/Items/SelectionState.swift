@@ -44,8 +44,14 @@ public final class SelectionState {
   public private(set) var targetOffset = Vec2.zero
   /// A place on the notebook where "paste" is on offer (a tap on empty paper while the clipboard has ink).
   public private(set) var pasteOffer: Vec2?
-  /// Counts selections made (the renderer rebuilds the layer's instances when it changes).
+  /// Counts selections made (any change of what is selected).
   public private(set) var revision = 0
+  /// Counts the times the SET of strokes the layer would draw changed (a loop, a tap, a paste), not their places: a drop keeps the layer's
+  /// instances and carries the move in `layerBase`, so the frame after a drop builds nothing.
+  public private(set) var layerRevision = 0
+  /// What the layer's instances must be moved by to be the selected strokes as they are now (the identity for a new selection, the moves
+  /// of the drops since otherwise), in the units of the page the selection is on.
+  public private(set) var layerBase = Similarity2D.identity
   /// Counts changes of what is hidden (page draw lists follow it, a set comparison per frame would be O(strokes)).
   public private(set) var hiddenRevision = 0
   public private(set) var hiddenIDs: Set<StrokeID> = []
@@ -74,6 +80,8 @@ public final class SelectionState {
     targetOffset = .zero
     pasteOffer = nil
     revision += 1
+    layerRevision += 1
+    layerBase = .identity
     notify()
   }
 
@@ -98,7 +106,17 @@ public final class SelectionState {
 
   /// The drop is committed: the lifted selection is the page's again (its strokes are in the store as moved) and `replacement` is
   /// what is selected now, shown in place.
-  public func drop(replacing replacement: Selection?) { select(replacement) }
+  /// `moved` is what the drop did to the strokes (page units of the source page, then the shift to the target's): the layer's instances,
+  /// built for the old places, stay and are drawn with it, so nothing is built in the frame after the drop.
+  public func drop(replacing replacement: Selection?, carrying moved: Similarity2D) {
+    let base = layerBase.then(moved)
+    let keep = layerRevision
+    select(replacement)
+    if replacement != nil {
+      layerRevision = keep
+      layerBase = base
+    }
+  }
 
   public func offerPaste(at point: Vec2?) {
     guard pasteOffer != point else { return }

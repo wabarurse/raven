@@ -67,8 +67,15 @@ public final class StrokeRenderResources: PageContentResources {
   public func beginFrame() {
     frame += 1
     drawing = ContentStatistics()
-    // A selection's instances are built the first frame that shows it (never in the frame it lifts: that is a hide and a draw call).
-    if let selection { layer.prepare(for: selection) }
+  }
+
+  /// Builds the selection layer's instances for the current selection if they are not built (the idle moment's job, so that lifting a
+  /// selection is a hide and a draw call; a lift that comes first builds them in its own frame, never draws without them). True if it built.
+  @discardableResult
+  public func prepareSelectionLayer() -> Bool {
+    guard let selection, selection.selection != nil, layer.needsBuild(for: selection) else { return false }
+    layer.prepare(for: selection)
+    return true
   }
 
   public func endFrame() {
@@ -124,6 +131,7 @@ public final class StrokeRenderResources: PageContentResources {
     }
     // The lifted selection, over the page's own ink and under the stroke being drawn, on the page it will drop on.
     if let selection = shown, selection.isLifted, (selection.targetPage ?? selection.selection?.page) == page.id {
+      layer.prepare(for: selection)
       let n = layer.encode(state: selection, geometry: geometry, pipeline: allSegments, into: encoder)
       drawing.instancesDrawn += n
     }

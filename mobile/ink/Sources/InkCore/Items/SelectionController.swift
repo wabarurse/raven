@@ -38,6 +38,8 @@ public final class SelectionController: CommandStackObserver {
   private struct Drop {
     var transform: Similarity2D
     var target: PageID
+    /// The source page's origin minus the target's (notebook units): what the strokes are shifted by to be in the target page's units.
+    var offset: Vec2
     var name: String
   }
 
@@ -129,7 +131,7 @@ public final class SelectionController: CommandStackObserver {
   /// The drag is over: it is committed right after the frame that shows it (`flush`).
   public func endDrag(name: String) {
     guard state.isLifted, let target = state.targetPage ?? state.selection?.page else { return }
-    pending = Drop(transform: state.transform, target: target, name: name)
+    pending = Drop(transform: state.transform, target: target, offset: state.targetOffset, name: name)
     schedule { [weak self] in self?.flush() }
   }
 
@@ -150,8 +152,10 @@ public final class SelectionController: CommandStackObserver {
       state.select(selection)
       return
     }
+    // In the units of the target page: the transform, then the shift between the two pages' origins.
+    let moved = drop.target == selection.page ? drop.transform : drop.transform.then(.translation(drop.offset))
     var made: [Relocation] = []
-    for set in selection.sets { if let r = set.relocated(by: drop.transform, onto: drop.target, store: store) { made.append(r) } }
+    for set in selection.sets { if let r = set.relocated(by: moved, onto: drop.target, store: store) { made.append(r) } }
     guard !made.isEmpty else { state.select(selection); return }
     let command: Command
     if made.count == 1, let only = made[0].command as? StrokeEditCommand {
@@ -160,7 +164,7 @@ public final class SelectionController: CommandStackObserver {
       command = CompositeCommand(name: drop.name, children: made.map { $0.command })
     }
     perform(command)
-    state.drop(replacing: Selection(page: drop.target, sets: made.map { $0.result }))
+    state.drop(replacing: Selection(page: drop.target, sets: made.map { $0.result }), carrying: moved)
     statistics.recordDrop(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000)
   }
 

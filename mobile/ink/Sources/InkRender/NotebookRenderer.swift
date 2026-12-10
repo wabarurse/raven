@@ -51,6 +51,9 @@ public final class NotebookRenderer {
   }
 
   /// Instances the selection layer holds, buffers built and the milliseconds of the last build (the HUD and the tests).
+  /// Builds the selection layer's instances now if the current selection has none (true if it did): the idle moment's work.
+  @discardableResult
+  public func prepareSelectionLayer() -> Bool { strokeResources?.prepareSelectionLayer() ?? false }
   public var selectionLayerInstances: Int { strokeResources?.selectionLayerInstances ?? 0 }
   public var selectionLayerBuilds: Int { strokeResources?.selectionLayerBuilds ?? 0 }
   public var selectionLayerBuildMs: Double { strokeResources?.selectionLayerBuildMs ?? 0 }

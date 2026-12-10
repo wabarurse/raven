@@ -385,7 +385,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// After a run of frames, the idle moment's work (neighbour pages, compaction, grids) is scheduled one piece per main-queue turn.
   private func makeIdleWork(renderer: NotebookRenderer) -> IdleWork {
     IdleWork(
-      tasks: [NeighbourPrefetchTask(renderer: renderer, session: session), CompactionTask(renderer: renderer, tools: tools), GridBuildTask(strokes: strokes, session: session)],
+      tasks: [SelectionLayerTask(renderer: renderer), NeighbourPrefetchTask(renderer: renderer, session: session), CompactionTask(renderer: renderer, tools: tools), GridBuildTask(strokes: strokes, session: session)],
       isAtRest: { [weak self] in self?.session.movement.phase == .idle })
   }
 
