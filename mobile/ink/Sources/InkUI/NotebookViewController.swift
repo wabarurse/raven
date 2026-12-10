@@ -618,7 +618,6 @@ extension NotebookViewController: ImageInsertionController.Host {
   func insertionDidChange() { menuController.update(); refreshReadout() }
   func insertionSelectLasso() { tools.select(.lasso) }
 }
-#endif
 
 // MARK: The PDF import's host
 
@@ -642,3 +641,4 @@ extension NotebookViewController: PDFImportController.Host {
     present(alert, animated: true)
   }
 }
+#endif
