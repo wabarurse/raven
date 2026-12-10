@@ -119,10 +119,14 @@ final class TemplateUITests: XCTestCase {
   /// The ruling line nearest the screen's middle: (k, view y) for page 0, and a column between two
   /// vertical lines (view x) away from the picker.
   func probe(_ r: Readout) -> (k: Int, y: Double, columnX: Double, j: Int, x: Double, rowY: Double) {
-    let pageY = Double(r.centre.y) - Self.topPadding
-    let k = Int((pageY / Self.pitch).rounded())
+    // The page under the screen's centre (page 0 on an iPad at the fit; page 1 on an iPhone, whose
+    // screen is taller than a page), and the ruling line nearest the centre on it.
+    let step = Self.pageHeight + Self.pageGap
+    let page = max(Int(((Double(r.centre.y) - Self.topPadding) / step).rounded(.down)), 0)
+    let pageY = Double(r.centre.y) - Self.topPadding - Double(page) * step
+    let k = min(max(Int((pageY / Self.pitch).rounded()), 1), Int(Self.pageHeight / Self.pitch) - 1)
     let j = Int((Double(r.centre.x) / Self.pitch).rounded())
-    let y = lineViewY(r, page: 0, k: k)
+    let y = lineViewY(r, page: page, k: k)
     let x = lineViewX(r, k: j)
     let half = Self.pitch * r.zoom / 2
     return (k, y, x + half, j, x, y + half)
@@ -198,25 +202,55 @@ final class TemplateUITests: XCTestCase {
     XCTAssertLessThan(vertical.peak, 3, "lined: no vertical rule")
   }
 
+  /// Gray level at page point (x, y) of the screenshot.
+  func gray(_ shot: Shot, _ r: Readout, pageX: Double, notebookY: Double) -> Double {
+    let v = r.viewPoint(of: CGPoint(x: pageX, y: notebookY))
+    return shot.at(x: Double(v.x), y: Double(v.y))
+  }
+
+  /// Slow drags (resting before each lift, so no fling) until the end of the notebook is at the
+  /// bottom of the screen, never past it: no pull, whatever the screen's height.
+  func scrollToTheEnd() throws -> Readout {
+    var r = try readout(where: { $0.phase == "idle" }, "at rest")
+    for _ in 0..<6 {
+      let visibleBottom = Double(r.centre.y) + Double(r.viewport.height) / 2 / r.zoom
+      let remaining = (Double(r.content.height) - visibleBottom) * r.zoom
+      if remaining < 8 { break }
+      let d = min(remaining - 4, Double(r.viewport.height) * 0.6)
+      let x = r.viewport.width / 2
+      var drag = MultiTouch.Finger(start: CGPoint(x: x, y: r.viewport.height * 0.8), lift: 0)
+      drag.move(to: CGPoint(x: x, y: r.viewport.height * 0.8 - d), over: 0.7)
+      drag.hold(until: 1.0)
+      MultiTouch.perform([drag], settle: 1.0)
+      r = try readout(where: { $0.phase == "idle" }, "the drag settles")
+    }
+    return r
+  }
+
   func testPullToAddUsesTheTemplateLastPicked() throws {
-    _ = try launch(template: "blank", pages: 2)
+    _ = try launch(template: "blank", pages: 3)
+    // The pick sets the page in the middle of the screen (page 0 on an iPad, 1 on an iPhone) and
+    // the new-page template; the last page (2) stays blank.
     pick("grid dark")
     _ = try readout(where: { self.field($0, "newtemplate") == "grid-dark" && $0.phase == "idle" }, "the new-page template is grid dark")
-    // Down to the second page (still blank), short of a pull.
-    let r0 = try readout(where: { $0.phase == "idle" }, "at rest")
-    let x = r0.viewport.width / 2
-    var drag = MultiTouch.Finger(start: CGPoint(x: x, y: r0.viewport.height * 0.8), lift: 0)
-    drag.move(to: CGPoint(x: x, y: r0.viewport.height * 0.8 - 330), over: 0.7)
-    drag.hold(until: 1.0)
-    MultiTouch.perform([drag], settle: 1.0)
-    let bottom = try readout(where: { $0.phase == "idle" && self.field($0, "template") == "blank" }, "on the second page, still blank")
-    XCTAssertEqual(bottom.pages, 2)
-    // Pull past the end and hold: a third page, in the template last picked, not the last page's.
-    var pull = MultiTouch.Finger(start: CGPoint(x: x, y: bottom.viewport.height * 0.8), lift: 0)
-    pull.move(to: CGPoint(x: x, y: bottom.viewport.height * 0.8 - 320), over: 0.8)
+    let end = try scrollToTheEnd()
+    XCTAssertEqual(end.pages, 3, "no page added on the way down")
+    let between = (Double(Int(306 / Self.pitch)) + 0.5) * Self.pitch
+    let lastPageTop = Self.topPadding + 2 * (Self.pageHeight + Self.pageGap)
+    var shot = try Shot(app, viewport: end.viewport)
+    XCTAssertEqual(gray(shot, end, pageX: between, notebookY: lastPageTop + Self.pageHeight - 2.5 * Self.pitch), 255, accuracy: 3, "the last page is still blank light")
+    // Pull past the end and hold: a fourth page, in the template last picked, not the last page's.
+    let x = end.viewport.width / 2
+    var pull = MultiTouch.Finger(start: CGPoint(x: x, y: end.viewport.height * 0.8), lift: 0)
+    pull.move(to: CGPoint(x: x, y: end.viewport.height * 0.8 - 320), over: 0.8)
     pull.hold(until: 1.3)
     MultiTouch.perform([pull], settle: 0.5)
-    let added = try readout(where: { $0.pages == 3 && $0.phase == "idle" }, "a third page is added", timeout: 12)
-    XCTAssertEqual(field(added, "template"), "grid-dark", "the new page uses the template last picked")
+    let added = try readout(where: { $0.pages == 4 && $0.phase == "idle" }, "a fourth page is added", timeout: 12)
+    // The new page is in view after the glide: sample its paper between two ruling lines.
+    let newTop = Self.topPadding + 3 * (Self.pageHeight + Self.pageGap)
+    let visibleTop = Double(added.centre.y) - Double(added.viewport.height) / 2 / added.zoom
+    let k = Double(Int((max(newTop, visibleTop) - newTop) / Self.pitch) + 1)
+    shot = try Shot(app, viewport: added.viewport)
+    XCTAssertEqual(gray(shot, added, pageX: between, notebookY: newTop + (k + 0.5) * Self.pitch), 0x2B, accuracy: 3, "the new page is grid dark, the template last picked")
   }
 }
