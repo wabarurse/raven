@@ -55,6 +55,20 @@ final class LassoTests: InkTestCase {
 
   func currentReadout() -> Readout? { Readout(app.staticTexts["ink-readout"].label) }
 
+  /// The toolbar's buttons (their frames, view points): left out of picture comparisons (undo turns on and off) and of taps.
+  var toolbarFrames: [CGRect] {
+    ["pen-button", "eraser-button", "lasso-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
+      .map { app.buttons[$0] }.filter { $0.exists }.map { $0.frame.insetBy(dx: -6, dy: -6) }
+  }
+
+  /// A point of empty paper on page 1: its left margin (the generated strokes keep 30 units clear), below the toolbar (on an iPhone the
+  /// page's top corner is under the status bar and the toolbar).
+  func emptyPaper(_ r: Readout) -> CGPoint {
+    let corner = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
+    let below = (toolbarFrames.map { $0.maxY }.filter { $0 < r.viewport.height / 2 }.max() ?? 0) + 30
+    return CGPoint(x: corner.x, y: max(corner.y, below))
+  }
+
   func scale(_ shot: Pixels, _ r: Readout) -> Double { Double(shot.width) / Double(r.viewport.width) }
 
   func px(_ rect: CGRect, _ s: Double) -> (x0: Int, y0: Int, x1: Int, y1: Int) {
@@ -89,13 +103,14 @@ final class LassoTests: InkTestCase {
 
   /// Pixels that differ between two screenshots outside `holes` (view points) and below the toolbar.
   func changedOutside(_ a: Pixels, _ b: Pixels, scale s: Double, holes: [CGRect], top: Int = 120) -> Int {
+    let toolbar = toolbarFrames
     var count = 0
     for y in top..<a.height {
       for x in 0..<a.width {
         let i = (y * a.width + x) * 4
         if abs(Int(a.data[i]) - Int(b.data[i])) <= 2 { continue }
         let p = CGPoint(x: Double(x) / s, y: Double(y) / s)
-        if holes.contains(where: { $0.contains(p) }) { continue }
+        if holes.contains(where: { $0.contains(p) }) || toolbar.contains(where: { $0.contains(p) }) { continue }
         count += 1
       }
     }
@@ -206,8 +221,7 @@ final class LassoTests: InkTestCase {
     XCTAssertTrue(r.menuUp, "the menu is up beside the selection")
     for name in ["screenshot", "cut", "copy", "duplicate", "delete"] { XCTAssertTrue(app.buttons["lasso-\(name)"].exists, "lasso-\(name) is in the menu") }
     // A tap on empty paper (the margin of the page) clears it.
-    let corner = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
-    tap(corner)
+    tap(emptyPaper(r))
     r = try readout(where: { $0.selected == 0 }, "the tap cleared the selection")
     // The menu may stay up as "paste" when the system pasteboard holds ink from an earlier copy (another test's): never as the
     // selection's menu.
@@ -222,7 +236,8 @@ final class LassoTests: InkTestCase {
     // A horizontal line, drawn with the pen (thickness 3 units), then selected with the lasso.
     app.buttons["pen-button"].tap()
     let c = r.screenCentre
-    let a = CGPoint(x: c.x - 80, y: c.y), b = CGPoint(x: c.x + 80, y: c.y)
+    let half = min(80, r.viewport.width / 8)   // room on the screen for the box to double (an iPhone is 402 points wide)
+    let a = CGPoint(x: c.x - half, y: c.y), b = CGPoint(x: c.x + half, y: c.y)
     MultiTouch.perform([path([a, b], over: 0.6)], settle: 0.8)
     app.buttons["lasso-button"].tap()
     r = try atRest("the line")
@@ -333,7 +348,7 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(r.strokes, total)
     app.buttons["lasso-cut"].tap()
     r = try state("cut") { $0.strokes == total - r2.selected && $0.selected == 0 }
-    tap(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5)))   // empty paper: the page's margin (the 600 strokes fill the rest)
+    tap(emptyPaper(r))
     r = try state("paste offered") { $0.pasteOffered && $0.menuUp }
     app.buttons["lasso-paste"].tap()
     r = try state("pasted") { $0.strokes == total && $0.selected == r2.selected }
@@ -416,7 +431,7 @@ final class LassoTests: InkTestCase {
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
     app.buttons["lasso-delete"].tap()
     r = try readout(where: { $0.strokes == total - n }, "deleted")
-    tap(r.viewPoint(of: CGPoint(x: 10, y: Self.pageTop + 10)))
+    tap(emptyPaper(r))
     r = try readout(where: { $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
     let saved = try screenshot()
     // The tap on empty paper offers "paste" when the pasteboard holds ink (an earlier test's copy): that menu is not on the page.
