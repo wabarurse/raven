@@ -36,7 +36,7 @@ final class PenToolTests: XCTestCase {
     let layout = NotebookLayout(document: document)
     let limits = CameraLimits(layout: layout, viewport: Vec2(834, 1194))
     var camera = limits.openingCamera
-    if let zoom { camera = Camera(centre: Vec2(297.5, 440), zoom: zoom, viewport: Vec2(834, 1194)) }
+    if let zoom { camera = Camera(centre: Vec2(306, 440), zoom: zoom, viewport: Vec2(834, 1194)) }
     let box = CameraBox(camera)
     let store = StrokeStore()
     let commands = CommandStack(store: store)
@@ -106,18 +106,18 @@ final class PenToolTests: XCTestCase {
   func testAStrokeBelongsToThePageItStartsOnAndMayRunOffItsEdge() {
     let (rig, box) = makeRig()
     // from near the bottom of page 1, down across the gap onto page 2
-    let list = samples(rig, box.camera, from: Vec2(300, 800), to: Vec2(300, 900), count: 100)
+    let list = samples(rig, box.camera, from: Vec2(300, 750), to: Vec2(300, 850), count: 100)
     draw(rig, list)
     XCTAssertEqual(rig.store.strokeCount(on: rig.document.pages[0].id), 1)
     XCTAssertEqual(rig.store.strokeCount(on: rig.document.pages[1].id), 0)
     let nodes = rig.store.strokes(on: rig.document.pages[0].id)!.strokes[0].nodes
-    XCTAssertGreaterThan(Double(nodes.last!.y), 842, "in page 1's units it continues past the page's edge (the shader clips it)")
+    XCTAssertGreaterThan(Double(nodes.last!.y), 792, "in page 1's units it continues past the page's edge (the shader clips it)")
   }
 
   func testAStrokeStartedInTheGapOrOffTheNotebookIsNotDrawn() {
     let (rig, box) = makeRig()
-    // Page units 852...854 are the middle of the 20-unit gap under page 1 (the page ends at 842).
-    let list = samples(rig, box.camera, from: Vec2(300, 852), to: Vec2(320, 854), count: 20)
+    // Page units 800...802 are the middle of the 18-unit gap under page 1 (the page ends at 792, the next one starts at 810).
+    let list = samples(rig, box.camera, from: Vec2(300, 800), to: Vec2(320, 802), count: 20)
     draw(rig, list)
     XCTAssertEqual(rig.store.totalStrokeCount, 0)
     XCTAssertNil(rig.store.live)

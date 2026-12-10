@@ -111,10 +111,15 @@ final class TemplateTests: XCTestCase {
     XCTAssertEqual(doc.pages.map { $0.background.templateString }, ["blank", "lined-dark", "blank"])
     XCTAssertEqual(doc.pages[1].paper, PageTemplate.linedDark.paper(pageWidth: 612))
     XCTAssertEqual(doc.newPageTemplate, .linedDark)
-    XCTAssertEqual(spy.changes, [.pageChanged(index: 1)])
+    // The page changed, and so did the template of pages added next (a saved notebook keeps both).
+    XCTAssertEqual(spy.changes, [.pageChanged(index: 1), .newPageTemplateChanged])
     // The same template again is no change.
     doc.setTemplate(.linedDark, forPageAt: 1)
-    XCTAssertEqual(spy.changes.count, 1)
+    XCTAssertEqual(spy.changes.count, 2)
+    // Only the new-page template changes: page 0 already has the template picked for it.
+    doc.setTemplate(.blankLight, forPageAt: 0)
+    XCTAssertEqual(Array(spy.changes.dropFirst(2)), [.newPageTemplateChanged])
+    XCTAssertEqual(doc.newPageTemplate, .blankLight)
   }
 
   func testPulledInPagesUseTheNewPageTemplate() {
