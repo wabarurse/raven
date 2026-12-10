@@ -23,6 +23,9 @@ final class ContentMatrixTests: InkTestCase {
     Bar(horizontal: true, line: 120, width: 4, along: 300), Bar(horizontal: true, line: 150, width: 8, along: 300),
     Bar(horizontal: false, line: 100, width: 1, along: 240), Bar(horizontal: false, line: 140, width: 2, along: 240),
     Bar(horizontal: false, line: 180, width: 4, along: 240), Bar(horizontal: false, line: 220, width: 8, along: 240),
+    // The ruler's baseline (0.6 wide), probed between two ticks: on an iPhone at the 0.65 fit the bars above sit under
+    // the pen toolbar, and the baseline is the horizontal ink below it.
+    Bar(horizontal: true, line: 310, width: 0.6, along: 305),
   ]
   static let content = ["-RAVENINK_CALIBRATION", "1", "-RAVENINK_STROKES", "3000"]
 
@@ -46,9 +49,9 @@ final class ContentMatrixTests: InkTestCase {
       return !(Double(view.x) < 100 && Double(view.y) > vh - 80)
     }
     for bar in Self.bars {
-      // A horizontal bar is probed at page x 300, or at 160 when 300 is covered: on the iPhone at the 0.65 fit the
+      // A horizontal bar is probed at page x 300 (305), or 140 units left of it when that is covered: on the iPhone at the 0.65 fit the
       // page cannot scroll down, its bars sit 40-80 pt from the top and x 300 is under the debug buttons.
-      let alongs = bar.horizontal ? [bar.along, 160] : [bar.along]
+      let alongs = bar.horizontal ? [bar.along, bar.along - 140] : [bar.along]
       let points = alongs.map { bar.horizontal ? CGPoint(x: $0, y: Self.pageTop + bar.line) : CGPoint(x: bar.line, y: Self.pageTop + $0) }
       guard let view = points.map(r.viewPoint(of:)).first(where: clear) else { continue }
       let widthPx = bar.width * r.zoom * scale
@@ -135,12 +138,14 @@ final class ContentMatrixTests: InkTestCase {
 
     // Back to the top-left, then pinch below the fit and let it spring back.
     r = try align(CGPoint(x: 300, y: 105), to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height / 3))
-    MultiTouch.pinch(at: r.screenCentre, from: 240, to: 70, settle: 1.8)
+    // About the bars, so they stay in view: about the screen centre, zooming out to the iPhone's 0.427 fit
+    // left the camera at notebook y 1280, a page below the bars (the iPad's taller fit page kept them in view).
+    MultiTouch.pinch(at: r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105)), from: 240, to: 70, settle: 1.8)
     r = try atRest("spring back settles")
     near(r.zoom, r.fit, 0.002, "back at the fit")
     assertSmooth(r, "spring back with 3 000 strokes")
     let h = try verifyBars(r, "after the spring back").horizontal
-    XCTAssertGreaterThan(h, 0)
+    XCTAssertGreaterThan(h, 0, "a horizontal bar in view after the spring back (\(r.raw))")
     checked += h
 
     // Pinch + pan in one gesture.

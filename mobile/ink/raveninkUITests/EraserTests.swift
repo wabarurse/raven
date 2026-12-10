@@ -259,7 +259,9 @@ final class EraserTests: InkTestCase {
     let flags = Self.flags + Self.blankPage + Self.eraser() + ["-RAVENINK_NOTEBOOK", name]
     let r0 = try launch(extra: flags + ["-RAVENINK_FRESH", "1"])
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
-    let c = r.screenCentre
+    // Page point (300, 520) of page 1 wherever the align left it: on an iPhone at the 0.65 fit the screen centre is on
+    // page 2, and page 1 (the calibration) would not be saved, so the relaunch would not bring it back.
+    let c = r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 520))
     let half = lineHalf(r)
     draw(line(from: CGPoint(x: c.x - half, y: c.y), to: CGPoint(x: c.x + half, y: c.y)), over: 0.8)
     let base = r0.strokes
@@ -276,7 +278,8 @@ final class EraserTests: InkTestCase {
     let shot = try screenshot()
     let scale = Double(shot.width) / Double(aligned.viewport.width)
     _ = (zoom, centre)
-    let g = try XCTUnwrap(gap(in: shot, row: Int((Double(aligned.screenCentre.y) * scale).rounded()), around: Int((Double(aligned.screenCentre.x) * scale).rounded()), scale: scale, zoom: aligned.zoom), "the gap is still there")
+    let at = aligned.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 520))
+    let g = try XCTUnwrap(gap(in: shot, row: Int((Double(at.y) * scale).rounded()), around: Int((Double(at.x) * scale).rounded()), scale: scale, zoom: aligned.zoom), "the gap is still there")
     XCTAssertEqual(g.width, Self.size, accuracy: 1.6)
   }
 
