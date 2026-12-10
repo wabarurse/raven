@@ -352,7 +352,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
   limits, the `MovementDriver` seam with its physics (`MovementController`) and `PullToAdd`, strokes
-  (`Stroke`, `StrokeStore`, `StrokeEdit`, `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`), sample
+  (`Stroke`, `StrokeStore`, `StrokeEdit`, `StrokeEditComposer` (a gesture's frame edits folded into one undo edit per page), `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`), sample
   content, frame statistics, and (step 3) the pen: `Pen/` (`StrokeBuilder`, `PressureCurve` + decorators, `TipTaper`,
   `PenConfiguration`, `SliderScale`, `CameraHistory`), `Tools/` (`Tool`, `ToolController`, `PenTool`, `EraserTool`, `CommandStack`,
   `EraseCommand`, `TouchArbiter`, `PenPathStatistics`, `LatencyPolicy`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
