@@ -57,6 +57,26 @@ final class PDFImportTests: XCTestCase {
     XCTAssertEqual(size.x, 1600, accuracy: 1e-9)
   }
 
+  func testASmallPageScaledUpIsFilledByItsPDF() throws {
+    // 100 x 100 points becomes a 200 x 200 page: the PDF is drawn twice as large, filling it (CoreGraphics' drawing transform never
+    // scales up, which left it at 100 x 100 in the middle of a white page). Also turned a quarter.
+    for rotate in [0, 90] {
+      let data = GeneratedPDF.make([GeneratedPDF.PageSpec.standard(width: 100, height: 100, rotate: rotate)])
+      let size = try PDFImporter.prepare(data).pages[0].size
+      XCTAssertEqual(size, Vec2(200, 200))
+      let (rasterizer, id) = try store(data)
+      let image = try whole(rasterizer, id, page: 0, size: size)
+      for (x, y) in [(3, 3), (3, 196), (196, 3), (196, 196), (100, 100)] {
+        let c = rgb(image, x: x, y: y)
+        XCTAssertFalse(c.0 > 240 && c.1 > 240 && c.2 > 240, "rotate \(rotate): (\(x), \(y)) is the PDF's, not white paper: \(c)")
+      }
+      if rotate == 0 {
+        assertColour(rgb(image, x: 70, y: 70), GeneratedPDF.green, "the 40-point square is 80 units after the scale")
+        assertColour(rgb(image, x: 190, y: 190), GeneratedPDF.blue, "the right half reaches the page's corner")
+      }
+    }
+  }
+
   func testAPasswordProtectedPDFIsRefusedWithAMessage() throws {
     let data = GeneratedPDF.encrypted()
     XCTAssertFalse(data.isEmpty)

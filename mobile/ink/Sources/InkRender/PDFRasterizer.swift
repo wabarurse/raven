@@ -179,7 +179,14 @@ public final class CGPDFPageRasterizer: PDFPageRasterizer {
       context.translateBy(x: -job.region.minX, y: -(job.pageSize.y - job.region.maxY))
       // ... the page as a y-up rectangle of its size in the notebook, the PDF page (crop box, own rotation) filling it ...
       context.clip(to: pageRect)
-      context.concatenate(page.getDrawingTransform(.cropBox, rect: pageRect, rotate: 0, preserveAspectRatio: false))
+      // `getDrawingTransform` scales a box DOWN into the rectangle but never up: a page smaller than the size range (a 100-point
+      // label made 200 units) would sit at its own size in the middle of a white page. So the transform maps the crop box (turned)
+      // onto a rectangle of its own size, and a plain scale takes that onto the page's size in the notebook.
+      let box = page.getBoxRect(.cropBox)
+      let quarter = ((Int(page.rotationAngle) % 360) + 360) % 180 == 90
+      let natural = CGRect(x: 0, y: 0, width: quarter ? box.height : box.width, height: quarter ? box.width : box.height)
+      if natural.width > 0, natural.height > 0 { context.scaleBy(x: pageRect.width / natural.width, y: pageRect.height / natural.height) }
+      context.concatenate(page.getDrawingTransform(.cropBox, rect: natural, rotate: 0, preserveAspectRatio: true))
       context.drawPDFPage(page)
       return true
     }
