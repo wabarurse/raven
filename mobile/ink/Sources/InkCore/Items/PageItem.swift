@@ -11,6 +11,20 @@ public struct PageItemKind: Hashable, ExpressibleByStringLiteral, CustomStringCo
   public static let strokes: PageItemKind = "strokes"
 }
 
+/// Where a kind of item lies in a page's z-order: the higher a rank, the nearer the viewer. A tap asks the kinds from the top down,
+/// a loop's sets are listed from the bottom up, and the renderer draws the layers in this order, so the order never depends on the
+/// order the kinds were registered in. Images lie under the ink ("strokes can exist on top of it"); a kind between them takes a rank
+/// between.
+public struct ZRank: Comparable, Hashable, ExpressibleByIntegerLiteral {
+  public let value: Int
+  public init(_ value: Int) { self.value = value }
+  public init(integerLiteral value: Int) { self.value = value }
+  public static func < (a: ZRank, b: ZRank) -> Bool { a.value < b.value }
+
+  public static let images: ZRank = 100
+  public static let strokes: ZRank = 200
+}
+
 /// The result of moving a set: the undoable change (not yet applied) and the set as it is afterwards.
 public struct Relocation {
   public let command: Command
@@ -59,6 +73,8 @@ public protocol ClipItem {
 /// One kind's way of finding, reading and writing its items. The lasso asks every registered handler what a loop or a tap picks.
 public protocol PageItemHandler {
   var kind: PageItemKind { get }
+  /// Where this kind lies in the page (see `ZRank`).
+  var zRank: ZRank { get }
   /// What a closed loop (a mask in the page's units) selects on `page`.
   func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet?
   /// The topmost item whose ink a disc of radius `reach` at `point` touches.
@@ -66,28 +82,36 @@ public protocol PageItemHandler {
   func decodeClipItem(_ data: Data) throws -> ClipItem
 }
 
-/// The handlers the notebook knows (a registry: the factory of sets, clip items and, with them, tools' view of the page).
+/// The handlers the notebook knows (a registry: the factory of sets, clip items and, with them, tools' view of the page). Kept in z
+/// order, lowest rank first, whatever order they were registered in.
 public final class PageItemRegistry {
   public private(set) var handlers: [PageItemHandler]
 
-  public init(handlers: [PageItemHandler]) { self.handlers = handlers }
+  public init(handlers: [PageItemHandler]) { self.handlers = handlers.enumerated().sorted(by: Self.bottomUp).map { $0.element } }
 
-  /// Today's: the strokes.
+  /// Today's: the strokes (the images are added by the app, which owns an image store).
   public static func standard() -> PageItemRegistry { PageItemRegistry(handlers: [StrokeItemHandler()]) }
 
+  /// Adds a handler, or replaces the one of its kind; the order follows the ranks, not the call order.
   public func register(_ handler: PageItemHandler) {
-    handlers.removeAll { $0.kind == handler.kind }
-    handlers.append(handler)
+    var all = handlers.filter { $0.kind != handler.kind }
+    all.append(handler)
+    handlers = all.enumerated().sorted(by: Self.bottomUp).map { $0.element }
+  }
+
+  /// Ascending rank; two of one rank keep the order they were given in.
+  private static func bottomUp(_ a: (offset: Int, element: PageItemHandler), _ b: (offset: Int, element: PageItemHandler)) -> Bool {
+    a.element.zRank == b.element.zRank ? a.offset < b.offset : a.element.zRank < b.element.zRank
   }
 
   public func handler(for kind: PageItemKind) -> PageItemHandler? { handlers.first { $0.kind == kind } }
 
-  /// Everything the loop selects, on top of one another by kind (strokes first). Nil when nothing.
+  /// Everything the loop selects, one set per kind, the lowest kind first (images, then strokes). Empty when nothing.
   public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, content: PageContent) -> [PageItemSet] {
     handlers.compactMap { $0.items(inside: mask, on: page, pageSize: pageSize, content: content) }
   }
 
-  /// The one thing a tap picks: of the kinds, the one a handler finds (the handlers are ordered from the topmost kind down).
+  /// The one thing a tap picks: of the kinds, the topmost one that has something there (strokes before images).
   public func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet? {
     for handler in handlers.reversed() {
       if let set = handler.item(at: point, reach: reach, on: page, pageSize: pageSize, content: content) { return set }

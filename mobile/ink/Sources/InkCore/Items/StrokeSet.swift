@@ -152,6 +152,7 @@ public struct StrokeClip: ClipItem {
 /// The stroke kind's handler: the loop and the tap find strokes through the page's spatial grid.
 public struct StrokeItemHandler: PageItemHandler {
   public let kind = PageItemKind.strokes
+  public let zRank = ZRank.strokes
   public init() {}
 
   public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet? {
