@@ -371,7 +371,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   dark, grid-dark, lined-dark; empty/unknown = blank; fills white / #2b2b2b, ruling black 16 % / white 17 %), one
   per page (`Page.background`, a `PageBackground` kind: today a template, step 7 adds PDF), drawn by the page
   layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
-  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
+  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left in step 1, bottom left from step 3 on, where the pen toolbar is top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
   in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
   the app default (`ravenink.newPageTemplate`, UserDefaults) seeds NEW notebooks only; a notebook file (`NotebookArchive`
   v2) stores every page's template string and the new-page template, and a v1 file loads its pages as custom
@@ -408,7 +408,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   buffers: `StrokeStore.live` is drawn from a ring of small buffers (`LiveStrokeBuffer`) with the same pipeline and
   instances, and pen-up folds it in with `commitLive` before the next frame (no pixel changes). The notebook file
   is versioned: generation 1 (`NotebookArchive`, one file) is still read, generation 2 (`NotebookPackage`, a
-  directory: manifest + a checksummed file per page, atomic writes) is what the app keeps (`Documents/notebook.inkbook`,
+  directory: manifest + a checksummed file per page, atomic writes; version 3 keeps every page's template and the new-page
+  template in the manifest, older packages read with their papers recognised as templates and no new-page template, so the
+  launch default applies) is what the app keeps (`Documents/notebook.inkbook`,
   opened lazily page by page: `StrokeStore.attach`, `ensureLoaded` before any read or write of a page, `prefetch`
   ahead of the view; `Autosaver` saves dirty pages off the main thread). Add fields at the end of a page chunk or bump the
   version, never reuse. The stroke builder (`StrokeBuilder`) is deterministic and incremental; its constants are

@@ -424,7 +424,7 @@ The rule for crisp, stable lines at every zoom:
    shows moire; at the fit a cell is 29 px, so the fade never touches a usable zoom (it applies below ~0.3 of
    the fit, which only a pinch in the rubber band reaches).
 
-UI: `TemplatePickerButton` (`InkUI`), a small round button at the top left with a `UIMenu` of ravenh's four
+UI: `TemplatePickerButton` (`InkUI`), a small round button at the top left (bottom left from step 3 on: the pen toolbar is top left) with a `UIMenu` of ravenh's four
 templates (`PageTemplate.picker`; lined is drawn, not offered) (lowercase labels "blank light", ..., SF Symbols `square`, `square.grid.3x3`, `line.3.horizontal`,
 the current page's marked). Choosing one sets the template of the page in the middle of the screen
 (`NotebookSession.currentPageIndex`) **and** the template of pages added from now on (pull to add uses it).
@@ -437,7 +437,12 @@ ruling kind 2 (lined), per page a `hasTemplate` byte + the template string, and 
 string (`Document.newPageTemplate`, restored by `Contents.apply`). A version 1 file (written by step 2 before this
 change) loads each page as a custom paper exactly as saved (what it looked like) and leaves the document's
 new-page template as the app had it (`grid-dark` unless the last pick says otherwise); version 2 pages whose
-template string is empty are custom too. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
+template string is empty are custom too. A version 1 page whose paper is exactly a template's (blank dark, grid dark
+at its own width: what step 2 wrote) comes back as that template (`PageTemplate.matching`: 8-bit colours, pitch and line
+width within 2 %). Step 3's notebook directory (`NotebookPackage`) goes to **version 3** the same way: manifest and
+page files carry payload version 2 and the manifest the new-page template; a version 2 package reads as above, and its
+new-page template is nil (the launch default, `TemplatePreferences`, seeds it). `DocumentChange.newPageTemplateChanged`
+exists so that a pick that changes only the template of pages added next is saved too. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
 that is generated, never to one that is loaded.
 `-RAVENINK_TEMPLATE <string>` starts every page from a template (tests); a `-RAVENINK_UI_TEST` run never saves.
 The readout gains `template=` (page in the middle) and `newtemplate=`.
