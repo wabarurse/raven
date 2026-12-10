@@ -244,6 +244,12 @@ public final class NotebookRenderer {
   /// The same picture, submitted to the GPU and not waited for: the encoding of the scene (main thread) is all the caller pays; the wait and
   /// the readback are `PendingImage.finish`, on any thread. Used where the user must not feel a hitch (the copy of a selection).
   public func submitRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double) -> PendingImage? {
+    submitRegion(scene: scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit, showingSelection: false)
+  }
+
+  /// `showingSelection` true draws the lifted selection as the screen does (its items hidden from their page, drawn with the transform):
+  /// the tests' view of a frame without a drawable.
+  func submitRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double, showingSelection: Bool) -> PendingImage? {
     guard let frame = scene.layout.frames.first(where: { $0.id == page }), pixelsPerUnit > 0 else { return nil }
     let pageBox = Rect(origin: .zero, size: frame.rect.size)
     let lo = Vec2(max(rect.minX, 0), max(rect.minY, 0)), hi = Vec2(min(rect.maxX, pageBox.maxX), min(rect.maxY, pageBox.maxY))
@@ -263,7 +269,7 @@ public final class NotebookRenderer {
           let readback = context.device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
           let pass = context.makePass(color: texture, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)),
           let commands = context.queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-    for participant in participants { participant.drawsSelection = false }
+    if !showingSelection { for participant in participants { participant.drawsSelection = false } }
     encodeScene(scene: scene, camera: camera, pixelsPerPoint: 1, into: encoder, overlays: false)
     for participant in participants { participant.drawsSelection = true }
     encoder.endEncoding()

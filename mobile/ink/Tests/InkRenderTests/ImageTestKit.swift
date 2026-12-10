@@ -97,8 +97,10 @@ struct ImageScene {
   }
 
   /// The page's interior (10 ... 190) at `ppu` device pixels a unit.
+  /// The lifted selection is drawn as on the screen (a screenshot, `renderRegion`, leaves it out).
   func render(ppu: Double, rect: Rect = Rect(x: 10, y: 10, width: 180, height: 180), of target: Page? = nil) throws -> Picture {
-    let image = try XCTUnwrap(renderer.renderRegion(scene: scene, page: (target ?? page).id, rect: rect, pixelsPerUnit: ppu))
+    let pending = renderer.submitRegion(scene: scene, page: (target ?? page).id, rect: rect, pixelsPerUnit: ppu, showingSelection: true)
+    let image = try XCTUnwrap(pending?.finish())
     return Picture(width: image.width, height: image.height, bytes: image.bytes, origin: rect.origin, pixelsPerUnit: ppu)
   }
 
