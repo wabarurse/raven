@@ -166,7 +166,7 @@ final class ArchiveTests: XCTestCase {
     }
     let ids = [UUID(), UUID(), UUID(), UUID()]
     let payloads = [
-      payload(id: ids[0], fill: RGBA(hex: 0x2B2B2B), grid: (595 / 37.4, 0.7, RGBA(1, 1, 1, 0.17))),   // grid dark, as step 2 wrote it
+      payload(id: ids[0], fill: RGBA(hex: 0x2B2B2B), grid: (595 / 37.4, 0.7, RGBA(hex: 0x4A4A4F))),   // grid dark, as steps 2-5 wrote it
       payload(id: ids[1], fill: RGBA(hex: 0x2B2B2B), grid: nil),                                    // blank dark
       payload(id: ids[2], fill: RGBA(hex: 0x123456), grid: nil),                                    // some other paper
       payload(id: ids[3], fill: RGBA(hex: 0x2B2B2B), grid: (30, 0.7, RGBA(1, 1, 1, 0.17))),         // a grid at another pitch

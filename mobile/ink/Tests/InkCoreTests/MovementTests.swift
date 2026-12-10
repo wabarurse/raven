@@ -284,8 +284,7 @@ final class MovementTests: XCTestCase {
     let c = makeController()
     let mid = Vec2(417, 597)
     // Pinched below the fit (the page is narrower than the screen) and, still holding, one finger
-    // lifts and the other drags sideways. (At the fit itself a one-finger drag no longer moves the
-    // page sideways at all, O2: see testDiagonalOneFingerPanAtTheFitDoesNotMoveSideways.)
+    // lifts and the other drags sideways.
     for i in 0...30 {
       let f = Double(i) / 30
       c.touchesChanged(TouchSample(centroid: mid, spread: 200 - 100 * f, count: 2), at: clock)
@@ -308,13 +307,9 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.centre.x, 306, accuracy: 1e-6)
   }
 
-  // MARK: Sideways at the fit (O2)
+  // MARK: Sideways (as step 1, d18a6ded)
 
-  /// The zoom at which the content is exactly as wide as the screen. Before the page fit dropped
-  /// to ravenh's 0.65 of the width this was the fit; the sideways band (O2) is about content that
-  /// exactly fits the screen, as a native scroll view's does, so these tests run here. At the
-  /// 0.65 fit itself the page is narrower than the screen and bands like any narrow page (see
-  /// `testDraggingThePageAtTheFitSidewaysSpringsBackToTheMiddle`).
+  /// The zoom at which the content is exactly as wide as the screen (about 1.54x the 0.65 fit).
   func edgeToEdgeZoom(_ c: MovementController) -> Double { viewport.x / c.layout.content.width }
 
   /// A page at the 0.65 fit is narrower than the screen: a sideways drag pulls it off-centre (rubber
@@ -330,51 +325,22 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.centre.x, 306, accuracy: 1e-6)
   }
 
-  /// A diagonal one-finger drag with the page exactly as wide as the screen does not move it sideways at all.
-  func testDiagonalOneFingerPanAtTheEdgeToEdgeZoomDoesNotMoveSideways() {
-    let c = makeController()
-    c.jump(to: Camera(centre: Vec2(306, 1000), zoom: edgeToEdgeZoom(c), viewport: viewport))
-    let start = c.camera
-    for i in 0...30 {
-      let f = Double(i) / 30
-      c.touchesChanged(TouchSample(centroid: Vec2(400 - 60 * f, 800 - 300 * f), spread: 0, count: 1), at: f * 0.5)
-      XCTAssertEqual(c.camera.centre.x, start.centre.x, accuracy: 1e-9)
-    }
-    XCTAssertEqual(c.camera.centre.y - start.centre.y, 300 / start.zoom, accuracy: 1e-9)
-  }
-
-  /// The band strength is 0 where the page is exactly as wide as the screen, 1 well on either side, and has no step in between.
-  func testSidewaysBandStrengthIsContinuousAcrossTheEdgeToEdgeZoom() {
-    let layout = NotebookLayout(pages: [Page()])
-    let limits = CameraLimits(layout: layout, viewport: viewport)
-    let fit = viewport.x / layout.content.width
-    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit), 0, accuracy: 1e-12)
-    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit * 2), 1)
-    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit * 0.5), 1)
-    var previous = limits.sidewaysBandStrength(zoom: fit * 0.9)
-    for i in 1...200 {
-      let z = fit * (0.9 + 0.2 * Double(i) / 200)
-      let s = limits.sidewaysBandStrength(zoom: z)
-      XCTAssertLessThan(abs(s - previous), 0.2, "no step near the fit")
-      previous = s
-    }
-    XCTAssertEqual(limits.sidewaysBandStrength(zoom: fit * 1.0001), limits.sidewaysBandStrength(zoom: fit * 0.9999), accuracy: 1e-3, "symmetric about the fit")
-  }
-
-  /// Zoomed in, the page edge still bands sideways like a scroll view's; just past the edge-to-edge zoom it barely moves.
-  func testSidewaysBandReturnsAsTheZoomLeavesTheEdgeToEdgeZoom() {
-    func shown(zoomFactor: Double) -> Double {
-      let c = makeController()
-      c.jump(to: Camera(centre: Vec2(306, 600), zoom: edgeToEdgeZoom(c) * zoomFactor, viewport: viewport))
-      let edge = c.limits.centreRange(axis: 0, zoom: c.camera.zoom).lower
-      for i in 0...20 {
-        c.touchesChanged(TouchSample(centroid: Vec2(100 + 30 * Double(i), 600), spread: 0, count: 1), at: Double(i) / 60)
+  /// One finger bands sideways exactly as two do, at every zoom (the fit, screen-wide, zoomed in, below the fit):
+  /// step 1's movement, which the owner judged good. Step 2's O2 pinned it where the page was screen-wide.
+  func testOneFingerBandsSidewaysLikeTwoAtEveryZoom() {
+    for factor in [0.65 / 1.0, 1.0, 1.0005, 1.05, 2.0] {
+      var shown: [Double] = []
+      for count in [1, 2] {
+        let c = makeController()
+        c.jump(to: Camera(centre: Vec2(306, 600), zoom: edgeToEdgeZoom(c) * factor, viewport: viewport))
+        for i in 0...20 {
+          c.touchesChanged(TouchSample(centroid: Vec2(100 + 30 * Double(i), 600 - 5 * Double(i)), spread: count == 2 ? 100 : 0, count: count), at: Double(i) / 60)
+        }
+        shown.append(c.limits.centreRange(axis: 0, zoom: c.camera.zoom).lower - c.camera.centre.x)
       }
-      return edge - c.camera.centre.x
+      XCTAssertGreaterThan(shown[0] * edgeToEdgeZoom(makeController()) * factor, 20, "zoom x \(factor): the page is pulled sideways")
+      XCTAssertEqual(shown[0], shown[1], accuracy: 1e-9, "zoom x \(factor): one finger as two")
     }
-    XCTAssertEqual(shown(zoomFactor: 1.0005), 0, accuracy: 0.5)
-    XCTAssertGreaterThan(shown(zoomFactor: 2), 5)
-    XCTAssertLessThan(shown(zoomFactor: 1.0005), shown(zoomFactor: 1.05))
   }
 
   /// Two fingers pull the page sideways where it is as wide as the screen; one of them lifts and the other carries on:
