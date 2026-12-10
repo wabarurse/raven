@@ -80,7 +80,9 @@ public final class PDFRenderResources: PageContentResources {
     for (rank, id) in ids.enumerated() {
       guard let page = pages.first(where: { $0.id == id }), let ref = page.background.pdfPage else { continue }
       let key = PDFTextureKey.whole(ref)
-      if cache.hasTexture(key) || cache.isPending(key) || cache.isFailed(key) { continue }
+      if cache.hasTexture(key) { cache.keep(key); continue }
+      if cache.isPending(key) || cache.isFailed(key) { continue }
+      if let until = prefetchPausedUntil, ProcessInfo.processInfo.systemUptime < until { continue }
       let job = wholeJob(ref, size: page.size)
       // Only into free room: a neighbour that does not fit would be evicted at the frame's end (it is not drawn) and asked for again.
       guard cache.hasRoom(forBytes: PDFTileScheme.textureBytes(width: job.pixelWidth, height: job.pixelHeight)) else { continue }
@@ -92,8 +94,15 @@ public final class PDFRenderResources: PageContentResources {
 
   public func compactOnePage() -> Bool { false }
 
-  /// A memory warning: the tiles go, and every whole raster the last two frames did not draw.
-  public func purge() { cache.purge(keepingWholePagesUsedSince: frame > 1 ? frame - 1 : 0) }
+  /// After a memory warning the neighbours are not rastered again for this long (they would fill the memory just freed).
+  static let prefetchPause: TimeInterval = 10
+  private var prefetchPausedUntil: TimeInterval?
+
+  /// A memory warning: every texture the last frame did not draw goes, and the neighbours' whole pages are not asked for again for a while.
+  public func purge() {
+    cache.purge()
+    prefetchPausedUntil = ProcessInfo.processInfo.systemUptime + Self.prefetchPause
+  }
 
   // MARK: Drawing
 

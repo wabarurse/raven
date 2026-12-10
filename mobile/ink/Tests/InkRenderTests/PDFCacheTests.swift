@@ -89,7 +89,7 @@ final class PDFCacheTests: XCTestCase {
     XCTAssertEqual(kept.count, 3)
   }
 
-  func testAMemoryWarningDropsTilesAndWholePagesOutOfView() throws {
+  func testAMemoryWarningDropsEverythingTheLastFrameDidNotDraw() throws {
     let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: FormulaPDFRasterizer(), synchronous: true)
     let other = PDFPageRef(asset: page.asset, index: 1)
     cache.beginFrame()
@@ -100,8 +100,9 @@ final class PDFCacheTests: XCTestCase {
     _ = cache.texture(PDFTextureKey(page: page, tile: key(2, 0)), frame: 5)
     cache.endFrame(5)
     XCTAssertEqual(cache.statistics.textures, 3)
-    cache.purge(keepingWholePagesUsedSince: 4)
-    XCTAssertEqual(cache.residentKeys, [.whole(page)], "the page in view keeps its whole raster (never blank); tiles and the other page's go")
+    cache.purge()
+    XCTAssertEqual(cache.residentKeys, [.whole(page), PDFTextureKey(page: page, tile: key(2, 0))],
+                   "what is on the glass stays (dropping it only had it rastered again at once); the other page's whole raster goes")
   }
 
   // MARK: Scheduling
@@ -204,5 +205,53 @@ final class PDFCacheTests: XCTestCase {
     roomy.resources.pages = roomy.pages
     XCTAssertTrue(roomy.resources.prepare([roomy.pages[1].id]))
     XCTAssertTrue(roomy.cache.hasTexture(.whole(roomy.pages[1].background.pdfPage!)))
+  }
+
+  func testANeighboursWholePageTakesTheRoomOfAPageLeftBehindAndStaysWhileItIsANeighbour() throws {
+    // Room for two whole pages: page 3 was drawn earlier and left behind; the view is on page 1, page 2 is its neighbour (a fling going down).
+    let whole = PDFTileScheme.textureBytes(width: PDFTileScheme.wholePagePixels(pageSize: size).width, height: PDFTileScheme.wholePagePixels(pageSize: size).height)
+    let rasterizer = FormulaPDFRasterizer()
+    let scene = try PDFScene(sizes: [size, size, size], rasterizer: rasterizer, synchronous: true, budget: 2 * whole + 1000)
+    let resources = scene.resources
+    resources.pages = scene.pages
+    let ref = { (i: Int) in PDFTextureKey.whole(scene.pages[i].background.pdfPage!) }
+    func frame(drawing index: Int, neighbours: [Int]) throws {
+      resources.beginFrame()
+      // The middle of the page: the renderer's overscan around the region reaches no other page.
+      _ = try scene.render(Rect(x: 250, y: 350, width: 100, height: 100), ppu: 1, page: index)
+      resources.prepare(neighbours.map { scene.pages[$0].id })
+      resources.endFrame()
+    }
+    try frame(drawing: 2, neighbours: [])
+    try frame(drawing: 0, neighbours: [])
+    XCTAssertEqual(scene.cache.residentKeys, [ref(0), ref(2)])
+    try frame(drawing: 0, neighbours: [1])
+    XCTAssertEqual(scene.cache.residentKeys, [ref(0), ref(1)], "the neighbour was made in the room of the page left behind (before, the cache was 'full' and it stayed white)")
+    let rasters = rasterizer.requests.count
+    for _ in 0..<5 { try frame(drawing: 0, neighbours: [1]) }
+    XCTAssertEqual(scene.cache.residentKeys, [ref(0), ref(1)], "kept while it is a neighbour")
+    XCTAssertEqual(rasterizer.requests.count, rasters, "and never made again")
+  }
+
+  func testAPinnedNeighbourOutlastsTilesTheViewNoLongerDraws() throws {
+    let whole = PDFTileScheme.textureBytes(width: PDFTileScheme.wholePagePixels(pageSize: size).width, height: PDFTileScheme.wholePagePixels(pageSize: size).height)
+    let scene = try PDFScene(sizes: [size, size], rasterizer: FormulaPDFRasterizer(), synchronous: true, budget: 2 * whole + 4 * PDFTileScheme.tileBytes)
+    let resources = scene.resources
+    resources.pages = scene.pages
+    // Zoomed in on page 1 (level 3 tiles), with page 2's whole raster as a neighbour.
+    resources.beginFrame()
+    _ = try scene.render(Rect(x: 0, y: 0, width: 120, height: 120), ppu: 8, page: 0)
+    resources.prepare([scene.pages[1].id])
+    resources.endFrame()
+    let neighbour = PDFTextureKey.whole(scene.pages[1].background.pdfPage!)
+    XCTAssertTrue(scene.cache.hasTexture(neighbour))
+    // Elsewhere on page 1: new tiles push the budget; the old tiles go, the neighbour stays.
+    for step in 1...3 {
+      resources.beginFrame()
+      _ = try scene.render(Rect(x: Double(step) * 130, y: Double(step) * 130, width: 120, height: 120), ppu: 8, page: 0)
+      resources.prepare([scene.pages[1].id])
+      resources.endFrame()
+      XCTAssertTrue(scene.cache.hasTexture(neighbour), "step \(step): the neighbour's whole page is pinned")
+    }
   }
 }

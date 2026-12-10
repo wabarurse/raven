@@ -74,6 +74,11 @@ public final class PDFTextureCache {
   private var failed: Set<PDFTextureKey> = []
   private var waiting: [PDFTextureKey: Job] = [:]
   private var wantedThisFrame: Set<PDFTextureKey> = []
+  /// The whole-page rasters the last frame asked for or asked to keep (the pages in view and their neighbours): never evicted while
+  /// another texture is, so a page next to the view is not white when it comes in. (`keep` during a frame adds to `wantedThisFrame`.)
+  private var pinnedWhole: Set<PDFTextureKey> = []
+  /// The last frame that drew (what it drew is never evicted, and is all a memory warning keeps).
+  private var currentFrame: UInt64 = 0
   private var inFrame = false
   private let rasterQueue: DispatchQueue
   public private(set) var statistics = PDFTextureStatistics()
@@ -99,16 +104,29 @@ public final class PDFTextureCache {
   /// Every key with a texture (the tests).
   public var residentKeys: Set<PDFTextureKey> { Set(entries.keys) }
 
-  /// Whether a texture of `bytes` more fits in the budget beside what is resident and what is being made. Asking for what does not fit,
-  /// and is not drawn (the neighbours' whole pages), only feeds the eviction: it lands, the frame's end evicts it (it was not drawn), the
-  /// next idle moment asks for it again, forever (measured at the greatest zoom: a raster and an eviction every frame, the screen never idle).
+  /// Whether a texture of `bytes` more fits in the budget beside what cannot be evicted (what the current frame draws and the pinned whole
+  /// pages) and what is being made: anything else would make room. Asking for what does not fit, and is not drawn, only feeds the eviction (it
+  /// lands, the frame's end evicts it, the next idle moment asks again, forever: measured at the greatest zoom before the pins).
   public func hasRoom(forBytes bytes: Int) -> Bool {
-    entries.values.reduce(0) { $0 + $1.bytes } + runningBytes.values.reduce(0, +) + bytes <= budget
+    let kept = entries.reduce(0) { $0 + (isKept($1.key, $1.value) ? $1.value.bytes : 0) }
+    return kept + runningBytes.values.reduce(0, +) + bytes <= budget
+  }
+
+  /// A texture that is not evicted: drawn by the current frame, or a whole-page raster pinned (in view or a neighbour).
+  private func isKept(_ key: PDFTextureKey, _ entry: Entry) -> Bool {
+    entry.lastUsed >= currentFrame && currentFrame > 0 || (key.tile == nil && (pinnedWhole.contains(key) || wantedThisFrame.contains(key)))
+  }
+
+  /// Keeps a whole-page raster that is resident (a neighbour of the view): it is pinned like the ones the frame asks for.
+  public func keep(_ key: PDFTextureKey) {
+    guard key.tile == nil, entries[key] != nil else { return }
+    if inFrame { wantedThisFrame.insert(key) } else { pinnedWhole.insert(key) }
   }
 
   /// The texture, marking it used by `frame` (it is not evicted at the frame's end); nil if there is none (yet).
   public func texture(_ key: PDFTextureKey, frame: UInt64) -> MTLTexture? {
     guard var entry = entries[key] else { return nil }
+    currentFrame = max(currentFrame, frame)
     entry.lastUsed = frame
     entries[key] = entry
     return entry.texture
@@ -135,7 +153,9 @@ public final class PDFTextureCache {
   /// The frame ends: what it did not ask for and has not started is dropped, rasters start up to the limit, and the budget is kept.
   public func endFrame(_ frame: UInt64) {
     inFrame = false
+    currentFrame = max(currentFrame, frame)
     for key in Array(waiting.keys) where !wantedThisFrame.contains(key) { waiting[key] = nil }
+    pinnedWhole = Set(wantedThisFrame.filter { $0.tile == nil })
     pump()
     evict(keeping: frame)
     updateTotals()
@@ -194,8 +214,11 @@ public final class PDFTextureCache {
   private func evict(keeping frame: UInt64) {
     var total = entries.values.reduce(0) { $0 + $1.bytes }
     guard total > budget else { return }
-    // Not drawn by this frame; least recently drawn first, then finer tiles before coarser, whole pages last.
-    let victims = entries.filter { $0.value.lastUsed < frame }.sorted { a, b in
+    // Not drawn by this frame and not a pinned whole page; tiles before whole pages (a whole page is what keeps a page from being white), each
+    // least recently drawn first, of equal age the finer tile first.
+    let victims = entries.filter { $0.value.lastUsed < frame && !($0.key.tile == nil && pinnedWhole.contains($0.key)) }.sorted { a, b in
+      let wa = a.key.tile == nil, wb = b.key.tile == nil
+      if wa != wb { return !wa }
       if a.value.lastUsed != b.value.lastUsed { return a.value.lastUsed < b.value.lastUsed }
       return (a.key.tile?.level ?? -1) > (b.key.tile?.level ?? -1)
     }
@@ -206,10 +229,12 @@ public final class PDFTextureCache {
     }
   }
 
-  /// Drops what can be made again (a memory warning): every tile, and every whole-page raster the last frames did not draw. The pages in
-  /// view keep their whole raster, so they are never blank; the tiles are made again as the next frame asks.
-  public func purge(keepingWholePagesUsedSince frame: UInt64) {
-    for (key, entry) in entries where key.tile != nil || entry.lastUsed < frame { entries[key] = nil }
+  /// A memory warning: drops every texture the last frame did not draw (the neighbours' whole pages, tiles of other levels and places), and
+  /// unpins the neighbours. What is on the glass stays: dropping it only had it rastered again at once (measured: 160 MB -> 16 MB -> 137 MB
+  /// within 0.13 s), and a page in view is never white.
+  public func purge() {
+    for (key, entry) in entries where entry.lastUsed < currentFrame { entries[key] = nil }
+    pinnedWhole.removeAll()
     waiting.removeAll()
     updateTotals()
   }
