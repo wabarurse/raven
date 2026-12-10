@@ -140,7 +140,8 @@ final class ImageTests: InkTestCase {
     let box = try XCTUnwrap(r.selViewBox)
     let before = try screenshot(), s = scale(before, r)
     let inner = box.insetBy(dx: box.width * 0.12, dy: box.height * 0.12)
-    let d = CGVector(dx: 90, dy: -120)   // up: on an iPhone the page ends about 150 points below the middle, and a picture past it is clipped
+    // Up and right, staying on the page (a picture past its edge is clipped): on an iPhone at the 0.65 fit the page is 261 points wide.
+    let d = r.content.width * r.zoom > 500 ? CGVector(dx: 90, dy: -120) : CGVector(dx: 30, dy: -45)
     let start = CGPoint(x: box.midX, y: box.midY)
     var f = MultiTouch.Finger(start: start, lift: 0)
     var shots: [(CGFloat, Pixels, Readout)] = []
