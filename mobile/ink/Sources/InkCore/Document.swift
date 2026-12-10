@@ -99,6 +99,10 @@ public enum DocumentChange: Equatable {
   case pageChanged(index: Int)
   /// The template of pages added next changed (nothing on screen did); a saved notebook keeps it.
   case newPageTemplateChanged
+  /// `count` pages went in at `index` (an imported PDF); the pages after them moved down.
+  case pagesInserted(index: Int, count: Int)
+  /// `count` pages that were at `index` went out (the undo of an import).
+  case pagesRemoved(index: Int, count: Int)
 }
 
 /// Observer protocol for document changes: the view re-lays-out and redraws, a page counter updates.
@@ -140,7 +144,9 @@ public final class Document {
   /// Appends a page of `newPageTemplate` and tells the observers.
   @discardableResult
   public func addPage() -> Page {
-    let page = Page(size: pages.last?.size ?? PageSize.standard, background: .template(newPageTemplate))
+    // A page pulled in after a PDF page is an ordinary page (Letter, the new-page template), not another page of the PDF's size.
+    let size = pages.last.flatMap { $0.background.isPDF ? nil : $0.size } ?? PageSize.standard
+    let page = Page(size: size, background: .template(newPageTemplate))
     pages.append(page)
     let index = pages.count - 1
     observers.notify { $0.document(self, didChange: .pageAdded(index: index)) }
@@ -154,10 +160,32 @@ public final class Document {
       newPageTemplate = template
       newPageTemplateChanged = true
     }
-    if pages.indices.contains(index), pages[index].background != .template(template) {
+    // A PDF page keeps its PDF: the picker changes the template of pages added next, and of every page that has one.
+    if pages.indices.contains(index), !pages[index].background.isPDF, pages[index].background != .template(template) {
       pages[index].setBackground(.template(template))
       observers.notify { $0.document(self, didChange: .pageChanged(index: index)) }
     }
     if newPageTemplateChanged { observers.notify { $0.document(self, didChange: .newPageTemplateChanged) } }
+  }
+
+  // MARK: Inserting and removing pages (an imported PDF, and its undo)
+
+  /// Puts `new` into the notebook at `index` (clamped to 0...count) and tells the observers.
+  public func insertPages(_ new: [Page], at index: Int) {
+    guard !new.isEmpty else { return }
+    let at = min(max(index, 0), pages.count)
+    pages.insert(contentsOf: new, at: at)
+    observers.notify { $0.document(self, didChange: .pagesInserted(index: at, count: new.count)) }
+  }
+
+  /// Takes the pages with these ids out, keeping at least one page (a notebook always has one: nothing is removed if that would leave
+  /// none). Returns the index of the first page removed and how many went; nil when none did.
+  @discardableResult
+  public func removePages(ids: Set<PageID>) -> (index: Int, count: Int)? {
+    let doomed = pages.indices.filter { ids.contains(pages[$0].id) }
+    guard let first = doomed.first, doomed.count < pages.count else { return nil }
+    pages.removeAll { ids.contains($0.id) }
+    observers.notify { $0.document(self, didChange: .pagesRemoved(index: first, count: doomed.count)) }
+    return (first, doomed.count)
   }
 }

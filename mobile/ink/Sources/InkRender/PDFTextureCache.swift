@@ -1,0 +1,213 @@
+import Foundation
+import Metal
+import InkCore
+
+/// What a texture of the PDF cache is of: the whole raster of a page, or one tile of it.
+public struct PDFTextureKey: Hashable {
+  public let page: PDFPageRef
+  /// nil: the whole-page raster.
+  public let tile: PDFTileKey?
+
+  public init(page: PDFPageRef, tile: PDFTileKey? = nil) {
+    self.page = page
+    self.tile = tile
+  }
+
+  public static func whole(_ page: PDFPageRef) -> PDFTextureKey { PDFTextureKey(page: page) }
+}
+
+/// What the cache holds and has done, for the HUD and the tests.
+public struct PDFTextureStatistics: Equatable {
+  public var textures = 0
+  public var tiles = 0
+  public var bytes = 0
+  public var pending = 0
+  public var waiting = 0
+  public var rasters = 0
+  public var failures = 0
+  public var lastRasterMs = 0.0
+  public var evictions = 0
+
+  public init() {}
+}
+
+/// The GPU textures of the PDF pages: the whole raster of each page in view and its neighbours, and tiles of the pages in view at the
+/// zoom they are seen at (the scheme is `PDFTileScheme`), made off the main thread, kept within a memory budget.
+///
+/// **Memory.** 160 MB, a budget of its own beside the images' 192 MB (so a notebook of pictures and PDFs holds both): mip chains included, a
+/// tile is 1.44 MB (520 x 520 with the gutter), a whole-page raster of a Letter page 17 MB. At the largest zoom a view needs about 30 tiles
+/// (44 MB), and a zoom between two levels briefly holds both levels' (88 MB) beside three whole pages (51 MB): the budget holds that. What the
+/// frame being drawn uses is never evicted (even if that is over the budget: it never loses a texture it is drawing); the rest goes least
+/// recently drawn first, and of two drawn equally long ago the finer tile first (the coarse ones are the fallback that keeps a page from ever
+/// being blank), whole-page rasters last.
+///
+/// **Scheduling.** Every frame says what it wants (`want`) with a priority (smaller first): the whole raster of a page in view, then the tiles
+/// in view nearest the middle of the screen first, then the whole rasters of the pages just outside. At the end of the frame whatever was not
+/// wanted this frame and has not started is dropped, so the queue always holds what the screen needs NOW (a fling that passed a page does not
+/// leave its rasters in the queue). At most two rasters run at once, off the main thread; a raster that lands wakes a frame (`onReady`) and
+/// starts the next one at once. A raster that fails is not tried again (the page stays on white paper) and is counted.
+public final class PDFTextureCache {
+  public static let defaultBudget = 160 * 1024 * 1024
+  public static let maximumConcurrentRasters = 2
+
+  private struct Entry {
+    var texture: MTLTexture
+    var bytes: Int
+    var lastUsed: UInt64
+  }
+
+  private struct Job {
+    var key: PDFTextureKey
+    var job: PDFRasterJob
+    var priority: Double
+  }
+
+  private let device: MTLDevice
+  private let queue: MTLCommandQueue
+  private let source: PDFPageRasterizer
+  public let budget: Int
+  public let isSynchronous: Bool
+  private var entries: [PDFTextureKey: Entry] = [:]
+  private var running: Set<PDFTextureKey> = []
+  private var failed: Set<PDFTextureKey> = []
+  private var waiting: [PDFTextureKey: Job] = [:]
+  private var wantedThisFrame: Set<PDFTextureKey> = []
+  private var inFrame = false
+  private let rasterQueue: DispatchQueue
+  public private(set) var statistics = PDFTextureStatistics()
+  /// Called on the main queue when a texture has arrived (a frame should draw it).
+  public var onReady: (() -> Void)?
+
+  /// `synchronous` rasterises on the calling thread and completes at once (tests that read pixels back).
+  public init(device: MTLDevice, queue: MTLCommandQueue, source: PDFPageRasterizer, budget: Int = PDFTextureCache.defaultBudget, synchronous: Bool = false) {
+    self.device = device
+    self.queue = queue
+    self.source = source
+    self.budget = budget
+    isSynchronous = synchronous
+    rasterQueue = DispatchQueue(label: "ink.pdf-raster", qos: .userInitiated, attributes: .concurrent)
+  }
+
+  // MARK: Reading
+
+  public func hasTexture(_ key: PDFTextureKey) -> Bool { entries[key] != nil }
+  public func isFailed(_ key: PDFTextureKey) -> Bool { failed.contains(key) }
+  public func isPending(_ key: PDFTextureKey) -> Bool { running.contains(key) || waiting[key] != nil }
+
+  /// Every key with a texture (the tests).
+  public var residentKeys: Set<PDFTextureKey> { Set(entries.keys) }
+
+  /// The texture, marking it used by `frame` (it is not evicted at the frame's end); nil if there is none (yet).
+  public func texture(_ key: PDFTextureKey, frame: UInt64) -> MTLTexture? {
+    guard var entry = entries[key] else { return nil }
+    entry.lastUsed = frame
+    entries[key] = entry
+    return entry.texture
+  }
+
+  // MARK: Asking
+
+  /// The frame begins: what is wanted from now to `endFrame` is what this frame needs.
+  public func beginFrame() {
+    inFrame = true
+    wantedThisFrame.removeAll(keepingCapacity: true)
+  }
+
+  /// Asks for a texture (a no-op if there is one, it is under way, or it failed). Priority: smaller first. Outside a frame the request
+  /// is queued at once and stays until something else replaces it (the idle moment's neighbours).
+  public func want(_ job: PDFRasterJob, tile: PDFTileKey?, priority: Double) {
+    let key = PDFTextureKey(page: job.page, tile: tile)
+    if inFrame { wantedThisFrame.insert(key) }
+    if entries[key] != nil || failed.contains(key) || running.contains(key) { return }
+    waiting[key] = Job(key: key, job: job, priority: priority)
+    if !inFrame || isSynchronous { pump() }
+  }
+
+  /// The frame ends: what it did not ask for and has not started is dropped, rasters start up to the limit, and the budget is kept.
+  public func endFrame(_ frame: UInt64) {
+    inFrame = false
+    for key in Array(waiting.keys) where !wantedThisFrame.contains(key) { waiting[key] = nil }
+    pump()
+    evict(keeping: frame)
+    updateTotals()
+  }
+
+  // MARK: Rasterising
+
+  private func pump() {
+    while running.count < Self.maximumConcurrentRasters, let next = waiting.values.min(by: { $0.priority < $1.priority }) {
+      waiting[next.key] = nil
+      start(next)
+    }
+    statistics.pending = running.count
+    statistics.waiting = waiting.count
+  }
+
+  private func start(_ job: Job) {
+    running.insert(job.key)
+    let work = { [source, device, queue] () -> (MTLTexture?, Double) in
+      let started = ProcessInfo.processInfo.systemUptime
+      guard let image = try? source.rasterize(job.job), let texture = ImageTextureCache.makeTexture(image, device: device, queue: queue) else { return (nil, 0) }
+      texture.label = "pdf \(job.key.page) \(job.key.tile.map { "\($0)" } ?? "whole")"
+      return (texture, (ProcessInfo.processInfo.systemUptime - started) * 1000)
+    }
+    if isSynchronous {
+      let (texture, ms) = work()
+      finish(job.key, texture: texture, ms: ms)
+      return
+    }
+    rasterQueue.async { [weak self] in
+      let (texture, ms) = work()
+      DispatchQueue.main.async { self?.finish(job.key, texture: texture, ms: ms) }
+    }
+  }
+
+  private func finish(_ key: PDFTextureKey, texture: MTLTexture?, ms: Double) {
+    running.remove(key)
+    if let texture {
+      entries[key] = Entry(texture: texture, bytes: ImageTextureCache.textureBytes(width: texture.width, height: texture.height), lastUsed: 0)
+      statistics.rasters += 1
+      statistics.lastRasterMs = ms
+    } else {
+      failed.insert(key)
+      statistics.failures += 1
+    }
+    updateTotals()
+    // A raster ended: the next starts at once, and (off the main thread's own call) a frame draws what landed.
+    pump()
+    if !isSynchronous { onReady?() }
+  }
+
+  // MARK: The budget
+
+  private func evict(keeping frame: UInt64) {
+    var total = entries.values.reduce(0) { $0 + $1.bytes }
+    guard total > budget else { return }
+    // Not drawn by this frame; least recently drawn first, then finer tiles before coarser, whole pages last.
+    let victims = entries.filter { $0.value.lastUsed < frame }.sorted { a, b in
+      if a.value.lastUsed != b.value.lastUsed { return a.value.lastUsed < b.value.lastUsed }
+      return (a.key.tile?.level ?? -1) > (b.key.tile?.level ?? -1)
+    }
+    for (key, entry) in victims where total > budget {
+      total -= entry.bytes
+      entries[key] = nil
+      statistics.evictions += 1
+    }
+  }
+
+  /// Drops what can be made again (a memory warning): every tile, and every whole-page raster the last frames did not draw. The pages in
+  /// view keep their whole raster, so they are never blank; the tiles are made again as the next frame asks.
+  public func purge(keepingWholePagesUsedSince frame: UInt64) {
+    for (key, entry) in entries where key.tile != nil || entry.lastUsed < frame { entries[key] = nil }
+    waiting.removeAll()
+    updateTotals()
+  }
+
+  private func updateTotals() {
+    statistics.textures = entries.count
+    statistics.tiles = entries.keys.filter { $0.tile != nil }.count
+    statistics.bytes = entries.values.reduce(0) { $0 + $1.bytes }
+    statistics.pending = running.count
+    statistics.waiting = waiting.count
+  }
+}

@@ -87,6 +87,9 @@ public final class DirectoryAssetStore: AssetStore {
   private let lock = NSLock()
   private var known: Set<AssetID> = []
   private var knownBytes = 0
+  /// Files already checked against their names this run: a file is hashed once per session, not once per decode (a PDF of 50 MB is read for every
+  /// page raster, a picture for every texture tier).
+  private var verified: Set<AssetID> = []
 
   public init(notebook: URL) {
     url = notebook.appendingPathComponent(Self.directoryName)
@@ -107,13 +110,23 @@ public final class DirectoryAssetStore: AssetStore {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     try data.write(to: fileURL(for: id), options: .atomic)
     known.insert(id)
+    verified.insert(id)
     knownBytes += data.count
     return id
   }
 
+  /// The file's bytes, mapped when the system allows (a large PDF is not copied into memory). Its SHA-256 is checked against its name the
+  /// first time it is read in this run, never again (it is written atomically and named by its hash: it does not change under us).
   public func data(for id: AssetID) throws -> Data {
-    guard let data = try? Data(contentsOf: fileURL(for: id)) else { throw AssetFailure.missing(id.hex) }
+    guard let data = try? Data(contentsOf: fileURL(for: id), options: .mappedIfSafe) else { throw AssetFailure.missing(id.hex) }
+    lock.lock()
+    let checked = verified.contains(id)
+    lock.unlock()
+    if checked { return data }
     guard AssetHash.id(of: data) == id else { throw AssetFailure.damaged(id.hex) }
+    lock.lock()
+    verified.insert(id)
+    lock.unlock()
     return data
   }
 

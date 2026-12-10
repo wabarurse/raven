@@ -31,6 +31,19 @@ public struct ContentStatistics: Equatable {
   public var assetBytes = 0
   public var imagesInNotebook = 0
   public var footprintBytes = 0
+  /// PDF pages drawn this frame (the pages in view), the tiles drawn over their whole-page rasters, the tiles of another level that stood in for a
+  /// missing one, the textures resident (whole pages and tiles) and their bytes, rasters under way and waiting, the milliseconds of the last
+  /// one, the rasters that failed, and the PDF pages in the notebook.
+  public var pdfPages = 0
+  public var pdfTilesDrawn = 0
+  public var pdfFallbacks = 0
+  public var pdfTextures = 0
+  public var pdfBytes = 0
+  public var pdfPending = 0
+  public var pdfWaiting = 0
+  public var pdfRasterMs = 0.0
+  public var pdfFailures = 0
+  public var pdfPagesInNotebook = 0
   /// Strokes are composited as the exact union of their segments (framebuffer fetch; off on the iOS Simulator).
   public var exactUnion = false
 
@@ -55,6 +68,15 @@ public struct ContentStatistics: Equatable {
     imageBytes += other.imageBytes
     imagePending += other.imagePending
     imageDecodeMs = max(imageDecodeMs, other.imageDecodeMs)
+    pdfPages += other.pdfPages
+    pdfTilesDrawn += other.pdfTilesDrawn
+    pdfFallbacks += other.pdfFallbacks
+    pdfTextures += other.pdfTextures
+    pdfBytes += other.pdfBytes
+    pdfPending += other.pdfPending
+    pdfWaiting += other.pdfWaiting
+    pdfRasterMs = max(pdfRasterMs, other.pdfRasterMs)
+    pdfFailures += other.pdfFailures
   }
 }
 
@@ -118,6 +140,16 @@ public struct DiagnosticsSnapshot: Equatable {
       "imgBytes=\(content.imageBytes)",
       "imgPending=\(content.imagePending)",
       "imgDecodeMs=\(f(content.imageDecodeMs, 1))",
+      "pdfPages=\(content.pdfPages)",
+      "pdfTiles=\(content.pdfTilesDrawn)",
+      "pdfFallbacks=\(content.pdfFallbacks)",
+      "pdfTextures=\(content.pdfTextures)",
+      "pdfBytes=\(content.pdfBytes)",
+      "pdfPending=\(content.pdfPending)",
+      "pdfWaiting=\(content.pdfWaiting)",
+      "pdfRasterMs=\(f(content.pdfRasterMs, 1))",
+      "pdfFailures=\(content.pdfFailures)",
+      "pdfTotal=\(content.pdfPagesInNotebook)",
       "assetFiles=\(content.assetFiles)",
       "assetBytes=\(content.assetBytes)",
       "imagesTotal=\(content.imagesInNotebook)",

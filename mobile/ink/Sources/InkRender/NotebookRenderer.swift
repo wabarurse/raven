@@ -59,28 +59,47 @@ public final class NotebookRenderer {
     return renderer
   }
 
-  /// A renderer that draws paper, then the images of `content.images` over it, then its strokes over those. `pixels` is where the images'
-  /// pixels come from (the notebook's asset files in the app, a formula in a test).
+  /// A renderer that draws paper, then (for a PDF page) the PDF over it, then the images of `content.images`, then the strokes over those. `pixels` is
+  /// where the images' pixels come from (the notebook's asset files in the app, a formula in a test) and `pdf` where the PDF pages' do (nil: a PDF
+  /// page shows as white paper).
   public static func contentRenderer(
-    context: MetalContext, content: PageContent, pixels: ImagePixelSource, textureBudget: Int = ImageTextureCache.defaultBudget, synchronousImages: Bool = false
+    context: MetalContext, content: PageContent, pixels: ImagePixelSource, pdf: PDFPageRasterizer? = nil, textureBudget: Int = ImageTextureCache.defaultBudget,
+    pdfBudget: Int = PDFTextureCache.defaultBudget, synchronousImages: Bool = false, synchronousPDF: Bool = false
   ) throws -> NotebookRenderer {
     let ink = try StrokeRenderResources(context: context, store: content.strokes)
     let pictures = try ImageRenderResources(context: context, images: content.images, pixels: pixels, budget: textureBudget, synchronous: synchronousImages)
-    let layers = StrokeLayerFactory(base: ImageLayerFactory(base: DefaultPageLayerFactory(context: context), resources: pictures), resources: ink)
+    var base: PageLayerFactory = DefaultPageLayerFactory(context: context)
+    var parts: [PageContentResources] = [pictures, ink]
+    var documents: PDFRenderResources?
+    if let pdf {
+      let resources = try PDFRenderResources(context: context, rasterizer: pdf, budget: pdfBudget, synchronous: synchronousPDF)
+      base = PDFLayerFactory(base: base, resources: resources)
+      // The PDF's rasters are asked for first: they are what a page is made of.
+      parts.insert(resources, at: 0)
+      documents = resources
+    }
+    let layers = StrokeLayerFactory(base: ImageLayerFactory(base: base, resources: pictures), resources: ink)
     // The images come first in everything that visits the kinds (their pages are prepared before the ink's, as they are drawn before it).
-    let renderer = try NotebookRenderer(context: context, factory: layers, content: CompositePageContent([pictures, ink]))
+    let renderer = try NotebookRenderer(context: context, factory: layers, content: CompositePageContent(parts))
     renderer.register(pictures)
     renderer.register(ink)
     renderer.imageResources = pictures
+    renderer.pdfResources = documents
     return renderer
   }
+
+  /// The PDF pages' resources (the texture cache's numbers, the callback for a texture that has arrived), if this renderer draws PDF pages.
+  public private(set) var pdfResources: PDFRenderResources?
 
   /// The images' resources (the texture cache's numbers, the callback for a texture that has arrived), if this renderer draws images.
   public private(set) var imageResources: ImageRenderResources?
 
   /// Called on the main queue when something drawn is ready that was not (an image's texture): a frame should be drawn.
   public var onContentReady: (() -> Void)? {
-    didSet { imageResources?.onNeedsRender = onContentReady }
+    didSet {
+      imageResources?.onNeedsRender = onContentReady
+      pdfResources?.onNeedsRender = onContentReady
+    }
   }
 
   /// Registers a kind of content that takes part in the lift: its lifted layer is prepared at the idle moment and counted in the HUD.
@@ -115,6 +134,7 @@ public final class NotebookRenderer {
   @discardableResult
   public func prepareNeighbours(scene: NotebookScene, camera: Camera) -> Bool {
     guard let content else { return false }
+    pdfResources?.pages = scene.pages
     return content.prepare(neighbourIDs(scene: scene, camera: camera))
   }
 
@@ -208,6 +228,7 @@ public final class NotebookRenderer {
     base.pixelsPerPoint = pixelsPerPoint
     let margin = overscan / camera.zoom
     let visible = camera.visibleRect.insetBy(dx: -margin, dy: -margin)
+    pdfResources?.pages = scene.pages
     if overlays { content?.beginFrame() }
     let frames = scene.layout.visibleFrames(in: visible)
     for frame in frames {

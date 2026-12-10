@@ -144,13 +144,16 @@ extension PageTemplate {
 }
 
 /// What sits under a page's content: the kind of background, and the factory that makes one from
-/// ravenh's template string. Step 7's imported PDF pages are one more case here (drawn by their
-/// own layer); the renderer keeps asking the page for a `PaperSpec` and never learns the kinds.
+/// ravenh's template string. An imported PDF page is one more case here (drawn by its own layer, `PDFLayerDecorator`); the
+/// renderer keeps asking the page for a `PaperSpec` and never learns the kinds.
 public enum PageBackground: Hashable {
   /// A procedural paper from a template.
   case template(PageTemplate)
   /// A paper described directly (tests, special pages).
   case custom(PaperSpec)
+  /// One page of a PDF the notebook keeps (an asset, by hash, and the page's index in it). Its paper is the white sheet the PDF is
+  /// drawn on; the PDF's own pixels come from the PDF layer, rasterised by tile at the zoom in view.
+  case pdf(PDFPageRef)
 
   /// The factory: ravenh's template string in (empty or unknown = blank), a background out.
   public init(templateString: String) { self = .template(PageTemplate(string: templateString)) }
@@ -160,13 +163,25 @@ public enum PageBackground: Hashable {
     return nil
   }
 
+  /// The PDF page this background shows; nil for any other.
+  public var pdfPage: PDFPageRef? {
+    if case .pdf(let ref) = self { return ref }
+    return nil
+  }
+
+  public var isPDF: Bool { pdfPage != nil }
+
   /// The template's string; nil for a background that is not a template.
   public var templateString: String? { template?.string }
+
+  /// The white sheet under an imported PDF page (PDF pages are drawn opaque on white, as every PDF viewer shows them).
+  public static let pdfPaper = PaperSpec(fill: RGBA(hex: 0xFFFFFF), ruling: .none)
 
   public func paper(pageWidth: Double) -> PaperSpec {
     switch self {
     case .template(let t): return t.paper(pageWidth: pageWidth)
     case .custom(let paper): return paper
+    case .pdf: return Self.pdfPaper
     }
   }
 }

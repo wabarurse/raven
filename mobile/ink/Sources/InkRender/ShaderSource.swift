@@ -253,5 +253,5 @@ enum ShaderSource {
   """
 
   /// Every source the context compiles, in order.
-  static let all = [pages, strokes, images, cursor, overlay]
+  static let all = [pages, strokes, images, pdf, cursor, overlay]
 }
