@@ -867,7 +867,7 @@ The page pass is now paper (+ ruling, shadow), `ImageLayerDecorator`, `StrokeLay
 clipped to the page and edge-antialiased in device pixels in the shader (`ShaderSource+Images.swift`: `imageQuadVertex`, `imageFragment`, `imagePlaceholderFragment`), under the lifted selection's transform when lifted (the same `transform` uniform the ink reads).
 Dragging an image changes four floats. The lifted images are drawn by `ImageLiftedLayer` above the page's other images and under the ink (so a lifted image is never over unselected ink; the lifted *ink* is over unselected ink, as in §16).
 **Textures** (`ImageTextureCache`): decoded by ImageIO on two background threads, premultiplied BGRA sRGB, uploaded and mipmapped (`generateMipmaps`) on the decode thread, so the main thread swaps a pointer. Tiers 512 / 1024 / 2048 / 4096 px on the longer
-side, never above the picture's own size: the first decode is at most 1024 (a few ms: the placeholder lasts a frame or two); when the picture is shown larger than its texture the next tier is decoded and replaces it when ready (the old one is drawn until then);
+side, never above the picture's own size: the first decode is at most 1024 (review, §18: 63-73 ms for a 12-megapixel JPEG or HEIC on an M5 Pro Mac, so an estimated 0.2-0.4 s of placeholder on an A12X, not "a frame or two"); when the picture is shown larger than its texture the next tier is decoded and replaces it when ready (the old one is drawn until then);
 a texture is never swapped for a smaller one (zooming out keeps the sharp texture; trilinear + anisotropic filtering over the mips does not shimmer). Pages just outside the view get their images' first textures at the idle moment (`prepare`).
 **Budget: 192 MB of textures** (mips included; a 4096 x 3072 picture is 67 MB, 2048 x 1536 17 MB, 1024 x 768 4 MB) of the plan's 1.2 GB footprint ceiling on an iPad that iOS kills near 2 GB; least recently drawn evicted at the end of a frame, never what the frame drew;
 an upgrade that cannot fit even with every older texture gone asks for the next tier down; a memory warning purges every texture (they are decoded again on demand). The HUD and the readout show the images on view, placeholders, textures, bytes, decodes pending, the
@@ -902,3 +902,31 @@ was tightened to 5 points, the row is within a few points of the screen); that a
 (sampling positions of the half-area rule were worked out by hand); the UI tests' pixel probes (palette colours within 45/255 of the screenshot's, the dot, fractions of the box), their timing (looks 0.1 s into rests), `rigidShare` thresholds (0.93 / 0.95), the memory test's duration (20 generated
 3000 x 2000 pictures), and that every `-RAVENINK_TEST_IMAGE` insert has a different seed (the file is stored once per distinct picture: two equal inserts would show `assetFiles` 1).
 
+## 18. Step 6 review (simulators, 2026-12-10)
+
+Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GPU (M5 Pro) and a Release-simulator trace build; no iPad, no Pencil.
+§17 stands as written except where this section corrects it.
+
+- **Builds.** Package, shaders, app, UI tests and the Debug device build compiled as written. Four unit tests were wrong (three lifted-image render
+  tests rendered through `renderRegion`, which leaves the selection out by design; the archive's "newer version" was the new current one).
+- **Fixed in the review.** (1) A picture added to a page with ink, then a crash or a jetsam kill between the page file and the manifest: the manifest
+  said "no images", so the page showed none and its next save dropped the picture; a page file at least as new as the manifest is now read for
+  images. (2) The texture budget: upgrades under way and the textures the rest of the frame draws now count (four pictures in one frame started four
+  4096 tiers; the twenty-picture UI test ended at 294 MB on the 192 MB budget; both within it now). (3) A HEIC-only picture on the pasteboard was
+  never offered for pasting. (4) Test support and tests: generated pictures repeated every four inserts (twenty inserts were four files); the lasso
+  tests counted the new image button's glyph as ink; a picture dragged down crossed an iPhone's page edge; the pasteboard leaked between tests.
+  New UI tests: a pinch whose first finger lands on the menu zooms through the real recognizers (delete not fired, nothing moved); a PNG, a JPEG and a
+  HEIC pasted from the pasteboard where the tap was.
+- **Correction to §17, the placeholder.** The first decode of a 12-megapixel JPEG or HEIC at the 1024 tier takes 63-73 ms on an M5 Pro Mac (a 4096
+  tier 76-100 ms): an estimated 0.2-0.4 s of flat placeholder on an A12X after an insert, a relaunch or an eviction, not "a frame or two".
+- **Measured** (numbers in the review notebook page): every frame of the app read back against an offscreen reference built from the items moved on
+  the CPU, while inserting, drawing over, lassoing a picture with ink, dragging, dropping and dragging again at once, resizing, turning, pinching with
+  the selection up, undoing, moving a picture alone from under ink, dragging it to the next page, zooming to the maximum (tiers 1024 -> 2048 -> 4096
+  swapped during the pinch) and relaunching (placeholders under ink in the first frame): 0 pixels over 8/255 in 698 frames, worst 1/255. The quad
+  against a CPU reference from the picture's own pixels: photo-like content within 4-12/255 (mean under 1) up to the decoded resolution; a 1-pixel
+  black and white checker shows 128 where linear light gives 188 (mips averaged in sRGB values); no shimmer below the fit, mild (mean 6/255 per
+  quarter-pixel step) on that worst case at the fit. Copy of 10 000 strokes: 0.02-0.12 ms on the main thread. PR 2-5 probes unchanged; files of PR 3, 4
+  and 5 builds open identical and re-save; the PR 5 code refuses a version 3 notebook and leaves it untouched.
+- **Open for the author / the iPad / step 7.** See the review notebook page (a quick first tier, gamma-space mips, re-hashing a file on every decode,
+  asset garbage collection, the memory-warning purge of textures in view, and the seams a PDF background needs: a background in `PaperSpec` and the
+  page header with a version bump, a texture key per PDF page and tiles past 4096 pixels).
