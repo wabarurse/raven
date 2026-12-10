@@ -117,21 +117,29 @@ public struct PageTemplate: Hashable {
 }
 
 extension PageTemplate {
+  /// The grid line colour of grid dark as steps 2-5 wrote it (before ravenh's templates).
+  static let legacyGridDarkLine = RGBA(hex: 0x4A4A4F)
+
   /// The template whose paper on a page `pageWidth` wide is `paper`, as a stored copy would have it: colours
   /// compared as 8-bit channels (a file keeps no more), spacing and line width within 2 % (version 1 files
   /// were written with a line width of 0.7 where the template's is 0.705). Nil for any other paper.
   /// Notebook files without template strings (`NotebookArchive` version 1) use it to give their pages back.
+  /// Steps 2-5 drew grid dark's lines in opaque #4A4A4F (`legacyGridDarkLine`), not ravenh's white at 17 %
+  /// (#4F4F4F over the dark fill): their grid pages match grid dark too.
   public static func matching(_ paper: PaperSpec, pageWidth: Double) -> PageTemplate? {
     func same(_ a: RGBA, _ b: RGBA) -> Bool { InkColor(a) == InkColor(b) }
     func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= 0.02 * max(abs(b), 1e-9) }
     for template in all {
       let candidate = template.paper(pageWidth: pageWidth)
       guard same(paper.fill, candidate.fill) else { continue }
+      func lineMatches(_ c: RGBA, _ cc: RGBA) -> Bool {
+        same(c, cc) || (template == .gridDark && same(c, legacyGridDarkLine))
+      }
       switch (paper.ruling, candidate.ruling) {
       case (.none, .none):
         return template
       case (.grid(let s, let w, let c), .grid(let cs, let cw, let cc)), (.lined(let s, let w, let c), .lined(let cs, let cw, let cc)):
-        if near(s, cs), near(w, cw), same(c, cc) { return template }
+        if near(s, cs), near(w, cw), lineMatches(c, cc) { return template }
       default:
         continue
       }

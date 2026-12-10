@@ -150,4 +150,13 @@ final class TemplateTests: XCTestCase {
     XCTAssertEqual(readout["template"], "lined")
     XCTAssertEqual(readout["newtemplate"], "lined")
   }
+
+  /// Steps 2-5 wrote grid dark's lines in opaque #4A4A4F: such a page is grid dark, and so is ravenh's colour; any other line colour is not.
+  func testOldGridDarkLinesMatchGridDark() {
+    func grid(_ color: RGBA) -> PaperSpec { PaperSpec(fill: RGBA(hex: 0x2B2B2B), ruling: .grid(spacing: 595 / 37.4, lineWidth: 0.7, color: color)) }
+    XCTAssertEqual(PageTemplate.matching(grid(RGBA(hex: 0x4A4A4F)), pageWidth: 595), .gridDark)
+    XCTAssertEqual(PageTemplate.matching(grid(RGBA(1, 1, 1, 0.17)), pageWidth: 595), .gridDark)
+    XCTAssertNil(PageTemplate.matching(grid(RGBA(hex: 0x4A4A50)), pageWidth: 595))
+    XCTAssertNil(PageTemplate.matching(PaperSpec(fill: RGBA(hex: 0xFFFFFF), ruling: .grid(spacing: 595 / 37.4, lineWidth: 0.7, color: RGBA(hex: 0x4A4A4F))), pageWidth: 595), "only grid dark had that line")
+  }
 }
