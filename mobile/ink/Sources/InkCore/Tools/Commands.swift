@@ -1,10 +1,14 @@
 import Foundation
 
-/// What a command may change: today the strokes; the document and a selection join when a command needs them.
+/// What a command may change: the content of the pages (`PageContent`: the strokes, and what other kinds of item add);
+/// the document and a selection join when a command needs them.
 public struct CommandContext {
-  public let store: StrokeStore
+  public let content: PageContent
+  /// The strokes (a command that touches only ink says `context.store`).
+  public var store: StrokeStore { content.strokes }
 
-  public init(store: StrokeStore) { self.store = store }
+  public init(content: PageContent) { self.content = content }
+  public init(store: StrokeStore) { self.init(content: NotebookContent(strokes: store)) }
 }
 
 /// One undoable change. `apply` does it (the first time and on redo), `revert` takes it back exactly.
@@ -29,9 +33,13 @@ public final class CommandStack {
   private var undoStack: [Command] = []
   private var redoStack: [Command] = []
 
-  public init(store: StrokeStore, limit: Int = 1000) {
-    context = CommandContext(store: store)
+  public init(content: PageContent, limit: Int = 1000) {
+    context = CommandContext(content: content)
     self.limit = max(limit, 1)
+  }
+
+  public convenience init(store: StrokeStore, limit: Int = 1000) {
+    self.init(content: NotebookContent(strokes: store), limit: limit)
   }
 
   public var canUndo: Bool { !undoStack.isEmpty }

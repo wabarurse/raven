@@ -28,7 +28,7 @@ public final class SelectionController: CommandStackObserver {
   /// The page-units offset of a duplicate from its original.
   public static let duplicateOffset = Vec2(24, 24)
 
-  private let store: StrokeStore
+  private let content: PageContent
   private let commands: CommandStack
   private let layout: () -> NotebookLayout
   private var pending: Drop?
@@ -44,16 +44,24 @@ public final class SelectionController: CommandStackObserver {
   }
 
   public init(
-    store: StrokeStore, commands: CommandStack, layout: @escaping () -> NotebookLayout, registry: PageItemRegistry = .standard(),
+    content: PageContent, commands: CommandStack, layout: @escaping () -> NotebookLayout, registry: PageItemRegistry = .standard(),
     clipboard: ClipboardStore = MemoryClipboard(), state: SelectionState = SelectionState()
   ) {
-    self.store = store
+    self.content = content
     self.commands = commands
     self.layout = layout
     self.registry = registry
     self.clipboard = clipboard
     self.state = state
     commands.observers.add(self)
+  }
+
+  /// A controller over a notebook that has strokes only (tests of the ink kind, and the tools' default).
+  public convenience init(
+    store: StrokeStore, commands: CommandStack, layout: @escaping () -> NotebookLayout, registry: PageItemRegistry = .standard(),
+    clipboard: ClipboardStore = MemoryClipboard(), state: SelectionState = SelectionState()
+  ) {
+    self.init(content: NotebookContent(strokes: store), commands: commands, layout: layout, registry: registry, clipboard: clipboard, state: state)
   }
 
   public var selection: Selection? { state.selection }
@@ -78,7 +86,7 @@ public final class SelectionController: CommandStackObserver {
     flush()
     let started = ProcessInfo.processInfo.systemUptime
     let mask = LassoMask(loop: points, clip: Rect(x: -8, y: -8, width: frame.rect.width + 16, height: frame.rect.height + 16))
-    let sets = registry.items(inside: mask, on: frame.id, pageSize: frame.rect.size, store: store)
+    let sets = registry.items(inside: mask, on: frame.id, pageSize: frame.rect.size, content: content)
     let made = Selection(page: frame.id, sets: sets)
     statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made?.count ?? 0)
     state.select(made)
@@ -91,7 +99,7 @@ public final class SelectionController: CommandStackObserver {
   public func select(tapAt point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
     flush()
     let started = ProcessInfo.processInfo.systemUptime
-    let set = registry.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, store: store)
+    let set = registry.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, content: content)
     let made = set.flatMap { Selection(page: frame.id, sets: [$0]) }
     statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made?.count ?? 0)
     state.select(made)
@@ -158,7 +166,7 @@ public final class SelectionController: CommandStackObserver {
     // In the units of the target page: the transform, then the shift between the two pages' origins.
     let moved = drop.target == selection.page ? drop.transform : drop.transform.then(.translation(drop.offset))
     var made: [Relocation] = []
-    for set in selection.sets { if let r = set.relocated(by: moved, onto: drop.target, store: store) { made.append(r) } }
+    for set in selection.sets { if let r = set.relocated(by: moved, onto: drop.target, content: content) { made.append(r) } }
     guard !made.isEmpty else { state.select(selection); return }
     let command: Command
     if made.count == 1, let only = made[0].command as? StrokeEditCommand {
@@ -198,7 +206,7 @@ public final class SelectionController: CommandStackObserver {
   public func delete(name: String = "delete") -> Bool {
     flush()
     guard let selection = state.selection else { return false }
-    let removals = selection.sets.compactMap { $0.removal(store: store) }
+    let removals = selection.sets.compactMap { $0.removal(content: content) }
     guard !removals.isEmpty else { return false }
     perform(removals.count == 1 ? Self.renamed(removals[0], name) : CompositeCommand(name: name, children: removals))
     state.select(nil)
@@ -228,7 +236,7 @@ public final class SelectionController: CommandStackObserver {
   }
 
   private func insert(_ items: [ClipItem], onto page: PageID, offset: Vec2, name: String) -> Bool {
-    let made = items.compactMap { $0.pasted(onto: page, offset: offset, store: store) }
+    let made = items.compactMap { $0.pasted(onto: page, offset: offset, content: content) }
     guard !made.isEmpty else { return false }
     perform(made.count == 1 ? Self.renamed(made[0].command, name) : CompositeCommand(name: name, children: made.map { $0.command }))
     state.select(Selection(page: page, sets: made.map { $0.result }))

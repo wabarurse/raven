@@ -33,7 +33,7 @@ final class ClipboardTests: XCTestCase {
     let store = StrokeStore()
     let page = PageID()
     let clip = StrokeClip(strokes: strokes())
-    let made = try XCTUnwrap(clip.pasted(onto: page, offset: Vec2(100, 200), store: store))
+    let made = try XCTUnwrap(clip.pasted(onto: page, offset: Vec2(100, 200), content: NotebookContent(strokes: store)))
     let set = try XCTUnwrap(made.result as? StrokeSet)
     XCTAssertEqual(set.strokes.count, 3)
     XCTAssertEqual(set.strokes[1].group, set.strokes[0].id, "the second piece is in the first's group, by the NEW ids")
@@ -42,7 +42,7 @@ final class ClipboardTests: XCTestCase {
     XCTAssertEqual(Double(set.strokes[0].nodes[0].y), 205, accuracy: 1e-4)
     XCTAssertEqual(set.bounds.minX, clip.bounds.minX + 100, accuracy: 1e-9)
     // Pasting twice makes two different sets of ids.
-    let again = try XCTUnwrap(clip.pasted(onto: page, offset: .zero, store: store)).result as? StrokeSet
+    let again = try XCTUnwrap(clip.pasted(onto: page, offset: .zero, content: NotebookContent(strokes: store))).result as? StrokeSet
     XCTAssertTrue(Set(set.ids).isDisjoint(with: again?.ids ?? []))
   }
 
@@ -69,7 +69,7 @@ final class ClipboardTests: XCTestCase {
       let kind = PageItemKind("image")
       let bounds = Rect(x: 0, y: 0, width: 10, height: 10)
       func encoded() -> Data { Data([1, 2, 3]) }
-      func pasted(onto page: PageID, offset: Vec2, store: StrokeStore) -> Relocation? { nil }
+      func pasted(onto page: PageID, offset: Vec2, content: PageContent) -> Relocation? { nil }
     }
     let both = ClipboardArchive.encode([Mystery(), StrokeClip(strokes: strokes())])
     let items = try ClipboardArchive.decode(both, registry: .standard())

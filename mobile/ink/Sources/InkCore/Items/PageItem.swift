@@ -37,9 +37,9 @@ public protocol PageItemSet: AnyObject {
   var bounds: Rect { get }
   /// The set moved by `t` onto `target` (a page of the notebook; the same page when it did not leave it): the command that does it
   /// and takes it back exactly (ids, order), and the set afterwards. The moved set is on top of everything on its page.
-  func relocated(by t: Similarity2D, onto target: PageID, store: StrokeStore) -> Relocation?
+  func relocated(by t: Similarity2D, onto target: PageID, content: PageContent) -> Relocation?
   /// A command that takes the set off the page (and puts it back exactly on undo).
-  func removal(store: StrokeStore) -> Command?
+  func removal(content: PageContent) -> Command?
   /// What the clipboard keeps of the set.
   func clipItem() -> ClipItem
 }
@@ -53,16 +53,16 @@ public protocol ClipItem {
   /// Bytes for the clipboard archive (the format of each kind is its own, versioned inside).
   func encoded() -> Data
   /// New items on `page`, moved by `offset` (page units), with new identities, on top of the page's own: the command and the new set.
-  func pasted(onto page: PageID, offset: Vec2, store: StrokeStore) -> Relocation?
+  func pasted(onto page: PageID, offset: Vec2, content: PageContent) -> Relocation?
 }
 
 /// One kind's way of finding, reading and writing its items. The lasso asks every registered handler what a loop or a tap picks.
 public protocol PageItemHandler {
   var kind: PageItemKind { get }
   /// What a closed loop (a mask in the page's units) selects on `page`.
-  func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, store: StrokeStore) -> PageItemSet?
+  func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet?
   /// The topmost item whose ink a disc of radius `reach` at `point` touches.
-  func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, store: StrokeStore) -> PageItemSet?
+  func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet?
   func decodeClipItem(_ data: Data) throws -> ClipItem
 }
 
@@ -83,14 +83,14 @@ public final class PageItemRegistry {
   public func handler(for kind: PageItemKind) -> PageItemHandler? { handlers.first { $0.kind == kind } }
 
   /// Everything the loop selects, on top of one another by kind (strokes first). Nil when nothing.
-  public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, store: StrokeStore) -> [PageItemSet] {
-    handlers.compactMap { $0.items(inside: mask, on: page, pageSize: pageSize, store: store) }
+  public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, content: PageContent) -> [PageItemSet] {
+    handlers.compactMap { $0.items(inside: mask, on: page, pageSize: pageSize, content: content) }
   }
 
   /// The one thing a tap picks: of the kinds, the one a handler finds (the handlers are ordered from the topmost kind down).
-  public func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, store: StrokeStore) -> PageItemSet? {
+  public func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet? {
     for handler in handlers.reversed() {
-      if let set = handler.item(at: point, reach: reach, on: page, pageSize: pageSize, store: store) { return set }
+      if let set = handler.item(at: point, reach: reach, on: page, pageSize: pageSize, content: content) { return set }
     }
     return nil
   }

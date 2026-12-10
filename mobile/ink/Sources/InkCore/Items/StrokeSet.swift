@@ -31,7 +31,8 @@ public final class StrokeSet: PageItemSet {
 
   // MARK: PageItemSet
 
-  public func relocated(by t: Similarity2D, onto target: PageID, store: StrokeStore) -> Relocation? {
+  public func relocated(by t: Similarity2D, onto target: PageID, content: PageContent) -> Relocation? {
+    let store = content.strokes
     guard !strokes.isEmpty else { return nil }
     store.ensureLoaded(page)
     store.ensureLoaded(target)
@@ -51,7 +52,8 @@ public final class StrokeSet: PageItemSet {
     return Relocation(command: TransformCommand(name: "move", steps: steps), result: StrokeSet(page: target, strokes: moved, bounds: box))
   }
 
-  public func removal(store: StrokeStore) -> Command? {
+  public func removal(content: PageContent) -> Command? {
+    let store = content.strokes
     store.ensureLoaded(page)
     guard let source = store.strokes(on: page) else { return nil }
     let edit = source.removeEdit(ids)
@@ -129,7 +131,8 @@ public struct StrokeClip: ClipItem {
     return StrokeClip(strokes: strokes)
   }
 
-  public func pasted(onto page: PageID, offset: Vec2, store: StrokeStore) -> Relocation? {
+  public func pasted(onto page: PageID, offset: Vec2, content: PageContent) -> Relocation? {
+    let store = content.strokes
     guard !strokes.isEmpty else { return nil }
     store.ensureLoaded(page)
     let move = Similarity2D.translation(offset)
@@ -151,14 +154,16 @@ public struct StrokeItemHandler: PageItemHandler {
   public let kind = PageItemKind.strokes
   public init() {}
 
-  public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, store: StrokeStore) -> PageItemSet? {
+  public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet? {
+    let store = content.strokes
     store.ensureLoaded(page)
     guard let strokes = store.strokes(on: page) else { return nil }
     let picked = StrokeSelector.strokes(in: strokes, pageSize: pageSize, mask: mask)
     return picked.isEmpty ? nil : StrokeSet(page: page, strokes: picked)
   }
 
-  public func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, store: StrokeStore) -> PageItemSet? {
+  public func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet? {
+    let store = content.strokes
     store.ensureLoaded(page)
     guard let strokes = store.strokes(on: page), let hit = StrokeSelector.stroke(at: point, reach: reach, in: strokes, pageSize: pageSize) else { return nil }
     return StrokeSet(page: page, strokes: [hit])
