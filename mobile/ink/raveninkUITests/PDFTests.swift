@@ -206,8 +206,16 @@ final class PDFTests: InkTestCase {
     near(r.content.height, 20 + 792 + 792 + 595 + 2 * 18 + 20, 1, "before")
     // To the end of the notebook, then a long pull.
     let x = r.viewport.width / 2
-    for _ in 0..<4 { slowDrag(from: CGPoint(x: x, y: r.viewport.height * 0.8), to: CGPoint(x: x, y: r.viewport.height * 0.15), duration: 0.5, settle: 0.7) }
+    // Only as many drags as it takes: a drag that starts at the end is itself a pull, and its rest adds a page (on an iPad the three pages are
+    // barely taller than the screen at the fit, so four drags added four pages).
+    for _ in 0..<4 {
+      let bottom = Double(r.centre.y) + Double(r.viewport.height) / r.zoom / 2
+      if bottom >= Double(r.content.height) - 1 { break }
+      slowDrag(from: CGPoint(x: x, y: r.viewport.height * 0.8), to: CGPoint(x: x, y: r.viewport.height * 0.15), duration: 0.5, settle: 0.7)
+      r = try atRest("dragged down")
+    }
     r = try atRest("at the end")
+    XCTAssertEqual(r.pages, 3, "getting to the end added no page")
     var f = MultiTouch.Finger(start: CGPoint(x: x, y: r.viewport.height * 0.8), lift: 0)
     f.move(to: CGPoint(x: x, y: r.viewport.height * 0.8 - 320), over: 0.8)
     f.hold(until: 1.3)
@@ -215,7 +223,15 @@ final class PDFTests: InkTestCase {
     r = try readout(where: { $0.pages == 4 && $0.phase == "idle" }, "a fourth page is added and the view settles", timeout: 12)
     near(r.content.height, 20 + 792 + 792 + 595 + 792 + 3 * 18 + 20, 1, "the new page is Letter (792 high), not the A4 landscape page's 595")
     XCTAssertEqual(r.content.width, 842, accuracy: 0.5)
-    XCTAssertEqual(text(r, "template"), text(r, "newtemplate"), "it has the template pages added next get")
+    XCTAssertEqual(field(r, "pdfTotal"), 2, "the new page is not a page of the PDF")
+    // The readout's "template" is the page in the middle of the view: at an iPad's fit that is still the A4 PDF page (no template), not the
+    // new page at the bottom. Only when the middle is on the new page does it say the new page's template.
+    let bottomOfPDF = 20 + 792 + 18 + 792 + 18 + 595 + 9.0
+    if Double(r.centre.y) > bottomOfPDF {
+      XCTAssertEqual(text(r, "template"), text(r, "newtemplate"), "it has the template pages added next get")
+    } else {
+      XCTAssertEqual(text(r, "template"), "custom", "the middle of the view is on the PDF page (no template)")
+    }
   }
 
   func testAPinchIntoAPDFPageIsSharpAtTheTopAndNothingIsBlank() throws {
