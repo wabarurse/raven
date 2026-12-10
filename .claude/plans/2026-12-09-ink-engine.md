@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement, with the owner's feedback of 2026-12-10, default size and page templates: section 9, merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; the stack is exactly seven PRs, one per owner step; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -478,6 +478,73 @@ the supersampled reference tolerance (3 levels) against the GPU's 8-bit blending
 is a new case, so a later step with an exhaustive `switch` on it needs a case; the later PRs (#151-#154, step
 6) hard-code A4 numbers (595, 842) and fit = 1 in places and will need the same number updates when this
 merges forward; `-RAVENINK_TEMPLATE` is read at launch only.
+
+## 9a. Step 1 owner feedback, round 2 (step 1's own PR numbers it 10; here it keeps the step 2 sections' numbers) (2026-12-10): "the pages feel too jiggly, make them more snappy and sharp"
+
+Written without building or running anything; an opus reviewer measures. The owner's words are all there is;
+the reading is the orchestrator's (and mine, the owner may correct it): everything that moves the page after, or
+against, the fingers is too soft and too long. Candidates, from the measured figures in the review (rubber band
+returns in 762 / 664 ms, below-fit snap 797 ms, off-centre pinch from the fit stays centred until 1.54x then
+catches up by up to 32 pt): the rubber band (slope 0.55 and a travel of up to a whole viewport), the critically
+damped spring (w = 14, 0.5 s to a pixel and a long tail), the zoom bounce (up to 3x past a limit), the glide
+after a page is added, and the pinch catch-up. Momentum (the fling) is not wobble and is unchanged.
+
+**Every constant is in one place**: `MovementTuning` (`Physics.swift`), with the old and new values and the
+durations in its comment; `RubberBand.stiffness`, `Spring.omega`, `Decay`, `MovementController.pullThreshold`
+and friends read from it, so the next round is a number.
+
+| | step 1 | now |
+|---|---|---|
+| rubber band slope (shown / finger, near the edge) | 0.55 | 0.40 |
+| rubber band travel, most it shows | up to the viewport (1194 pt) | 0.30 of the viewport, at least 240 pt (358 pt) |
+| shown for 100 / 300 / 600 pt of finger | 53 / 145 / 259 pt | 36 / 90 / 144 pt |
+| zoom band slope; farthest past a limit | 0.55; 3x | 0.40; 1.6x (a pinch to 3x past shows 1.25x, was 1.48x) |
+| spring-back, snap to the middle, zoom bounce: w | 14 rad/s | 30 rad/s |
+| ... to within 0.5 pt, from 100 / 300 pt | 0.53 s / 0.60 s (0.76-0.80 s measured with the tail) | 0.25 s / 0.29 s |
+| ... to the 0.1 pt snap (was 0.05 pt) | | 0.31 s / 0.35 s |
+| glide to a new page: w | 14 | 26: 0.39 s over 1000 pt |
+| farthest a fling carries past an edge before the spring brings it back (3000 pt/s) | 79 pt | 37 pt |
+| pull to add a page | 100 pt shown, held 120 ms: 198 pt of finger | **200 pt of finger**, held 120 ms (reviewer: the threshold is measured in finger travel, `MovementTuning.pullFingerDistance`; the firmer band shows it as 65 pt past the end on the iPad, 61 on an iPhone; a 100 pt shown threshold would have needed 347 pt) |
+
+Springs stay critically damped (closed form, exact for any frame time): from rest they never cross the target,
+and the controller lands on the target when it is 0.1 pt away and slower than 10 pt/s (the old test was
+0.05 pt and 1 pt/s, which kept the camera moving for another 0.1 s that nobody could see). The zoom bounce ends at
+3e-5 in log-zoom (was 1e-4: 0.5 pt on a maximum-zoom page).
+
+**Pinch.** The old code put the finger-driven centre through the rubber band, so a page narrower than the screen
+(up to 1.54x the fit) was *softly* held centred; when the zoom range opened the band stopped and the centre
+jumped to the finger-exact value (the 32 pt catch-up), and on release the leftover offset sprang back.
+Now `touchesChanged` splits the finger-driven centre in two: (1) the centre that keeps the first-touched page
+point under the gesture's *first* centroid at the current zoom, clamped **hard** into the range for that zoom;
+(2) the fingers' own movement since, 1:1 inside the range and through the band past it. (1) is a pure function of
+zoom and the range's ends are continuous in zoom, so the centre is continuous: nothing is soft, nothing is
+caught up, nothing is left to spring after the last finger lifts. Where the clamp is not active, the point under
+the fingers is exact (y always, at a mid-notebook pinch; x from the zoom at which the page covers the screen
+across and the finger-exact centre is inside the range). Where it is active - a page narrower than the screen,
+or an off-centre pinch just above it - the page cannot follow the finger without showing ground on one side, so
+it stays centred, then pinned to the screen edge: the page point drifts from the fingers (44 pt at most for an
+83 pt off-centre pinch from the fit, 98 pt for 183 pt off; zero for a pinch about the middle), smoothly (at most
+2.4 pt per 1/120 s step in the test pinch) and back to zero as the zoom rises. That is the one place "exactly
+under the fingers" is not kept, and it is the cost of "the page stays centred as a pure function of zoom".
+A gesture that starts on a band (a finger lands while the camera is past an edge) keeps that overshoot as an offset.
+`ZoomBounce`, the edge springs and the glide are otherwise unchanged.
+
+**Tests** (nothing run by the author): `FeelTests.swift`: every spring from rest never crosses its target and
+settles within 0.27 / 0.31 s (100 / 300 pt, 0.5 pt) and 0.33 / 0.37 s (0.1 pt), glide under 0.42 s over 1000 pt,
+a spring released moving away peaks at v / (w e); the rubber band's shown distance at 100 / 300 / 600 pt and
+the 347 pt pull; the zoom band; at 120 Hz on the controller: the edge spring-back (under 0.35 s, monotone, lands
+exactly), below-fit snap (under 0.45 s, zoom only rises), zoom bounce (under 0.45 s, only falls to the maximum),
+the pull-to-add glide (under 0.5 s); a pinch from 0.7x the fit to 3x about an off-centre point: y exact at every
+sample, x exact wherever the camera is free, the drift and the centre never step by more than 4, exact at the end,
+reversible to the last digit; nothing moves after the last finger lifts (pinch in the narrow zone, pan when
+zoomed in); lifting one finger of two does not move the page. Existing tests moved (the reviewer moved the pull drags back to step 1's 300-340 pt, UI 320 pt, once the pull was measured in finger travel), the zoom-bounce and below-fit assertions use the new band, the spring-back bound is 0.5 s.
+
+**Unsure.** Whether 0.40 / 0.30 / w = 30 is "sharp" or now "dead" on the iPad (all constants above are one-line
+changes); the pull (now 200 pt of finger) shows less of the gap past the end; the firmer band shows less feedback at an edge; a fling into an edge
+now bounces 37 pt (was 79); the pinch drift in the clamped zone (above); whether the glide at w = 26 over a
+whole page (about 11000 pt/s at its fastest) reads as a jump at 120 Hz; the first-frame behaviour when a finger
+lands on a band is by construction, not measured; the later PRs (#151-#155) copy `MovementController` call sites
+and pull-to-add tests with finger travel of 300-330 pt; with the pull measured in finger travel (200 pt) they still arm, but `PullToAdd.threshold` (step 2+) must become the viewport-dependent `MovementTuning.pullThreshold(viewportHeight:)`.
 
 ## 10. Left out of step 2, and what is unverified
 
