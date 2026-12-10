@@ -383,6 +383,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Movement is our own physics (not UIScrollView): one recognizer reports the fingers (direct touches only,
   so a Pencil never moves the page), `MovementController` anchors the page point under the fingers, adds iOS's
   rubber band and deceleration constants, springs back; it is deterministic in time, so tests replay gestures.
+  Feel is `MovementTuning` (`Physics.swift`, every constant and its measured duration in one place): band slope
+  0.40 and travel 0.30 of the viewport, springs critically damped at w = 30 (about 0.25-0.3 s to a pixel), glide w = 26,
+  pull to add at 200 pt of finger (`MovementTuning.pullFingerDistance`, about 65 pt shown) held 120 ms; a pinch clamps the zoom-driven centre hard, so nothing
+  slides after the fact. Plan section 9a.
   Which touch moves the page, draws, or is a palm is decided in one place, `TouchArbiter` (palm radius, grace after the
   Pencil, "draw with Pencil only" default on); both recognizers ask it. The Pencil has its own recognizer
   (`StylusGestureRecognizer`: every coalesced sample, predicted samples, force with late updates, altitude, azimuth),

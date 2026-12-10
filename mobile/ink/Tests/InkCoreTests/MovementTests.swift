@@ -184,7 +184,7 @@ final class MovementTests: XCTestCase {
     let mid = Vec2(300, 500)
     // 2.2 x past the maximum (which is about 9.5 x the fit).
     pinch(c, from: mid, to: mid, spread: 50, to: 50 * (c.limits.maxZoom / c.limits.fitZoom) * 2.2)
-    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom * 1.3)
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom * 1.15, "pulled past the maximum, by less than the old band's 1.37x")
     let p = c.camera.notebookPoint(fromView: mid)
     c.step(at: clock)
     var worst = 0.0
@@ -220,7 +220,7 @@ final class MovementTests: XCTestCase {
     let c = makeController()
     let mid = Vec2(417, 600)
     pinch(c, from: mid, to: mid, spread: 250, to: 100)
-    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.8)
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.9)
     let expected = c.limits.clamp(c.camera.zoomed(to: c.limits.fitZoom, about: mid))
     var lowest = c.camera.centre.y, highest = c.camera.centre.y
     c.step(at: clock)
@@ -234,7 +234,7 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.centre.x, 306, accuracy: 1e-6)
     XCTAssertEqual(c.camera.centre.y, expected.centre.y, accuracy: 0.05)
     XCTAssertLessThanOrEqual(highest, max(expected.centre.y, lowest) + 0.05, "no overshoot past the resting place")
-    XCTAssertLessThan(elapsed, 1.0, "the spring-back is over within a second")
+    XCTAssertLessThan(elapsed, 0.5, "the spring-back is over within half a second (was: a second)")
   }
 
   func testDraggingTheNarrowPageSidewaysSpringsBackToTheMiddle() {
@@ -247,7 +247,7 @@ final class MovementTests: XCTestCase {
       c.touchesChanged(TouchSample(centroid: mid, spread: 200 - 100 * f, count: 2), at: clock)
       clock += 1.0 / 60
     }
-    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.8)
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.9, "pinched below the fit (the firmer band shows less than the old 0.8x)")
     for i in 0...30 {
       let f = Double(i) / 30
       c.touchesChanged(TouchSample(centroid: Vec2(200 + 300 * f, 600), spread: 0, count: 1), at: clock)
@@ -307,10 +307,10 @@ final class MovementTests: XCTestCase {
       let c = makeController()
       c.jump(to: Camera(centre: Vec2(306, 600), zoom: edgeToEdgeZoom(c) * factor, viewport: viewport))
       var t = 0.0
-      for i in 0...20 { c.touchesChanged(TouchSample(centroid: Vec2(400 + 8 * Double(i), 600), spread: 100, count: 2), at: t); t += 1.0 / 60 }
+      for i in 0...20 { c.touchesChanged(TouchSample(centroid: Vec2(400 + 14 * Double(i), 600), spread: 100, count: 2), at: t); t += 1.0 / 60 }   // 280 pt of finger: the firmer band shows about 77 pt of it
       let before = c.camera.centre.x
       XCTAssertGreaterThan((306 - before) * c.camera.zoom, 50, "pulled sideways by two fingers")
-      c.touchesChanged(TouchSample(centroid: Vec2(560, 600), spread: 0, count: 1), at: t)
+      c.touchesChanged(TouchSample(centroid: Vec2(680, 600), spread: 0, count: 1), at: t)
       XCTAssertEqual(c.camera.centre.x, before, accuracy: 1e-9, "zoom x \(factor): no jump when one finger lifts")
       c.touchesEnded(at: t + 0.2)
       settle(c)
@@ -430,7 +430,7 @@ final class MovementTests: XCTestCase {
     let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.2, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, PullToAdd.threshold)
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, pull.threshold)
     XCTAssertTrue(pull.isArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 1)
@@ -443,7 +443,7 @@ final class MovementTests: XCTestCase {
     let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 1000), to: Vec2(400, 600), duration: 0.12, rest: 0.0, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, PullToAdd.threshold)
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, pull.threshold)
     XCTAssertFalse(pull.isArmed, "past the threshold, but not for long enough")
     c.touchesEnded(at: clock + 0.008)
     settle(c)
@@ -459,6 +459,21 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(spy.requests, 0)
     settle(c)
     XCTAssertEqual(c.camera.visibleRect.maxY, c.layout.content.maxY, accuracy: 1e-6)
+  }
+
+  /// The pull is measured in finger travel past the end: 200 pt held arms (as in step 1, 198 pt),
+  /// 185 pt held does not, on the iPad and on an iPhone-sized screen.
+  func testAComfortablePullOfAboutTwoHundredPointsArms() {
+    for height in [1194.0, 874.0] {
+      for (finger, arms) in [(185.0, false), (215.0, true)] {
+        clock = 0
+        let c = MovementController(layout: NotebookLayout(pages: (0..<5).map { _ in Page() }), viewport: Vec2(834, height))
+        let (_, spy) = makePull(c)
+        c.jump(to: c.limits.bottomCamera)
+        drag(c, from: Vec2(400, height - 100), to: Vec2(400, height - 100 - finger), duration: 0.5, rest: 0.2)
+        XCTAssertEqual(spy.requests, arms ? 1 : 0, "\(finger) pt of finger on a \(height) pt screen")
+      }
+    }
   }
 
   func testPullingPastThenBackBeforeReleaseCancels() {
