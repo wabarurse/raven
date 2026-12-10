@@ -374,6 +374,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Movement is our own physics (not UIScrollView): one recognizer reports the fingers (direct touches only,
   so a Pencil never moves the page), `MovementController` anchors the page point under the fingers, adds iOS's
   rubber band and deceleration constants, springs back; it is deterministic in time, so tests replay gestures.
+  Feel is `MovementTuning` (`Physics.swift`, every constant and its measured duration in one place): band slope
+  0.40 and travel 0.30 of the viewport, springs critically damped at w = 30 (about 0.25-0.3 s to a pixel), glide w = 26,
+  pull to add 100 pt shown (347 pt of finger) held 120 ms; a pinch clamps the zoom-driven centre hard, so nothing
+  slides after the fact. Plan section 10.
 - Redraw is on demand: the CADisplayLink sleeps unless the camera or document changed or physics is
   running. Do not add a continuous render loop; "nothing is drawn while idle" is a requirement.
 - Launch flags (UserDefaults): `-RAVENINK_UI_TEST 1` (publishes the `ink-readout` label: camera, pages,

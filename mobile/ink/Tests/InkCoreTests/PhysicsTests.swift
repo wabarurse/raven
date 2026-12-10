@@ -13,8 +13,9 @@ final class PhysicsTests: XCTestCase {
       last = d
     }
     XCTAssertEqual(RubberBand.displayed(-300, limit: 1000), -RubberBand.displayed(300, limit: 1000))
-    // The iOS formula, one value: x=300, limit=1000 -> (1 - 1/(0.165+1)) * 1000.
-    XCTAssertEqual(RubberBand.displayed(300, limit: 1000), (1 - 1 / 1.165) * 1000, accuracy: 1e-9)
+    // The iOS formula with the tuned slope, one value: x=300, limit=1000 -> (1 - 1/(0.12+1)) * 1000.
+    XCTAssertEqual(MovementTuning.rubberBandStiffness, 0.4)
+    XCTAssertEqual(RubberBand.displayed(300, limit: 1000), (1 - 1 / 1.12) * 1000, accuracy: 1e-9)
   }
 
   func testRubberBandInverse() {

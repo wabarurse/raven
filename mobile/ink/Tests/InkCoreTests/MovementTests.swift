@@ -173,7 +173,7 @@ final class MovementTests: XCTestCase {
     let mid = Vec2(300, 500)
     // 2.2 x past the maximum (which is about 9.5 x the fit).
     pinch(c, from: mid, to: mid, spread: 50, to: 50 * (c.limits.maxZoom / c.limits.fitZoom) * 2.2)
-    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom * 1.3)
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom * 1.15, "pulled past the maximum, by less than the old band's 1.37x")
     let p = c.camera.notebookPoint(fromView: mid)
     c.step(at: clock)
     var worst = 0.0
@@ -209,7 +209,7 @@ final class MovementTests: XCTestCase {
     let c = makeController()
     let mid = Vec2(417, 600)
     pinch(c, from: mid, to: mid, spread: 250, to: 100)
-    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.8)
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.9)
     let expected = c.limits.clamp(c.camera.zoomed(to: c.limits.fitZoom, about: mid))
     var lowest = c.camera.centre.y, highest = c.camera.centre.y
     c.step(at: clock)
@@ -223,7 +223,7 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.centre.x, 306, accuracy: 1e-6)
     XCTAssertEqual(c.camera.centre.y, expected.centre.y, accuracy: 0.05)
     XCTAssertLessThanOrEqual(highest, max(expected.centre.y, lowest) + 0.05, "no overshoot past the resting place")
-    XCTAssertLessThan(elapsed, 1.0, "the spring-back is over within a second")
+    XCTAssertLessThan(elapsed, 0.5, "the spring-back is over within half a second (was: a second)")
   }
 
   func testDraggingTheNarrowPageSidewaysSpringsBackToTheMiddle() {
@@ -343,7 +343,7 @@ final class MovementTests: XCTestCase {
     let spy = Spy()
     c.delegate = spy
     c.jump(to: c.limits.bottomCamera)
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.2, lift: false)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0.2, lift: false)
     XCTAssertGreaterThanOrEqual(c.bottomOvershoot, MovementController.pullThreshold)
     XCTAssertTrue(c.isPullArmed)
     c.touchesEnded(at: clock)
@@ -357,7 +357,7 @@ final class MovementTests: XCTestCase {
     let spy = Spy()
     c.delegate = spy
     c.jump(to: c.limits.bottomCamera)
-    drag(c, from: Vec2(400, 1000), to: Vec2(400, 600), duration: 0.12, rest: 0.0, lift: false)
+    drag(c, from: Vec2(400, 1000), to: Vec2(400, 520), duration: 0.12, rest: 0.0, lift: false)
     XCTAssertGreaterThanOrEqual(c.bottomOvershoot, MovementController.pullThreshold)
     XCTAssertFalse(c.isPullArmed, "past the threshold, but not for long enough")
     c.touchesEnded(at: clock + 0.008)
@@ -382,9 +382,9 @@ final class MovementTests: XCTestCase {
     let spy = Spy()
     c.delegate = spy
     c.jump(to: c.limits.bottomCamera)
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0, lift: false)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0, lift: false)
     XCTAssertTrue(c.isPullArmed)
-    drag(c, from: Vec2(400, 600), to: Vec2(400, 820), duration: 0.4, rest: 0.2, lift: false)
+    drag(c, from: Vec2(400, 380), to: Vec2(400, 820), duration: 0.4, rest: 0.2, lift: false)
     XCTAssertFalse(c.isPullArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 0)
@@ -394,7 +394,7 @@ final class MovementTests: XCTestCase {
     let c = makeController()
     c.jump(to: c.limits.bottomCamera)
     XCTAssertEqual(c.pullProgress, 0)
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.1, lift: false)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0.1, lift: false)
     XCTAssertGreaterThanOrEqual(c.pullProgress, 1)
   }
 
@@ -404,7 +404,7 @@ final class MovementTests: XCTestCase {
     let c = session.movement
     c.jump(to: c.limits.bottomCamera)
     clock = 0
-    drag(c, from: Vec2(400, 900), to: Vec2(400, 560), duration: 0.5, rest: 0.2)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 380), duration: 0.5, rest: 0.2)
     XCTAssertEqual(doc.pages.count, 3)
     XCTAssertEqual(session.layout.frames.count, 3)
     XCTAssertTrue(c.isAnimating)
