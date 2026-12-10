@@ -84,10 +84,21 @@ final class PDFImportController: NSObject, UIDocumentPickerDelegate {
       do {
         let data = try Data(contentsOf: url, options: .mappedIfSafe)
         self?.prepareAndInsert(data)
+        // "Open in" copies the file into the app's Documents/Inbox, and nothing else ever removes it: every PDF shared to the app would
+        // stay there beside its copy in the notebook's assets. The import has read (and stored) it by now: the Inbox copy goes.
+        Self.removeIfInbox(url)
       } catch {
         DispatchQueue.main.async { self?.fail("the file could not be read: \(error.localizedDescription)") }
       }
     }
+  }
+
+  /// Deletes `url` if it is in this app's Documents/Inbox (where the system puts a file another app handed over); never anything else.
+  static func removeIfInbox(_ url: URL) {
+    guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+    let inbox = documents.appendingPathComponent("Inbox", isDirectory: true).standardizedFileURL.resolvingSymlinksInPath().path + "/"
+    guard url.standardizedFileURL.resolvingSymlinksInPath().path.hasPrefix(inbox) else { return }
+    try? FileManager.default.removeItem(at: url)
   }
 
   /// The bytes of a PDF (a generated one, or one read from a file).
