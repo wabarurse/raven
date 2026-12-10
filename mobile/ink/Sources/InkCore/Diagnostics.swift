@@ -22,6 +22,21 @@ public struct ContentStatistics: Equatable {
   public var exactUnion = false
 
   public init() {}
+
+  /// The sum of what two kinds of content report (the images and the ink): every count adds; the union flag is the renderer's.
+  public mutating func add(_ other: ContentStatistics) {
+    strokes += other.strokes
+    segments += other.segments
+    instancesDrawn += other.instancesDrawn
+    gpuBytes += other.gpuBytes
+    residentPages = max(residentPages, other.residentPages)
+    liveSegments += other.liveSegments
+    deadInstances += other.deadInstances
+    rebuilds += other.rebuilds
+    compactions += other.compactions
+    editsApplied += other.editsApplied
+    exactUnion = exactUnion || other.exactUnion
+  }
 }
 
 /// A flat, parseable line of everything a reviewer or a UI test wants to read: camera, notebook,

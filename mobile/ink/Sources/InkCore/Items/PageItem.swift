@@ -47,6 +47,8 @@ public protocol PageItemSet: AnyObject {
   var kind: PageItemKind { get }
   var page: PageID { get }
   var count: Int { get }
+  /// The ids of the items (what the lift hides from the page, per kind: the kind's layer reads the same raw numbers back).
+  var rawIDs: Set<UInt64> { get }
   /// Everything the set draws, in page units of its page.
   var bounds: Rect { get }
   /// The set moved by `t` onto `target` (a page of the notebook; the same page when it did not leave it): the command that does it

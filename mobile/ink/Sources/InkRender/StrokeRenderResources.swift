@@ -23,7 +23,7 @@ public protocol PageContentResources: AnyObject {
 ///
 /// Memory: about 0.4 MB of GPU buffer per 1 000 strokes of nine segments (44 bytes a segment, plus
 /// 25 % growth room), at most `maximumResidentPages` pages at a time, least recently drawn out first.
-public final class StrokeRenderResources: PageContentResources {
+public final class StrokeRenderResources: SelectionParticipant {
   public static let maximumResidentPages = 12
 
   private let device: MTLDevice
@@ -32,11 +32,13 @@ public final class StrokeRenderResources: PageContentResources {
   let listedSegments: MTLRenderPipelineState
   private var pages: [PageID: PageStrokeBuffers] = [:]
   private let liveBuffer: LiveStrokeBuffer
-  private let layer: SelectionLayer
+  private let layer: StrokeLiftedLayer
   /// The lasso's selection, if the app has one: its lifted strokes are left out of their page and drawn by the selection layer.
   public var selection: SelectionState?
   /// Off while a picture of a page is made (a screenshot shows the page as it is, not a selection lifted in the middle of a drag).
-  var drawsSelection = true
+  public var drawsSelection = true
+  /// The layer that draws the lifted strokes (registered with the renderer, which prepares it at the idle moment).
+  public var liftedLayer: LiftedLayer { layer }
   private var shown: SelectionState? { drawsSelection ? selection : nil }
   private let counters = BufferCounters()
   private var frame: UInt64 = 0
@@ -49,7 +51,7 @@ public final class StrokeRenderResources: PageContentResources {
     allSegments = try context.pipeline(vertex: "strokeSegmentVertex", fragment: "strokeSegmentFragment", writesUnion: true)
     listedSegments = try context.pipeline(vertex: "strokeSegmentIndexedVertex", fragment: "strokeSegmentFragment", writesUnion: true)
     liveBuffer = LiveStrokeBuffer(device: context.device)
-    layer = SelectionLayer(device: context.device)
+    layer = StrokeLiftedLayer(device: context.device, pipeline: allSegments)
   }
 
   /// Whole-page builds so far (the first build of each page, a restart after a clear), compactions and edits replayed: a
@@ -132,7 +134,7 @@ public final class StrokeRenderResources: PageContentResources {
     // The lifted selection, over the page's own ink and under the stroke being drawn, on the page it will drop on.
     if let selection = shown, selection.isLifted, (selection.targetPage ?? selection.selection?.page) == page.id {
       layer.prepare(for: selection)
-      let n = layer.encode(state: selection, geometry: geometry, pipeline: allSegments, into: encoder)
+      let n = layer.encode(state: selection, geometry: geometry, into: encoder)
       drawing.instancesDrawn += n
     }
     encodeLive(on: page, geometry: geometry, into: encoder)
@@ -158,7 +160,12 @@ public final class StrokeRenderResources: PageContentResources {
     let buffers = pages[page.id] ?? PageStrokeBuffers(device: device, counters: counters)
     pages[page.id] = buffers
     buffers.lastUsedFrame = frame
-    if let selection = shown { buffers.setHidden(selection.hidden(on: page.id), revision: selection.hiddenPage == page.id ? selection.hiddenRevision : -1) } else { buffers.setHidden([], revision: -1) }
+    if let selection = shown {
+      // The hidden set is converted from the state's raw ids only when it changed (the buffers compare revisions first).
+      buffers.setHidden(Set(selection.hidden(.strokes, on: page.id).map { StrokeID($0) }), revision: selection.hiddenPage == page.id ? selection.hiddenRevision : -1)
+    } else {
+      buffers.setHidden([], revision: -1)
+    }
     let plan = buffers.drawPlan(for: strokes, pageSize: page.size, visible: visible)
     drawing.strokes += strokes.count
     drawing.segments += buffers.liveInstanceCount

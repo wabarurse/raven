@@ -32,7 +32,7 @@ public protocol SelectionObserver: AnyObject {
 /// observable value holder (the same shape as `ToolCursor`): it holds no rule and does no work.
 ///
 /// A selection is **shown in place** (the strokes stay in the page, a box and handles are drawn round it) until the user starts to move
-/// it; from then it is **lifted**: its strokes are hidden from their page's draw list and drawn by the selection layer with `transform`,
+/// it; from then it is **lifted**: its items are hidden from their page (each kind's own draw list) and drawn by that kind's lifted layer with `transform`,
 /// on the page under its middle (`targetPage`, shifted by `targetOffset`, the source page's origin minus the target's). Nothing is
 /// committed while it is lifted; the drop commits it (`SelectionController`) and hands the state a new, shown-in-place selection.
 public final class SelectionState {
@@ -54,7 +54,8 @@ public final class SelectionState {
   public private(set) var layerBase = Similarity2D.identity
   /// Counts changes of what is hidden (page draw lists follow it, a set comparison per frame would be O(strokes)).
   public private(set) var hiddenRevision = 0
-  public private(set) var hiddenIDs: Set<StrokeID> = []
+  /// What the lift hides from its page, per kind of item (the raw ids of the items of each kind; each kind's layer reads its own).
+  public private(set) var hiddenItems: [PageItemKind: Set<UInt64>] = [:]
   public private(set) var hiddenPage: PageID?
   public let observers = ObserverList<SelectionObserver>()
 
@@ -65,8 +66,11 @@ public final class SelectionState {
   /// The strokes the selection layer draws, in z-order (bottom first).
   public var layerStrokes: [Stroke] { selection?.strokeSets.flatMap { $0.strokes } ?? [] }
 
-  /// The ids the page `page` leaves out of its draw list now.
-  public func hidden(on page: PageID) -> Set<StrokeID> { hiddenPage == page ? hiddenIDs : [] }
+  /// The items of `kind` that the page `page` leaves out of what it draws now (raw ids; the kind's layer knows its own id type).
+  public func hidden(_ kind: PageItemKind, on page: PageID) -> Set<UInt64> { hiddenPage == page ? hiddenItems[kind] ?? [] : [] }
+
+  /// The strokes the page leaves out of its draw list now.
+  public func hidden(on page: PageID) -> Set<StrokeID> { Set(hidden(.strokes, on: page).map { StrokeID($0) }) }
 
   // MARK: Changes (the controller and the tool make them)
 
@@ -90,7 +94,9 @@ public final class SelectionState {
     guard let selection, !isLifted else { return }
     isLifted = true
     hiddenPage = selection.page
-    hiddenIDs = Set(selection.strokeSets.flatMap { $0.ids })
+    var hidden: [PageItemKind: Set<UInt64>] = [:]
+    for set in selection.sets { hidden[set.kind, default: []].formUnion(set.rawIDs) }
+    hiddenItems = hidden
     hiddenRevision += 1
     notify()
   }
@@ -125,8 +131,8 @@ public final class SelectionState {
   }
 
   private func unhide() {
-    guard !hiddenIDs.isEmpty || hiddenPage != nil else { return }
-    hiddenIDs = []
+    guard !hiddenItems.isEmpty || hiddenPage != nil else { return }
+    hiddenItems = [:]
     hiddenPage = nil
     hiddenRevision += 1
   }

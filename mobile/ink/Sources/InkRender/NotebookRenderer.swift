@@ -17,14 +17,17 @@ public final class NotebookRenderer {
   private let content: PageContentResources?
   private let ringRenderer: CursorRingRenderer
   private let overlayRenderer: OverlayRenderer
-  private var strokeResources: StrokeRenderResources?
+  /// The kinds of content that take part in the lasso's lift (the ink, the images): their resources and lifted layers.
+  private var participants: [SelectionParticipant] = []
   /// A tool's ring (the eraser's area) and loop (the lasso's) to draw over the pages, if it has one up.
   public var cursor: ToolCursor?
-  /// The lasso's selection: the renderer hides its strokes from their page while it is lifted, draws them with its transform, and
-  /// draws the box and handles over the pages.
+  /// The lasso's selection: every registered kind hides its lifted items from their page while it is lifted and draws them with its
+  /// transform; the renderer draws the box and handles over the pages.
   public var selection: SelectionState? {
-    didSet { strokeResources?.selection = selection }
+    didSet { for participant in participants { participant.selection = selection } }
   }
+  /// The lifted layers of the registered kinds, bottom of the page first.
+  public var liftedLayers: [LiftedLayer] { participants.map { $0.liftedLayer } }
   /// View points beyond the screen edge still drawn, so a page's shadow does not pop in.
   private let overscan = 40.0
 
@@ -46,17 +49,29 @@ public final class NotebookRenderer {
     let resources = try StrokeRenderResources(context: context, store: store)
     let factory = StrokeLayerFactory(base: DefaultPageLayerFactory(context: context), resources: resources)
     let renderer = try NotebookRenderer(context: context, factory: factory, content: resources)
-    renderer.strokeResources = resources
+    renderer.register(resources)
     return renderer
   }
 
-  /// Instances the selection layer holds, buffers built and the milliseconds of the last build (the HUD and the tests).
-  /// Builds the selection layer's instances now if the current selection has none (true if it did): the idle moment's work.
+  /// Registers a kind of content that takes part in the lift: its lifted layer is prepared at the idle moment and counted in the HUD.
+  /// (The kind's page layer, which draws the page's own items and calls the layer, is in the factory.)
+  public func register(_ participant: SelectionParticipant) {
+    participants.append(participant)
+    participant.selection = selection
+  }
+
+  /// Builds the lifted layers' instances now for the current selection where they have none (true if one did): the idle moment's work.
   @discardableResult
-  public func prepareSelectionLayer() -> Bool { strokeResources?.prepareSelectionLayer() ?? false }
-  public var selectionLayerInstances: Int { strokeResources?.selectionLayerInstances ?? 0 }
-  public var selectionLayerBuilds: Int { strokeResources?.selectionLayerBuilds ?? 0 }
-  public var selectionLayerBuildMs: Double { strokeResources?.selectionLayerBuildMs ?? 0 }
+  public func prepareSelectionLayer() -> Bool {
+    guard let selection else { return false }
+    var built = false
+    for layer in liftedLayers where layer.prepare(for: selection) { built = true }
+    return built
+  }
+  /// What the lifted layers hold, buffers built and the milliseconds of the last builds (the HUD and the tests).
+  public var selectionLayerInstances: Int { liftedLayers.reduce(0) { $0 + $1.instanceCount } }
+  public var selectionLayerBuilds: Int { liftedLayers.reduce(0) { $0 + $1.builds } }
+  public var selectionLayerBuildMs: Double { liftedLayers.reduce(0) { $0 + $1.buildMs } }
 
   /// What the last frame drew (strokes, segments, instances, GPU bytes).
   public var contentStatistics: ContentStatistics {
@@ -193,9 +208,9 @@ public final class NotebookRenderer {
           let readback = context.device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
           let pass = context.makePass(color: texture, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)),
           let commands = context.queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-    strokeResources?.drawsSelection = false
+    for participant in participants { participant.drawsSelection = false }
     encodeScene(scene: scene, camera: camera, pixelsPerPoint: 1, into: encoder, overlays: false)
-    strokeResources?.drawsSelection = true
+    for participant in participants { participant.drawsSelection = true }
     encoder.endEncoding()
     guard let blit = commands.makeBlitCommandEncoder() else { return nil }
     blit.copy(

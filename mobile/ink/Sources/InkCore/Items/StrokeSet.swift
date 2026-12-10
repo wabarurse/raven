@@ -22,6 +22,7 @@ public final class StrokeSet: PageItemSet {
   }
 
   public var count: Int { strokes.count }
+  public var rawIDs: Set<UInt64> { Set(ids.map { $0.raw }) }
 
   public static func bounds(of strokes: [Stroke]) -> Rect {
     var box: Rect?
