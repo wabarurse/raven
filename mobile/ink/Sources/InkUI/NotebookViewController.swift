@@ -36,9 +36,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private let toolCursor: ToolCursor
   /// The lasso's selection: its state (drawn by the renderer, followed by the menu and the HUD) and what it does to the notebook.
   public let selectionController: SelectionController
-  private let menu = SelectionMenuView()
-  private var lastShot = "none"
-  private var shareSource: UIView?
+  private let menuController: SelectionMenuController
 
   private let metalView = MetalNotebookView()
   private let arbiter: TouchArbiter
@@ -82,6 +80,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     let selection = SelectionController(store: context.strokes, commands: context.commands, layout: { session.layout })
     selection.clipboard = SystemClipboard()
     selectionController = selection
+    menuController = SelectionMenuController(selection: selection)
     let environment = ToolEnvironment(
       store: context.strokes, commands: context.commands, configuration: context.configuration,
       layout: { session.layout }, camera: { time in recorder.camera(at: time) },
@@ -127,9 +126,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     toolCursor.observers.add(coordinator)
     selectionController.state.observers.add(coordinator)
     selectionController.state.observers.add(self)
-    selectionController.imageProvider = { [weak self] page, rect in self?.makeImageEncoder(page: page, rect: rect) }
     arbiter.stylusClaim = { [weak self] point, time in self?.tools.claimsTouch(atView: point, time: time) ?? false }
-    menu.onAction = { [weak self] action, button in self?.perform(action, from: button) }
+    menuController.host = self
     self.coordinator = coordinator
 
     applyLaunchContent()
@@ -169,7 +167,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     session.pull.observers.add(self)
 
     metalView.addSubview(affordance)
-    metalView.addSubview(menu)
+    metalView.addSubview(menuController.view)
     metalView.addSubview(hud)
     hud.frame.origin = CGPoint(x: 12, y: 44)
     setHUDVisible(options.hud)
@@ -194,7 +192,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// A touch on the selection's menu is the menu's: the canvas's recognizers (on the menu's superview) would otherwise see the tap on a
   /// button as a lasso tap on the page under it (deleting a selection then selected the stroke under the delete button).
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    !(touch.view?.isDescendant(of: menu) ?? false)
+    !menuController.owns(touch)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {
@@ -211,7 +209,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func toolControllerDidSelect(_ controller: ToolController) { refreshReadout() }
 
   public func selectionDidChange(_ state: SelectionState) {
-    updateMenu()
+    menuController.update()
     refreshReadout()
   }
 
@@ -405,7 +403,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
-    updateMenu()
+    menuController.update()
     if drew && options.uiTest && frameStart - lastReadout > 0.1 {
       refreshReadout()
       lastReadout = frameStart
@@ -449,8 +447,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "loop=\(toolCursor.loop == nil ? 0 : 1)",
       "clip=\(selectionController.clipboard.hasInk ? 1 : 0)",
       "pasteOffer=\(selectionController.state.pasteOffer == nil ? 0 : 1)",
-      "menu=\(menu.isHidden ? 0 : 1)",
-      "shot=\(lastShot)",
+      "menu=\(menuController.isVisible ? 1 : 0)",
+      "shot=\(menuController.lastShot)",
     ].joined(separator: " ")
   }
 
@@ -467,89 +465,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     hud.update(d, pageNumber: page)
   }
 
-  // MARK: The selection's menu, the clipboard, the screenshot
-
-  /// Shows the menu next to the selection box (above its rotate handle, or below the box when there is no room), or "paste" at the place of
-  /// a tap on empty paper; hidden while the selection is lifted, a stroke is being drawn or the page is moving.
-  private func updateMenu() {
-    let state = selectionController.state
-    let camera = session.movement.camera
-    let still = session.movement.phase == .idle && !tools.isBusy && !state.isLifted && !selectionController.hasPendingDrop
-    if still, let selection = state.selection, let frame = selectionController.frame(of: selection.page) {
-      let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin)
-      let corners = geometry.viewCorners(camera)
-      let handle = geometry.rotateHandle(camera)
-      menu.actions = [.screenshot, .cut, .copy, .duplicate, .delete]
-      let left = corners.map { $0.x }.min() ?? 0, right = corners.map { $0.x }.max() ?? 0
-      let bottom = corners.map { $0.y }.max() ?? 0
-      menu.place(above: CGPoint(x: (left + right) / 2, y: min(handle.y, corners.map { $0.y }.min() ?? handle.y) - 12), inside: metalView.bounds, below: CGPoint(x: (left + right) / 2, y: bottom + 14))
-      menu.isHidden = false
-    } else if still, state.selection == nil, let point = state.pasteOffer, selectionController.clipboard.hasInk {
-      let view = camera.viewPoint(fromNotebook: point)
-      menu.actions = [.paste]
-      menu.place(above: CGPoint(x: view.x, y: view.y), inside: metalView.bounds, below: CGPoint(x: view.x, y: view.y))
-      menu.isHidden = false
-    } else {
-      menu.isHidden = true
-    }
-  }
-
-  private func perform(_ action: SelectionAction, from button: UIView) {
-    // Not while a finger is moving the selection or its drop is waiting (the other finger of a two-finger touch that began on the menu).
-    guard !tools.isBusy, !selectionController.state.isLifted, !selectionController.hasPendingDrop else { return }
-    switch action {
-    case .screenshot: shareScreenshot(from: button)
-    case .cut: selectionController.cut()
-    case .copy: selectionController.copy()
-    case .duplicate: selectionController.duplicate()
-    case .delete: selectionController.delete()
-    case .paste: if let point = selectionController.state.pasteOffer { selectionController.paste(at: point) }
-    }
-    updateMenu()
-    refreshReadout()
-  }
-
   /// Pastes the clipboard at the middle of the view, on the page under it (the Debug menu's, and a keyboard shortcut's, entry).
-  public func pasteAtViewCentre() {
-    selectionController.paste(at: session.movement.camera.centre)
-    updateMenu()
-    refreshReadout()
-  }
-
-  /// Device pixels to a page unit for a picture of a selection: 3, as much as the iPad's 2.8 at the fit zoom, but never a side over 4096 pixels.
-  static func imageScale(for box: Rect) -> Double { min(3.0, 4096 / max(box.width, box.height, 1)) }
-
-  /// The GPU part of a picture of `rect` of `page` now (the renderer, the same one the screen uses); the closure encodes the PNG on any queue.
-  private func makeImageEncoder(page: PageID, rect: Rect) -> (() -> Data?)? {
-    guard let renderer else { return nil }
-    // The scale is chosen for the part that is drawn (the box clipped to its page): a selection grown past the page's edge would
-    // otherwise get a coarser picture than its visible part needs.
-    let padded = rect.insetBy(dx: -6, dy: -6)
-    let size = selectionController.frame(of: page)?.rect.size ?? Vec2(padded.maxX, padded.maxY)
-    let lo = Vec2(max(padded.minX, 0), max(padded.minY, 0)), hi = Vec2(min(padded.maxX, size.x), min(padded.maxY, size.y))
-    let box = Rect(x: lo.x, y: lo.y, width: max(hi.x - lo.x, 0), height: max(hi.y - lo.y, 0))
-    guard let image = renderer.renderRegion(scene: session.scene, page: page, rect: box, pixelsPerUnit: Self.imageScale(for: box)) else { return nil }
-    lastShot = "\(image.width)x\(image.height)"
-    return { PNGEncoder.encode(image) }
-  }
-
-  /// The selection's bounding box, paper and ruling included, as a PNG in the system share sheet (save to Photos, copy, AirDrop, ...).
-  /// The sheet saves through the system: this app asks for no Photos permission.
-  private func shareScreenshot(from source: UIView) {
-    guard let selection = selectionController.selection, let encode = makeImageEncoder(page: selection.page, rect: selection.bounds) else { return }
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      guard let png = encode() else { return }
-      let url = FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-selection-\(Int(Date().timeIntervalSince1970)).png")
-      guard (try? png.write(to: url, options: .atomic)) != nil else { return }
-      DispatchQueue.main.async {
-        guard let self else { return }
-        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.popoverPresentationController?.sourceView = source
-        sheet.popoverPresentationController?.sourceRect = source.bounds
-        self.present(sheet, animated: true)
-      }
-    }
-  }
+  public func pasteAtViewCentre() { menuController.pasteAtViewCentre() }
 
   private func showFailure(_ message: String) {
     let label = UILabel()
@@ -565,5 +482,22 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       label.centerYAnchor.constraint(equalTo: metalView.centerYAnchor),
     ])
   }
+}
+
+// MARK: The selection menu's host
+
+extension NotebookViewController: SelectionMenuController.Host {
+  var menuContainer: UIView { metalView }
+  var menuCamera: Camera { session.movement.camera }
+  var menuToolIsBusy: Bool { tools.isBusy }
+  var menuIsStill: Bool { session.movement.phase == .idle && !tools.isBusy }
+
+  func menuPicture(page: PageID, rect: Rect, pixelsPerUnit: Double) -> NotebookRenderer.RenderedImage? {
+    renderer?.renderRegion(scene: session.scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)
+  }
+
+  func menuPresent(_ controller: UIViewController) { present(controller, animated: true) }
+
+  func menuDidAct() { refreshReadout() }
 }
 #endif
