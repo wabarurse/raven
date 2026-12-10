@@ -16,6 +16,8 @@ struct RavenInkApp: App {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
+        // A PDF another app hands over (Files, the share sheet: "open in"): its pages go into the notebook.
+        .onOpenURL { model.open($0) }
     }
   }
 }
@@ -32,7 +34,11 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
   @Published private(set) var canRedo = false
   @Published private(set) var pencilOnly: Bool
   @Published var latency = LatencyPolicy.lowLatency
-  weak var controller: NotebookViewController?
+  /// PDFs handed over before the notebook's screen exists (a cold launch from "open in"): imported as soon as it does.
+  private var pendingURLs: [URL] = []
+  weak var controller: NotebookViewController? {
+    didSet { if let controller, !pendingURLs.isEmpty { pendingURLs.forEach { controller.importPDF(at: $0) }; pendingURLs = [] } }
+  }
 
   init() {
     configuration = context.configuration.configuration
@@ -68,6 +74,11 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
   func selectTool(_ identifier: ToolID) { controller?.selectTool(identifier) }
   func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
   func insertImage() { controller?.presentImagePicker() }
+  func importPDF() { controller?.presentPDFPicker() }
+  func open(_ url: URL) {
+    guard url.pathExtension.lowercased() == "pdf" else { return }
+    if let controller { controller.importPDF(at: url) } else { pendingURLs.append(url) }
+  }
   func undo() { controller?.undo() }
   func redo() { controller?.redo() }
 }
@@ -156,6 +167,15 @@ private struct NotebookHost: View {
         }.modifier(CapsuleLabel())
       }
       .accessibilityIdentifier("image-button").accessibilityLabel("image")
+      // Opens the document picker; the PDF's pages go in after the page in the middle of the view, one undo step. A test run imports a generated
+      // PDF instead (-RAVENINK_TEST_PDF).
+      Button { model.importPDF() } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "doc.richtext")
+          if sizeClass != .compact { Text("pdf") }
+        }.modifier(CapsuleLabel())
+      }
+      .accessibilityIdentifier("pdf-button").accessibilityLabel("pdf")
       Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").modifier(CapsuleLabel()) }
         .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.4)
         .accessibilityIdentifier("undo-button").accessibilityLabel("undo")

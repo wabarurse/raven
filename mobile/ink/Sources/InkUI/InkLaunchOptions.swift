@@ -23,6 +23,9 @@ import InkCore
 ///   -RAVENINK_TOOL eraser    start with this tool in hand (pen is the default)
 ///   -RAVENINK_TEST_IMAGE WxH the toolbar's image button inserts a generated W x H picture (four coloured quadrants; a different
 ///                            one each time) instead of opening the photo picker, which a UI test cannot drive; "1" is 1200x800
+///   -RAVENINK_TEST_PDF n     the toolbar's pdf button imports a generated PDF of n pages (Letter, A4 landscape, Letter turned a quarter, a cropped page,
+///                            repeating) instead of opening the document picker, which a UI test cannot drive; "encrypted" is a PDF that needs a
+///                            password (refused), "broken" bytes that are no PDF; each press imports again
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -46,6 +49,8 @@ public struct InkLaunchOptions: Equatable {
   /// The size of the picture the image button inserts instead of opening the picker (a test run), if any.
   public var testImage: String?
   public var template: String?
+  /// What the toolbar's pdf button imports instead of opening the picker (a test run): a page count, "encrypted" or "broken".
+  public var testPDF: String?
 
   public init() {}
 
@@ -92,6 +97,23 @@ public struct InkLaunchOptions: Equatable {
     tool = defaults.string(forKey: "RAVENINK_TOOL")
     testImage = defaults.string(forKey: "RAVENINK_TEST_IMAGE")
     template = defaults.string(forKey: "RAVENINK_TEMPLATE")
+    testPDF = defaults.string(forKey: "RAVENINK_TEST_PDF")
+  }
+
+  /// The bytes the pdf button imports in a test run, if one is asked for: a generated sample of `testPDF` pages, an encrypted PDF, or junk.
+  public enum TestPDF: Equatable {
+    case pages(Int)
+    case encrypted
+    case broken
+  }
+
+  public var testPDFKind: TestPDF? {
+    guard let testPDF, !testPDF.isEmpty, testPDF != "0" else { return nil }
+    switch testPDF.lowercased() {
+    case "encrypted": return .encrypted
+    case "broken": return .broken
+    default: return .pages(min(max(Int(testPDF) ?? 3, 1), 500))
+    }
   }
 
   /// The generated picture's size: `WxH`, or 1200 x 800 for any other value that is set.

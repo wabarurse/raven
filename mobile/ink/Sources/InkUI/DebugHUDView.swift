@@ -47,8 +47,11 @@ final class DebugHUDView: UIView {
       format: "images: %d on view (%d placeholders), %d in the notebook, %d selected; textures %d, %.1f of 192 MB, decoding %d, last decode %.1f ms; files %d, %.1f MB",
       c.images, c.imagePlaceholders, c.imagesInNotebook, l.images, c.imageTextures, Double(c.imageBytes) / 1_048_576, c.imagePending, c.imageDecodeMs, c.assetFiles,
       Double(c.assetBytes) / 1_048_576)
-    let line12 = String(format: "app memory %.0f MB", Double(c.footprintBytes) / 1_048_576)
-    label.text = [line1, line2, line3, line4, line5, line6, line7, line8, line9, line10, line11, line12].joined(separator: "\n")
+    let line12 = String(
+      format: "pdf: %d pages on view, %d in the notebook; %d tiles drawn (%d stood in for a missing one); textures %d, %.1f of 160 MB; rasters %d running, %d waiting, last %.1f ms; %d failed",
+      c.pdfPages, c.pdfPagesInNotebook, c.pdfTilesDrawn, c.pdfFallbacks, c.pdfTextures, Double(c.pdfBytes) / 1_048_576, c.pdfPending, c.pdfWaiting, c.pdfRasterMs, c.pdfFailures)
+    let line13 = String(format: "app memory %.0f MB", Double(c.footprintBytes) / 1_048_576)
+    label.text = [line1, line2, line3, line4, line5, line6, line7, line8, line9, line10, line11, line12, line13].joined(separator: "\n")
     let size = label.sizeThatFits(CGSize(width: 480, height: 200))
     label.frame = CGRect(x: 8, y: 6, width: size.width, height: size.height)
     frame.size = CGSize(width: size.width + 16, height: size.height + 12)
