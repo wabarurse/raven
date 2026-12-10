@@ -434,8 +434,10 @@ final class LassoTests: InkTestCase {
     if r.zoom > r.fit * 1.02 { XCTAssertNotEqual(r.centre.y, centre0.y, "the page moved") }
     // A finger on the selection moves it.
     let inside = try XCTUnwrap(r.selViewBox)
-    var f = MultiTouch.Finger(start: CGPoint(x: inside.midX, y: inside.midY), lift: 0)
-    f.move(to: CGPoint(x: inside.midX + 90, y: inside.midY + 40), over: 0.6)
+    // In the box but below the toolbar (on an iPhone the pan can carry the box's middle under it).
+    let grab = CGPoint(x: inside.midX, y: min(max(inside.midY, belowToolbar(r) + 16), inside.maxY - 8))
+    var f = MultiTouch.Finger(start: grab, lift: 0)
+    f.move(to: CGPoint(x: grab.x + 90, y: grab.y + 40), over: 0.6)
     f.hold(until: 1.0)
     MultiTouch.perform([f], settle: 0.8)
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "the finger moved the selection in pencil-only mode")
