@@ -20,10 +20,11 @@ public protocol PullToAddObserver: AnyObject {
 /// milliseconds before it lifts and must not add a page (measured: three flicks on a one-page
 /// notebook made four pages).
 public final class PullToAdd: MovementTouchObserver {
-  /// Past this many screen points of bottom overscroll a release adds a page...
-  public static let threshold = 100.0
+  /// Past this many screen points of bottom overscroll (as shown) a release adds a page: where `MovementTuning.pullFingerDistance`
+  /// of finger puts the band on this driver's screen (`MovementTuning.pullThreshold`)...
+  public var threshold: Double { MovementTuning.pullThreshold(viewportHeight: driver?.camera.viewport.y ?? 0) }
   /// ...once the pull has stayed past it this long (seconds).
-  public static let dwell = 0.12
+  public static let dwell = MovementTuning.pullDwell
 
   public weak var delegate: PullToAddDelegate?
   public let observers = ObserverList<PullToAddObserver>()
@@ -40,7 +41,7 @@ public final class PullToAdd: MovementTouchObserver {
   /// 0 at rest, 1 when a release would add a page: how far the bottom is pulled, over the threshold.
   public var progress: Double {
     guard let driver, driver.phase != .idle else { return 0 }
-    return min(max(driver.bottomOvershoot, 0) / Self.threshold, 1.5)
+    return min(max(driver.bottomOvershoot, 0) / max(threshold, 1), 1.5)
   }
 
   /// A release now would add a page.
@@ -55,7 +56,7 @@ public final class PullToAdd: MovementTouchObserver {
     let wasArmed = isArmed
     touching = true
     lastTouchTime = time
-    if let driver, driver.bottomOvershoot >= Self.threshold {
+    if let driver, driver.bottomOvershoot >= threshold {
       if pastSince == nil { pastSince = time }
     } else {
       pastSince = nil

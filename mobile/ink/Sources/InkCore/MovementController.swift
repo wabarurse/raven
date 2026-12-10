@@ -56,16 +56,20 @@ public final class MovementController: MovementDriver {
   public let cameraObservers = ObserverList<CameraObserver>()
   public let touchObservers = ObserverList<MovementTouchObserver>()
 
-  /// How far log-zoom may be pulled past a limit at most (the band's limit): ln 3.
-  public static let zoomBandLimit = log(3.0)
+  /// How far log-zoom may be pulled past a limit at most (the band's limit): ln 1.6.
+  public static let zoomBandLimit = log(MovementTuning.zoomBandMaxFactor)
   /// Below this speed (screen points per second) momentum is over.
-  static let restSpeed = 10.0
-  /// Below these distances a spring is over and snaps to its target.
-  static let restDistance = 0.05
+  static let restSpeed = MovementTuning.restSpeed
+  /// Below this distance (and speed) a spring is over and snaps to its target.
+  static let restDistance = MovementTuning.restDistance
   static let maximumStep = 0.05
 
   // Gesture state.
   private var anchorPage = Vec2.zero
+  /// Where the fingers' centroid was when the gesture began or was rebased, and how far past its
+  /// range the camera already was then (page units, zero unless a finger landed on a band).
+  private var baseCentroid = Vec2.zero
+  private var baseOvershoot = Vec2.zero
   private var baseZoom = 1.0
   private var baseSpread = 0.0
   private var lastCount = 0
@@ -237,11 +241,20 @@ public final class MovementController: MovementDriver {
     let zoom = bandedZoom(rawZoom)
 
     let vp = camera.viewport
-    let rawCentre = anchorPage - (sample.centroid - vp / 2) / zoom
     let ranges = limits.centreRanges(zoom: zoom)
-    let centre = Vec2(
-      RubberBand.apply(rawCentre.x, in: ranges.x, scale: zoom, limit: vp.x),
-      RubberBand.apply(rawCentre.y, in: ranges.y, scale: zoom, limit: vp.y))
+    var centre = Vec2.zero
+    for axis in 0..<2 {
+      let range = axis == 0 ? ranges.x : ranges.y
+      // The centre that keeps the first-touched page point under the centroid where the gesture
+      // began, at this zoom. It is a pure function of zoom: where it would leave the range (a page
+      // narrower than the screen, an edge moving with the zoom) it is clamped HARD, so a pinch
+      // never slides the page after the fact; inside the range the page point is under the
+      // fingers exactly.
+      let atZoom = anchorPage[axis] - (baseCentroid[axis] - vp[axis] / 2) / zoom - baseOvershoot[axis]
+      // Then the fingers' own movement since: 1:1 inside the range, the rubber band past it.
+      let raw = range.clamp(atZoom) + baseOvershoot[axis] - (sample.centroid[axis] - baseCentroid[axis]) / zoom
+      centre[axis] = RubberBand.apply(raw, in: range, scale: zoom, limit: MovementTuning.bandTravel(extent: vp[axis]))
+    }
     camera = Camera(centre: centre, zoom: zoom, viewport: vp)
     // A resting finger does not redraw anything.
     if camera != before { notify() }
@@ -320,7 +333,7 @@ public final class MovementController: MovementDriver {
 
     let zoom = camera.zoom
     let logRange = Interval(log(limits.minZoom), log(limits.maxZoom))
-    baseZoom = exp(RubberBand.remove(log(zoom), in: logRange, scale: 1, limit: Self.zoomBandLimit))
+    baseZoom = exp(RubberBand.remove(log(zoom), in: logRange, scale: 1, limit: Self.zoomBandLimit, stiffness: MovementTuning.zoomBandStiffness))
     baseSpread = s.spread
     let vp = camera.viewport
     let ranges = limits.centreRanges(zoom: zoom)
@@ -328,14 +341,16 @@ public final class MovementController: MovementDriver {
     // 0.65 fit is narrower than the screen, and the owner judged that movement good. (Step 2's O2 pinned
     // the page sideways where it was exactly screen-wide, which was the fit before the 0.65 fit.)
     let rawCentre = Vec2(
-      RubberBand.remove(camera.centre.x, in: ranges.x, scale: zoom, limit: vp.x),
-      RubberBand.remove(camera.centre.y, in: ranges.y, scale: zoom, limit: vp.y))
+      RubberBand.remove(camera.centre.x, in: ranges.x, scale: zoom, limit: MovementTuning.bandTravel(extent: vp.x)),
+      RubberBand.remove(camera.centre.y, in: ranges.y, scale: zoom, limit: MovementTuning.bandTravel(extent: vp.y)))
     anchorPage = rawCentre + (s.centroid - vp / 2) / zoom
+    baseCentroid = s.centroid
+    baseOvershoot = rawCentre - Vec2(ranges.x.clamp(rawCentre.x), ranges.y.clamp(rawCentre.y))
   }
 
   private func bandedZoom(_ raw: Double) -> Double {
     let logRange = Interval(log(limits.minZoom), log(limits.maxZoom))
-    return exp(RubberBand.apply(log(raw), in: logRange, scale: 1, limit: Self.zoomBandLimit))
+    return exp(RubberBand.apply(log(raw), in: logRange, scale: 1, limit: Self.zoomBandLimit, stiffness: MovementTuning.zoomBandStiffness))
   }
 
   private func advance(by dt: Double) {
@@ -357,7 +372,7 @@ public final class MovementController: MovementDriver {
       var position = centre[axis]
       var v = velocity[axis]
       if let glide = glideTarget {
-        let (x, nv) = Spring.advance(offset: position - glide[axis], velocity: v, dt: dt)
+        let (x, nv) = Spring.advance(offset: position - glide[axis], velocity: v, dt: dt, omega: MovementTuning.glideOmega)
         position = glide[axis] + x
         v = nv
       } else {
@@ -390,7 +405,7 @@ public final class MovementController: MovementDriver {
     let z = camera.zoom
     if let glide = glideTarget {
       let d = (camera.centre - glide) * z
-      if abs(d.x) < Self.restDistance && abs(d.y) < Self.restDistance && simd_length(velocity) * z < 1 {
+      if abs(d.x) < Self.restDistance && abs(d.y) < Self.restDistance && simd_length(velocity) * z < Self.restSpeed {
         camera.centre = glide
         clearGlide()
         velocity = .zero
@@ -400,7 +415,7 @@ public final class MovementController: MovementDriver {
       for axis in 0..<2 {
         let range = axis == 0 ? ranges.x : ranges.y
         let over = range.overshoot(camera.centre[axis])
-        if over != 0, abs(over) * z < Self.restDistance, abs(velocity[axis]) * z < 1 {
+        if over != 0, abs(over) * z < Self.restDistance, abs(velocity[axis]) * z < Self.restSpeed {
           camera.centre[axis] = range.clamp(camera.centre[axis])
           velocity[axis] = 0
         }
@@ -458,7 +473,7 @@ struct ZoomBounce {
     let (x, v) = Spring.advance(offset: offset, velocity: velocity, dt: dt)
     offset = x
     velocity = v
-    if abs(x) < 1e-4 && abs(v) < 1e-3 {
+    if abs(x) < 3e-5 && abs(v) < 1e-3 {
       isDone = true
       return target
     }
