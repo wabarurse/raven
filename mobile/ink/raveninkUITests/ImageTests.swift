@@ -105,8 +105,8 @@ final class ImageTests: InkTestCase {
     let box = try XCTUnwrap(r.selViewBox)
     XCTAssertEqual(Double(box.midX), r.viewport.width / 2, accuracy: 12, "in the middle of the view")
     XCTAssertEqual(Double(box.midY), r.viewport.height / 2, accuracy: 12)
-    // 1200 x 800 pixels: 60 % of the page's width (357 units) and its aspect.
-    XCTAssertEqual(Double(box.width) / r.zoom, 357, accuracy: 2)
+    // 1200 x 800 pixels: 60 % of the page's width (367.2 units of a 612-unit Letter page) and its aspect.
+    XCTAssertEqual(Double(box.width) / r.zoom, 367.2, accuracy: 2)
     XCTAssertEqual(Double(box.width / box.height), 1.5, accuracy: 0.02)
     let shot = try screenshot(), s = scale(shot, r)
     let q = quadrants(1)

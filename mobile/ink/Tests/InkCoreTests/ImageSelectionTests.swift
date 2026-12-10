@@ -57,12 +57,12 @@ final class ImageSelectionTests: XCTestCase {
 
   func testInsertPlacesTheImageCentredFittedAndSelectedInOneUndoStep() throws {
     let rig = makeRig()
-    let point = rig.first.rect.origin + Vec2(297.5, 421)
+    let point = rig.first.rect.origin + Vec2(306, 396)
     XCTAssertTrue(rig.controller.insertImage(asset: asset(), pixelWidth: 4032, pixelHeight: 3024, centredAt: point))
     let item = try XCTUnwrap(list(rig).first)
-    XCTAssertEqual(item.width, 357, accuracy: 1e-9, "60 % of a 595-unit page")
-    XCTAssertEqual(item.center.x, 297.5, accuracy: 1e-9)
-    XCTAssertEqual(item.center.y, 421, accuracy: 1e-9)
+    XCTAssertEqual(item.width, 367.2, accuracy: 1e-9, "60 % of a 612-unit page")
+    XCTAssertEqual(item.center.x, 306, accuracy: 1e-9)
+    XCTAssertEqual(item.center.y, 396, accuracy: 1e-9)
     XCTAssertEqual(rig.controller.selection?.imageCount, 1, "selected at once, so it can be moved and resized")
     XCTAssertEqual(rig.commands.undoCount, 1)
     XCTAssertEqual(rig.commands.nextUndoName, "image")
@@ -399,7 +399,7 @@ final class ImageSelectionTests: XCTestCase {
     let rig = makeRig()
     let image = addImage(rig)
     let stroke = addStroke(rig, from: Vec2(120, 200), to: Vec2(280, 200))
-    let box = Camera(centre: Vec2(297.5, 440), zoom: 1.4, viewport: Vec2(834, 1194))
+    let box = Camera(centre: Vec2(306, 440), zoom: 1.4, viewport: Vec2(834, 1194))
     let eraser = EraserConfigurationStore()
     eraser.configuration = EraserConfiguration(size: 30, mode: .stroke)
     let environment = ToolEnvironment(

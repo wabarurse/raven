@@ -306,6 +306,11 @@ class InkTestCase: XCTestCase {
     return count
   }
 
+  /// Half the length of a horizontal test line through the screen centre: 150 points where the page is wide enough on
+  /// screen (an iPad at the 0.65 fit: 542 pt), else 24 points less than half the page (an iPhone at the fit: 261 pt),
+  /// so the stroke starts and ends on the page (a stroke that starts on the ground is not drawn).
+  func lineHalf(_ r: Readout) -> CGFloat { min(150, CGFloat(r.content.width * r.zoom / 2) - 24) }
+
   // MARK: Moving to places
 
   /// Pans (one finger, no flick) until page point `page` is at view point `target`, as far as the
@@ -315,7 +320,9 @@ class InkTestCase: XCTestCase {
     var previousError = Double.infinity
     for _ in 0..<6 {
       let here = r.viewPoint(of: CGPoint(x: page.x, y: Self.pageTop + page.y))
-      let canMoveSideways = r.zoom > r.fit * 1.02
+      // The page can be moved sideways once it is wider than the screen. (At the fit it is 0.65 of
+      // the screen's width, and a drag there only bands and springs back.)
+      let canMoveSideways = r.content.width * r.zoom > r.viewport.width * 1.02
       var dx = canMoveSideways ? Double(target.x - here.x) : 0
       var dy = Double(target.y - here.y)
       let error = hypot(dx, dy)

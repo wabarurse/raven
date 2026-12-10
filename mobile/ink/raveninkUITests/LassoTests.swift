@@ -291,25 +291,25 @@ final class LassoTests: InkTestCase {
     // Zoom in so the end of page 1 and the start of page 2 are on the screen together, with the gap in the middle.
     MultiTouch.pinch(at: r0.screenCentre, from: 60, to: 120, duration: 0.8, settle: 1.4)
     var r = try atRest("zoomed")
-    r = try align(CGPoint(x: 300, y: 842 + 10), to: r.screenCentre)   // the bottom of page 1, the gap just below
+    r = try align(CGPoint(x: 300, y: 792 + 10), to: r.screenCentre)   // the bottom of page 1, the gap just below
     app.buttons["pen-button"].tap()
-    let low = r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 780))
+    let low = r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 730))
     MultiTouch.perform([path([CGPoint(x: low.x - 50, y: low.y), CGPoint(x: low.x + 50, y: low.y)], over: 0.5)], settle: 0.8)
     app.buttons["lasso-button"].tap()
     tap(low)
     r = try readout(where: { $0.selected == 1 }, "selected the line")
     let box = try XCTUnwrap(r.selBox)
-    XCTAssertLessThan(box.maxY, Self.pageTop + 842 + 1, "it is on page 1")
+    XCTAssertLessThan(box.maxY, Self.pageTop + 792 + 1, "it is on page 1")
     let b = try XCTUnwrap(r.selViewBox)
     // Drag it down by the height of the rest of page 1, the gap and some of page 2.
-    let down = CGFloat((842 - 780 + 20 + 60) * r.zoom)
+    let down = CGFloat((792 - 730 + 18 + 60) * r.zoom)
     var f = MultiTouch.Finger(start: CGPoint(x: b.midX, y: b.midY), lift: 0)
     f.move(to: CGPoint(x: b.midX, y: b.midY + down), over: 0.9)
     f.hold(until: 1.3)
     MultiTouch.perform([f], settle: 0.8)
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "dropped on page 2")
     let landed = try XCTUnwrap(r.selBox)
-    XCTAssertGreaterThan(landed.minY, Self.pageTop + 842 + 20, "the selection is on page 2 now (\(landed))")
+    XCTAssertGreaterThan(landed.minY, Self.pageTop + 792 + 18, "the selection is on page 2 now (\(landed))")
     XCTAssertEqual(landed.minY - box.minY, Double(down) / r.zoom, accuracy: 4, "it moved by exactly the finger's travel")
     XCTAssertEqual(r.undo, 2)
     app.buttons["undo-button"].tap()
@@ -475,7 +475,7 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(r.strokes, strokes - 400, "page 1's strokes are as they were left (\(r.raw))")
     let reopened = try screenshot()
     let s = scale(reopened, r)
-    let pageTwo = r.viewPoint(of: CGPoint(x: 0, y: Self.pageTop + 842))
+    let pageTwo = r.viewPoint(of: CGPoint(x: 0, y: Self.pageTop + 792))
     let below = CGRect(x: 0, y: Double(pageTwo.y), width: Double(r.viewport.width), height: Double(r.viewport.height))
     XCTAssertLessThan(changedOutside(saved, reopened, scale: s, holes: [below, pasteMenu]), 60, "and page 1 looks the same after a relaunch")
   }
@@ -488,7 +488,7 @@ final class LassoTests: InkTestCase {
     // The top edge stays below the toolbar (y 14...40): a finger that lands on it is the toolbar's, and the path was no loop.
     let tl = r0.viewPoint(of: CGPoint(x: 6, y: max(Self.pageTop + 6, r0.pagePoint(under: CGPoint(x: 0, y: 64)).y)))
     // The bottom edge stays 50 points clear of the screen's edge (the system's home-indicator zone: a finger path through it was not a loop).
-    let br = r0.viewPoint(of: CGPoint(x: 589, y: min(Self.pageTop + 836, r0.pagePoint(under: CGPoint(x: 0, y: r0.viewport.height - 50)).y)))
+    let br = r0.viewPoint(of: CGPoint(x: 606, y: min(Self.pageTop + 786, r0.pagePoint(under: CGPoint(x: 0, y: r0.viewport.height - 50)).y)))
     var r = try lasso(CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y), over: 2.2)
     XCTAssertGreaterThan(r.selected, n * 9 / 10, "the loop took nearly all of the \(n) strokes (\(r.selected))")
     print("\(what): selecting \(r.selected) strokes took \(r.selectMs) ms")

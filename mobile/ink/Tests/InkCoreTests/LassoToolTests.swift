@@ -28,7 +28,7 @@ final class LassoToolTests: XCTestCase {
   func makeRig(zoom: Double = 1.4) -> (Rig, CameraBox) {
     let document = Document(pageCount: 2)
     let layout = NotebookLayout(document: document)
-    let box = CameraBox(Camera(centre: Vec2(297.5, 440), zoom: zoom, viewport: Vec2(834, 1194)))
+    let box = CameraBox(Camera(centre: Vec2(306, 440), zoom: zoom, viewport: Vec2(834, 1194)))
     let store = StrokeStore()
     let commands = CommandStack(store: store)
     let cursor = ToolCursor()

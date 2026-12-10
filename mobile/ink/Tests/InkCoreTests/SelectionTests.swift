@@ -387,7 +387,7 @@ final class SelectionTests: XCTestCase {
     rig.controller.endDrag(name: "move")
     queued.removeFirst()()
     XCTAssertEqual(rig.controller.state.layerBase, t.then(u))
-    rig.controller.select(loop: square(0, 0, 595, 842), on: rig.first)
+    rig.controller.select(loop: square(0, 0, 612, 792), on: rig.first)
     XCTAssertGreaterThan(rig.controller.state.layerRevision, layerRevision, "a new selection starts a new layer")
     XCTAssertEqual(rig.controller.state.layerBase, .identity)
   }
@@ -399,14 +399,14 @@ final class SelectionTests: XCTestCase {
     var rng = SplitMix64(seed: 5)
     var made: [Stroke] = []
     for _ in 0..<10_000 {
-      let x = rng.uniform(20, 560), y = rng.uniform(20, 800)
+      let x = rng.uniform(20, 577), y = rng.uniform(20, 750)   // inside a Letter page (612 x 792)
       made.append(Stroke(id: rig.store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.smooth((0..<7).map { node(x + Double($0) * 3, y + sin(Double($0)), 0.9) })))
     }
     rig.store.append(contentsOf: made, to: rig.first.id)
     let page = try XCTUnwrap(rig.store.strokes(on: rig.first.id))
     page.prepareGrid(pageSize: rig.first.rect.size)
     XCTAssertEqual(page.gridBuilds, 1)
-    XCTAssertTrue(rig.controller.select(loop: square(0, 0, 595, 421), on: rig.first))
+    XCTAssertTrue(rig.controller.select(loop: square(0, 0, 612, 396), on: rig.first))
     let count = rig.controller.selection!.count
     XCTAssertGreaterThan(count, 4000)
     var queued: [() -> Void] = []
@@ -421,7 +421,7 @@ final class SelectionTests: XCTestCase {
     XCTAssertEqual(page.count, 10_000)
     XCTAssertEqual(rig.commands.undoCount, 1)
     XCTAssertEqual(page.gridBuilds, 1, "the grid was dropped, not rebuilt, inside the drop")
-    XCTAssertEqual(page.strokeIDs(near: Rect(x: 0, y: 0, width: 600, height: 850), pageSize: rig.first.rect.size).count, 10_000)
+    XCTAssertEqual(page.strokeIDs(near: Rect(x: 0, y: 0, width: 620, height: 800), pageSize: rig.first.rect.size).count, 10_000)
     XCTAssertEqual(page.gridBuilds, 2, "rebuilt on next use (the idle moment)")
     let started = ProcessInfo.processInfo.systemUptime
     rig.commands.undo()

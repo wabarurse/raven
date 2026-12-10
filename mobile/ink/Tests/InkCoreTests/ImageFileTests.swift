@@ -81,15 +81,23 @@ final class ImageFileTests: XCTestCase {
 
   // MARK: Earlier builds' files
 
-  /// A page file as the PR 3-5 builds wrote it: the same layout with version 2 and no extension for images.
+  /// A page payload as the PR 3-5 builds wrote it before the page templates (payload version 1): `encodePage`'s without the template block.
+  func legacyPayload(_ page: Page, strokes: [Stroke], images: [ImageItem] = []) -> Data {
+    var payload = NotebookArchive.encodePage(page, strokes: strokes, images: images)
+    var at = 16 + 16 + 4 + 1
+    if case .grid = page.paper.ruling { at += 20 } else if case .lined = page.paper.ruling { XCTFail("version 1 has no lined"); }
+    let block = payload[at] == 0 ? 1 : 2 + Int(payload[at + 1])
+    payload.removeSubrange(at..<(at + block))
+    return payload
+  }
+
+  /// A page file as the PR 3-5 builds wrote it: version 2, payload version 1 (no template block, no extension for images).
   private func legacyPageFile(_ page: Page, strokes: [Stroke]) -> Data {
-    var data = NotebookPackage.encodePageFile(page, strokes: strokes, images: [])
-    data[4] = 2
-    data[5] = 0
-    let body = Data(data.prefix(data.count - 4))
-    var crc = CRC32.checksum(body).littleEndian
-    data.replaceSubrange((data.count - 4)..<data.count, with: withUnsafeBytes(of: &crc) { Data($0) })
-    return data
+    var w = ByteWriter()
+    let payload = legacyPayload(page, strokes: strokes)
+    w.bytes(Data("RINP".utf8)); w.u16(2); w.u16(0); w.u32(UInt32(payload.count)); w.bytes(payload)
+    w.u32(CRC32.checksum(w.data))
+    return w.data
   }
 
   func testAVersionTwoPageFileReadsUnchangedAndHasNoImages() throws {
@@ -101,8 +109,13 @@ final class ImageFileTests: XCTestCase {
     XCTAssertEqual(back.strokes, ink)
     XCTAssertTrue(back.images.isEmpty)
     XCTAssertEqual(legacyPageFile(back.page, strokes: back.strokes), old, "it re-encodes to the same bytes in its own version")
+    // Its grid dark paper is the template again, and a save writes the current version, which reads back the same.
+    XCTAssertEqual(back.page.background.template, .gridDark)
     let upgraded = NotebookPackage.encodePageFile(back.page, strokes: back.strokes)
-    XCTAssertEqual(Data(upgraded.dropFirst(6).dropLast(4)), Data(old.dropFirst(6).dropLast(4)), "the payload of a page with no images is the old payload: only the version and the checksum differ")
+    XCTAssertEqual(upgraded[4], UInt8(NotebookPackage.currentVersion))
+    let again = try NotebookPackage.decodePageFileContent(upgraded, strokes: true, images: true)
+    XCTAssertEqual(again.page, back.page)
+    XCTAssertEqual(again.strokes, ink)
   }
 
   func testAVersionTwoNotebookOpensWithItsStrokesAndNoImages() throws {
@@ -116,7 +129,7 @@ final class ImageFileTests: XCTestCase {
     var w = ByteWriter()
     w.bytes(Data("RINM".utf8)); w.u16(2); w.u16(0); w.u32(3); w.u64(500)
     for (i, page) in document.pages.enumerated() {
-      let header = NotebookArchive.encodePage(page, strokes: [])
+      let header = legacyPayload(page, strokes: [])
       w.u32(UInt32(i < 2 ? 12 : 0)); w.u32(UInt32(header.count)); w.bytes(header)
     }
     w.u32(CRC32.checksum(w.data))
@@ -147,10 +160,13 @@ final class ImageFileTests: XCTestCase {
   func testTheManifestCarriesImageCountsAndAVersionTwoManifestReadsAsNone() throws {
     let page = Page()
     let data = NotebookPackage.encodeManifest([NotebookPackage.Entry(page: page, strokeCount: 4, imageCount: 2)], nextStrokeID: 9)
-    let (entries, next) = try NotebookPackage.decodeManifestWithIDs(data)
-    XCTAssertEqual(entries, [NotebookPackage.Entry(page: page, strokeCount: 4, imageCount: 2)])
+    let (entries, next, template) = try NotebookPackage.decodeManifestWithIDs(data)
+    XCTAssertEqual(entries.map { $0.strokeCount }, [4])
+    XCTAssertEqual(entries.map { $0.imageCount }, [2])
+    XCTAssertEqual(entries.map { $0.page.id }, [page.id])
     XCTAssertEqual(next, 9)
-    XCTAssertEqual(NotebookPackage.currentVersion, 3)
+    XCTAssertEqual(template, .gridDark, "the manifest keeps the template of pages added next")
+    XCTAssertEqual(NotebookPackage.currentVersion, 4)
   }
 
   func testNewerPageFilesAreRefusedAndDamageIsAnError() throws {

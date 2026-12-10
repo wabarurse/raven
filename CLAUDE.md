@@ -352,13 +352,14 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
   limits, the `MovementDriver` seam with its physics (`MovementController`) and `PullToAdd`, strokes
-  (`Stroke`, `StrokeStore`, `StrokeEdit`, `StrokeEditComposer` (a gesture's frame edits folded into one undo edit per page), `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`), sample
+  (`Stroke`, `StrokeStore`, `StrokeEdit`, `StrokeEditComposer` (a gesture's frame edits folded into one undo edit per page), `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`, v2), sample
   content, frame statistics, and (step 3) the pen: `Pen/` (`StrokeBuilder`, `PressureCurve` + decorators, `TipTaper`,
   `PenConfiguration`, `SliderScale`, `CameraHistory`), `Tools/` (`Tool`, `ToolID`, `ToolController`, `PenTool`, `EraserTool`, `LassoTool`, `CommandStack`,
   `EraseCommand`, `StrokeEditCommand` + `TransformCommand` / `DeleteCommand` / `PasteCommand` / `CompositeCommand`, `TouchArbiter`, `PenPathStatistics`, `LatencyPolicy`), (step 5) the lasso: `Items/` (`PageItemSet` / `ClipItem` /
   `PageItemHandler` + `PageItemRegistry` = the abstraction of things on a page, `StrokeSet`, `Similarity2D`, `LassoMask`, `StrokeSelector`, `Selection` + `SelectionState` (what the renderer, menu and HUD observe), `SelectionGeometry` +
   `SelectionGesture`, `SelectionController`, `ClipboardArchive` + `ClipboardStore`, `PageContent`), (step 6) `Images/` (`ImageItem`, `ImageStore`, `ImageEdit`, `ImageSet`, `ImageClip`, `ImageItemHandler`, `ImagePlacement`, `AssetStore`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
-  `EraserConfiguration`, `ToolCursor`, `EraserStatistics`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` (and `InkRenderTests`) on the Mac.
+  `EraserConfiguration`, `ToolCursor`, `EraserStatistics`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
+  template offscreen with the Mac's GPU against a CPU reference.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow, the image layer and the stroke layer),
   per-page GPU stroke buffers, `LiftedLayer` per kind, `ImageTextureCache`, `ImageDecoder` / `ImageImporter`. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
@@ -366,6 +367,19 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
   readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen, eraser (popovers), lasso and image buttons, undo, redo, pencil-only),
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
+- The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
+  542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), min zoom = the fit, max
+  zoom absolute = step 1's (viewport / 99.2 page units, `CameraLimits.narrowestVisibleWidth`, about 9.5 x the fit).
+  Page templates are ravenh's strings (`PageTemplate(string:)`: blank, grid, lined,
+  dark, grid-dark, lined-dark; empty/unknown = blank; fills white / #2b2b2b, ruling black 16 % / white 17 %), one
+  per page (`Page.background`, a `PageBackground` kind: today a template, step 7 adds PDF), drawn by the page
+  layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
+  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left in step 1, bottom left from step 3 on, where the pen toolbar is top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
+  in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
+  the app default (`ravenink.newPageTemplate`, UserDefaults) seeds NEW notebooks only; a notebook file (`NotebookArchive`
+  v2) stores every page's template string and the new-page template, and a v1 file's pages whose paper is a template's
+  come back as that template (any other paper stays custom) and its new-page template is left alone. The ground behind
+  pages is #222224 whatever the template. Plan section 9 has the numbers.
 - The coordinate rule: all model data is in page units; zoom and pan live only in `Camera` (centre in
   notebook space + zoom), applied at draw time and never baked into data. Never write a screen-point
   value into the model; never rebuild content because the zoom changed.
@@ -397,7 +411,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   buffers: `StrokeStore.live` is drawn from a ring of small buffers (`LiveStrokeBuffer`) with the same pipeline and
   instances, and pen-up folds it in with `commitLive` before the next frame (no pixel changes). The notebook file
   is versioned: generation 1 (`NotebookArchive`, one file) is still read, generation 2 (`NotebookPackage`, a
-  directory: manifest + a checksummed file per page, atomic writes) is what the app keeps (`Documents/notebook.inkbook`,
+  directory: manifest + a checksummed file per page, atomic writes; version 3 keeps every page's template and the new-page
+  template in the manifest, older packages read with their papers recognised as templates and no new-page template, so the
+  launch default applies) is what the app keeps (`Documents/notebook.inkbook`,
   opened lazily page by page: `StrokeStore.attach`, `ensureLoaded` before any read or write of a page, `prefetch`
   ahead of the view; `Autosaver` saves dirty pages off the main thread). Add fields at the end of a page chunk or bump the
   version, never reuse. The stroke builder (`StrokeBuilder`) is deterministic and incremental; its constants are
@@ -422,12 +438,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   Selection, hit-testing, transform, clipboard and screenshot work on `PageItemSet` / `ClipItem` (an image is another kind: a handler, a set, a clip item and a layer), never on strokes directly; every item API takes a `PageContent` (the strokes and the images), never a store. Clipboard: the engine's archive
   ("RCLP", versioned) on the system pasteboard plus a PNG; screenshot: `NotebookRenderer.renderRegion` at 3 px a unit to the share sheet, no Photos permission. The draw list of an edited page is persistent and patched in place
   (`PageStrokeBuffers.order`, tested against a fresh build); pieces of one stroke share its union group (`Stroke.group`, in the file); a finger's first erase is held for 3 points or 0.15 s.
-- Images (step 6; plan §17). An `ImageItem` is a property of a PAGE (`ImageStore`, keyed by `PageID`, z = list order, newest on top; images are always under the page's ink): a file's `AssetID` (SHA-256), its pixel size (the aspect never changes) and a
+- Images (step 6; plan §18). An `ImageItem` is a property of a PAGE (`ImageStore`, keyed by `PageID`, z = list order, newest on top; images are always under the page's ink): a file's `AssetID` (SHA-256), its pixel size (the aspect never changes) and a
   similarity in page units (centre, width, angle). Every change is an `ImageEdit` (`inverse` = undo) inside an `ImageEditCommand`; selecting, moving, resizing, turning, cut/copy/paste/duplicate/delete go through the SAME `SelectionState`,
   `SelectionController`, `Similarity2D` and `CompositeCommand` as strokes (`ImageSet`, `ImageClip`, `ImageItemHandler`; `ZRank`: strokes above images decide taps and the order of a loop's sets, never registration order). A loop selects an image
   when at least half its AREA is inside (`ImageSelector`, 24 x 24 samples); a tap picks the topmost image only where no stroke is hit. The eraser never touches images. The pixels are files, not page data: `assets/<sha-256>.img` in the notebook
   directory (`DirectoryAssetStore`, atomic, verified on read; `MemoryAssetStore` when nothing is kept), the original bytes as imported unless the longer side is over 4096 px (`ImageImporter`: re-encoded at 4096, JPEG 0.9 or PNG with alpha). The page file
-  (package version 3) holds only ids, sizes and transforms (payload tag 2, `NotebookArchive`); the manifest counts a page's images; version 2 notebooks read unchanged; `Autosaver` saves a page's strokes AND images together.
+  (package version 4: the page templates' version 3 and the images' own version 3 merged; every older one reads, see `StorageVersionTests`) holds only ids, sizes and transforms (payload tag 2, `NotebookArchive`, single file version 3); the manifest counts a page's images and holds the new-page template; `Autosaver` saves a page's strokes AND images together.
   Rendering: `ImageRenderResources` draws one textured quad per image (`imageQuadVertex`/`imageFragment`, ShaderSource+Images.swift) in the page's pass after the paper and before the ink (decorator order: paper, `ImageLayerDecorator`,
   `StrokeLayerDecorator`), clipped to the page and edge-antialiased in device pixels, through the same uniforms; the lifted images are drawn by `ImageLiftedLayer` with `PageUniforms.applyLift` (one transform for every kind). Textures
   (`ImageTextureCache`): decoded off the main thread by ImageIO at 512/1024/2048/4096 px (first at most 1024, upgraded when the image is shown larger, never downgraded), mipmapped, trilinear + anisotropic, 192 MB budget, least recently
@@ -438,8 +454,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   and the calibration pattern (bars 1, 2, 4, 8 units wide, a ruler); `ContentMatrixTests` probes pixels
   against the camera with them.
 - Launch flags (UserDefaults): `-RAVENINK_UI_TEST 1` (publishes the `ink-readout` label: camera, pages,
-  phase, frame statistics, strokes, segments, instances drawn, GPU bytes), `-RAVENINK_HUD 1`,
-  `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_STROKES n`, `-RAVENINK_CALIBRATION 1`,
+  phase, frame statistics, strokes, segments, instances drawn, GPU bytes, `template=` and `newtemplate=`), `-RAVENINK_HUD 1`,
+  `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_TEMPLATE <ravenh string>` (the template of a NEW notebook
+  or of one that has none stored; a notebook directory or file brings its own), `-RAVENINK_STROKES n`, `-RAVENINK_CALIBRATION 1`,
   `-RAVENINK_SEED n`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name` (the flat generation 1 file),
   `-RAVENINK_NOTEBOOK name` (the notebook directory Documents/name.inkbook; a test run or a generated-content run keeps
   nothing on disk unless it is given), `-RAVENINK_FRESH 1`, `-RAVENINK_PENCIL_ONLY 0` (a finger draws; two move),

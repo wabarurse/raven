@@ -274,6 +274,106 @@ final class PackageTests: XCTestCase {
     XCTAssertEqual(try NotebookStorage.readAll(at: directory).pages.count, 2)
   }
 
+  // MARK: Templates (package version 3)
+
+  func flushAndWait(_ saver: Autosaver) {
+    saver.flush()
+    saver.waitUntilWritten()
+    let main = expectation(description: "main")
+    DispatchQueue.main.async { main.fulfill() }
+    wait(for: [main], timeout: 5)
+  }
+
+  func testPageTemplatesAndTheNewPageTemplateAreSavedAndComeBack() throws {
+    let document = Document(pageCount: 3, template: .gridDark)
+    let store = StrokeStore()
+    let (storage, _) = try NotebookStorage.open(at: directory, makePages: { document.pages }, newPageTemplate: document.newPageTemplate)
+    XCTAssertEqual(storage.newPageTemplate, .gridDark)
+    let saver = Autosaver(storage: storage, document: document, store: store, delay: 60, maximumDelay: 60)
+    XCTAssertFalse(saver.hasUnsavedChanges)
+
+    document.setTemplate(.linedLight, forPageAt: 1)
+    XCTAssertTrue(saver.hasUnsavedChanges, "a template switch is an edit of the manifest")
+    flushAndWait(saver)
+    XCTAssertFalse(saver.hasUnsavedChanges)
+    var back = try NotebookStorage.readAll(at: directory)
+    XCTAssertEqual(back.pages.map { $0.background.templateString }, ["grid-dark", "lined", "grid-dark"])
+    XCTAssertEqual(back.newPageTemplate, .linedLight)
+
+    // Only the template of pages added next changes (page 1 already has the one picked): that is saved too.
+    document.setTemplate(.gridLight, forPageAt: 1, andNewPages: false)
+    flushAndWait(saver)
+    document.setTemplate(.gridLight, forPageAt: 1, andNewPages: true)
+    XCTAssertTrue(saver.hasUnsavedChanges, "the new-page template alone is an edit of the manifest")
+    flushAndWait(saver)
+    back = try NotebookStorage.readAll(at: directory)
+    XCTAssertEqual(back.pages.map { $0.background.templateString }, ["grid-dark", "grid", "grid-dark"])
+    XCTAssertEqual(back.newPageTemplate, .gridLight)
+
+    // Reopened: the document gets them from the file.
+    let (reopened, pages) = try NotebookStorage.open(at: directory, makePages: { [] })
+    XCTAssertEqual(pages.map { $0.background.templateString }, ["grid-dark", "grid", "grid-dark"])
+    XCTAssertEqual(reopened.newPageTemplate, .gridLight)
+  }
+
+  /// A package written before the page templates (version 2: page headers of payload version 1, no new-page template).
+  func writeVersion2Package(pages: [(id: UUID, fill: RGBA, ruling: Ruling)]) throws {
+    func payload(_ p: (id: UUID, fill: RGBA, ruling: Ruling)) -> Data {
+      var w = ByteWriter()
+      withUnsafeBytes(of: p.id.uuid) { w.bytes(Data($0)) }
+      w.f64(595); w.f64(842)
+      w.u32(InkColor(p.fill).packed)
+      switch p.ruling {
+      case .grid(let spacing, let lineWidth, let color):
+        w.u8(1); w.f64(spacing); w.f64(lineWidth); w.u32(InkColor(color).packed)
+      default:
+        w.u8(0)
+      }
+      w.varint(0)
+      return w.data
+    }
+    var m = ByteWriter()
+    m.bytes(NotebookPackage.manifestMagic)
+    m.u16(2); m.u16(0); m.u32(UInt32(pages.count)); m.u64(7)
+    for p in pages {
+      let header = payload(p)
+      m.u32(0); m.u32(UInt32(header.count)); m.bytes(header)
+    }
+    m.u32(CRC32.checksum(m.data))
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    try m.data.write(to: directory.appendingPathComponent(NotebookPackage.manifestName))
+  }
+
+  func testAVersion2PackageStillOpensWithItsTemplatesRecognisedAndNoNewPageTemplate() throws {
+    let a4Grid = Ruling.grid(spacing: 595 / 37.4, lineWidth: 0.7, color: RGBA(1, 1, 1, 0.17))
+    let odd = RGBA(hex: 0x123456)
+    let ids = [UUID(), UUID(), UUID()]
+    try writeVersion2Package(pages: [
+      (ids[0], RGBA(hex: 0x2B2B2B), a4Grid),                    // what step 3 wrote for a grid dark page
+      (ids[1], RGBA(hex: 0x2B2B2B), .none),                     // ... and for a blank dark one
+      (ids[2], odd, .none),                                     // some other paper stays as it was
+    ])
+    let (storage, pages) = try NotebookStorage.open(at: directory, makePages: { [] })
+    XCTAssertEqual(pages.map { $0.id.raw }, ids)
+    XCTAssertEqual(pages.map { $0.background.templateString }, ["grid-dark", "dark", nil])
+    XCTAssertEqual(pages[0].size, Vec2(595, 842), "a page keeps the size it was written with")
+    XCTAssertEqual(pages[0].paper, PageTemplate.gridDark.paper(pageWidth: 595))
+    XCTAssertEqual(pages[2].paper.fill, odd)
+    XCTAssertNil(storage.newPageTemplate, "version 2 stored none: the app's default applies")
+    XCTAssertEqual(storage.nextStrokeID, 7)
+
+    // The first save upgrades it: version 3 manifest, with the new-page template.
+    let document = Document(pages: pages)
+    let saver = Autosaver(storage: storage, document: document, store: StrokeStore(), delay: 60, maximumDelay: 60)
+    document.setTemplate(.gridLight, forPageAt: 2)
+    flushAndWait(saver)
+    let manifest = try Data(contentsOf: directory.appendingPathComponent(NotebookPackage.manifestName))
+    XCTAssertEqual(manifest[4], UInt8(NotebookPackage.currentVersion))
+    let back = try NotebookStorage.readAll(at: directory)
+    XCTAssertEqual(back.pages.map { $0.background.templateString }, ["grid-dark", "dark", "grid"])
+    XCTAssertEqual(back.newPageTemplate, .gridLight)
+  }
+
   func testTheAutosaveTimerWaitsForAQuietMomentButNotForever() throws {
     let document = Document(pageCount: 1)
     let store = StrokeStore()

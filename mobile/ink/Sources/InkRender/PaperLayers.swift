@@ -18,20 +18,29 @@ public final class PaperFillLayer: PageLayerRenderer {
   }
 }
 
-/// Decorator: draws the wrapped layer, then the page's grid ruling over it. A page whose paper
-/// has no grid is drawn by the wrapped layer alone.
-public final class GridRulingDecorator: PageLayerRenderer {
+/// Decorator: draws the wrapped layer, then the page's ruling over it: a grid (lines both ways)
+/// or lined (horizontal rules only). A page whose paper has no ruling is drawn by the wrapped
+/// layer alone.
+public final class RulingDecorator: PageLayerRenderer {
   private let wrapped: PageLayerRenderer
-  private let pipeline: MTLRenderPipelineState
+  private let gridPipeline: MTLRenderPipelineState
+  private let linedPipeline: MTLRenderPipelineState
 
   public init(wrapping wrapped: PageLayerRenderer, context: MetalContext) throws {
     self.wrapped = wrapped
-    pipeline = try context.pipeline(fragment: "gridRulingFragment")
+    gridPipeline = try context.pipeline(fragment: "gridRulingFragment")
+    linedPipeline = try context.pipeline(fragment: "linedRulingFragment")
   }
 
   public func encode(_ frame: PageRenderFrame, into encoder: MTLRenderCommandEncoder) {
     wrapped.encode(frame, into: encoder)
-    guard case .grid(let spacing, let lineWidth, let color) = frame.page.paper.ruling else { return }
+    let pipeline: MTLRenderPipelineState
+    let spacing: Double, lineWidth: Double, color: RGBA
+    switch frame.page.paper.ruling {
+    case .none: return
+    case .grid(let s, let w, let c): pipeline = gridPipeline; (spacing, lineWidth, color) = (s, w, c)
+    case .lined(let s, let w, let c): pipeline = linedPipeline; (spacing, lineWidth, color) = (s, w, c)
+    }
     var u = frame.geometry
     u.ink = SIMD4<Float>(color)
     u.spacing = Float(spacing)
@@ -40,6 +49,9 @@ public final class GridRulingDecorator: PageLayerRenderer {
     drawQuad(u, pipeline: pipeline, into: encoder)
   }
 }
+
+/// The name step 1 shipped the grid-only decorator under.
+public typealias GridRulingDecorator = RulingDecorator
 
 /// Decorator: a soft shadow under whatever the wrapped layer draws (so it composes with any
 /// paper). Drawn first, so the wrapped layer covers it.

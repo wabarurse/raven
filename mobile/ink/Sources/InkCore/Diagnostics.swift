@@ -71,8 +71,11 @@ public struct DiagnosticsSnapshot: Equatable {
   public var pen: PenPathSnapshot
   public var eraser: EraserSnapshot
   public var selection: SelectionSnapshot
+  /// The template string of the page nearest the screen centre, and of pages added next.
+  public var template: String
+  public var newPageTemplate: String
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty, selection: SelectionSnapshot = .empty) {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty, selection: SelectionSnapshot = .empty, template: String = "", newPageTemplate: String = "") {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
@@ -83,6 +86,8 @@ public struct DiagnosticsSnapshot: Equatable {
     self.pen = pen
     self.eraser = eraser
     self.selection = selection
+    self.template = template
+    self.newPageTemplate = newPageTemplate
   }
 
   public var readout: String {
@@ -146,6 +151,8 @@ public struct DiagnosticsSnapshot: Equatable {
       "dragWorstMs=\(f(selection.dragWorstMs, 3))",
       "dropMs=\(f(selection.dropMs, 3))",
       "drops=\(selection.drops)",
+      "template=\(template.isEmpty ? "-" : template)",
+      "newtemplate=\(newPageTemplate.isEmpty ? "-" : newPageTemplate)",
     ].joined(separator: " ")
   }
 

@@ -26,7 +26,7 @@ final class EraserToolTests: XCTestCase {
     let layout = NotebookLayout(document: document)
     let limits = CameraLimits(layout: layout, viewport: Vec2(834, 1194))
     var camera = limits.openingCamera
-    if let zoom { camera = Camera(centre: Vec2(297.5, 440), zoom: zoom, viewport: Vec2(834, 1194)) }
+    if let zoom { camera = Camera(centre: Vec2(306, 440), zoom: zoom, viewport: Vec2(834, 1194)) }
     let box = CameraBox(camera)
     let store = StrokeStore()
     let commands = CommandStack(store: store)
@@ -132,7 +132,7 @@ final class EraserToolTests: XCTestCase {
       let limits = CameraLimits(layout: NotebookLayout(document: Document(pageCount: 2)), viewport: Vec2(834, 1194))
       let (rig, box) = makeRig(zoom: limits.fitZoom * factor, size: 20)
       let line = fillLines(rig)[0]
-      box.camera = Camera(centre: Vec2(297.5, 100), zoom: limits.fitZoom * factor, viewport: Vec2(834, 1194))
+      box.camera = Camera(centre: Vec2(306, 100), zoom: limits.fitZoom * factor, viewport: Vec2(834, 1194))
       rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, 100))]))
       XCTAssertEqual(rig.cursor.ring?.radius, 10, "the ring's radius is the same number of page units at zoom x\(factor)")
       let pieces = page(rig).strokes.filter { $0.id != line.id && $0.bounds!.minY < 110 && $0.bounds!.maxY > 90 }
@@ -376,16 +376,16 @@ final class EraserToolTests: XCTestCase {
 
   func testErasingCrossesFromOnePageToTheNext() {
     let (rig, box) = makeRig(size: 30)
-    let first = Stroke(id: rig.store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.line(from: node(50, 830, 1), to: node(450, 830, 1)))
+    let first = Stroke(id: rig.store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.line(from: node(50, 780, 1), to: node(450, 780, 1)))
     let second = Stroke(id: rig.store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.line(from: node(50, 10, 1), to: node(450, 10, 1)))
     rig.store.append(first, to: rig.document.pages[0].id)
     rig.store.append(second, to: rig.document.pages[1].id)
-    // From page 1's bottom into page 2's top (the gap between pages is 20 units).
+    // From page 1's bottom (12 units above its edge at 792) into page 2's top (the gap between pages is 18 units).
     let gapY = rig.layout.frames[1].rect.origin.y - rig.layout.frames[0].rect.origin.y
     func at(_ y: Double, t: TimeInterval) -> ViewSample {
       ViewSample(position: box.camera.viewPoint(fromNotebook: rig.origin + Vec2(250, y)), time: t, force: 0.3, hasForce: true)
     }
-    rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [at(830, t: 100)]))
+    rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [at(780, t: 100)]))
     rig.tool.stylusMoved(StylusBatch(kind: .pencil, samples: [at(gapY + 10, t: 100.01)]))
     rig.tool.stylusEnded(StylusBatch(kind: .pencil, samples: [at(gapY + 10, t: 100.02)]))
     XCTAssertEqual(rig.store.strokeCount(on: rig.document.pages[0].id), 2)

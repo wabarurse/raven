@@ -24,6 +24,9 @@ import InkCore
 ///   -RAVENINK_TEST_IMAGE WxH the toolbar's image button inserts a generated W x H picture (four coloured quadrants; a different
 ///                            one each time) instead of opening the photo picker, which a UI test cannot drive; "1" is 1200x800
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
+///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
+///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
+///                            else grid-dark. A UI-test run never saves its picks.
 public struct InkLaunchOptions: Equatable {
   public var uiTest = false
   public var hud = false
@@ -42,6 +45,7 @@ public struct InkLaunchOptions: Equatable {
   public var tool: String?
   /// The size of the picture the image button inserts instead of opening the picker (a test run), if any.
   public var testImage: String?
+  public var template: String?
 
   public init() {}
 
@@ -87,6 +91,7 @@ public struct InkLaunchOptions: Equatable {
     eraserSettings = settings("RAVENINK_ERASER")
     tool = defaults.string(forKey: "RAVENINK_TOOL")
     testImage = defaults.string(forKey: "RAVENINK_TEST_IMAGE")
+    template = defaults.string(forKey: "RAVENINK_TEMPLATE")
   }
 
   /// The generated picture's size: `WxH`, or 1200 x 800 for any other value that is set.
@@ -97,13 +102,22 @@ public struct InkLaunchOptions: Equatable {
     return (min(parts[0], 8192), min(parts[1], 8192))
   }
 
-  /// The notebook these options ask for: `pageCount` grid pages, the first blank for the calibration.
-  public func makeDocument() -> Document {
-    let document = Document(pageCount: pageCount)
+  /// The template a NEW notebook's pages start from (a loaded notebook brings its own).
+  public func initialTemplate(preferences: TemplatePreferences = TemplatePreferences()) -> PageTemplate {
+    template.map(PageTemplate.init(string:)) ?? preferences.template
+  }
+
+  /// The notebook these options ask for: `pageCount` pages of the initial template, the first
+  /// blank for the calibration.
+  public func makeDocument(preferences: TemplatePreferences = TemplatePreferences()) -> Document {
+    let start = initialTemplate(preferences: preferences)
+    let document = Document(pageCount: pageCount, template: start)
     if calibration {
       var pages = document.pages
-      pages[0] = Page(id: pages[0].id, size: pages[0].size, paper: PaperTemplate.blank.makePaper())
-      return Document(pages: pages)
+      pages[0] = Page(id: pages[0].id, size: pages[0].size, background: .template(.blankDark))
+      let calibrated = Document(pages: pages)
+      calibrated.newPageTemplate = start
+      return calibrated
     }
     return document
   }

@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§10, §12, §14), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§15), reviewed on simulators (§16), not yet on the iPad; PR 6 (images, with the step 5 follow-ups) written without building or running anything (§17); the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10, default size and page templates: section 9, merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; PR 6 (images, with the step 5 follow-ups) written without building, reviewed on simulators (§18, §19); the stack is exactly seven PRs, one per owner step; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -144,7 +144,8 @@ wobble). Feel is tuned by the owner on the iPad; the constants are named values 
 on the controller; `MovementDriverTests` runs a whole session on a scripted driver. A UIScrollView-backed
 driver can replace `MovementController` if the owner's iPad says ours feels worse.
 
-Behaviours (all in `MovementController` + `CameraLimits`): fit-to-width at launch; zoom range fit to
+Behaviours (all in `MovementController` + `CameraLimits`): the fit at launch (page 0.65 of the screen's width,
+ravenh's; it was edge to edge, see section 9); zoom range fit to
 6x fit, rubber-banded in log-zoom past either end and springing back about the pinch point; below the
 fit, or whenever the content is narrower than the screen on an axis, the centre range is the middle
 only, so it springs back there and stays; edges: content edge may reach the screen edge, no further, with
@@ -185,7 +186,7 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    *Renderer* (the recommended design, kept): one instanced quad per segment (44-byte instance); the
    fragment shader finds the distance to the swept circles and covers one device pixel, so ink is exact at
    every zoom and needs no texture. Round caps and joins are the end circles. Departures and additions, with reasons:
-   (a) *Joins are not drawn twice.* (Replaced in step 3 by the exact per-stroke union, §11: the compensation over-blended wherever more than two segments overlap.) Plain per-segment coverage blended with "over" double-draws the shared
+   (a) *Joins are not drawn twice.* (Replaced in step 3 by the exact per-stroke union, §12: the compensation over-blended wherever more than two segments overlap.) Plain per-segment coverage blended with "over" double-draws the shared
    node circle, a bead along the edge at every node that changes with zoom (shimmer). Each segment instead
    draws its start circle A, its body S with 1-(1-A)(1-S)(1-B) = its own coverage, and the end circle B
    only if it is the stroke's last (a flag), so the shared circle is drawn once. `StrokeGeometry.segmentAlpha`
@@ -218,7 +219,7 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name`, `-RAVENINK_SEED n`). The calibration page has bars 1, 2, 4
    and 8 units wide at known places and a ruler (ticks every 10, long ticks every 50) on blank paper.
    *Persistence format.* `NotebookArchive` (see the doc comment in `NotebookArchive.swift`): "RINK",
-   version, per-page framed chunks, strokes as whole columns (ids as delta varints, colours, node counts,
+   version (2 since the page templates, section 9.2), per-page framed chunks, strokes as whole columns (ids as delta varints, colours, node counts,
    then x, y and radius as Float32 columns), CRC-32 trailer; exact round trip, a newer version is refused,
    damage is an error. Step 2 ships the format, its tests, and save/load of the sample notebook; wiring
    autosave to the pen is step 3.
@@ -235,7 +236,7 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    build's slow Swift when a page's buffers are built (`-Onone`; a Release build is the fair figure),
    first-frame hitch for a page that was not prepared in time.
 3. **Pen** (one PR: the owner's stack is seven, "i expect the 7 stack all done"; the pen is not split into
-   input and configuration). Written; the numbers are budgets and claims the reviewer measures; §11 is what was built, why,
+   input and configuration). Written; the numbers are budgets and claims the reviewer measures; §12 is what was built, why,
    and what is unverified. Adds: the step 2 follow-ups (F2 the live stroke from its own buffer, F1 the exact per-stroke
    union, F6 lazy per-page file with autosave off the main thread, F5, F4); Pencil input (coalesced and predicted
    touches, force with late updates, altitude, azimuth) on its own recognizer, palm rejection and the "draw with
@@ -247,7 +248,7 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    scribble, zoom in and write fine, change each setting and compare; latency against PencilKit; palm; tilt. Budget:
    touch-to-present no worse than one frame plus prediction, 120 Hz while writing, pen-path CPU under 1 ms per frame with
    3 000 and 10 000 strokes on the page, pen-up O(1). **The big risk was latency against PencilKit** (PencilKit has a private
-   front-buffered fast path): the cheap wins are in (§11) behind `LatencyPolicy` for A/B on the iPad; the front-buffered
+   front-buffered fast path): the cheap wins are in (§12) behind `LatencyPolicy` for A/B on the iPad; the front-buffered
    separate layer and the live stroke on its own thread are NOT built, and are the next step if the iPad says the numbers
    are not enough.
 4. **Eraser**. Adds: whole-stroke erase by hit test on the same geometry (spatial grid per page),
@@ -311,14 +312,184 @@ readout: `frames` does not change while the phase is idle.
 
 ## 8. Left out of step 1, and what is unverified (step 1; PR 2's own list is at the end)
 
-Left out: strokes and any input from Pencil, tools, undo, persistence (the notebook is five blank grid pages
-in memory), page reordering, a scroll indicator, a page counter outside the HUD, accessibility, dark/light
-(dark only), macOS/Catalyst. Unverified, because this PR was written without building or running anything:
+Left out: strokes and any input from Pencil, tools, undo, persistence (the notebook is five grid pages
+in memory; the last template picked is the one thing saved, section 9), page reordering, a scroll indicator, a page counter outside the HUD, accessibility, macOS/Catalyst. Unverified, because this PR was written without building or running anything:
 compile errors, the Xcode project (hand-made from ravenh's: local package reference `relativePath = .`), the
 MSL source (compiled at launch), the UI tests' use of the private `MultiTouch` synthesizer (copied from ravenh),
 the feel of the physics constants, whether the XCUITest finds the 1x1 `ink-readout` label.
 
-## 9. Left out of step 2, and what is unverified
+## 9. Step 1 owner feedback (2026-12-10): default size, and ravenh's page templates
+
+Owner, after running PR #150 on his iPad Pro 11 (2018): "the movement feels good, but the default size
+is smaller. can you also add the different page templates from the current app?" Written without
+building or running anything (an opus reviewer builds, tests, measures); `swiftc -typecheck` on all four
+modules and the test targets, and the shader source compiled with `MTLDevice.makeLibrary(source:)`.
+
+### 9.1 Default size
+
+What I read (ravenh `Canvas/Model/PageFit.swift`, `TwozeroHnoteGroundView.swift` `pageNaturalWidth` /
+`fitZoom` / `prepareRefit`, `Store/Models.swift`; ravenink `CameraLimits.swift`, `NotebookLayout.swift`):
+
+- ravenh opens a paged notebook at its fit: `PageFit.zoom = viewport.width * minimumPageWidthFraction /
+  pageNaturalWidth` with `minimumPageWidthFraction = 0.65` (owner rounds 3-4: 1.0, then 0.82 was "still too
+  big"), `pageNaturalWidth = min(screen) - 2 * 16`. So the page is **0.65 of the viewport's width**, centred
+  with equal side margins (17.5 % each), top flush under the tool bar, whatever the device and orientation.
+  Its page is Letter (aspect 8.5 : 11), its gap 24 natural points (3 % of the page width) scaled with the zoom.
+- ravenink opened at `fit = viewport.x / content.width`: the page **edge to edge** (fraction 1.0), A4
+  (595 x 842), gap 20 units.
+
+So by the code the ravenink page was **larger** than ravenh's at open, not smaller. I cannot reproduce
+"smaller" by reading: either the owner meant it should be smaller (he asked ravenh for exactly that twice),
+or something I cannot see on the device differs; the reviewer should check the first launch on the iPad.
+Either way the target is the same and it is what the brief says: open with the page the same on-screen
+width and position as ravenh.
+
+Numbers (iPad Pro 11, 834 x 1194 pt portrait, 1194 x 834 landscape), page width on screen in view points:
+
+| | ravenh | ravenink before | ravenink after |
+|---|---|---|---|
+| portrait width | 542.1 | 834.0 | 542.1 |
+| portrait side margin | 145.95 | 0 | 145.95 |
+| landscape width | 776.1 | 1194.0 | 776.1 |
+| landscape side margin | 208.95 | 0 | 208.95 |
+| portrait page height at the fit | 701.5 | 1180.2 (A4) | 701.5 (Letter) |
+| portrait gap between pages | 16.2 | 28.0 | 15.9 |
+| landscape gap between pages | 23.2 | 40.1 | 22.8 |
+| grid cell (37.4 across), portrait | 14.5 | 22.3 | 14.5 |
+| zoom (pt per page unit), portrait | 0.676 (natural 802) | 1.402 | 0.886 (Letter 612) |
+
+What changed (all additive; no file moved or renamed):
+- `InkCore/PageFit.swift` (new): `PageFit.minimumPageWidthFraction = 0.65`, `PageFit.zoom(...)`.
+- `LayoutMetrics.fitWidthFraction` (default 0.65) and `CameraLimits.fitWidthFraction`;
+  `fitZoom = viewport.x * fraction / content.width`. `minZoom = fitZoom`, `maxZoom = 6 x fitZoom` unchanged,
+  so **zoom limits stay relative to the fit**. Consequence: the maximum page width on screen is 6 x 542 =
+  3253 pt portrait (was 5004; ravenh allows 5 x 802 = 4010). The owner said the movement feels good, so the
+  factor 6 stays; raising it is one constant (`CameraLimits.maxZoomFactor`).
+  **Reviewer change (2026-12-10):** that lowered the absolute maximum (5.3 pt per page unit in portrait, below
+  step 1's 8.4 and ravenh's 6.6), so the maximum is absolute again, step 1's: the narrowest strip of page that
+  fills the viewport's width is 595 / 6 = 99.2 units (`CameraLimits.narrowestVisibleWidth`; `maxZoomFactor` is
+  gone). maxZoom = viewport.x / 99.2: 8.41 pt/unit portrait, 12.04 landscape, about 9.5 x the fit either way.
+- Snap-back to the middle, the pull to add a page, rubber bands, rotation keeping the centre: no code change
+  (they read `centreRange` / `fitZoom`; a page narrower than the screen is the "content smaller than the
+  viewport: centre is a point" case they already handled). A page is narrower than the screen up to
+  1/0.65 = 1.54 x the fit; beyond that it pans edge to edge as before.
+- **Page size: Letter, 612 x 792** (`PageSize.letter`, `PageSize.standard`), because ravenh's page is Letter
+  (8.5 : 11) and the page height at the fit should match. A constant change: `PageSize.a4` stays defined,
+  `Page.size` defaults to `PageSize.standard`. Grid pitch and line width are fractions of the page width,
+  so they follow.
+- `LayoutMetrics.pageGap` 20 -> 18 (24/802 of ravenh's natural page width, on Letter). Top and bottom
+  padding stay 20 units (ravenh has a tool bar above the first page; ravenink has none yet, 17.7 pt).
+- Position: horizontally centred like ravenh. Vertically both open with the top of the page at the top; a
+  notebook shorter than the screen is centred vertically in ravenink and hangs from the top in ravenh (a
+  one-page notebook only; unchanged, it is the "snap back to the middle" the owner likes).
+- Ground colour #222224 (ravenh's `Theme.Palette.ground`; was #1A1A1C). It does not change with the template:
+  ravenh darkens nothing behind a dark page, so neither does ravenink.
+
+### 9.2 Page templates
+
+ravenh's set, as its stored strings: `blank`, `grid` (light), `dark` (= blank dark), `grid-dark`, and the legacy
+`lined` / `lined-dark` (its picker lists the first four, and so does ravenink's after review: lined still draws, as in ravenh). Anything else, and the empty
+string, is blank (the fill still follows a `-dark` suffix, as in `ravenh/Canvas/Model/PageBackground.swift`).
+
+| template | fill | ruling colour | ruling |
+|---|---|---|---|
+| blank / dark | #ffffff / #2b2b2b | - | none |
+| grid / grid-dark | #ffffff / #2b2b2b | black 16 % / white 17 % | squares |
+| lined / lined-dark | #ffffff / #2b2b2b | black 16 % / white 17 % | horizontal rules |
+
+Pitch = page width / 37.4 (`PageGrid.goodNotes`: 37.4 x 48.4 cells on Letter); line width = page width x
+2/1688 (0.725 units on Letter). Both are page units, so the ruling zooms with the page; no screen-point
+constants except the floor below. As in ravenh the lines sit at multiples of the pitch from the page's
+top-left including the page's own edge (half a line shows).
+
+Model (InkCore, `PageTemplate.swift`, new): `PageTemplate` (pattern blank/grid/lined x tone light/dark;
+`init(string:)` is ravenh's parse, `string`/`label`/`all` its spelling and the picker list;
+`paper(pageWidth:)` makes the `PaperSpec`), `PageGrid`, `PagePalette.ravenh`, and the small strategy/factory
+`PageBackground` (`.template(PageTemplate)` | `.custom(PaperSpec)`; `init(templateString:)` is the factory;
+step 7's imported PDF is one more case, drawn by its own layer, and `Page.paper` stays what the renderer
+asks for). `Page.background` is stored per page; `Page.paper` is derived from it and the page's width
+(`private(set)`; `Page.init(paper:)` still works and stores `.custom`). `Document.setTemplate(_:forPageAt:andNewPages:)`
+notifies `DocumentChange.pageChanged(index:)` (the layout is unchanged; `NotebookSession` ignores it);
+`Document.newPageTemplate` is what `addPage()` (pull to add) uses. `PaperTemplate.blank/.grid` stay, as the
+dark pair.
+
+Rendering (InkRender, the existing analytic page layer): `RulingDecorator` (was `GridRulingDecorator`, kept as a
+typealias) draws grid or lined through `gridRulingFragment` / `linedRulingFragment`; `Ruling.lined` is new.
+The rule for crisp, stable lines at every zoom:
+1. coverage is the exact area of the line inside the pixel (box filter, in device pixels): edges are
+   antialiased exactly and do not crawl as the page moves;
+2. a line is never thinner than 0.5 pt on the screen (ravenh's `PageGrid.minimumLineWidth`); at and above the
+   fit it is 1.28 px at 2x, so this only applies in the rubber band below the fit;
+3. the whole ruling fades out between 9 and 3 device pixels per cell (smoothstep), so a zoomed-out page never
+   shows moire; at the fit a cell is 29 px, so the fade never touches a usable zoom (it applies below ~0.3 of
+   the fit, which only a pinch in the rubber band reaches).
+
+UI: `TemplatePickerButton` (`InkUI`), a small round button at the top left (bottom left from step 3 on: the pen toolbar is top left) with a `UIMenu` of ravenh's four
+templates (`PageTemplate.picker`; lined is drawn, not offered) (lowercase labels "blank light", ..., SF Symbols `square`, `square.grid.3x3`, `line.3.horizontal`,
+the current page's marked). Choosing one sets the template of the page in the middle of the screen
+(`NotebookSession.currentPageIndex`) **and** the template of pages added from now on (pull to add uses it).
+ravenh's pull to add copies the active page's template; this is the brief's "template used for new pages",
+which is the same thing until a page other than the last is switched.
+Persistence: step 1 has no notebook storage, so the **app default** is saved: `TemplatePreferences`
+(UserDefaults `ravenink.newPageTemplate`, default `grid-dark`, the step-1 look) is what a fresh launch gives
+every page of a NEW notebook. Per-page templates are saved from step 2 on: `NotebookArchive` **version 2** adds the
+ruling kind 2 (lined), per page a `hasTemplate` byte + the template string, and in the header the new-page template
+string (`Document.newPageTemplate`, restored by `Contents.apply`). A version 1 file (written by step 2 before this
+change) loads each page as a custom paper exactly as saved (what it looked like) and leaves the document's
+new-page template as the app had it (`grid-dark` unless the last pick says otherwise); version 2 pages whose
+template string is empty are custom too. A version 1 page whose paper is exactly a template's (blank dark, grid dark
+at its own width: what step 2 wrote) comes back as that template (`PageTemplate.matching`: 8-bit colours, pitch and line
+width within 2 %). Step 3's notebook directory (`NotebookPackage`) goes to **version 3** the same way: manifest and
+page files carry payload version 2 and the manifest the new-page template; a version 2 package reads as above, and its
+new-page template is nil (the launch default, `TemplatePreferences`, seeds it). `DocumentChange.newPageTemplateChanged`
+exists so that a pick that changes only the template of pages added next is saved too.
+
+**Version mapping once the images (step 6, section 18) are merged in.** Both changes had been numbered 2 for the single file and 3 for
+the notebook directory in their own PRs, so the merged build writes **single file 3** and **directory 4** and tells the two older
+meanings of 2 and 3 apart by looking: a canonical template string after the page count (file) or after the next stroke id (manifest)
+is the templates' layout, its absence the images' (a version 3 page file is tried as payload 2 strictly, every byte accounted for, then as 1).
+| file | directory | what it has | read as |
+|---|---|---|---|
+| 1 | 2 | papers only (PRs 3-5 before the templates) | papers that are a template's become that template; no images; no new-page template |
+| 2 (templates) | 3 (templates) | template strings, lined, the new-page template; no images | as stored |
+| 2' (images) | 3' (images) | image counts / tag 2; no template strings | papers recognised as above; images; no new-page template |
+| 3 | 4 | both | as stored |
+The first save of an older notebook writes the pages it touches and the manifest in version 4; page files it did not touch stay in their own version. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
+that is generated, never to one that is loaded.
+`-RAVENINK_TEMPLATE <string>` starts every page from a template (tests); a `-RAVENINK_UI_TEST` run never saves.
+The readout gains `template=` (page in the middle) and `newtemplate=`.
+
+### 9.3 Tests written (nothing run by the author)
+
+- `InkCoreTests/TemplateTests` (factory: every string, empty, unknown, `-dark` on an unknown pattern; round
+  trip and labels; colours; pitch/line width from page width at four widths; per-page and new-page template,
+  observer events; the session switching the page in the middle), `OpenCameraTests` (the opening camera in
+  portrait and landscape: width 542.1 / 776.1, margins, top, ravenh's width on four devices, gap, limits
+  relative to the fit, the before/after numbers). `CameraTests`, `MovementTests`, `ModelTests` moved to
+  the new numbers (Letter 612, centre x 306, fit = 0.65 x viewport / 612); the rotation test now jumps to
+  3 x the fit so the page is wider than the screen in both orientations.
+- `InkRenderTests/TemplateRenderTests` (new test target, needs a Metal device: skipped without one):
+  every template at 7 zooms (fit, 1.3x, 2x, max, 0.5x, 0.25x, 0.12x of the fit) rendered offscreen
+  (`NotebookRenderer.render(scene:camera:pixelsPerPoint:into:)`) and compared pixel by pixel with a CPU
+  reference that supersamples (64 per axis) and applies the three rules above, tolerance 3 of 255; the
+  ruling shows at the fit and has faded far out; the ground is the same for every template; line pitch
+  scales with the zoom.
+- `raveninkUITests/TemplateUITests`: switch blank -> grid light with the picker, read a screenshot and
+  check horizontal line k and vertical line j sit at their page-unit position within 1 pt at the opening
+  zoom and again zoomed in; lined dark has horizontal rules only on #2b2b2b; pull to add uses the template
+  last picked, not the last page's. `GestureMatrixTests` pull-to-add numbers moved to Letter (792, gap 18)
+  and the opening test checks the 65 % width.
+
+### 9.4 Unsure
+
+Whether "smaller" means smaller than ravenh's (see 9.1); the picker items found as `app.buttons["grid light"]`
+inside a `UIMenu` in XCUITest; screenshot pixel scale on the iPad (the test derives it from the image width);
+the supersampled reference tolerance (3 levels) against the GPU's 8-bit blending; `DocumentChange.pageChanged`
+is a new case, so a later step with an exhaustive `switch` on it needs a case; the later PRs (#151-#154, step
+6) hard-code A4 numbers (595, 842) and fit = 1 in places and will need the same number updates when this
+merges forward; `-RAVENINK_TEMPLATE` is read at launch only.
+
+## 10. Left out of step 2, and what is unverified
 
 Left out: drawing (no Pencil or finger input writes ink: step 3), autosave and any automatic save or load (only the
 Debug menu and the launch flags save and load; step 3), tiled or cached ink (deliberately none), page delete and
@@ -332,7 +503,7 @@ whether the Debug build's Swift is fast enough to build a page's instances witho
 is the fair figure), the pixel probes' tolerances against a real screenshot's colour handling, the XCUITest menu
 (`ink-menu`; not driven by any test, the flags are), and the new velocity fit's feel against a real finger.
 
-## 10. Step 2 review (simulators, 2026-12-09)
+## 11. Step 2 review (simulators, 2026-12-09)
 
 Measured on iPad Pro 11 and iPhone 17 Pro simulators; the iPad itself is still to come. What changed in review:
 - *Debug is optimised.* The package targets build with `-O` in Debug as well (`Package.swift`), because the
@@ -362,7 +533,7 @@ Open for step 3:
 - *The file is whole.* Loading 200 x 3 000 strokes is 140 MB and takes about 1 s each way on a Mac. Load
   pages lazily, save per page, and do both off the main thread.
 
-## 11. Step 3 as built (the pen), and what is unverified
+## 12. Step 3 as built (the pen), and what is unverified
 
 Written without building or running anything (no `swift build`, no tests, no simulator: only `swiftc -parse`). Every
 number below is a design value or a claim for the reviewer to measure.
@@ -442,7 +613,7 @@ number below is a design value or a claim for the reviewer to measure.
 
 `StylusGestureRecognizer` takes `.pencil` (and `.direct` for the finger-draw mode) and reports every coalesced sample, predicted samples, force with
 the estimation index, altitude and azimuth. `MovementGestureRecognizer` takes `.direct` only. `TouchArbiter` (pure) decides roles: a contact radius
-of 40 points or more is a palm for its whole life (24 as written; changed in review, §12); while a Pencil is down and for 0.4 s after it, a finger that lands is ignored for its life, and
+of 40 points or more is a palm for its whole life (24 as written; changed in review, §13); while a Pencil is down and for 0.4 s after it, a finger that lands is ignored for its life, and
 fingers already down stop moving the page (the movement is cancelled, no momentum); pencil-only (default on): fingers move the page; off: a lone
 finger draws, a second finger turns both into moving fingers. **A stroke in progress is committed with what it has** when a second finger lands, the
 Pencil comes down over a finger stroke, the app resigns active, the tool changes or the system cancels the touch; the one exception is a finger
@@ -454,7 +625,7 @@ Measured by the HUD and the readout: touch-to-present (from the newest sample a 
 timestamps), samples per frame, predicted count, pen-path CPU per frame (mean and worst). Cheap wins, each behind `LatencyPolicy` (debug menu "latency"):
 predicted touches drawn as a provisional tail (default on); samples consumed at the start of the display link's tick, merged into one batch, so the
 builder runs once per frame and the frame draws the newest sample (default on; off consumes on arrival); `maximumDrawableCount` 2 instead of 3 (written as
-default 2; the review made 3 the default, §12); the display link asks 60-120 Hz with 120 preferred. No private API. Not built: a front-buffered live layer drawn on the touch callback, and
+default 2; the review made 3 the default, §13); the display link asks 60-120 Hz with 120 preferred. No private API. Not built: a front-buffered live layer drawn on the touch callback, and
 the live stroke on its own thread. The iPad decides.
 
 ### What the iPad must show
@@ -481,7 +652,7 @@ synthesized touches reaching the stylus recognizer as `.direct`; the UI tests' p
 toolbar region excluded); the 1 ms pen CPU budget; the autosave debounce under a real hand; whether two drawables stall at 120 Hz; the feel of every
 constant above; popover sliders found by `adjust(toNormalizedSliderPosition:)`; the debug "load from Documents" menu over a lazily loaded store.
 
-## 12. Step 3 review (simulators, 2026-12-09)
+## 13. Step 3 review (simulators, 2026-12-09)
 
 Measured on iPad Pro 11 (M5) and iPhone 17 Pro simulators and with `swift test` on an M-series Mac; no iPad, no
 Pencil. The XCUITest synthesizer cannot make `.pencil` touches, so the Pencil path (force, late force, prediction,
@@ -533,7 +704,7 @@ strokes is lost if the app dies between its page file and the manifest; the thic
 is 1-3); `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
 step 2 head too (simulator screenshot timing).
 
-## 13. Step 4 as built (the eraser), and what is unverified
+## 14. Step 4 as built (the eraser), and what is unverified
 
 Written without building or running anything (no `swift build`, no tests, no simulator). The author ran `swiftc -parse` and, because it builds
 nothing, `swiftc -typecheck` on InkCore, InkCore + InkRender + their tests (as one module) and the whole app against the iOS simulator SDK: every file
@@ -626,9 +797,9 @@ screenshot taken during a hold, the inner 60 % band, the popover's segmented con
 screen's corner); the sample interval the synthesizer plays; the guess that the rotation flake in `ContentMatrixTests` comes from no frame being drawn after a layout
 that changes only the drawable size (`viewportChanged` now asks for one: speculative, nothing in the code proves it); `StrokeBuilder.radiusError` on corners with a taper cut.
 
-## 14. Step 4 review (simulators, 2026-12-09)
+## 15. Step 4 review (simulators, 2026-12-09)
 
-Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5) and the Mac GPU; no iPad, no Pencil. §13 stands as written except
+Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5) and the Mac GPU; no iPad, no Pencil. §14 stands as written except
 where this section corrects it (undo, the rotation flake).
 
 - **Builds.** Package, app, tests built as written (no compile error). One step-3 test still expected only the pen from the factory.
@@ -653,7 +824,7 @@ where this section corrects it (undo, the rotation flake).
   detail on a 60-unit straight line: 7 nodes before, 15-83 now, and the width range follows the force.
 - **Open for the author / the iPad.** See the review notebook page; the A12X figures are estimates (about three times the Mac).
 
-## 15. Step 5 as built (the lasso), and what is unverified
+## 16. Step 5 as built (the lasso), and what is unverified
 
 Written without building or running anything: the author ran `swiftc -emit-module` / `-typecheck` on InkCore, InkRender, the three test targets (InkCore, InkRender, the
 UI tests) and InkUI and the app against the iOS simulator SDK, and every file type-checks. No test was run; no shader was compiled (the MSL is compiled at launch and by
@@ -774,10 +945,10 @@ a frame; that `frame(nearest:)` by y alone picks the right page for a selection 
 grid is not built (the idle task builds it); the two-finger behaviour when the second finger lands exactly as a lift begins; `Rect`/`Similarity2D` precision at 10 000 strokes carried through many drops (the layer's carried base is composed in Double
 and rounded to Float once per frame).
 
-## 16. Step 5 review (simulators, 2026-12-10)
+## 17. Step 5 review (simulators, 2026-12-10)
 
 Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GPU (M5 Pro) and a Release-simulator trace build; no iPad, no Pencil.
-§15 stands as written except where this section corrects it.
+§16 stands as written except where this section corrects it.
 
 - **Builds.** Package, shaders (the transform branch and the overlay compile at first use: every pipeline builds), app and tests built as written.
   Two unit tests were wrong (the factory list, a loop point compared without rounding); the lasso UI tests had bugs of their own (colour match, look
@@ -790,7 +961,7 @@ Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GP
   selection (a word at the fit) resized it: inside the box a corner reaches a quarter of the shorter side. (5) A resize or a turn could move the
   selection to the next page (only a move changes the page now). (6) The picture's scale is chosen for the part on the page. (7) A menu button acts only for a lone finger. (8) On an iPhone the menu shows symbols
   alone when its row is wider than the screen.
-- **Correction to §15, z-order.** Lifting is the page's own picture bit for bit only when nothing unselected lies over the selection: at the lift
+- **Correction to §16, z-order.** Lifting is the page's own picture bit for bit only when nothing unselected lies over the selection: at the lift
   (after 3 points of travel) the selection is drawn on top, so where a selected stroke was under an unselected one of another colour the picture
   changes then (10 000 strokes, half selected: 13 161 px at 2 px a unit), not at the drop. The lifted frame equals, bit for bit, the page with the
   selected strokes moved to the top; the drop then changes nothing (at most 1/255 in about 100 px).
@@ -803,13 +974,13 @@ Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GP
   test of 300 random pen, erase, select, move, resize, cut, paste, delete, duplicate, undo and redo steps held every invariant.
 - **The eraser after the follow-ups.** The Pencil erases in its touch-down batch (still tap, resting press, drag; nothing is scheduled for it,
   tested). A finger with "pencil only" off: a tap erases at lift, a resting finger at 0.16 s, a moving finger after 3 points; a pinch's first finger
-  never cuts. Band 22.000 units at every zoom, same-frame removal at 3 000 and 10 000 strokes and undo identity as in §14; mirror and draw plan per
+  never cuts. Band 22.000 units at every zoom, same-frame removal at 3 000 and 10 000 strokes and undo identity as in §15; mirror and draw plan per
   edited frame 0.033 ms mean at 10 000 strokes (0.141 ms before the persistent list). Files of PR 3 and PR 4 builds open identical and re-save
   byte for byte.
 - **Open for the author / the iPad.** See the review notebook page (step 6 seams, minimum size, the box of a thin line, copy of 10 000 strokes on
   the main thread, the deferred commit landing in a frame).
 
-## 17. Step 6 as built (images), and what is unverified
+## 18. Step 6 as built (images), and what is unverified
 
 Owner: "6. images on pages. same behavior as a stroke on a paper, is a property of the page, strokes can exist on top of it. resizing and moving should feel seamless".
 Written without building, running a test or starting a simulator. What was run: `swiftc -emit-module` on InkCore and InkRender (macOS SDK, `-enable-testing`), InkUI, the app and the UI tests (iOS simulator SDK), `-typecheck` of the two
@@ -829,7 +1000,7 @@ unit-test targets; the three Metal sources of the page layers, the ink and the i
    finger turns both into a pinch (the recognizer now sees menu touches; the stylus recognizer does not); the rotate handle goes under the box when it would land in the toolbar's strip (`SelectionGeometry.topClearance`: 96 points on a phone,
    56 on an iPad; `NotebookRenderer.topClearance`, `ToolEnvironment.topClearance`); the archive of a copy is encoded on `copyQueue` (a paste before it lands uses the copy from memory; the newest copy wins) and the picture's GPU work is
    *submitted* on the main thread and waited for on the encode queue (`NotebookRenderer.submitRegion` / `PendingImage.finish`).
-   Not done: the deferred commit "after the frame" (finding in §16) and the z-order at the lift (owner's call, §16).
+   Not done: the deferred commit "after the frame" (finding in §17) and the z-order at the lift (owner's call, §17).
 
 ### The model
 
@@ -865,9 +1036,9 @@ pasteboard (the selection menu's "paste" when the pasteboard holds a picture and
 
 The page pass is now paper (+ ruling, shadow), `ImageLayerDecorator`, `StrokeLayerDecorator`: images are drawn after the paper and before the ink through the same page uniforms, one 4-vertex draw per image (its 32 bytes of numbers as vertex bytes; no buffer),
 clipped to the page and edge-antialiased in device pixels in the shader (`ShaderSource+Images.swift`: `imageQuadVertex`, `imageFragment`, `imagePlaceholderFragment`), under the lifted selection's transform when lifted (the same `transform` uniform the ink reads).
-Dragging an image changes four floats. The lifted images are drawn by `ImageLiftedLayer` above the page's other images and under the ink (so a lifted image is never over unselected ink; the lifted *ink* is over unselected ink, as in §16).
+Dragging an image changes four floats. The lifted images are drawn by `ImageLiftedLayer` above the page's other images and under the ink (so a lifted image is never over unselected ink; the lifted *ink* is over unselected ink, as in §17).
 **Textures** (`ImageTextureCache`): decoded by ImageIO on two background threads, premultiplied BGRA sRGB, uploaded and mipmapped (`generateMipmaps`) on the decode thread, so the main thread swaps a pointer. Tiers 512 / 1024 / 2048 / 4096 px on the longer
-side, never above the picture's own size: the first decode is at most 1024 (review, §18: 63-73 ms for a 12-megapixel JPEG or HEIC on an M5 Pro Mac, so an estimated 0.2-0.4 s of placeholder on an A12X, not "a frame or two"); when the picture is shown larger than its texture the next tier is decoded and replaces it when ready (the old one is drawn until then);
+side, never above the picture's own size: the first decode is at most 1024 (review, §19: 63-73 ms for a 12-megapixel JPEG or HEIC on an M5 Pro Mac, so an estimated 0.2-0.4 s of placeholder on an A12X, not "a frame or two"); when the picture is shown larger than its texture the next tier is decoded and replaces it when ready (the old one is drawn until then);
 a texture is never swapped for a smaller one (zooming out keeps the sharp texture; trilinear + anisotropic filtering over the mips does not shimmer). Pages just outside the view get their images' first textures at the idle moment (`prepare`).
 **Budget: 192 MB of textures** (mips included; a 4096 x 3072 picture is 67 MB, 2048 x 1536 17 MB, 1024 x 768 4 MB) of the plan's 1.2 GB footprint ceiling on an iPad that iOS kills near 2 GB; least recently drawn evicted at the end of a frame, never what the frame drew;
 an upgrade that cannot fit even with every older texture gone asks for the next tier down; a memory warning purges every texture (they are decoded again on demand). The HUD and the readout show the images on view, placeholders, textures, bytes, decodes pending, the
@@ -902,10 +1073,10 @@ was tightened to 5 points, the row is within a few points of the screen); that a
 (sampling positions of the half-area rule were worked out by hand); the UI tests' pixel probes (palette colours within 45/255 of the screenshot's, the dot, fractions of the box), their timing (looks 0.1 s into rests), `rigidShare` thresholds (0.93 / 0.95), the memory test's duration (20 generated
 3000 x 2000 pictures), and that every `-RAVENINK_TEST_IMAGE` insert has a different seed (the file is stored once per distinct picture: two equal inserts would show `assetFiles` 1).
 
-## 18. Step 6 review (simulators, 2026-12-10)
+## 19. Step 6 review (simulators, 2026-12-10)
 
 Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GPU (M5 Pro) and a Release-simulator trace build; no iPad, no Pencil.
-§17 stands as written except where this section corrects it.
+§18 stands as written except where this section corrects it.
 
 - **Builds.** Package, shaders, app, UI tests and the Debug device build compiled as written. Four unit tests were wrong (three lifted-image render
   tests rendered through `renderRegion`, which leaves the selection out by design; the archive's "newer version" was the new current one).
@@ -917,7 +1088,7 @@ Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GP
   tests counted the new image button's glyph as ink; a picture dragged down crossed an iPhone's page edge; the pasteboard leaked between tests.
   New UI tests: a pinch whose first finger lands on the menu zooms through the real recognizers (delete not fired, nothing moved); a PNG, a JPEG and a
   HEIC pasted from the pasteboard where the tap was.
-- **Correction to §17, the placeholder.** The first decode of a 12-megapixel JPEG or HEIC at the 1024 tier takes 63-73 ms on an M5 Pro Mac (a 4096
+- **Correction to §18, the placeholder.** The first decode of a 12-megapixel JPEG or HEIC at the 1024 tier takes 63-73 ms on an M5 Pro Mac (a 4096
   tier 76-100 ms): an estimated 0.2-0.4 s of flat placeholder on an A12X after an insert, a relaunch or an eviction, not "a frame or two".
 - **Measured** (numbers in the review notebook page): every frame of the app read back against an offscreen reference built from the items moved on
   the CPU, while inserting, drawing over, lassoing a picture with ink, dragging, dropping and dragging again at once, resizing, turning, pinching with

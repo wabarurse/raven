@@ -76,7 +76,8 @@ final class EraserTests: InkTestCase {
     let r0 = try launch(extra: Self.flags + Self.blankPage + Self.eraser(40))
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
     let c = r.screenCentre
-    draw(line(from: CGPoint(x: c.x - 150, y: c.y), to: CGPoint(x: c.x + 150, y: c.y)), over: 0.8)
+    let half = lineHalf(r)
+    draw(line(from: CGPoint(x: c.x - half, y: c.y), to: CGPoint(x: c.x + half, y: c.y)), over: 0.8)
     r = try atRest("the line")
     let base = r0.strokes
     XCTAssertEqual(r.strokes, base + 1)
@@ -108,7 +109,8 @@ final class EraserTests: InkTestCase {
   func checkErasedBand(spreadFrom: CGFloat?, spreadTo: CGFloat?, _ what: String) throws {
     var r = try zoomAndAlign(spreadFrom: spreadFrom, spreadTo: spreadTo, flags: Self.flags + Self.blankPage + Self.eraser(), what: what)
     let c = r.screenCentre
-    draw(line(from: CGPoint(x: c.x - 160, y: c.y), to: CGPoint(x: c.x + 160, y: c.y)), over: 0.8)
+    let half = lineHalf(r)
+    draw(line(from: CGPoint(x: c.x - half, y: c.y), to: CGPoint(x: c.x + half, y: c.y)), over: 0.8)
     selectEraser()
     press(at: c, hold: 0.6)
     r = try atRest("\(what): erased")
@@ -227,7 +229,8 @@ final class EraserTests: InkTestCase {
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
     let c = r.screenCentre
     let base = r0.strokes
-    draw(line(from: CGPoint(x: c.x - 150, y: c.y), to: CGPoint(x: c.x + 150, y: c.y)), over: 0.8)
+    let half = lineHalf(r)
+    draw(line(from: CGPoint(x: c.x - half, y: c.y), to: CGPoint(x: c.x + half, y: c.y)), over: 0.8)
     r = try atRest("the line")
     XCTAssertEqual(r.strokes, base + 1)
 
@@ -242,7 +245,7 @@ final class EraserTests: InkTestCase {
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.96)).tap()   // closes the popover
     Thread.sleep(forTimeInterval: 0.5)
 
-    press(at: CGPoint(x: c.x - 140, y: c.y), hold: 0.6)
+    press(at: CGPoint(x: c.x - (half - 10), y: c.y), hold: 0.6)
     r = try atRest("stroke mode")
     XCTAssertEqual(r.strokes, base, "the whole line went, though the ring touched one end of it")
     XCTAssertEqual(r.undo, 2)
@@ -257,7 +260,8 @@ final class EraserTests: InkTestCase {
     let r0 = try launch(extra: flags + ["-RAVENINK_FRESH", "1"])
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
     let c = r.screenCentre
-    draw(line(from: CGPoint(x: c.x - 150, y: c.y), to: CGPoint(x: c.x + 150, y: c.y)), over: 0.8)
+    let half = lineHalf(r)
+    draw(line(from: CGPoint(x: c.x - half, y: c.y), to: CGPoint(x: c.x + half, y: c.y)), over: 0.8)
     let base = r0.strokes
     selectEraser()
     press(at: c, hold: 0.5)
@@ -281,7 +285,8 @@ final class EraserTests: InkTestCase {
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
     let c = r.screenCentre
     let base = r0.strokes
-    draw(line(from: CGPoint(x: c.x - 150, y: c.y), to: CGPoint(x: c.x + 150, y: c.y)), over: 0.8)
+    let half = lineHalf(r)
+    draw(line(from: CGPoint(x: c.x - half, y: c.y), to: CGPoint(x: c.x + half, y: c.y)), over: 0.8)
     selectEraser()
     press(at: c, hold: 0.5)
     r = try atRest("erased")
@@ -290,7 +295,7 @@ final class EraserTests: InkTestCase {
     r = try readout(where: { $0.tool == "pen" }, "the pen is back in hand")
     XCTAssertEqual(app.buttons["pen-button"].value as? String, "selected")
     let y2 = c.y + 60
-    draw(line(from: CGPoint(x: c.x - 120, y: y2), to: CGPoint(x: c.x + 120, y: y2)), over: 0.8)
+    draw(line(from: CGPoint(x: c.x - half + 30, y: y2), to: CGPoint(x: c.x + half - 30, y: y2)), over: 0.8)
     r = try atRest("drawn again")
     XCTAssertEqual(r.strokes, base + 3, "the line's two pieces and the new line")
     XCTAssertEqual(r.undo, 3)

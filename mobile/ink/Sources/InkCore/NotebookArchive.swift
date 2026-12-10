@@ -5,14 +5,18 @@ import Foundation
 /// Generation 1 of the notebook file (one file, read and written whole; generation 2, a directory with a file per
 /// page, is `NotebookPackage`, and `NotebookFile.load` reads both).
 ///
-/// Format "RINK", version 1, little-endian, column-oriented:
+/// Format "RINK", version 3, little-endian, column-oriented:
 ///
 ///     "RINK"  u16 version  u16 flags(0)  u32 pageCount
+///     v3 (and the templates' v2): string newPageTemplate   (varint byte count, utf8: ravenh's template string, e.g. "grid-dark";
+///                                        the template pages added next get)
 ///     pageCount x ( u32 length  payload[length] )
 ///     u32 CRC-32 of every byte before it
 ///
 ///     page payload: uuid[16]  f64 width  f64 height
-///                   paper: rgba8 fill, u8 ruling (0 none, 1 grid), grid: f64 spacing, f64 lineWidth, rgba8
+///                   paper: rgba8 fill, u8 ruling (0 none, 1 grid, 2 lined; 2 is payload version 2 only),
+///                          grid or lined: f64 spacing, f64 lineWidth, rgba8
+///                   payload version 2 only: u8 hasTemplate, then if 1: string template (the page's template, ravenh's string)
 ///                   varint strokeCount
 ///                   then, when strokeCount > 0, whole columns across the page's strokes:
 ///                     ids          zigzag varint, difference from the previous id
@@ -32,10 +36,27 @@ import Foundation
 /// without touching the rest) and the per-page frames let a reader load pages lazily, which step 2
 /// does not need yet (it loads them all). Floats are written bit for bit, so a round trip is exact.
 /// Versions: a file with a higher version than `currentVersion` is refused with `.unsupportedVersion`,
-/// never half read; a lower one is read by the code for its version. Version 2 (ink step 6) adds the images extension (tag 2) to the
-/// page payload; a version 1 file has none and reads unchanged.
+/// never half read; a lower one is read by the code for its version.
+///
+/// Version history (two changes both numbered 2 in their own PRs, merged into 3):
+///   1. the first format: papers only (blank dark, grid dark), no template strings; tag 1 groups from ink step 4.
+///   2. "templates" (step 1's owner feedback, PRs 2-5): the new-page template string in the header, per page the template
+///      string (payload version 2), the lined ruling. No images.
+///   2'. "images" (ink step 6's own, before this merge): payload version 1 plus the images extension (tag 2). No templates.
+///   3. both: header string, payload version 2, extensions 1 and 2. What this build writes.
+/// Versions 2 and 2' are told apart by the byte after the page count: the templates' header string (a canonical ravenh
+/// string, which the first bytes of 2''s first page length never form) or not. A version 1 file's pages whose paper is exactly a
+/// template's (blank dark, grid dark at its own width: all it ever wrote) come back as that template, any other paper as a
+/// custom paper as stored; a file without the header string leaves the document's new-page template as it is.
+///
+/// The page payload has its own version (`pagePayloadVersion`; 1: no template block, 2: with it) because the notebook directory
+/// (`NotebookPackage`) embeds the same payload under its own version numbers.
 public enum NotebookArchive {
-  public static let currentVersion = 2
+  /// Single-file version 3 = the page templates AND the images (see the history above). The next change takes 4.
+  public static let versionTemplatesAndImages = 3
+  public static let currentVersion = versionTemplatesAndImages
+  /// The version of what `encodePage` writes.
+  public static let pagePayloadVersion = 2
   static let magic = Data("RINK".utf8)
 
   public enum Failure: Error, Equatable, CustomStringConvertible {
@@ -61,26 +82,30 @@ public enum NotebookArchive {
     public var pages: [Page]
     public var strokes: [PageID: [Stroke]]
     public var images: [PageID: [ImageItem]]
+    /// The template pages added next get; nil for a file that stored none (version 1, the images-only 2').
+    public var newPageTemplate: PageTemplate?
 
-    public init(pages: [Page], strokes: [PageID: [Stroke]], images: [PageID: [ImageItem]] = [:]) {
+    public init(pages: [Page], strokes: [PageID: [Stroke]], images: [PageID: [ImageItem]] = [:], newPageTemplate: PageTemplate? = nil) {
       self.pages = pages
       self.strokes = strokes
       self.images = images
+      self.newPageTemplate = newPageTemplate
     }
   }
 
   // MARK: Encode
 
   public static func encode(document: Document, strokes: StrokeStore, images: ImageStore? = nil) -> Data {
-    encode(pages: document.pages, strokes: strokes, images: images)
+    encode(pages: document.pages, strokes: strokes, images: images, newPageTemplate: document.newPageTemplate)
   }
 
-  public static func encode(pages: [Page], strokes store: StrokeStore, images: ImageStore? = nil) -> Data {
+  public static func encode(pages: [Page], strokes store: StrokeStore, images: ImageStore? = nil, newPageTemplate: PageTemplate = .gridDark) -> Data {
     var out = ByteWriter()
     out.bytes(magic)
     out.u16(UInt16(currentVersion))
     out.u16(0)
     out.u32(UInt32(pages.count))
+    writeString(newPageTemplate.string, to: &out)
     for page in pages {
       let payload = encodePage(page, strokes: store.strokes(on: page.id)?.strokes ?? [], images: images?.images(on: page.id) ?? [])
       out.u32(UInt32(payload.count))
@@ -104,6 +129,17 @@ public enum NotebookArchive {
       w.f64(spacing)
       w.f64(lineWidth)
       w.u32(InkColor(color).packed)
+    case .lined(let spacing, let lineWidth, let color):
+      w.u8(2)
+      w.f64(spacing)
+      w.f64(lineWidth)
+      w.u32(InkColor(color).packed)
+    }
+    if let template = page.background.templateString {
+      w.u8(1)
+      writeString(template, to: &w)
+    } else {
+      w.u8(0)
     }
     w.varint(UInt64(strokes.count))
     guard !strokes.isEmpty else {
@@ -184,6 +220,11 @@ public enum NotebookArchive {
 
     let pageCount = Int(try r.u32())
     guard pageCount <= r.remaining / 4 else { throw Failure.corrupt("page count \(pageCount) is larger than the file") }
+    // Which layout: see the version history above.
+    let templates = version >= 3 || (version == 2 && hasTemplateString(in: data, at: r.offset))
+    let payloadVersion = templates ? 2 : 1
+    var newPageTemplate: PageTemplate?
+    if templates { newPageTemplate = PageTemplate(string: try readString(&r)) }
     var pages: [Page] = []
     var strokes: [PageID: [Stroke]] = [:]
     var images: [PageID: [ImageItem]] = [:]
@@ -191,18 +232,18 @@ public enum NotebookArchive {
       let length = Int(try r.u32())
       guard length <= r.remaining - 4 else { throw Failure.truncated }
       var page = ByteReader(try r.bytes(length))
-      let decoded = try decodePageContent(&page, strokes: true, images: true)
+      let decoded = try decodePageContent(&page, strokes: true, images: true, payloadVersion: payloadVersion)
       pages.append(decoded.page)
       if !decoded.strokes.isEmpty { strokes[decoded.page.id] = decoded.strokes }
       if !decoded.images.isEmpty { images[decoded.page.id] = decoded.images }
     }
     guard r.remaining == 4 else { throw Failure.corrupt("\(r.remaining - 4) stray bytes after the last page") }
-    return Contents(pages: pages, strokes: strokes, images: images)
+    return Contents(pages: pages, strokes: strokes, images: images, newPageTemplate: newPageTemplate)
   }
 
   /// A page payload read as the page and its strokes (the manifest's headers and the stroke source use this: images are not read).
-  static func decodePage(_ r: inout ByteReader) throws -> (Page, [Stroke]) {
-    let d = try decodePageContent(&r, strokes: true, images: false)
+  static func decodePage(_ r: inout ByteReader, payloadVersion: Int = pagePayloadVersion) throws -> (Page, [Stroke]) {
+    let d = try decodePageContent(&r, strokes: true, images: false, payloadVersion: payloadVersion)
     return (d.page, d.strokes)
   }
 
@@ -214,7 +255,10 @@ public enum NotebookArchive {
 
   /// A page payload read for what is wanted of it: the strokes (the columns are skipped over when not), the images (the extension that
   /// follows the strokes' is not even looked at when not).
-  static func decodePageContent(_ r: inout ByteReader, strokes wantStrokes: Bool, images wantImages: Bool) throws -> DecodedPage {
+  ///
+  /// `payloadVersion` is the payload's (`pagePayloadVersion`). `strict` is for telling layouts apart by trying one: the template block must
+  /// be 0 or 1 and a canonical string, the images extension is always parsed, and the payload must be consumed to its last byte.
+  static func decodePageContent(_ r: inout ByteReader, strokes wantStrokes: Bool, images wantImages: Bool, payloadVersion: Int = pagePayloadVersion, strict: Bool = false) throws -> DecodedPage {
     let uuidBytes = try r.bytes(16)
     let uuid = uuidBytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     let size = Vec2(try r.f64(), try r.f64())
@@ -228,10 +272,31 @@ public enum NotebookArchive {
       let spacing = try r.f64()
       let lineWidth = try r.f64()
       ruling = .grid(spacing: spacing, lineWidth: lineWidth, color: rgba(InkColor(packed: try r.u32())))
+    case 2 where payloadVersion >= 2:
+      let spacing = try r.f64()
+      let lineWidth = try r.f64()
+      ruling = .lined(spacing: spacing, lineWidth: lineWidth, color: rgba(InkColor(packed: try r.u32())))
     default:
       throw Failure.corrupt("ruling kind")
     }
-    let page = Page(id: PageID(uuid), size: size, paper: PaperSpec(fill: fill, ruling: ruling))
+    let paper = PaperSpec(fill: fill, ruling: ruling)
+    let page: Page
+    if payloadVersion >= 2 {
+      let has = try r.u8()
+      if strict && has > 1 { throw Failure.corrupt("template flag") }
+      if has == 1 {
+        let string = try readString(&r)
+        if strict && !PageTemplate.isCanonical(string) { throw Failure.corrupt("template string") }
+        page = Page(id: PageID(uuid), size: size, background: .template(PageTemplate(string: string)))
+      } else {
+        page = Page(id: PageID(uuid), size: size, paper: paper)
+      }
+    } else if let template = PageTemplate.matching(paper, pageWidth: size.x) {
+      // Payload version 1 stored no template, but its papers were these templates': give them back.
+      page = Page(id: PageID(uuid), size: size, background: .template(template))
+    } else {
+      page = Page(id: PageID(uuid), size: size, paper: paper)
+    }
     let n = try r.count()
     var out: [Stroke] = []
     if n > 0 {
@@ -288,13 +353,36 @@ public enum NotebookArchive {
           }
         }
       case 2:
-        guard wantImages else { break extensions }
-        images = try decodeImages(&r)
+        guard wantImages || strict else { break extensions }
+        let decoded = try decodeImages(&r)
+        if wantImages { images = decoded }
       default:
         break extensions
       }
     }
+    if strict && r.remaining != 0 { throw Failure.corrupt("page payload layout") }
     return DecodedPage(page: page, strokes: out, images: images)
+  }
+
+  static func writeString(_ string: String, to w: inout ByteWriter) {
+    let utf8 = Data(string.utf8)
+    w.varint(UInt64(utf8.count))
+    w.bytes(utf8)
+  }
+
+  static func readString(_ r: inout ByteReader) throws -> String {
+    let length = try r.varint()
+    guard length <= UInt64(r.remaining) else { throw Failure.truncated }
+    guard let string = String(data: try r.bytes(Int(length)), encoding: .utf8) else { throw Failure.corrupt("template string") }
+    return string
+  }
+
+  /// Whether a canonical template string (one of ravenh's six, as `PageTemplate.string` writes them) sits at `offset`: what tells
+  /// the templates' layout from the images-only one where both have the same version number.
+  static func hasTemplateString(in data: Data, at offset: Int) -> Bool {
+    var peek = ByteReader(data, offset: offset)
+    guard let string = try? readString(&peek) else { return false }
+    return PageTemplate.isCanonical(string)
   }
 
   private static func rgba(_ c: InkColor) -> RGBA {
@@ -307,7 +395,7 @@ extension NotebookArchive.Contents {
   public func apply(to document: Document, strokes store: StrokeStore, images imageStore: ImageStore? = nil) {
     store.removeAll()
     imageStore?.removeAll()
-    document.replacePages(pages)
+    document.replacePages(pages, newPageTemplate: newPageTemplate)
     for page in pages {
       if let list = strokes[page.id] { store.append(contentsOf: list, to: page.id) }
       if let list = images[page.id], let imageStore { imageStore.append(list, to: page.id) }

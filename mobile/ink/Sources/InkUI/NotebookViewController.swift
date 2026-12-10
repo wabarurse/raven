@@ -55,6 +55,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var newestTouchTime: TimeInterval?
   private let affordance = PullToAddAffordanceView()
   private let hud = DebugHUDView()
+  private let picker = TemplatePickerButton()
+  private let templatePreferences = TemplatePreferences()
   private let readout = UILabel()
   private var renderer: NotebookRenderer?
   private var coordinator: RenderCoordinator?
@@ -109,7 +111,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public override func viewDidLoad() {
     super.viewDidLoad()
     overrideUserInterfaceStyle = .dark
-    metalView.backgroundColor = UIColor(red: 0x1A / 255.0, green: 0x1A / 255.0, blue: 0x1C / 255.0, alpha: 1)
+    metalView.backgroundColor = UIColor(red: 0x22 / 255.0, green: 0x22 / 255.0, blue: 0x24 / 255.0, alpha: 1)
 
     do {
       let context = try MetalContext()
@@ -180,6 +182,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     // The hint changes without any frame when a resting finger passes the dwell (the display link sleeps then).
     session.pull.observers.add(self)
 
+    picker.onPick = { [weak self] template in self?.pick(template) }
+    metalView.addSubview(picker)
+    refreshPicker()
+
     metalView.addSubview(affordance)
     metalView.addSubview(menuController.view)
     metalView.addSubview(hud)
@@ -206,8 +212,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// A touch on the selection's menu is the menu's: the canvas's recognizers (on the menu's superview) would otherwise see the tap on a
   /// button as a lasso tap on the page under it (deleting a selection then selected the stroke under the delete button).
   /// The finger recognizer still sees it (as the menu's finger: `TouchRole.menu`) so that a second finger turns the pair into a pinch.
+  /// The template picker's touch is the picker's: not the pen's, and not the movement's.
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    gestureRecognizer === gesture || !menuController.owns(touch)
+    if touch.view?.isDescendant(of: picker) ?? false { return false }
+    return gestureRecognizer === gesture || !menuController.owns(touch)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {
@@ -240,6 +248,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     super.viewDidLayoutSubviews()
     reservedTop.points = toolbarClearance
     renderer?.topClearance = toolbarClearance
+    // Bottom left: the pen toolbar owns the top left and the debug controls the right.
+    let insets = view.safeAreaInsets
+    picker.frame = CGRect(x: 12 + insets.left, y: view.bounds.height - insets.bottom - 34 - 12, width: 40, height: 34)
   }
 
   public override func viewDidAppear(_ animated: Bool) {
@@ -277,6 +288,23 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     refreshHUD()
     // Runs only while the HUD is shown; the HUD is a Debug aid, not part of the idle budget.
     hudTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refreshHUD() }
+  }
+
+  // MARK: Templates
+
+  /// The picker's choice: the page in the middle of the screen takes it, and so do the pages
+  /// pulled in from now on. Remembered for the next launch (never by a UI-test run).
+  private func pick(_ template: PageTemplate) {
+    session.setTemplate(template)
+    if !options.uiTest { templatePreferences.template = template }
+    refreshPicker()
+    refreshReadout()
+  }
+
+  private func refreshPicker() {
+    let pages = session.document.pages
+    let index = session.currentPageIndex
+    picker.setShown(pages.indices.contains(index) ? pages[index].background.template : nil)
   }
 
   // MARK: Content (sample strokes, calibration, files)
@@ -439,6 +467,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
     menuController.update()
+    refreshPicker()
     if drew && options.uiTest && frameStart - lastReadout > 0.1 {
       refreshReadout()
       lastReadout = frameStart

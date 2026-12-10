@@ -21,29 +21,29 @@ final class ModelTests: XCTestCase {
       for i in 1..<max(n, 1) where i < n {
         XCTAssertEqual(layout.frames[i].rect.minY - layout.frames[i - 1].rect.maxY, layout.metrics.pageGap, accuracy: 1e-9)
       }
-      let expectedHeight = layout.metrics.topPadding + Double(n) * PageSize.a4.y + Double(n - 1) * layout.metrics.pageGap + layout.metrics.bottomPadding
+      let expectedHeight = layout.metrics.topPadding + Double(n) * PageSize.letter.y + Double(n - 1) * layout.metrics.pageGap + layout.metrics.bottomPadding
       XCTAssertEqual(layout.content.height, expectedHeight, accuracy: 1e-9)
-      XCTAssertEqual(layout.content.width, PageSize.a4.x)
+      XCTAssertEqual(layout.content.width, PageSize.letter.x)
     }
   }
 
   func testNarrowerPagesAreCentredOnTheWidest() {
     let narrow = Page(size: Vec2(300, 400))
     let layout = NotebookLayout(pages: [Page(), narrow])
-    XCTAssertEqual(layout.frames[1].rect.minX, (595 - 300) / 2, accuracy: 1e-9)
-    XCTAssertEqual(layout.content.width, 595)
+    XCTAssertEqual(layout.frames[1].rect.minX, (612 - 300) / 2, accuracy: 1e-9)
+    XCTAssertEqual(layout.content.width, 612)
   }
 
   func testVisibleFramesFindsOnlyTheOnesInView() {
     let layout = NotebookLayout(pages: (0..<1000).map { _ in Page() })
     let f = layout.frames[500].rect
-    let view = Rect(x: 0, y: f.minY + 10, width: 595, height: 100)
+    let view = Rect(x: 0, y: f.minY + 10, width: 612, height: 100)
     let visible = layout.visibleFrames(in: view)
     XCTAssertEqual(visible.map(\.index), [500])
-    let straddling = layout.visibleFrames(in: Rect(x: 0, y: f.maxY - 5, width: 595, height: 40))
+    let straddling = layout.visibleFrames(in: Rect(x: 0, y: f.maxY - 5, width: 612, height: 40))
     XCTAssertEqual(straddling.map(\.index), [500, 501])
-    XCTAssertTrue(layout.visibleFrames(in: Rect(x: 0, y: -500, width: 595, height: 100)).isEmpty)
-    XCTAssertTrue(layout.visibleFrames(in: Rect(x: 0, y: layout.content.maxY + 10, width: 595, height: 100)).isEmpty)
+    XCTAssertTrue(layout.visibleFrames(in: Rect(x: 0, y: -500, width: 612, height: 100)).isEmpty)
+    XCTAssertTrue(layout.visibleFrames(in: Rect(x: 0, y: layout.content.maxY + 10, width: 612, height: 100)).isEmpty)
   }
 
   func testDocumentAddPageNotifiesObserversAndCopiesPaper() {
@@ -74,7 +74,7 @@ final class ModelTests: XCTestCase {
   func testPaperTemplates() {
     XCTAssertEqual(PaperTemplate.blank.makePaper().ruling, .none)
     if case .grid(let spacing, _, _) = PaperTemplate.grid.makePaper().ruling {
-      XCTAssertEqual(PageSize.a4.x / spacing, 37.4, accuracy: 1e-9)
+      XCTAssertEqual(PageSize.letter.x / spacing, 37.4, accuracy: 1e-9)
     } else {
       XCTFail("grid template has a grid ruling")
     }

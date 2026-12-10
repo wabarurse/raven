@@ -9,6 +9,8 @@ import Foundation
 /// not O(strokes)) and hands it to the storage queue, where the page files are encoded and written
 /// atomically, then the manifest. Pen-up costs a set insertion and a timer.
 ///
+/// A template switch (of a page, or of the template of pages added next) is an edit of the manifest.
+///
 /// Not an edit, so not saved: the live stroke (until pen-up folds it into the page) and strokes read
 /// from the file.
 public final class Autosaver: StrokeStoreObserver, ImageStoreObserver, DocumentObserver {
@@ -71,7 +73,8 @@ public final class Autosaver: StrokeStoreObserver, ImageStoreObserver, DocumentO
 
   public func document(_ document: Document, didChange change: DocumentChange) {
     switch change {
-    case .pageAdded:
+    case .pageAdded, .pageChanged, .newPageTemplateChanged:
+      // The manifest holds every page's template and the template of pages added next.
       manifestDirty = true
     case .pagesReplaced:
       manifestDirty = true
@@ -96,6 +99,7 @@ public final class Autosaver: StrokeStoreObserver, ImageStoreObserver, DocumentO
   public func flush() {
     guard hasUnsavedChanges else { return }
     let pages = document.pages
+    let newPageTemplate = document.newPageTemplate
     var snapshots: [PageID: NotebookStorage.PageSnapshot] = [:]
     for id in dirty where !store.unreadablePages.contains(id) && !(images?.unreadablePages.contains(id) ?? false) {
       // A page file holds both: whichever kind was edited, the other is read first if it is not in memory (never saved as empty).
@@ -110,7 +114,7 @@ public final class Autosaver: StrokeStoreObserver, ImageStoreObserver, DocumentO
     let storage = storage
     queue.async { [weak self] in
       var failure: String?
-      do { try storage.write(pages: pages, content: snapshots) } catch { failure = "\(error)" }
+      do { try storage.write(pages: pages, content: snapshots, newPageTemplate: newPageTemplate) } catch { failure = "\(error)" }
       DispatchQueue.main.async {
         guard let self else { return }
         if let failure {
