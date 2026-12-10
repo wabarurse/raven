@@ -81,7 +81,10 @@ public final class PDFRenderResources: PageContentResources {
       guard let page = pages.first(where: { $0.id == id }), let ref = page.background.pdfPage else { continue }
       let key = PDFTextureKey.whole(ref)
       if cache.hasTexture(key) || cache.isPending(key) || cache.isFailed(key) { continue }
-      cache.want(wholeJob(ref, size: page.size), tile: nil, priority: Self.neighbourPriority + Double(rank))
+      let job = wholeJob(ref, size: page.size)
+      // Only into free room: a neighbour that does not fit would be evicted at the frame's end (it is not drawn) and asked for again.
+      guard cache.hasRoom(forBytes: PDFTileScheme.textureBytes(width: job.pixelWidth, height: job.pixelHeight)) else { continue }
+      cache.want(job, tile: nil, priority: Self.neighbourPriority + Double(rank))
       asked = true
     }
     return asked

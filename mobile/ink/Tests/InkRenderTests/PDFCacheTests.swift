@@ -37,7 +37,7 @@ final class PDFCacheTests: XCTestCase {
     XCTAssertEqual(cache.statistics.tiles, 1)
     let pixels = PDFTileScheme.wholePagePixels(pageSize: size)
     XCTAssertEqual(cache.statistics.bytes, PDFTileScheme.tileBytes + PDFTileScheme.textureBytes(width: pixels.width, height: pixels.height))
-    XCTAssertEqual(PDFTextureCache.defaultBudget / PDFTileScheme.tileBytes, 116, "160 MB is 116 tiles of 1.44 MB: a view at the greatest zoom needs about 30")
+    XCTAssertEqual(PDFTextureCache.defaultBudget / PDFTileScheme.tileBytes, 116, "160 MB is 116 tiles of 1.44 MB: a view at the greatest zoom of an iPad Pro 11 draws 88 (level 5 with the overscan)")
   }
 
   func testWhatTheFrameDrewStaysAndTheRestGoesDownToTheBudget() throws {
@@ -172,5 +172,37 @@ final class PDFCacheTests: XCTestCase {
     cache.want(wholeJob(), tile: nil, priority: 0)
     XCTAssertTrue(spin { woken >= 1 })
     XCTAssertTrue(cache.hasTexture(.whole(page)))
+  }
+
+  // MARK: Neighbours only into free room
+
+  func testANeighboursWholePageIsAskedForOnlyIfItFitsSoAViewNearTheBudgetComesToRest() throws {
+    // Two Letter pages; the budget holds one whole page and a little: the page in view uses it, the neighbour does not fit.
+    let whole = PDFTileScheme.textureBytes(width: PDFTileScheme.wholePagePixels(pageSize: size).width, height: PDFTileScheme.wholePagePixels(pageSize: size).height)
+    let rasterizer = FormulaPDFRasterizer()
+    let scene = try PDFScene(sizes: [size, size], rasterizer: rasterizer, synchronous: true, budget: whole + PDFTileScheme.tileBytes)
+    let resources = scene.resources
+    resources.pages = scene.pages
+    resources.beginFrame()
+    _ = try scene.render(Rect(x: 0, y: 0, width: 100, height: 100), ppu: 1)
+    resources.endFrame()
+    XCTAssertTrue(scene.cache.hasTexture(.whole(scene.pages[0].background.pdfPage!)))
+    XCTAssertFalse(scene.cache.hasRoom(forBytes: whole))
+    // At rest the idle loop asks for the neighbours again and again until nothing is asked: it must stop at once, not raster and evict forever.
+    let before = rasterizer.requests.count
+    for _ in 0..<5 {
+      XCTAssertFalse(resources.prepare([scene.pages[1].id]), "nothing is asked for that does not fit")
+      resources.beginFrame()
+      _ = try scene.render(Rect(x: 0, y: 0, width: 100, height: 100), ppu: 1)
+      resources.endFrame()
+    }
+    XCTAssertEqual(rasterizer.requests.count, before, "no raster made only to be evicted")
+    XCTAssertEqual(scene.cache.statistics.evictions, 0)
+
+    // With room, the neighbour is asked for (and kept).
+    let roomy = try PDFScene(sizes: [size, size], rasterizer: FormulaPDFRasterizer(), synchronous: true)
+    roomy.resources.pages = roomy.pages
+    XCTAssertTrue(roomy.resources.prepare([roomy.pages[1].id]))
+    XCTAssertTrue(roomy.cache.hasTexture(.whole(roomy.pages[1].background.pdfPage!)))
   }
 }

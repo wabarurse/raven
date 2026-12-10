@@ -69,6 +69,8 @@ public final class PDFTextureCache {
   public let isSynchronous: Bool
   private var entries: [PDFTextureKey: Entry] = [:]
   private var running: Set<PDFTextureKey> = []
+  /// The bytes the rasters under way will hold when they land.
+  private var runningBytes: [PDFTextureKey: Int] = [:]
   private var failed: Set<PDFTextureKey> = []
   private var waiting: [PDFTextureKey: Job] = [:]
   private var wantedThisFrame: Set<PDFTextureKey> = []
@@ -96,6 +98,13 @@ public final class PDFTextureCache {
 
   /// Every key with a texture (the tests).
   public var residentKeys: Set<PDFTextureKey> { Set(entries.keys) }
+
+  /// Whether a texture of `bytes` more fits in the budget beside what is resident and what is being made. Asking for what does not fit,
+  /// and is not drawn (the neighbours' whole pages), only feeds the eviction: it lands, the frame's end evicts it (it was not drawn), the
+  /// next idle moment asks for it again, forever (measured at the greatest zoom: a raster and an eviction every frame, the screen never idle).
+  public func hasRoom(forBytes bytes: Int) -> Bool {
+    entries.values.reduce(0) { $0 + $1.bytes } + runningBytes.values.reduce(0, +) + bytes <= budget
+  }
 
   /// The texture, marking it used by `frame` (it is not evicted at the frame's end); nil if there is none (yet).
   public func texture(_ key: PDFTextureKey, frame: UInt64) -> MTLTexture? {
@@ -145,6 +154,7 @@ public final class PDFTextureCache {
 
   private func start(_ job: Job) {
     running.insert(job.key)
+    runningBytes[job.key] = ImageTextureCache.textureBytes(width: job.job.pixelWidth, height: job.job.pixelHeight)
     let work = { [source, device, queue] () -> (MTLTexture?, Double) in
       let started = ProcessInfo.processInfo.systemUptime
       guard let image = try? source.rasterize(job.job), let texture = ImageTextureCache.makeTexture(image, device: device, queue: queue) else { return (nil, 0) }
@@ -164,6 +174,7 @@ public final class PDFTextureCache {
 
   private func finish(_ key: PDFTextureKey, texture: MTLTexture?, ms: Double) {
     running.remove(key)
+    runningBytes[key] = nil
     if let texture {
       entries[key] = Entry(texture: texture, bytes: ImageTextureCache.textureBytes(width: texture.width, height: texture.height), lastUsed: 0)
       statistics.rasters += 1
