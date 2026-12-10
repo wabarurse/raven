@@ -36,14 +36,26 @@ public final class NotebookSession: PullToAddDelegate, DocumentObserver {
   }
 
   public func document(_ document: Document, didChange change: DocumentChange) {
+    // A template switch changes what a page looks like, not where anything is.
+    if case .pageChanged = change { return }
     layout = NotebookLayout(document: document, metrics: metrics)
     movement.setLayout(layout)
   }
 
+  /// The page under the middle of the screen (the one a template switch applies to).
+  public var currentPageIndex: Int { layout.nearestPageIndex(toY: movement.camera.centre.y) }
+
+  /// The picker's action: `template` for the current page and for pages added from now on.
+  public func setTemplate(_ template: PageTemplate) {
+    document.setTemplate(template, forPageAt: currentPageIndex)
+  }
+
   public func diagnostics(frame: FrameSnapshot, content: ContentStatistics = ContentStatistics()) -> DiagnosticsSnapshot {
-    DiagnosticsSnapshot(
+    let current = document.pages.indices.contains(currentPageIndex) ? document.pages[currentPageIndex].background.templateString : nil
+    return DiagnosticsSnapshot(
       camera: movement.camera, limits: movement.limits, pageCount: document.pages.count,
-      phase: movement.phase, pull: pull.progress, frame: frame, content: content)
+      phase: movement.phase, pull: pull.progress, frame: frame, content: content,
+      template: current ?? "custom", newPageTemplate: document.newPageTemplate.string)
   }
 }
 

@@ -9,7 +9,7 @@ import InkRender
 /// Only wiring lives here: when and how often frames are drawn is the `RenderCoordinator`'s
 /// business (display link, needs-render flag, frame statistics), what moves the camera is the
 /// session's `MovementDriver`, and drawing is the `NotebookRenderer`'s.
-public final class NotebookViewController: UIViewController {
+public final class NotebookViewController: UIViewController, UIGestureRecognizerDelegate {
   public let session: NotebookSession
   /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
   public let strokes: StrokeStore
@@ -19,6 +19,8 @@ public final class NotebookViewController: UIViewController {
   private let gesture = MovementGestureRecognizer()
   private let affordance = PullToAddAffordanceView()
   private let hud = DebugHUDView()
+  private let picker = TemplatePickerButton()
+  private let preferences = TemplatePreferences()
   private let readout = UILabel()
   private var renderer: NotebookRenderer?
   private var coordinator: RenderCoordinator?
@@ -43,7 +45,7 @@ public final class NotebookViewController: UIViewController {
   public override func viewDidLoad() {
     super.viewDidLoad()
     overrideUserInterfaceStyle = .dark
-    metalView.backgroundColor = UIColor(red: 0x1A / 255.0, green: 0x1A / 255.0, blue: 0x1C / 255.0, alpha: 1)
+    metalView.backgroundColor = UIColor(red: 0x22 / 255.0, green: 0x22 / 255.0, blue: 0x24 / 255.0, alpha: 1)
 
     do {
       let context = try MetalContext()
@@ -71,7 +73,12 @@ public final class NotebookViewController: UIViewController {
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
+    gesture.delegate = self
     metalView.addGestureRecognizer(gesture)
+
+    picker.onPick = { [weak self] template in self?.pick(template) }
+    metalView.addSubview(picker)
+    refreshPicker()
 
     metalView.addSubview(affordance)
     metalView.addSubview(hud)
@@ -88,6 +95,11 @@ public final class NotebookViewController: UIViewController {
     readout.isHidden = !options.uiTest
     metalView.addSubview(readout)
     refreshReadout()
+  }
+
+  public override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    picker.frame = CGRect(x: 12, y: 8, width: 40, height: 34)
   }
 
   public override func viewDidAppear(_ animated: Bool) {
@@ -117,6 +129,28 @@ public final class NotebookViewController: UIViewController {
     refreshHUD()
     // Runs only while the HUD is shown; the HUD is a Debug aid, not part of the idle budget.
     hudTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.refreshHUD() }
+  }
+
+  // MARK: Templates
+
+  /// The picker's choice: the page in the middle of the screen takes it, and so do the pages
+  /// pulled in from now on. Remembered for the next launch (never by a UI-test run).
+  private func pick(_ template: PageTemplate) {
+    session.setTemplate(template)
+    if !options.uiTest { preferences.template = template }
+    refreshPicker()
+    refreshReadout()
+  }
+
+  private func refreshPicker() {
+    let pages = session.document.pages
+    let index = session.currentPageIndex
+    picker.setShown(pages.indices.contains(index) ? pages[index].background.template : nil)
+  }
+
+  /// A touch on the picker belongs to the picker, not to the movement.
+  public func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    !(touch.view?.isDescendant(of: picker) ?? false)
   }
 
   // MARK: Content (sample strokes, calibration, files)
@@ -205,6 +239,7 @@ public final class NotebookViewController: UIViewController {
 
   private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
+    refreshPicker()
     if drew && options.uiTest && frameStart - lastReadout > 0.1 {
       refreshReadout()
       lastReadout = frameStart

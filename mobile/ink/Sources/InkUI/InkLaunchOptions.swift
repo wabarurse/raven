@@ -14,6 +14,9 @@ import InkCore
 ///   -RAVENINK_SEED n         seed of the generated strokes (default 1; page i uses seed + i)
 ///   -RAVENINK_SAVE name      after the content is made, save the notebook to Documents/name
 ///   -RAVENINK_LOAD name      open Documents/name instead of generating content
+///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
+///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
+///                            else grid-dark. A UI-test run never saves its picks.
 public struct InkLaunchOptions: Equatable {
   public var uiTest = false
   public var hud = false
@@ -24,6 +27,7 @@ public struct InkLaunchOptions: Equatable {
   public var seed: UInt64 = 1
   public var saveName: String?
   public var loadName: String?
+  public var template: String?
 
   public init() {}
 
@@ -41,15 +45,25 @@ public struct InkLaunchOptions: Equatable {
     if seed > 0 { self.seed = UInt64(seed) }
     saveName = defaults.string(forKey: "RAVENINK_SAVE")
     loadName = defaults.string(forKey: "RAVENINK_LOAD")
+    template = defaults.string(forKey: "RAVENINK_TEMPLATE")
   }
 
-  /// The notebook these options ask for: `pageCount` grid pages, the first blank for the calibration.
-  public func makeDocument() -> Document {
-    let document = Document(pageCount: pageCount)
+  /// The template a NEW notebook's pages start from (a loaded notebook brings its own).
+  public func initialTemplate(preferences: TemplatePreferences = TemplatePreferences()) -> PageTemplate {
+    template.map(PageTemplate.init(string:)) ?? preferences.template
+  }
+
+  /// The notebook these options ask for: `pageCount` pages of the initial template, the first
+  /// blank for the calibration.
+  public func makeDocument(preferences: TemplatePreferences = TemplatePreferences()) -> Document {
+    let start = initialTemplate(preferences: preferences)
+    let document = Document(pageCount: pageCount, template: start)
     if calibration {
       var pages = document.pages
-      pages[0] = Page(id: pages[0].id, size: pages[0].size, paper: PaperTemplate.blank.makePaper())
-      return Document(pages: pages)
+      pages[0] = Page(id: pages[0].id, size: pages[0].size, background: .template(.blankDark))
+      let calibrated = Document(pages: pages)
+      calibrated.newPageTemplate = start
+      return calibrated
     }
     return document
   }

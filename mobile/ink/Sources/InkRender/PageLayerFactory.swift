@@ -16,7 +16,7 @@ public struct DefaultPageLayerFactory: PageLayerFactory {
   /// fill, then the ruling the paper asks for, all under a shadow.
   public func makeRenderer(for paper: PaperSpec) throws -> PageLayerRenderer {
     var layer: PageLayerRenderer = try PaperFillLayer(context: context)
-    if case .grid = paper.ruling { layer = try GridRulingDecorator(wrapping: layer, context: context) }
+    if paper.ruling != .none { layer = try RulingDecorator(wrapping: layer, context: context) }
     return try PageShadowDecorator(wrapping: layer, context: context)
   }
 }
