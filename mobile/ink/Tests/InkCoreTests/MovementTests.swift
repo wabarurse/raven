@@ -408,8 +408,13 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(session.layout.frames.count, 3)
     XCTAssertTrue(c.isAnimating)
     settle(c)
+    // The glide puts the new page's top padding at the top of the screen, unless that is past the
+    // end of the notebook: at the 0.65 fit a Letter page is 701 pt of a 1194 pt screen, so the
+    // view stops at the bottom with the whole new page showing.
     let top = session.layout.frames[2].rect.minY - session.metrics.topPadding
-    XCTAssertEqual(c.camera.visibleRect.minY, top, accuracy: 0.01)
+    let end = session.layout.content.maxY - c.camera.visibleRect.height
+    XCTAssertEqual(c.camera.visibleRect.minY, min(top, end), accuracy: 0.01)
+    XCTAssertGreaterThanOrEqual(c.camera.visibleRect.maxY, session.layout.frames[2].rect.maxY - 1e-6, "the whole new page shows")
     XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
     XCTAssertEqual(c.phase, .idle)
   }
@@ -419,6 +424,7 @@ final class MovementTests: XCTestCase {
   func testRotationKeepsThePointUnderTheScreenCentre() {
     let c = makeController()
     // 3x the fit: the page is wider than the screen in both orientations, so x is a real range.
+    // (At 2x it is wider than the portrait screen only: see the next test.)
     c.jump(to: Camera(centre: Vec2(250, 1500), zoom: c.limits.fitZoom * 3, viewport: viewport))
     let before = c.camera
     c.setViewport(Vec2(1194, 834))
@@ -427,6 +433,23 @@ final class MovementTests: XCTestCase {
     XCTAssertEqual(c.camera.zoom, before.zoom, accuracy: 1e-9)
     XCTAssertEqual(c.camera.viewport, Vec2(1194, 834))
     c.setViewport(viewport)
+    XCTAssertEqual(c.camera.centre.y, before.centre.y, accuracy: 1e-9)
+  }
+
+  func testRotationToAScreenWiderThanTheZoomedPageCentresIt() {
+    let c = makeController()
+    // 2x the portrait fit: the page is 1084 pt, wider than the 834 pt portrait screen (x pans) but
+    // narrower than the 1194 pt landscape one, so landscape centres it like ravenh; zoom and y stay.
+    c.jump(to: Camera(centre: Vec2(250, 1500), zoom: c.limits.fitZoom * 2, viewport: viewport))
+    let before = c.camera
+    XCTAssertEqual(before.centre.x, 250, accuracy: 1e-9)
+    c.setViewport(Vec2(1194, 834))
+    XCTAssertEqual(c.camera.zoom, before.zoom, accuracy: 1e-9)
+    XCTAssertEqual(c.camera.centre.y, before.centre.y, accuracy: 1e-9)
+    XCTAssertEqual(c.camera.centre.x, 306, accuracy: 1e-9)
+    XCTAssertTrue(c.limits.isAtRest(c.camera))
+    c.setViewport(viewport)
+    XCTAssertEqual(c.camera.zoom, before.zoom, accuracy: 1e-9)
     XCTAssertEqual(c.camera.centre.y, before.centre.y, accuracy: 1e-9)
   }
 
