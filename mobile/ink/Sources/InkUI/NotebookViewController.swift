@@ -158,6 +158,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
+    gesture.isOnMenu = { [weak self] touch in self?.menuController.owns(touch) ?? false }
     gesture.delegate = self
     stylusGesture.delegate = self
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
@@ -191,8 +192,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   /// A touch on the selection's menu is the menu's: the canvas's recognizers (on the menu's superview) would otherwise see the tap on a
   /// button as a lasso tap on the page under it (deleting a selection then selected the stroke under the delete button).
+  /// The finger recognizer still sees it (as the menu's finger: `TouchRole.menu`) so that a second finger turns the pair into a pinch.
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    !menuController.owns(touch)
+    gestureRecognizer === gesture || !menuController.owns(touch)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {

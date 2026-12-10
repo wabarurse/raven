@@ -8,6 +8,9 @@ public enum TouchRole: Equatable {
   case stylus
   /// It does nothing: a palm, a finger that landed while the Pencil was busy.
   case ignored
+  /// It is on the selection's menu and alone: the menu's, not the page's. A second finger turns it into a moving one, so a pinch that
+  /// begins with one finger on the menu still zooms.
+  case menu
 }
 
 public protocol TouchArbiterObserver: AnyObject {
@@ -78,47 +81,39 @@ public final class TouchArbiter {
     if pencilTouches.isEmpty { lastPencilEnd = time }
   }
 
-  /// A finger landed: its role for the rest of its life (a finger may be promoted from drawing to moving).
+  /// A finger landed: its role for the rest of its life (a finger may be promoted from drawing or the menu to moving). `onMenu`: it landed on
+  /// the selection's menu.
   @discardableResult
-  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval, position: Vec2? = nil) -> TouchRole {
+  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval, position: Vec2? = nil, onMenu: Bool = false) -> TouchRole {
     // Both recognizers see every touch and each reports it: the first report decides, the second reads it back.
     if let known = roles[id] { return known }
-    let role: TouchRole
     if majorRadius >= palmRadius || isPencilActive(at: time) {
-      role = .ignored
-    } else if pencilOnly {
-      let others = roles.filter { $0.key != id && $0.value != .ignored }
-      if others.isEmpty, let position, stylusClaim?(position, time) == true {
-        role = .stylus
-      } else {
-        role = .movement
-        var changed = false
-        for (finger, other) in others where other == .stylus {
-          roles[finger] = .movement
-          changed = true
-        }
-        roles[id] = role
-        if changed { observers.notify { $0.touchArbiterDidChangeRoles(self) } }
-        return role
-      }
-    } else {
-      let others = roles.filter { $0.key != id && $0.value != .ignored }
-      if others.isEmpty {
-        role = .stylus
-      } else {
-        role = .movement
-        var changed = false
-        for (finger, other) in others where other == .stylus {
-          roles[finger] = .movement
-          changed = true
-        }
-        roles[id] = role
-        if changed { observers.notify { $0.touchArbiterDidChangeRoles(self) } }
-        return role
-      }
+      roles[id] = .ignored
+      return .ignored
     }
-    roles[id] = role
-    return role
+    let others = roles.filter { $0.key != id && $0.value != .ignored }
+    if others.isEmpty {
+      let role: TouchRole
+      if onMenu {
+        role = .menu
+      } else if pencilOnly {
+        // A lone finger moves the page, unless the tool in hand claims it (a finger on the lasso's selection).
+        if let position, stylusClaim?(position, time) == true { role = .stylus } else { role = .movement }
+      } else {
+        role = .stylus
+      }
+      roles[id] = role
+      return role
+    }
+    // A second finger: every finger that was drawing, or waiting on the menu, moves the page now, together with this one.
+    var changed = false
+    for (finger, other) in others where other == .stylus || other == .menu {
+      roles[finger] = .movement
+      changed = true
+    }
+    roles[id] = .movement
+    if changed { observers.notify { $0.touchArbiterDidChangeRoles(self) } }
+    return .movement
   }
 
   /// A moving finger whose contact grew to palm size is a palm from now on.

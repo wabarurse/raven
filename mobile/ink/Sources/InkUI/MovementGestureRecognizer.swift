@@ -23,6 +23,8 @@ final class MovementGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver
   var onSample: ((TouchSample, TimeInterval) -> Void)?
   var onEnded: ((TimeInterval) -> Void)?
   var onCancelled: ((TimeInterval) -> Void)?
+  /// Whether a touch landed on the selection's menu (such a touch is the menu's until a second finger joins it).
+  var isOnMenu: ((UITouch) -> Bool)?
 
   private let arbiter: TouchArbiter
   /// Every finger down (whatever its role): the roles can change under them.
@@ -43,7 +45,7 @@ final class MovementGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver
     for touch in touches where !held.contains(where: { $0 === touch }) {
       held.append(touch)
       let point = touch.location(in: view)
-      arbiter.fingerBegan(StylusGestureRecognizer.id(touch), majorRadius: Double(touch.majorRadius), at: event.timestamp, position: Vec2(Double(point.x), Double(point.y)))
+      arbiter.fingerBegan(StylusGestureRecognizer.id(touch), majorRadius: Double(touch.majorRadius), at: event.timestamp, position: Vec2(Double(point.x), Double(point.y)), onMenu: isOnMenu?(touch) ?? false)
     }
     if state == .possible { state = .began } else { state = .changed }
     refresh(at: event.timestamp)
