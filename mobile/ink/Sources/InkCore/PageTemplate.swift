@@ -80,9 +80,12 @@ public struct PageTemplate: Hashable {
   public static let linedLight = PageTemplate(pattern: .lined, tone: .light)
   public static let linedDark = PageTemplate(pattern: .lined, tone: .dark)
 
-  /// The picker's list: ravenh's four (blank light, grid light, blank dark, grid dark), then the
-  /// legacy lined pair.
+  /// Every template ravenink draws: ravenh's four, then the legacy lined pair.
   public static let all: [PageTemplate] = [.blankLight, .gridLight, .blankDark, .gridDark, .linedLight, .linedDark]
+
+  /// What the picker offers, ravenh's `PageTemplate.all`: blank and grid, light and dark. Like
+  /// ravenh, lined is not offered for new pages, but a page that has it still draws it.
+  public static let picker: [PageTemplate] = [.blankLight, .gridLight, .blankDark, .gridDark]
 
   /// The canonical stored string (what ravenh writes): "blank", "grid", "lined", "dark",
   /// "grid-dark", "lined-dark".

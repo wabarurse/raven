@@ -3,7 +3,8 @@ import UIKit
 import InkCore
 
 /// The page-template picker: a small round button whose menu lists ravenh's templates (blank
-/// light, grid light, blank dark, grid dark, lined light, lined dark), the current page's marked.
+/// light, grid light, blank dark, grid dark; lined is drawn but not offered, as in ravenh), the
+/// current page's marked.
 /// Choosing one calls `onPick`; the owner of the button decides what that changes.
 final class TemplatePickerButton: UIButton {
   var onPick: ((PageTemplate) -> Void)?
@@ -31,7 +32,7 @@ final class TemplatePickerButton: UIButton {
   func setShown(_ template: PageTemplate?) {
     guard template != shown || menu == nil else { return }
     shown = template
-    menu = UIMenu(children: PageTemplate.all.map { option in
+    menu = UIMenu(children: PageTemplate.picker.map { option in
       UIAction(title: option.label, image: UIImage(systemName: Self.symbol(for: option.pattern)), state: option == template ? .on : .off) { [weak self] _ in
         self?.onPick?(option)
       }
