@@ -45,30 +45,41 @@ final class SelectionMenuView: UIView {
   var actions: [SelectionAction] = [] {
     didSet {
       guard actions != oldValue else { return }
-      stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-      buttons.removeAll()
-      for action in actions {
-        var configuration = UIButton.Configuration.plain()
-        configuration.title = action.rawValue
-        configuration.image = UIImage(systemName: action.symbol)
-        configuration.imagePlacement = .top
-        configuration.imagePadding = 3
-        configuration.baseForegroundColor = action == .delete ? UIColor(red: 1, green: 0.45, blue: 0.4, alpha: 1) : UIColor(white: 0.92, alpha: 1)
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 9, bottom: 6, trailing: 9)
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { $0.merging(AttributeContainer([.font: UIFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)])) }
-        let button = UIButton(configuration: configuration)
-        button.accessibilityIdentifier = "lasso-\(action.rawValue)"
-        button.accessibilityLabel = action.rawValue
-        button.addTarget(self, action: #selector(pressed(_:event:)), for: .touchDown)
-        button.addTarget(self, action: #selector(tapped(_:event:)), for: .touchUpInside)
-        stack.addArrangedSubview(button)
-        buttons[action] = button
-      }
-      let size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-      stack.frame = CGRect(origin: CGPoint(x: 6, y: 4), size: size)
-      bounds.size = CGSize(width: size.width + 12, height: size.height + 8)
+      rebuild(titled: true)
     }
   }
+
+  /// Symbols over lowercase words; symbols alone when the row is wider than the screen (an iPhone in portrait: 435 points of menu on a
+  /// 402-point screen cut off "screenshot").
+  private func rebuild(titled: Bool) {
+    self.titled = titled
+    stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+    buttons.removeAll()
+    for action in actions {
+      var configuration = UIButton.Configuration.plain()
+      configuration.title = titled ? action.rawValue : nil
+      configuration.image = UIImage(systemName: action.symbol)
+      configuration.imagePlacement = .top
+      configuration.imagePadding = 3
+      configuration.baseForegroundColor = action == .delete ? UIColor(red: 1, green: 0.45, blue: 0.4, alpha: 1) : UIColor(white: 0.92, alpha: 1)
+      configuration.contentInsets = titled ? NSDirectionalEdgeInsets(top: 7, leading: 9, bottom: 6, trailing: 9) : NSDirectionalEdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
+      configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { $0.merging(AttributeContainer([.font: UIFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)])) }
+      let button = UIButton(configuration: configuration)
+      button.accessibilityIdentifier = "lasso-\(action.rawValue)"
+      button.accessibilityLabel = action.rawValue
+      button.addTarget(self, action: #selector(pressed(_:event:)), for: .touchDown)
+      button.addTarget(self, action: #selector(tapped(_:event:)), for: .touchUpInside)
+      stack.addArrangedSubview(button)
+      buttons[action] = button
+    }
+    let size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+    stack.frame = CGRect(origin: CGPoint(x: 6, y: 4), size: size)
+    bounds.size = CGSize(width: size.width + 12, height: size.height + 8)
+  }
+
+  private var titled = true
+  private var fittedWidth: CGFloat = -1
+  private var builtActions: [SelectionAction] = []
 
   func button(for action: SelectionAction) -> UIButton? { buttons[action] }
 
@@ -87,6 +98,13 @@ final class SelectionMenuView: UIView {
 
   /// Puts the menu with its bottom centre at `anchor` (view points), kept inside `container` with a margin.
   func place(above anchor: CGPoint, inside container: CGRect, below fallback: CGPoint? = nil, minimumTop: CGFloat = 76) {
+    // Chosen once per set of actions and screen width (this is called at every frame tick: buttons are never rebuilt under a finger).
+    if container.width != fittedWidth || builtActions != actions {
+      fittedWidth = container.width
+      builtActions = actions
+      if !titled { rebuild(titled: true) }
+      if bounds.width > container.width - 16 { rebuild(titled: false) }
+    }
     let size = bounds.size
     var y = anchor.y - size.height - 10
     if y < minimumTop, let fallback { y = fallback.y + 10 }
