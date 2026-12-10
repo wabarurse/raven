@@ -21,8 +21,8 @@ final class SelectionMenuController {
     var menuIsStill: Bool { get }
     /// A tool is working (a finger is moving the selection, a stroke is being drawn).
     var menuToolIsBusy: Bool { get }
-    /// A picture of `rect` of `page` (the renderer the screen uses).
-    func menuPicture(page: PageID, rect: Rect, pixelsPerUnit: Double) -> NotebookRenderer.RenderedImage?
+    /// The GPU part of a picture of `rect` of `page` (the renderer the screen uses); `finish` it on any queue.
+    func menuPicture(page: PageID, rect: Rect, pixelsPerUnit: Double) -> NotebookRenderer.PendingImage?
     func menuPresent(_ controller: UIViewController)
     /// An action changed something the screen shows (the readout, the toolbar).
     func menuDidAct()
@@ -67,7 +67,7 @@ final class SelectionMenuController {
         above: CGPoint(x: (left + right) / 2, y: min(handle.y, corners.map { $0.y }.min() ?? handle.y) - 12), inside: container,
         below: CGPoint(x: (left + right) / 2, y: bottom + 14))
       view.isHidden = false
-    } else if still, state.selection == nil, let point = state.pasteOffer, selection.clipboard.hasInk {
+    } else if still, state.selection == nil, let point = state.pasteOffer, selection.hasClip {
       let at = camera.viewPoint(fromNotebook: point)
       view.actions = [.paste]
       view.place(above: CGPoint(x: at.x, y: at.y), inside: container, below: CGPoint(x: at.x, y: at.y))
@@ -107,7 +107,7 @@ final class SelectionMenuController {
   /// Device pixels to a page unit for a picture of a selection: 3, as much as the iPad's 2.8 at the fit zoom, but never a side over 4096 pixels.
   static func imageScale(for box: Rect) -> Double { min(3.0, 4096 / max(box.width, box.height, 1)) }
 
-  /// The GPU part of a picture of `rect` of `page` now; the closure it returns encodes the PNG on any queue.
+  /// The GPU part of a picture of `rect` of `page` now; the closure it returns waits for the GPU and encodes the PNG on any queue.
   private func makePictureEncoder(page: PageID, rect: Rect) -> (() -> Data?)? {
     guard let host else { return nil }
     // The scale is chosen for the part that is drawn (the box clipped to its page): a selection grown past the page's edge would
@@ -116,9 +116,9 @@ final class SelectionMenuController {
     let size = selection.frame(of: page)?.rect.size ?? Vec2(padded.maxX, padded.maxY)
     let lo = Vec2(max(padded.minX, 0), max(padded.minY, 0)), hi = Vec2(min(padded.maxX, size.x), min(padded.maxY, size.y))
     let box = Rect(x: lo.x, y: lo.y, width: max(hi.x - lo.x, 0), height: max(hi.y - lo.y, 0))
-    guard let image = host.menuPicture(page: page, rect: box, pixelsPerUnit: Self.imageScale(for: box)) else { return nil }
-    lastShot = "\(image.width)x\(image.height)"
-    return { PNGEncoder.encode(image) }
+    guard let pending = host.menuPicture(page: page, rect: box, pixelsPerUnit: Self.imageScale(for: box)) else { return nil }
+    lastShot = "\(pending.width)x\(pending.height)"
+    return { PNGEncoder.encode(pending.finish()) }
   }
 
   /// The selection's bounding box, paper and ruling included, as a PNG in the system share sheet (save to Photos, copy, AirDrop, ...).

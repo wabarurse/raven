@@ -81,6 +81,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     cameraRecorder = recorder
     let selection = SelectionController(store: context.strokes, commands: context.commands, layout: { session.layout })
     selection.clipboard = SystemClipboard()
+    selection.copyQueue = DispatchQueue(label: "ink.clip-archive", qos: .userInitiated)
     selectionController = selection
     menuController = SelectionMenuController(selection: selection)
     var environment = ToolEnvironment(
@@ -461,7 +462,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "eraser=\(f(eraserConfiguration.configuration.size))/\(eraserConfiguration.configuration.mode.rawValue)",
       "ring=\(toolCursor.ring == nil ? 0 : 1)",
       "loop=\(toolCursor.loop == nil ? 0 : 1)",
-      "clip=\(selectionController.clipboard.hasInk ? 1 : 0)",
+      "clip=\(selectionController.hasClip ? 1 : 0)",
       "pasteOffer=\(selectionController.state.pasteOffer == nil ? 0 : 1)",
       "menu=\(menuController.isVisible ? 1 : 0)",
       "shot=\(menuController.lastShot)",
@@ -509,8 +510,8 @@ extension NotebookViewController: SelectionMenuController.Host {
   var menuToolIsBusy: Bool { tools.isBusy }
   var menuIsStill: Bool { session.movement.phase == .idle && !tools.isBusy }
 
-  func menuPicture(page: PageID, rect: Rect, pixelsPerUnit: Double) -> NotebookRenderer.RenderedImage? {
-    renderer?.renderRegion(scene: session.scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)
+  func menuPicture(page: PageID, rect: Rect, pixelsPerUnit: Double) -> NotebookRenderer.PendingImage? {
+    renderer?.submitRegion(scene: session.scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)
   }
 
   func menuPresent(_ controller: UIViewController) { present(controller, animated: true) }

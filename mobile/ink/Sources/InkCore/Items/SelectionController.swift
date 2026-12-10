@@ -20,9 +20,13 @@ public final class SelectionController: CommandStackObserver {
   public let statistics = SelectionStatistics()
   public let registry: PageItemRegistry
   public var clipboard: ClipboardStore
-  /// Renders `rect` of `page` into a PNG for other apps: the GPU part runs when it is called, the returned closure (slow, pure) encodes
-  /// the bytes and may run on any queue. Set by the app; nil: the clipboard gets the archive only.
+  /// Renders `rect` of `page` into a PNG for other apps: the GPU part is submitted when it is called (not waited for), the returned closure
+  /// (slow, pure) waits for it, encodes the bytes and may run on any queue. Set by the app; nil: the clipboard gets the archive only.
   public var imageProvider: ((_ page: PageID, _ rect: Rect) -> (() -> Data?)?)?
+  /// Where the archive of a copy is encoded (10 000 strokes: 19 ms on a Mac, about 60 on an A12X): the app gives a queue so that the tap
+  /// on "copy" does not hitch; nil encodes on the calling thread (the unit tests). The clipboard is written back on the main queue, and a
+  /// paste before that uses the copy straight from memory, so nothing is ever pasted stale.
+  public var copyQueue: DispatchQueue?
   /// Runs `work` soon on the main queue (the app: the next turn; a test: whenever it likes).
   public var schedule: (_ work: @escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
   /// The page-units offset of a duplicate from its original.
@@ -32,6 +36,9 @@ public final class SelectionController: CommandStackObserver {
   private let commands: CommandStack
   private let layout: () -> NotebookLayout
   private var pending: Drop?
+  /// A copy whose archive is still being encoded (what a paste uses meanwhile), and which copy is the newest.
+  private var pendingClip: [ClipItem]?
+  private var copyToken = 0
   private var performing = false
   private let encodeQueue = DispatchQueue(label: "ink.clip-image", qos: .utility)
 
@@ -65,6 +72,8 @@ public final class SelectionController: CommandStackObserver {
   }
 
   public var selection: Selection? { state.selection }
+  /// Something can be pasted: a copy being written, or ink of this engine on the clipboard.
+  public var hasClip: Bool { pendingClip != nil || clipboard.hasInk }
   public var hasPendingDrop: Bool { pending != nil }
 
   // MARK: Layout helpers
@@ -114,7 +123,7 @@ public final class SelectionController: CommandStackObserver {
 
   /// Offers "paste" at a notebook point if the clipboard holds ink.
   public func offerPasteIfPossible(at point: Vec2) {
-    if clipboard.hasInk { state.offerPaste(at: point) }
+    if hasClip { state.offerPaste(at: point) }
   }
 
   // MARK: Dragging
@@ -181,21 +190,42 @@ public final class SelectionController: CommandStackObserver {
 
   // MARK: Actions
 
-  /// Puts the selection on the clipboard: the engine's archive at once, a PNG for other apps when it has been made.
+  /// Puts the selection on the clipboard: the engine's archive (encoded on `copyQueue` when there is one, else at once) and a PNG for
+  /// other apps when it has been made. Only the GPU submission of the PNG and a copy of the sets (values) are on the calling thread.
   @discardableResult
   public func copy() -> Bool {
     flush()
     guard let selection = state.selection else { return false }
-    let archive = ClipboardArchive.encode(selection.sets.map { $0.clipItem() })
-    let change = clipboard.write(archive: archive, image: nil)
-    if let encode = imageProvider?(selection.page, selection.bounds) {
-      let clipboard = clipboard
-      encodeQueue.async {
-        guard let png = encode() else { return }
-        DispatchQueue.main.async { clipboard.attachImage(png, ifUnchangedSince: change) }
+    let items = selection.sets.map { $0.clipItem() }
+    let provider = imageProvider?(selection.page, selection.bounds)
+    guard let queue = copyQueue else {
+      let change = clipboard.write(archive: ClipboardArchive.encode(items), image: nil)
+      attachImage(from: provider, after: change)
+      return true
+    }
+    copyToken += 1
+    let token = copyToken
+    pendingClip = items
+    queue.async { [weak self] in
+      let archive = ClipboardArchive.encode(items)
+      DispatchQueue.main.async {
+        guard let self, token == self.copyToken else { return }
+        self.pendingClip = nil
+        let change = self.clipboard.write(archive: archive, image: nil)
+        self.attachImage(from: provider, after: change)
       }
     }
     return true
+  }
+
+  /// The PNG for other apps, encoded off the main thread and attached if nothing was copied meanwhile.
+  private func attachImage(from provider: (() -> Data?)?, after change: Int) {
+    guard let provider else { return }
+    let clipboard = clipboard
+    encodeQueue.async {
+      guard let png = provider() else { return }
+      DispatchQueue.main.async { clipboard.attachImage(png, ifUnchangedSince: change) }
+    }
   }
 
   /// Copy, then delete: one undo step (the delete's).
@@ -229,8 +259,15 @@ public final class SelectionController: CommandStackObserver {
   @discardableResult
   public func paste(at point: Vec2) -> Bool {
     flush()
-    guard let data = clipboard.readArchive(), let items = try? ClipboardArchive.decode(data, registry: registry),
-          let box = ClipboardArchive.bounds(of: items), let frame = frame(nearest: point) else { return false }
+    let items: [ClipItem]
+    if let waiting = pendingClip {
+      items = waiting
+    } else if let data = clipboard.readArchive(), let decoded = try? ClipboardArchive.decode(data, registry: registry) {
+      items = decoded
+    } else {
+      return false
+    }
+    guard let box = ClipboardArchive.bounds(of: items), let frame = frame(nearest: point) else { return false }
     let offset = Self.placement(box, centre: point - frame.rect.origin, page: frame.rect.size)
     return insert(items, onto: frame.id, offset: offset, name: "paste")
   }

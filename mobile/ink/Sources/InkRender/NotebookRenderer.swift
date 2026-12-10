@@ -187,10 +187,39 @@ public final class NotebookRenderer {
     public let bytes: [UInt8]
   }
 
+  /// A picture submitted to the GPU and not waited for: `finish` (any thread) waits for it and reads the pixels back.
+  public final class PendingImage {
+    public let width: Int
+    public let height: Int
+    private let commands: MTLCommandBuffer
+    private let readback: MTLBuffer
+
+    init(width: Int, height: Int, commands: MTLCommandBuffer, readback: MTLBuffer) {
+      self.width = width
+      self.height = height
+      self.commands = commands
+      self.readback = readback
+    }
+
+    /// Waits for the GPU (a no-op when it is done) and copies the pixels out. Safe on any thread.
+    public func finish() -> RenderedImage {
+      commands.waitUntilCompleted()
+      let count = width * 4 * height
+      let bytes = [UInt8](UnsafeBufferPointer(start: readback.contents().bindMemory(to: UInt8.self, capacity: count), count: count))
+      return RenderedImage(width: width, height: height, bytes: bytes)
+    }
+  }
+
   /// Draws `rect` (page units, clipped to the page) of page `page` offscreen through the same renderer as the screen (paper, ruling, ink, the
   /// same shaders and the same union), `pixelsPerUnit` device pixels to a page unit, on the paper colour with no tool marks and no selection
   /// lifted. The GPU work is waited for; this is called by a user action (a screenshot, a copy), never inside a frame.
   public func renderRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double) -> RenderedImage? {
+    submitRegion(scene: scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)?.finish()
+  }
+
+  /// The same picture, submitted to the GPU and not waited for: the encoding of the scene (main thread) is all the caller pays; the wait and
+  /// the readback are `PendingImage.finish`, on any thread. Used where the user must not feel a hitch (the copy of a selection).
+  public func submitRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double) -> PendingImage? {
     guard let frame = scene.layout.frames.first(where: { $0.id == page }), pixelsPerUnit > 0 else { return nil }
     let pageBox = Rect(origin: .zero, size: frame.rect.size)
     let lo = Vec2(max(rect.minX, 0), max(rect.minY, 0)), hi = Vec2(min(rect.maxX, pageBox.maxX), min(rect.maxY, pageBox.maxY))
@@ -220,8 +249,6 @@ public final class NotebookRenderer {
       to: readback, destinationOffset: 0, destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * height)
     blit.endEncoding()
     commands.commit()
-    commands.waitUntilCompleted()
-    let bytes = [UInt8](UnsafeBufferPointer(start: readback.contents().bindMemory(to: UInt8.self, capacity: rowBytes * height), count: rowBytes * height))
-    return RenderedImage(width: width, height: height, bytes: bytes)
+    return PendingImage(width: width, height: height, commands: commands, readback: readback)
   }
 }
