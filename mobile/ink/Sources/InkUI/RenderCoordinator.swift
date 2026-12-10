@@ -10,7 +10,7 @@ import InkCore
 /// on screen calls `setNeedsRender()` (the camera, the document and, from step 2, the stroke
 /// store, are observed here); each tick advances the movement driver to the frame's target time,
 /// draws if needed, and goes back to sleep once nothing moves and nothing is pending.
-public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeStoreObserver, ToolCursorObserver {
+public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeStoreObserver, ToolCursorObserver, SelectionObserver {
   /// Draws one frame for the camera; false means nothing could be drawn into (no drawable yet), so
   /// the frame stays pending.
   public typealias Draw = (Camera) -> Bool
@@ -68,6 +68,9 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
 
   /// A tool's ring appeared, moved or went: a frame draws it.
   public func toolCursorDidChange(_ cursor: ToolCursor) { setNeedsRender() }
+
+  /// A selection was made, lifted, moved or dropped: a frame draws it (its box, its layer, the page without its hidden strokes).
+  public func selectionDidChange(_ state: SelectionState) { setNeedsRender() }
 
   // MARK: Statistics
 

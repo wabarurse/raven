@@ -137,6 +137,14 @@ private struct NotebookHost: View {
         EraserSettings(model: model)
           .presentationCompactAdaptation(.popover)
       }
+      Button { model.selectTool(.lasso) } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "lasso")
+          if sizeClass != .compact { Text("lasso") }
+        }.modifier(CapsuleLabel(active: model.activeTool == "lasso"))
+      }
+      .accessibilityIdentifier("lasso-button").accessibilityLabel("lasso")
+      .accessibilityValue(model.activeTool == "lasso" ? "selected" : "")
       Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").modifier(CapsuleLabel()) }
         .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.4)
         .accessibilityIdentifier("undo-button").accessibilityLabel("undo")
@@ -167,6 +175,7 @@ private struct NotebookHost: View {
           }
         }
         Section("notebook") {
+          Button("paste at the middle of the view") { model.controller?.pasteAtViewCentre() }
           Button("clear all strokes") { model.controller?.clearAllStrokes() }
           Button("save to Documents") { try? model.controller?.saveNotebook() }
           Button("load from Documents") { try? model.controller?.loadNotebook() }
