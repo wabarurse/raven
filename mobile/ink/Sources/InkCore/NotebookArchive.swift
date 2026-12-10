@@ -19,6 +19,10 @@ import Foundation
 ///                     colours      u32 packed rgba x strokeCount
 ///                     nodeCounts   varint x strokeCount
 ///                     x, y, r      f32 x totalNodes each (the nodes of all strokes, in order)
+///                   then optional extensions, each a u8 tag and its data; a reader stops at a tag it does not know:
+///                     tag 1, union groups (ink step 4 follow-up): varint k, then k x (varint index delta from the previous
+///                       entry's stroke, zigzag varint group id minus the stroke's id) for the strokes whose group is not
+///                       their own id (the pieces the eraser cut from one stroke). Readers before it skip these bytes.
 ///                   (bytes after what this version knows are skipped: the length frames the payload)
 ///
 /// Columns keep like values together (a later version can delta- or quantise-code a column
@@ -108,6 +112,17 @@ public enum NotebookArchive {
     for s in strokes { for n in s.nodes { w.f32(n.x) } }
     for s in strokes { for n in s.nodes { w.f32(n.y) } }
     for s in strokes { for n in s.nodes { w.f32(n.r) } }
+    let grouped = strokes.enumerated().filter { $0.element.group != $0.element.id }
+    if !grouped.isEmpty {
+      w.u8(1)
+      w.varint(UInt64(grouped.count))
+      var previous = 0
+      for (i, s) in grouped {
+        w.varint(UInt64(i - previous))
+        previous = i
+        w.signedVarint(Int64(bitPattern: s.group.raw) &- Int64(bitPattern: s.id.raw))
+      }
+    }
     return w.data
   }
 
@@ -193,6 +208,17 @@ public enum NotebookArchive {
       let nodes = (at..<(at + counts[i])).map { StrokeNode(x: xs[$0], y: ys[$0], r: rs[$0]) }
       at += counts[i]
       out.append(Stroke(id: StrokeID(ids[i]), color: colors[i], nodes: nodes))
+    }
+    if r.remaining > 0, try r.u8() == 1 {
+      let k = try r.count()
+      var index = 0
+      for _ in 0..<k {
+        index += Int(try r.varint())
+        let delta = try r.signedVarint()
+        guard index < out.count else { throw Failure.corrupt("union group index") }
+        let own = Int64(bitPattern: out[index].id.raw)
+        out[index] = Stroke(id: out[index].id, color: out[index].color, nodes: out[index].nodes, group: StrokeID(UInt64(bitPattern: own &+ delta)))
+      }
     }
     return (page, out)
   }

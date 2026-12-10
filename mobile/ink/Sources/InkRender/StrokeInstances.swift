@@ -54,9 +54,9 @@ enum StrokeInstances {
     return n
   }
 
-  /// Writes every segment of one committed stroke (its token from its id); returns how many.
+  /// Writes every segment of one committed stroke (its token from its group: the id of the stroke it was cut from, or its own); returns how many.
   @discardableResult
   static func write(_ stroke: Stroke, to out: UnsafeMutablePointer<SegmentInstance>) -> Int {
-    write(stroke, token: SegmentInstance.token(for: stroke.id), to: out)
+    write(stroke, token: SegmentInstance.token(for: stroke.group), to: out)
   }
 }

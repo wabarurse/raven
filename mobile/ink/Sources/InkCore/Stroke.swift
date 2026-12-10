@@ -106,12 +106,20 @@ public struct Stroke: Equatable {
   public let id: StrokeID
   public var color: InkColor
   public var nodes: [StrokeNode]
+  /// The stroke this one was cut from (the eraser's pieces carry their original's), or its own id. Strokes of one group draw
+  /// with one union token, so where two pieces of a loop overlap they are the union of their ink, as the original was,
+  /// not two layers of it. Stored in the notebook file (an extension of the page payload that older readers skip).
+  public let group: StrokeID
 
-  public init(id: StrokeID, color: InkColor, nodes: [StrokeNode]) {
+  public init(id: StrokeID, color: InkColor, nodes: [StrokeNode], group: StrokeID? = nil) {
     self.id = id
     self.color = color
     self.nodes = nodes
+    self.group = group ?? id
   }
+
+  /// A piece of this stroke: new id, the same group and colour.
+  public func piece(id: StrokeID, nodes: [StrokeNode]) -> Stroke { Stroke(id: id, color: color, nodes: nodes, group: group) }
 
   public var isDot: Bool { nodes.count == 1 }
 

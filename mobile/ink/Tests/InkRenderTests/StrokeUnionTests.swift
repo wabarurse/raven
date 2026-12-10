@@ -144,3 +144,45 @@ final class StrokeUnionTests: XCTestCase {
     XCTAssertLessThanOrEqual(r.undershoot, Self.overshootBound)
   }
 }
+
+/// Pieces of one stroke share its union token: where two pieces of a loop overlap they are the union of their ink, as the
+/// original was (ink step 4 follow-up). Translucent ink shows it plainly: composited twice it would be darker.
+final class PieceUnionTests: XCTestCase {
+  func testOverlappingPiecesOfOneStrokeDrawAsTheOriginalDid() throws {
+    guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("no Metal device") }
+    let context = try MetalContext()
+    guard context.exactUnion else { throw XCTSkip("no framebuffer fetch: segments composite on their own (the simulator)") }
+    let page = Page(size: Vec2(100, 100), paper: PaperTemplate.blank.makePaper())
+    var points: [StrokeNode] = []
+    for k in 0...24 {
+      let a = Double(k) / 24 * 2 * .pi
+      points.append(StrokeNode(x: Float(50 + 30 * cos(a)), y: Float(50 + 30 * sin(a)), r: 3))
+    }
+    let nodes = StrokeChain.smooth(points)
+    let segments = (nodes.count - 1) / 2
+    let colour = InkColor(r: 255, g: 255, b: 255, a: 140)
+
+    func render(_ make: (StrokeStore) -> [Stroke]) throws -> RenderHarness.Image {
+      let store = StrokeStore()
+      store.append(contentsOf: make(store), to: page.id)
+      return try RenderHarness.render(context: context, store: store, page: page, pixelsPerUnit: 4)
+    }
+    let whole = try render { [Stroke(id: $0.makeStrokeID(), color: colour, nodes: nodes)] }
+    func pieces(grouped: Bool) -> (StrokeStore) -> [Stroke] {
+      { store in
+        let first = Array(nodes[0...(2 * (segments * 2 / 3))])
+        let second = Array(nodes[(2 * (segments / 3))...])
+        let a = Stroke(id: store.makeStrokeID(), color: colour, nodes: first)
+        let b = grouped ? a.piece(id: store.makeStrokeID(), nodes: second) : Stroke(id: store.makeStrokeID(), color: colour, nodes: second)
+        return [a, b]
+      }
+    }
+    let grouped = try render(pieces(grouped: true))
+    let separate = try render(pieces(grouped: false))
+    func worst(_ a: RenderHarness.Image, _ b: RenderHarness.Image) -> Int {
+      zip(a.bytes, b.bytes).map { abs(Int($0) - Int($1)) }.max() ?? 0
+    }
+    XCTAssertLessThanOrEqual(worst(grouped, whole), 1, "pieces of one group overlap as a union: the picture of the whole stroke")
+    XCTAssertGreaterThan(worst(separate, whole), 30, "pieces with their own tokens composite twice where they overlap (the control)")
+  }
+}

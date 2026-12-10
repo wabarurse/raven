@@ -131,7 +131,7 @@ public final class EraserTool: Tool {
           splices.append(StrokeSplice(id: id, fragments: []))
           total.removed += 1
         case .cut(let pieces):
-          let made = pieces.map { Stroke(id: store.makeStrokeID(), color: stroke.color, nodes: $0) }
+          let made = pieces.map { stroke.piece(id: store.makeStrokeID(), nodes: $0) }
           splices.append(StrokeSplice(id: id, fragments: made))
           total.cut += 1
           total.fragments += made.count
