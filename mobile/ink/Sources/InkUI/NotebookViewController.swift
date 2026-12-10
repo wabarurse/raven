@@ -520,7 +520,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The GPU part of a picture of `rect` of `page` now (the renderer, the same one the screen uses); the closure encodes the PNG on any queue.
   private func makeImageEncoder(page: PageID, rect: Rect) -> (() -> Data?)? {
     guard let renderer else { return nil }
-    let box = rect.insetBy(dx: -6, dy: -6)
+    // The scale is chosen for the part that is drawn (the box clipped to its page): a selection grown past the page's edge would
+    // otherwise get a coarser picture than its visible part needs.
+    let padded = rect.insetBy(dx: -6, dy: -6)
+    let size = selectionController.frame(of: page)?.rect.size ?? Vec2(padded.maxX, padded.maxY)
+    let lo = Vec2(max(padded.minX, 0), max(padded.minY, 0)), hi = Vec2(min(padded.maxX, size.x), min(padded.maxY, size.y))
+    let box = Rect(x: lo.x, y: lo.y, width: max(hi.x - lo.x, 0), height: max(hi.y - lo.y, 0))
     guard let image = renderer.renderRegion(scene: session.scene, page: page, rect: box, pixelsPerUnit: Self.imageScale(for: box)) else { return nil }
     lastShot = "\(image.width)x\(image.height)"
     return { PNGEncoder.encode(image) }
