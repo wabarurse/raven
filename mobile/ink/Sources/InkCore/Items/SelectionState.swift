@@ -148,6 +148,8 @@ public final class SelectionState {
 /// The lasso's numbers for the HUD and the test readout.
 public struct SelectionSnapshot: Equatable {
   public var selected: Int
+  /// How many of the selected items are images.
+  public var images = 0
   public var layerInstances: Int
   /// Page units of the page the selection is on, and that page's top-left in the notebook (so a test can find the box on the glass).
   public var box: Rect?
@@ -164,7 +166,7 @@ public struct SelectionSnapshot: Equatable {
   public var candidates: Int
 
   public static let empty = SelectionSnapshot(
-    selected: 0, layerInstances: 0, box: nil, boxOrigin: .zero, lifted: false, selectMs: 0, liftMs: 0, dropMs: 0, dragMs: 0, dragWorstMs: 0, drops: 0,
+    selected: 0, images: 0, layerInstances: 0, box: nil, boxOrigin: .zero, lifted: false, selectMs: 0, liftMs: 0, dropMs: 0, dragMs: 0, dragWorstMs: 0, drops: 0,
     candidates: 0)
 }
 
@@ -204,7 +206,7 @@ public final class SelectionStatistics {
   public func snapshot(of state: SelectionState, layout: NotebookLayout) -> SelectionSnapshot {
     let origin = state.selection.flatMap { s in layout.frames.first { $0.id == s.page }?.rect.origin } ?? .zero
     return SelectionSnapshot(
-      selected: state.selection?.count ?? 0, layerInstances: state.isLifted ? state.selection?.segmentCount ?? 0 : 0, box: state.selection?.bounds, boxOrigin: origin,
+      selected: state.selection?.count ?? 0, images: state.selection?.imageCount ?? 0, layerInstances: state.isLifted ? state.selection?.segmentCount ?? 0 : 0, box: state.selection?.bounds, boxOrigin: origin,
       lifted: state.isLifted, selectMs: selectMs, liftMs: liftMs, dropMs: dropMs, dragMs: dragMs, dragWorstMs: dragWorstMs, drops: drops, candidates: candidates)
   }
 }

@@ -14,6 +14,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public let session: NotebookSession
   /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
   public let strokes: StrokeStore
+  /// What the pages hold (strokes and images), and the images alone.
+  public let content: NotebookContent
+  public var images: ImageStore { content.images }
   /// Undo and redo (the toolbar's).
   public let commands: CommandStack
   /// The pen in hand (the toolbar's).
@@ -37,6 +40,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The lasso's selection: its state (drawn by the renderer, followed by the menu and the HUD) and what it does to the notebook.
   public let selectionController: SelectionController
   private let menuController: SelectionMenuController
+  /// Pictures onto pages (the photo picker, the pasteboard, a test's generated picture).
+  private var insertion: ImageInsertionController?
   /// The top strip the toolbar covers, shared with the lasso tool (which is built before the view exists).
   private let reservedTop = ReservedTop()
 
@@ -63,6 +68,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     self.context = context
     options = context.options
     strokes = context.strokes
+    content = context.content
     commands = context.commands
     penConfiguration = context.configuration
     eraserConfiguration = context.eraser
@@ -79,7 +85,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     gesture = MovementGestureRecognizer(arbiter: arbiter)
     stylusGesture = StylusGestureRecognizer(arbiter: arbiter, queue: queue)
     cameraRecorder = recorder
-    let selection = SelectionController(store: context.strokes, commands: context.commands, layout: { session.layout })
+    let selection = SelectionController(content: context.content, commands: context.commands, layout: { session.layout })
     selection.clipboard = SystemClipboard()
     selection.copyQueue = DispatchQueue(label: "ink.clip-archive", qos: .userInitiated)
     selectionController = selection
@@ -108,7 +114,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     do {
       let context = try MetalContext()
       context.configure(metalView.metalLayer)
-      renderer = try NotebookRenderer.inkRenderer(context: context, strokes: strokes)
+      renderer = try NotebookRenderer.contentRenderer(context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets))
       renderer?.cursor = toolCursor
       renderer?.selection = selectionController.state
       if let renderer { idleWork = makeIdleWork(renderer: renderer) }
@@ -116,7 +122,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       showFailure("metal unavailable: \(error)")
     }
 
-    let coordinator = RenderCoordinator(movement: session.movement, document: session.document, strokes: strokes) { [weak self] camera in
+    let coordinator = RenderCoordinator(movement: session.movement, document: session.document, strokes: strokes, images: images) { [weak self] camera in
       guard let self, let renderer = self.renderer else { return false }
       return self.draw(renderer, camera: camera)
     }
@@ -133,6 +139,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     selectionController.state.observers.add(self)
     arbiter.stylusClaim = { [weak self] point, time in self?.tools.claimsTouch(atView: point, time: time) ?? false }
     menuController.host = self
+    renderer?.onContentReady = { [weak self] in self?.coordinator?.setNeedsRender() }
+    insertion = ImageInsertionController(selection: selectionController, assets: context.assets, options: options, host: self)
     self.coordinator = coordinator
 
     applyLaunchContent()
@@ -241,6 +249,13 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     coordinator?.setNeedsRender()
   }
 
+  /// Memory is short: the images' textures go (they are decoded again from their files when a frame needs them), the ink's buffers stay.
+  public override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    renderer?.imageResources?.textureCache.purge()
+    coordinator?.setNeedsRender()
+  }
+
   public override var prefersStatusBarHidden: Bool { true }
   public override var prefersHomeIndicatorAutoHidden: Bool { true }
 
@@ -296,17 +311,20 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func clearAllStrokes() {
     commands.clear()
     // Page by page (a page not read yet is read first), so every page announces its change and is saved.
-    for page in session.document.pages { strokes.removeAll(on: page.id) }
+    for page in session.document.pages {
+      strokes.removeAll(on: page.id)
+      images.removeAll(on: page.id)
+    }
   }
 
   public static func documentsURL(_ name: String) -> URL { InkNotebookContext.documentsURL(name) }
 
   public func saveNotebook(named name: String = "notebook.rink") throws {
-    try NotebookFile.save(document: session.document, strokes: strokes, to: Self.documentsURL(name))
+    try NotebookFile.save(document: session.document, strokes: strokes, images: images, to: Self.documentsURL(name))
   }
 
   public func loadNotebook(named name: String = "notebook.rink") throws {
-    try NotebookFile.load(from: Self.documentsURL(name)).apply(to: session.document, strokes: strokes)
+    try NotebookFile.load(from: Self.documentsURL(name)).apply(to: session.document, strokes: strokes, images: images)
     commands.clear()
   }
 
@@ -357,7 +375,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// Opens the autosave once the launch content is in place (generated content is not saved unless the page changes).
   private func startPersistence() {
     guard let storage = context.storage else { return }
-    let saver = Autosaver(storage: storage, document: session.document, store: strokes)
+    let saver = Autosaver(storage: storage, document: session.document, store: strokes, images: images)
     saver.onSaved = { [weak self] in self?.refreshReadout() }
     autosaver = saver
   }
@@ -439,8 +457,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   // MARK: Diagnostics
 
   private func diagnostics() -> DiagnosticsSnapshot {
-    session.diagnostics(
-      frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: renderer?.contentStatistics ?? ContentStatistics(),
+    var stats = renderer?.contentStatistics ?? ContentStatistics()
+    let files = context.assets.statistics
+    stats.assetFiles = files.files
+    stats.assetBytes = files.bytes
+    stats.imagesInNotebook = images.totalCount
+    stats.footprintBytes = ProcessMemory.footprintBytes()
+    return session.diagnostics(
+      frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: stats,
       pen: penStatistics.snapshot, eraser: eraserStatistics.snapshot,
       selection: selectionController.statistics.snapshot(of: selectionController.state, layout: session.layout))
   }
@@ -466,6 +490,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "pasteOffer=\(selectionController.state.pasteOffer == nil ? 0 : 1)",
       "menu=\(menuController.isVisible ? 1 : 0)",
       "shot=\(menuController.lastShot)",
+      "imported=\(insertion?.imported ?? 0)",
+      "importMs=\(f(insertion?.lastImportMs ?? 0))",
+      "importFailures=\(insertion?.failures ?? 0)",
     ].joined(separator: " ")
   }
 
@@ -481,6 +508,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     let page = session.layout.nearestPageIndex(toY: d.camera.centre.y) + 1
     hud.update(d, pageNumber: page)
   }
+
+  /// The toolbar's "image" button: the photo picker (a generated picture in a test run).
+  public func presentImagePicker() { insertion?.present() }
+
+  /// A picture on the system pasteboard, at the middle of the view.
+  public func pasteImageAtViewCentre() { insertion?.pasteFromPasteboard() }
 
   /// Pastes the clipboard at the middle of the view, on the page under it (the Debug menu's, and a keyboard shortcut's, entry).
   public func pasteAtViewCentre() { menuController.pasteAtViewCentre() }
@@ -522,5 +555,14 @@ extension NotebookViewController: SelectionMenuController.Host {
 /// A number the lasso tool reads and the view controller sets (the tool is built before the view controller is).
 final class ReservedTop {
   var points = 0.0
+}
+
+// MARK: The image insertion's host
+
+extension NotebookViewController: ImageInsertionController.Host {
+  var insertionCentre: Vec2 { session.movement.camera.centre }
+  func insertionPresent(_ controller: UIViewController) { present(controller, animated: true) }
+  func insertionDidChange() { menuController.update(); refreshReadout() }
+  func insertionSelectLasso() { tools.select(.lasso) }
 }
 #endif

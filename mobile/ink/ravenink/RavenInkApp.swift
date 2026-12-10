@@ -67,6 +67,7 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
   func setEraserMode(_ mode: EraserMode) { context.eraser.configuration.mode = mode }
   func selectTool(_ identifier: ToolID) { controller?.selectTool(identifier) }
   func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
+  func insertImage() { controller?.presentImagePicker() }
   func undo() { controller?.undo() }
   func redo() { controller?.redo() }
 }
@@ -107,7 +108,8 @@ private struct NotebookHost: View {
   }
 
   private var toolbar: some View {
-    HStack(spacing: 8) {
+    // Tighter on a phone: with the image button the row is within a few points of the screen's width.
+    HStack(spacing: sizeClass == .compact ? 5 : 8) {
       // A tool button selects the tool; tapping the tool in hand again opens its settings.
       Button {
         if model.activeTool == "pen" { showPen.toggle() } else { model.selectTool("pen") }
@@ -145,6 +147,15 @@ private struct NotebookHost: View {
       }
       .accessibilityIdentifier("lasso-button").accessibilityLabel("lasso")
       .accessibilityValue(model.activeTool == "lasso" ? "selected" : "")
+      // Opens the photo picker (no Photos permission: the system hands over only the picture the user picks); a test run inserts a
+      // generated picture instead (-RAVENINK_TEST_IMAGE). The picture lands in the middle of the view, selected.
+      Button { model.insertImage() } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "photo")
+          if sizeClass != .compact { Text("image") }
+        }.modifier(CapsuleLabel())
+      }
+      .accessibilityIdentifier("image-button").accessibilityLabel("image")
       Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").modifier(CapsuleLabel()) }
         .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.4)
         .accessibilityIdentifier("undo-button").accessibilityLabel("undo")
@@ -176,6 +187,7 @@ private struct NotebookHost: View {
         }
         Section("notebook") {
           Button("paste at the middle of the view") { model.controller?.pasteAtViewCentre() }
+          Button("paste a picture from the pasteboard") { model.controller?.pasteImageAtViewCentre() }
           Button("clear all strokes") { model.controller?.clearAllStrokes() }
           Button("save to Documents") { try? model.controller?.saveNotebook() }
           Button("load from Documents") { try? model.controller?.loadNotebook() }

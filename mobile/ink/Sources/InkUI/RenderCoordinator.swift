@@ -10,7 +10,7 @@ import InkCore
 /// on screen calls `setNeedsRender()` (the camera, the document and, from step 2, the stroke
 /// store, are observed here); each tick advances the movement driver to the frame's target time,
 /// draws if needed, and goes back to sleep once nothing moves and nothing is pending.
-public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeStoreObserver, ToolCursorObserver, SelectionObserver {
+public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeStoreObserver, ImageStoreObserver, ToolCursorObserver, SelectionObserver {
   /// Draws one frame for the camera; false means nothing could be drawn into (no drawable yet), so
   /// the frame stays pending.
   public typealias Draw = (Camera) -> Bool
@@ -34,13 +34,14 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
   /// the cameras the step makes reach the glass at that time (the camera recorder stamps them with it).
   public var cameraStamp: ((_ time: TimeInterval?) -> Void)?
 
-  public init(movement: MovementDriver, document: Document, strokes: StrokeStore, draw: @escaping Draw) {
+  public init(movement: MovementDriver, document: Document, strokes: StrokeStore, images: ImageStore? = nil, draw: @escaping Draw) {
     self.movement = movement
     self.draw = draw
     loop = RenderLoop { [weak self] link in self?.tick(link) }
     movement.cameraObservers.add(self)
     document.observers.add(self)
     strokes.observers.add(self)
+    images?.observers.add(self)
   }
 
   deinit { loop?.invalidate() }
@@ -62,6 +63,13 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
   public func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange) {
     // A page read from the file (ahead of the view, on the load queue) changes no pixel: a page in view is read
     // before it is drawn, so nothing waits for this.
+    if case .loaded = change { return }
+    setNeedsRender()
+  }
+
+  /// An image was added, removed, moved or put back: a frame draws it. (A page's images read from the file ahead of the view change no
+  /// pixel: a page in view is read before it is drawn.)
+  public func imageStore(_ store: ImageStore, page: PageID, didChange change: ImageChange) {
     if case .loaded = change { return }
     setNeedsRender()
   }
