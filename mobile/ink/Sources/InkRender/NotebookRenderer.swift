@@ -90,6 +90,8 @@ public final class NotebookRenderer {
 
   /// The PDF pages' resources (the texture cache's numbers, the callback for a texture that has arrived), if this renderer draws PDF pages.
   public private(set) var pdfResources: PDFRenderResources?
+  /// The view's centre when the neighbours were last asked for (the direction the view moves).
+  private var lastNeighbourCentre: Double?
 
   /// The images' resources (the texture cache's numbers, the callback for a texture that has arrived), if this renderer draws images.
   public private(set) var imageResources: ImageRenderResources?
@@ -135,7 +137,8 @@ public final class NotebookRenderer {
   public func prepareNeighbours(scene: NotebookScene, camera: Camera) -> Bool {
     guard let content else { return false }
     pdfResources?.pages = scene.pages
-    return content.prepare(neighbourIDs(scene: scene, camera: camera))
+    let ahead = pdfResources?.prepare(pdfAheadIDs(scene: scene, camera: camera)) ?? false
+    return content.prepare(neighbourIDs(scene: scene, camera: camera)) || ahead
   }
 
   /// Frees the dead instances of one page (strokes erased or cut), if some page has enough of them. True if it did. The
@@ -152,6 +155,26 @@ public final class NotebookRenderer {
     return scene.layout.visibleFrames(in: reach)
       .filter { !inView.contains($0.index) }
       .sorted { abs($0.rect.mid.y - centre) < abs($1.rect.mid.y - centre) }
+      .map { $0.id }
+  }
+
+  /// The pages whose PDF whole-page raster is asked for ahead of the view: one screen around it, and while the view moves two screens ahead in
+  /// the direction it moves, the pages ahead first (a fling outran the scanned pages' rasters, 40-60 ms each, and showed them white). Only the
+  /// PDF's cheap whole rasters look that far; the ink and the pictures keep one screen.
+  private func pdfAheadIDs(scene: NotebookScene, camera: Camera) -> [PageID] {
+    let view = camera.visibleRect
+    let centre = view.mid.y
+    let moved = lastNeighbourCentre.map { centre - $0 } ?? 0
+    lastNeighbourCentre = centre
+    let direction: Double = abs(moved) > 1e-6 ? (moved > 0 ? 1 : -1) : 0
+    let above = view.height * (direction < 0 ? 2 : 1), below = view.height * (direction > 0 ? 2 : 1)
+    let reach = Rect(x: view.minX, y: view.minY - above, width: view.width, height: view.height + above + below)
+    let inView = Set(scene.layout.visibleFrames(in: view).map { $0.index })
+    // Ahead counts as half the distance: the pages coming into view are asked for before the ones left behind.
+    func rank(_ y: Double) -> Double { let d = y - centre; return direction != 0 && d * direction > 0 ? abs(d) / 2 : abs(d) }
+    return scene.layout.visibleFrames(in: reach)
+      .filter { !inView.contains($0.index) && scene.pages[$0.index].background.isPDF }
+      .sorted { rank($0.rect.mid.y) < rank($1.rect.mid.y) }
       .map { $0.id }
   }
 
@@ -329,6 +352,7 @@ public final class NotebookRenderer {
   /// With the GPU busy on the frame just committed, get the next page ready (one per frame, never
   /// skipped for a page that is already in view: those were built in the frame) and close the bracket.
   private func finishFrame(scene: NotebookScene, camera: Camera) {
+    pdfResources?.prepare(pdfAheadIDs(scene: scene, camera: camera))
     content?.prepare(neighbourIDs(scene: scene, camera: camera))
     content?.endFrame()
   }
