@@ -11,7 +11,9 @@ public struct StrokeBuilderSettings {
   public var tolerance: Double
 
   /// The fit's error is 0.2 view points whatever the zoom: finer in page units the further in the
-  /// user is zoomed (writing small), never coarser than 0.12 units or finer than 0.02.
+  /// user is zoomed (writing small), never coarser than 0.12 units or finer than 0.02, and never coarser
+  /// than half the line's width (a hairline of 0.1 keeps its centre line within 0.05, so a fit error can
+  /// never be wider than the line itself; no effect from 0.24 up).
   public static let toleranceInViewPoints = 0.2
   public static let toleranceRange = 0.02...0.12
 
@@ -24,9 +26,10 @@ public struct StrokeBuilderSettings {
 
   public init(configuration: PenConfiguration, zoom: Double) {
     let wanted = Self.toleranceInViewPoints / max(zoom, 1e-6)
+    let coarsest = min(Self.toleranceRange.upperBound, max(Self.toleranceRange.lowerBound, configuration.thickness / 2))
     self.init(
       thickness: configuration.thickness, taper: configuration.taper, curve: configuration.curve,
-      tolerance: min(max(wanted, Self.toleranceRange.lowerBound), Self.toleranceRange.upperBound))
+      tolerance: min(max(wanted, Self.toleranceRange.lowerBound), coarsest))
   }
 }
 

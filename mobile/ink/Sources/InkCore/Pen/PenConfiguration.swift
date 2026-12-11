@@ -10,7 +10,7 @@ public struct PenConfiguration: Equatable, Codable {
   public var pressureSensitivity: Double
   public var tipSharpness: Double
 
-  public static let thicknessRange = 0.4...16.0
+  public static let thicknessRange = 0.1...5.0
   public static let `default` = PenConfiguration(thickness: 2.2, colorPacked: InkColor(hex: 0xF3F3F3).packed, pressureSensitivity: 0.5, tipSharpness: 0.35)
 
   public init(thickness: Double, colorPacked: UInt32, pressureSensitivity: Double, tipSharpness: Double) {

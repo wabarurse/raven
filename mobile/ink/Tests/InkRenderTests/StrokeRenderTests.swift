@@ -58,6 +58,29 @@ final class StrokeRenderTests: XCTestCase {
 
   /// Renders strokes with the real pipeline into a texture and compares the pixels with the CPU
   /// reference: the coverage of the stroke at the pixel centre, 4 device pixels per page unit.
+  /// The thinnest pen (thickness 0.1: radius 0.05, down to 0.026 at the lightest force) shown at 1 and 4
+  /// device pixels per unit is a faint, continuous line, never a gap: the shader's one-pixel ramp gives the
+  /// centre line at least half coverage whatever the radius.
+  func testAHairlineNeverVanishes() throws {
+    let context = try makeContext()
+    guard context.device.hasUnifiedMemory else { throw XCTSkip("readback below assumes unified memory") }
+    for ppu in [1, 4] {
+      let px = Double(ppu)
+      let y = 50 + 0.5 / px  // the line runs through the pixel centres of row 50 * px
+      let store = StrokeStore()
+      let page = Page(size: Vec2(100, 100), paper: PaperTemplate.blank.makePaper())
+      let line = Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.line(from: node(10, y, 0.026), to: node(90, y, 0.026)))
+      store.append(contentsOf: [line], to: page.id)
+      let image = try RenderHarness.render(context: context, store: store, page: page, pixelsPerUnit: ppu)
+      let row = Int(50 * px)
+      for x in Int(12 * px)..<Int(88 * px) {
+        let got = image.value(x, row)
+        XCTAssertGreaterThanOrEqual(got, 0.45, "pixel \(x) at \(px) px/unit: a hairline keeps its coverage (0.5 + radius x pixels per unit at the centre line)")
+        XCTAssertEqual(got, StrokeGeometry.coverage(of: line, at: Vec2((Double(x) + 0.5) / px, (Double(row) + 0.5) / px), pixelsPerUnit: px), accuracy: 0.06)
+      }
+    }
+  }
+
   func testGPUCoverageMatchesTheCPUReference() throws {
     let context = try makeContext()
     guard context.device.hasUnifiedMemory else { throw XCTSkip("readback below assumes unified memory") }
