@@ -208,6 +208,8 @@ class InkTestCase: XCTestCase {
     repeat {
       if label.exists, let r = Readout(label.label) {
         last = r
+        chromeBottom = Double(r.origin.y)
+        viewWidth = Double(r.viewport.width)
         if predicate(r), let p = previous, p.raw == r.raw { return r }
         previous = r
       }
@@ -297,8 +299,14 @@ class InkTestCase: XCTestCase {
     }
   }
 
-  func differingPixels(_ a: Pixels, _ b: Pixels, belowRow top: Int, tolerance: Int = 1) -> Int {
+  /// The app's rows end at this screen y (the notebook's view starts there) and the view is this wide: from the last readout read. A comparison of
+  /// two pictures of the page skips them (the undo button's state changes between pictures).
+  var chromeBottom = 0.0
+  var viewWidth = 1.0
+
+  func differingPixels(_ a: Pixels, _ b: Pixels, belowRow requested: Int, tolerance: Int = 1) -> Int {
     precondition(a.width == b.width && a.height == b.height)
+    let top = max(requested, Int((chromeBottom + 4) * Double(a.width) / viewWidth))
     var count = 0
     for y in top..<a.height {
       for x in 0..<a.width {
@@ -334,7 +342,7 @@ class InkTestCase: XCTestCase {
       let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
       dx = min(max(dx, -0.6 * vw), 0.6 * vw)
       dy = min(max(dy, -0.6 * vh), 0.6 * vh)
-      let from = CGPoint(x: vw / 2 - dx / 2, y: vh / 2 - dy / 2)
+      let from = CGPoint(x: r.origin.x + vw / 2 - dx / 2, y: r.origin.y + vh / 2 - dy / 2)
       slowDrag(from: from, to: CGPoint(x: from.x + dx, y: from.y + dy), settle: 0.9)
       r = try atRest("aligned")
     }

@@ -21,7 +21,8 @@ struct RavenInkApp: App {
             .onOpenURL { app.openPDF($0) }
             .onChange(of: scenePhase) { _, phase in
               if phase == .active { app.appBecameActive() }
-              if phase == .inactive || phase == .background { app.saveAll() }
+              // (The engine's view controller also saves when the app resigns; this covers a tab's notebook the moment the app is in the background.)
+              if phase == .background { app.saveAll() }
             }
         } else {
           FailureView(message: boot.failure ?? "")

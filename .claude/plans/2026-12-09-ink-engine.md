@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; PR 6 (images, with the step 5 follow-ups) written without building, reviewed on simulators (§18, §19); the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; PR 6 (images, with the step 5 follow-ups) written without building, reviewed on simulators (§18, §19); the stack is seven engine PRs, one per owner step, plus PR 8 (the app around the engine: library, notebook chrome, page panel, settings, notebook store, sync client, the `inknotes` server resource; section 22); owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -1327,3 +1327,107 @@ glass's density). The whole pages in view and their neighbours are pinned (tiles
 the PDF's whole pages are asked for two screens ahead in the direction the view moves; a memory warning drops everything the last frame did not draw
 (137 -> 58 MB at the greatest zoom) and pauses the neighbours for 10 s; a PDF file is opened outside the rasteriser's lock. White frames in the trace
 (text / scan / mixed): 5 / 30 / 4 before, 2 / 2 / 2 after, all right after an import (the first page's whole raster), none in flings or pans.
+
+## 22. PR 8: the app around the engine (library, notebook chrome, page panel, settings, store, sync)
+
+Owner, 2026-12-11: "can you you build pr 8 with all the ui and backend around the engine", the UI being the owner-approved mockup, design G ("Mono"): black, white and neutral
+greys only, selected = white; 120-180 ms transform/opacity, no bounce; and "remove the border from the notebook previews, ... the page colors arent black, they are like dark
+gray or white". Written by the author (sonnet) on top of step 7 (`0086bc75`) without an iPad; the opus reviewer builds, tests and measures next.
+
+### Layers (one way: a layer knows only the ones above it)
+
+```
+InkCore     + Pages/PageCommands.swift (AddPageCommand, DeletePagesCommand, MovePageCommand), Document.makeNewPage / movePage, the autosave and the package
+            learn deleted and reordered pages
+InkRender   + PagePreviewRenderer: a page of a SAVED notebook (read from its package, no live session) through the engine's own renderer into a PNG
+InkLibrary  NEW, pure Swift (Foundation + CryptoKit + Security), `swift test` on the Mac. NotebookLibrary (index + one package per notebook), LegacyMigration,
+            OpenTabs (+ TabPersistence), SyncSettings (+ TokenStore: Keychain / memory), InkApi (+ ApiTransport: URLSession / a fake), SyncEngine, SyncCoordinator
+InkUI       NotebookViewController learns `embedded` (the app's rows sit ABOVE its view, not over it), the page calls (add/delete/move/scroll), `prepareToClose`,
+            `onSaved`; InkNotebookContext.open(notebookURL:) opens a library notebook
+ravenink    SwiftUI only: App/ (AppEnvironment, AppModel = observer of the library, the tabs and the sync; NotebookScreenModel = observer of one open notebook;
+            PreviewService = covers and thumbnails: background queue, PNG cache, memory cache), Screens/ (Library, Notebook, Settings, RootView), Theme/ (Mono, Icons)
+```
+Patterns: observer (`NotebookLibraryObserver`, `OpenTabsObserver`, `SyncStatusObserver`, `SyncSettingsObserver`; the screens never poll), factory (the engine's `PageLayerFactory`
+draws the covers too; `AppEnvironment.make` builds everything from the launch flags), strategy/seam (`ApiTransport`: the real URLSession, or the tests' fake server; `TokenStore`;
+`TabPersistence`; `PagePreviewing` is the renderer behind a protocol-shaped function), command (add / delete / move page are undo steps), decorator (`FlatButtonStyle`,
+the engine's paper decorators under the covers). UI code never calls HTTP: it writes the library (a record + the package, autosaved as before); the sync engine reads the library.
+
+### The notebook store
+
+`Documents/ink-library/index.json` (one record per notebook: id, title, created/edited, bookmark, page count, paper tone, "has a PDF", opened-at, deleted-at, the sync mark) and
+`Documents/ink-library/notebooks/<uuid>.inkbook` (the existing `NotebookPackage`, unchanged format, version 5). The index is rewritten atomically after each change and is never
+replaced when it cannot be read (the app shows the error). Covers: the first page drawn by `PagePreviewRenderer` on its real paper colour into `Caches/ink-previews/`, keyed by the
+notebook's last edit (so a stale one is never shown and an unchanged one never redrawn), with the paper colour as the placeholder; no border, no shadow (a test reads the edge pixels).
+Migration: on the first launch `Documents/notebook.inkbook` (the test notebook of the engine's PRs) is MOVED into the library as "Notebook"; once (the index remembers it ran).
+
+### Deleting and reordering pages (storage)
+
+`DeletePagesCommand` keeps the pages and reads their ink into memory first (a page the notebook never opened has its strokes only in its file); undo inserts the same pages at their
+indices. The save drops the files of pages the manifest no longer lists (after writing the manifest, so a crash leaves a stray file the next save removes) and writes the files of
+pages that come back by undo again (`.pagesInserted` marks them dirty). Reorder is the manifest's order only. `Document.removePages` tells one run of neighbours at a time (last first).
+
+### Sync: the protocol and the server
+
+New server resource `backend/internal/inknotes` (migration `0020_ink_notebooks`, table `ink_notebooks`; the hnotes tables are NOT touched, ravenh cannot see an ink notebook).
+Every route is under `/api`, so `RequireAPIToken` guards all of them, the blob reads too. `updated_at` and `sync_revision` are stamped by triggers; `edited_at` is the DEVICE's clock
+(what last-writer-wins compares). Every list query filters `deleted_at IS NULL`; the one deliberate exception is the pull's tombstone query, which reads only id, revision and
+edited_at of deleted rows, so an offline device learns a notebook is gone.
+
+| route | |
+|---|---|
+| `POST /api/inknotes/sync/push` | metadata of changed notebooks (title, bookmark, page count, paper tone, SHA-256 of the manifest, of every page file, names of the assets, `baseRevision`, `editedAt`, `deleted`); answers per notebook `applied` or `rejected` (+ the server's row) |
+| `GET /api/inknotes/sync/pull?since=<revision>` / `.../snapshot` | live notebooks with revision > since, tombstones, the new cursor / every live notebook |
+| `PUT` / `GET /api/inknotes/{id}/blobs/{manifest}` `{page}/{uuid}` `{asset}/{sha256}` `{cover}` | the bytes, by canonical key `inknotes/<id>/…`; PUT touches no row (blobs first, then the push) |
+
+Last-writer-wins per notebook (`inknotes.Decide`): no row, create; the device's `baseRevision` equals the stored revision, it wins; otherwise the later `editedAt` wins (a tie goes to
+the server), either way a conflict. The loser is never thrown away: the device keeps its version as "<title> (conflict copy)" (a new notebook that goes up in the same run), and says
+so (a banner, and the settings). Edit vs delete follows the same clocks. A notebook open for editing is never replaced under the pen: it is taken after it is closed (the cursor stays
+behind it). Upload sends only the files whose hash changed since the last upload (assets once, named by content); a download goes into a staging directory, every file checked
+against its hash, and replaces the package only when complete (pages and assets this device already has are linked, not fetched again). Triggers: the library changing (4 s quiet), the
+app coming to the front, "sync now", 30 s after something is still unsent. Nothing is deployed or migrated: the app's status says "this server has no ink notebooks yet" (a 404 on the
+routes) until the owner deploys, and "api token rejected" on a 401. The default address is production (`AppConfig.defaultServerUrl` as ravenh); a test run has NO server unless
+`RAVEN_TEST_API_URL` (a loopback URL) is given, and uses a throwaway library, a memory token and a suite of its own.
+
+### The screens (design G)
+
+Library: header (title, search, settings, round +), sections all / bookmarked / recent / PDFs with counts, the sync chip, a grid of covers (title, "n pages · date", sync icon),
+long-press menu (rename, bookmark, delete: asks first). Notebook: navigation row (back, pages | title ⌄ = rename | undo, redo, bookmark, add page, more), tab row (equal widths,
+x closes, white underline on the front one, persisted between launches; opening a notebook adds or focuses its tab), tool row centred (pen, eraser, lasso, image, pdf, page template with
+a white underline on the selected tool; three widths and the ink colours with a white ring for the pen, three sizes for the eraser, nothing for the lasso; "+" adds a colour, long press
+removes one; the finger/Pencil switch at the end), the pen's popover on the second tap (colours, widths, thickness, pressure, sharpness, a preview), the eraser's, the "n of m" pill, the
+page panel (thumbnails drawn by the engine, tap to jump, select + delete, drag to reorder, "+"). "More" holds settings, sync now, and in Debug builds the ink / latency / HUD menus.
+Settings: server address, API token (Keychain), sync now, the status and the unread conflicts.
+
+### Choices made without the owner
+
+1. The server resource is NEW (`inknotes`), not hnotes: ravenh reads hnotes, a ravenink notebook there would break it. Page-level blobs, notebook-level last-writer-wins.
+2. The loser of a conflict is kept as a copy, not dropped (raven's own rule for notes).
+3. Covers and thumbnails are drawn by the engine from the saved package (the same renderer as the screen), not a separate cheap picture.
+4. One notebook open at a time (the front tab); the others are saved and rebuilt when their tab is tapped (their camera position is not kept).
+5. A finger/Pencil switch stays in the tool row (it is a setting the owner and the UI tests flip often), as a hand icon.
+6. The default server is production (like ravenh); a device build before the owner deploys shows the "no ink notebooks yet" status and keeps working locally.
+7. "open in" for a PDF with no notebook open makes a new notebook named after the file.
+8. Colours: white, orange, red, blue, pink, green (red kept for the UI tests' swatch id); widths 1.0 / 2.2 / 4.5 page units; eraser 8 / 18 / 40.
+
+### Left out (tools the engine lacks, and cheap things not done)
+
+Highlighter, shapes, text, laser, elements/stickers, the zoom window: no engine behind them. Search in the notebook and share/export are hidden (search needs text; export of a
+notebook as a PDF is not built). No per-page sync (the whole notebook is one last-writer-wins unit; only the transfer is per file), no end-to-end encryption (plan 2026-11-15), no
+rename of pages, no folders, no page overview as a full-screen grid (the panel is the overview), no camera position kept per notebook, no cover upload (a device draws its own),
+no iCloud. The conflict banner shows one notice at a time.
+
+### Tests
+
+`swift test`: InkCoreTests (+ PageCommandTests: add/delete/move, undo, the file after a saved deletion, a page never opened), InkLibraryTests (library, sections and search, migration, tabs,
+settings, wire format as the Go server writes it, two devices through a fake of the server: create, receive, only changed files go up, rename/bookmark/delete travel, the later edit wins,
+conflict copies, edit vs delete both ways, an open notebook deferred, wrong token, no routes, offline, an interrupted download changes nothing), InkRenderTests (+ PagePreviewTests: the
+cover is the page to the edge with no border). `npm run test:ravenink:sync`: the same client against the REAL Go API on a throwaway Postgres + MinIO (needs Docker). Go: `inknotes` (decision
+table, validation, blob keys, two devices over HTTP behind the token on every route, a real PostgreSQL when TEST_DATABASE_URL is set) and the migration 0020 test. UI tests:
+AppUITests (library, tabs, rename, bookmark, delete, search, relaunch, pages add/delete/reorder with undo, the tool row, settings); the engine's own UI tests now run in the app's chrome
+(the readout carries the view's `origin`).
+
+### What only the iPad can show
+
+The feel of the chrome with the Pencil (nothing of the notebook sits under a toolbar now, so a stroke can start anywhere in the view), the cover wall's load with 30 notebooks, the
+time to switch tabs with a big notebook (a save and a rebuild), the drag-to-reorder of the page panel with a finger, the colour picker's "+" over the system well, memory with the
+previews cached, and a sync against the owner's server after he deploys it.

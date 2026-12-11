@@ -35,9 +35,10 @@ final class ContentMatrixTests: InkTestCase {
   func verifyBars(_ r: Readout, _ what: String, file: StaticString = #filePath, line: UInt = #line) throws -> (horizontal: Int, vertical: Int) {
     let pixels = try screenshot()
     let scale = Double(pixels.width) / Double(r.viewport.width)
-    XCTAssertEqual(Double(pixels.height) / scale, Double(r.viewport.height), accuracy: 2, "\(what): the screenshot is the whole view", file: file, line: line)
+    // The screenshot is the whole screen; the notebook's view starts below the app's rows (`origin`) and runs to the bottom.
+    XCTAssertEqual(Double(pixels.height) / scale, Double(r.viewport.height + r.origin.y), accuracy: 2, "\(what): the screenshot is the whole screen", file: file, line: line)
     var checked = (horizontal: 0, vertical: 0)
-    let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
+    let vw = Double(r.viewport.width), vh = Double(r.viewport.height + r.origin.y)
     func clear(_ view: CGPoint) -> Bool {
       // On screen with room to scan, and not under the debug buttons (top right) or the pen toolbar (top left).
       guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > 40, Double(view.y) < vh - 40 else { return false }
