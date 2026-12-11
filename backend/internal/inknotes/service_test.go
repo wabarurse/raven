@@ -130,6 +130,10 @@ func (m *memoryRepo) Apply(ctx context.Context, in Notebook, decide func(existin
 		copy.Deleted = existing.Deleted
 		res.Server = &copy
 	case ActionWrite:
+		if d.Conflict && existing != nil && !existing.Deleted {
+			replaced := existing.Notebook
+			res.Server = &replaced
+		}
 		m.rev++
 		if existing != nil && in.Deleted {
 			existing.Deleted, existing.EditedAt, existing.Revision = true, in.EditedAt, m.rev

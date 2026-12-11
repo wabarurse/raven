@@ -22,7 +22,10 @@ public struct SyncNotice: Equatable, Identifiable {
 
   public var message: String {
     switch kind {
-    case .keptThisDevice: return "“\(title)” was changed on two devices. This device's edit was the later one and replaced the other."
+    case .keptThisDevice:
+      return copyID == nil
+        ? "“\(title)” was deleted on another device before your later edit, so it stays."
+        : "“\(title)” was changed on two devices. This device's edit was the later one; the other device's version is kept as a copy."
     case .tookServerKeptCopy: return "“\(title)” was changed on two devices. The other device's edit was the later one and replaced this one. Your version is kept as a copy."
     case .deletedElsewhereKeptCopy: return "“\(title)” was deleted on another device after your last edit. Your version is kept as a copy."
     case .restoredFromServer: return "“\(title)” was edited on another device after you deleted it, so it is back."
@@ -122,8 +125,11 @@ public final class SyncEngine {
       report.notices.append(SyncNotice(kind: .tookServerKeptCopy, title: local.title, copyID: copy.id))
     } else {
       // Ours is later: agree on the server's revision as the base, so the push that follows is a plain one.
+      // The other device's version is about to be replaced on the server: it is kept here as a copy (and goes up as one).
+      let copy = try await download(remote, over: nil, asCopy: true)
+      report.copiesMade += 1
       library.update(id) { $0.sync.serverRevision = remote.revision }
-      report.notices.append(SyncNotice(kind: .keptThisDevice, title: local.title, copyID: nil))
+      report.notices.append(SyncNotice(kind: .keptThisDevice, title: local.title, copyID: copy))
     }
   }
 
@@ -154,8 +160,13 @@ public final class SyncEngine {
 
   /// Downloads a notebook's files into a staging directory (reusing the pages and assets this device already has), checks them against the
   /// hashes the server listed, then swaps the package in and updates the record. Nothing of the notebook on disk changes until every file is here.
-  private func download(_ remote: WireNotebook, over local: NotebookRecord?) async throws {
-    guard let id = UUID(uuidString: remote.id) else { return }
+  ///
+  /// `asCopy`: the files go into a NEW notebook ("<title> (conflict copy)", a local change to push) instead of the notebook itself: another
+  /// device's version that this device's later edit replaces on the server is kept, not thrown away. Returns the copy's id.
+  @discardableResult
+  private func download(_ remote: WireNotebook, over local: NotebookRecord?, asCopy: Bool = false) async throws -> UUID? {
+    guard let remoteID = UUID(uuidString: remote.id) else { return nil }
+    let id = asCopy ? UUID() : remoteID
     let fm = FileManager.default
     let directory = staging.appendingPathComponent(UUID().uuidString)
     let pagesDirectory = directory.appendingPathComponent(NotebookPackage.pagesDirectory)
@@ -164,7 +175,7 @@ public final class SyncEngine {
     try fm.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: directory) }
 
-    let own = library.packageURL(id)
+    let own = library.packageURL(remoteID)
     let ownFiles = Dictionary(uniqueKeysWithValues: PackageFiles.scan(own).map { ($0.name, $0.url) })
     let notebook = remote.id
 
@@ -194,6 +205,15 @@ public final class SyncEngine {
     let summary = NotebookSummary(pages: opened.pages)
 
     try library.replacePackage(id, withDirectoryAt: directory)
+    if asCopy {
+      var copy = NotebookRecord(id: id, title: remote.title + " (conflict copy)", now: now())
+      copy.bookmarked = remote.bookmarked
+      copy.pageCount = summary.pageCount
+      copy.coverTone = summary.coverTone
+      copy.hasPDF = summary.hasPDF
+      library.insert(copy)
+      return id
+    }
     var record = local ?? NotebookRecord(id: id, title: remote.title, now: now())
     record.title = remote.title
     record.bookmarked = remote.bookmarked
@@ -210,6 +230,7 @@ public final class SyncEngine {
     record.sync.uploaded = Dictionary(uniqueKeysWithValues:
       [("manifest", remote.manifestHash)] + remote.pages.map { ("pages/" + $0.id.lowercased(), $0.hash) } + remote.assets.map { ("assets/" + $0.lowercased(), $0.lowercased()) })
     library.insert(record)
+    return id
   }
 
   // MARK: Pushing
@@ -242,7 +263,15 @@ public final class SyncEngine {
           if current.editedAt == editedAt { current.sync.dirty = false }
         }
         report.pushed += 1
-        if result.conflict { report.notices.append(SyncNotice(kind: .keptThisDevice, title: record.title, copyID: nil)) }
+        if result.conflict {
+          // This device's later edit replaced a version it had not seen (the server sends the row it replaced): that one is kept as a copy.
+          var copy: UUID?
+          if let replaced = result.server, !replaced.deleted, !replaced.manifestHash.isEmpty {
+            copy = try await download(replaced, over: nil, asCopy: true)
+            report.copiesMade += 1
+          }
+          report.notices.append(SyncNotice(kind: .keptThisDevice, title: record.title, copyID: copy))
+        }
       } else if let server = result.server {
         try await lose(to: server, local: record, &report)
       }

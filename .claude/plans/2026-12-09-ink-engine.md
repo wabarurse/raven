@@ -1383,7 +1383,9 @@ transaction: a sequence is not commit order, and a cursor past an uncommitted wr
 
 Last-writer-wins per notebook (`inknotes.Decide`): no row, create; the device's `baseRevision` equals the stored revision, it wins; otherwise the later `editedAt` wins (a tie goes to
 the server), either way a conflict. The loser is never thrown away: the device keeps its version as "<title> (conflict copy)" (a new notebook that goes up in the same run), and says
-so (a banner, and the settings). Edit vs delete follows the same clocks. A notebook open for editing is never replaced under the pen: it is taken after it is closed (the cursor stays
+so (a banner, and the settings). Review fix: that holds both ways. When THIS device's later edit wins over a version it never saw, that version is
+kept too: the pull's copy of it, or, when the push itself wins the conflict, the row the server hands back in `server` (the replaced row; its blobs
+stay, named by content); either becomes "<title> (conflict copy)" and goes up in the same run. Edit vs delete follows the same clocks. A notebook open for editing is never replaced under the pen: it is taken after it is closed (the cursor stays
 behind it). Upload sends only the files whose hash changed since the last upload (assets once, named by content); a download goes into a staging directory, every file checked
 against its hash, and replaces the package only when complete (pages and assets this device already has are linked, not fetched again). Triggers: the library changing (4 s quiet), the
 app coming to the front, "sync now", 30 s after something is still unsent. Nothing is deployed or migrated: the app's status says "this server has no ink notebooks yet" (a 404 on the

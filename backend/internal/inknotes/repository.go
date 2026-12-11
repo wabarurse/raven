@@ -80,6 +80,12 @@ func (r *pgRepository) Apply(ctx context.Context, in Notebook, decide func(exist
 		res.Server = &existing.Notebook
 		res.Server.Deleted = existing.Deleted
 	case ActionWrite:
+		if d.Conflict && existing != nil && !existing.Deleted {
+			// The push replaces a version the device never saw: it gets that version back (its blobs stay, named by content) and keeps it
+			// as a copy, so the other device's edit is not lost.
+			replaced := existing.Notebook
+			res.Server = &replaced
+		}
 		pages, _ := json.Marshal(in.Pages)
 		assets, _ := json.Marshal(in.Assets)
 		if in.Pages == nil {

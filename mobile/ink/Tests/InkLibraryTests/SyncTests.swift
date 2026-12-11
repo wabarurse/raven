@@ -96,19 +96,45 @@ final class SyncTests: XCTestCase {
   func testTheLaterEditWinsAndTheOtherIsKeptAsACopy() async throws {
     let made = try await publish()
     try await b.sync()
-    // Both edit from the same base; B edits last.
+    // Both edit from the same base (ink and title); B edits last.
     a.clock.tick()
     a.library.rename(made.id, to: "A's title")
+    try writeStroke(into: a.library.packageURL(made.id), seed: 3)
+    a.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
     b.clock.time = a.clock.time.addingTimeInterval(30)
     b.library.rename(made.id, to: "B's title")
     try await a.sync()      // A pushes first and is applied (its base is current)
     let report = try await b.sync()
     XCTAssertEqual(report.notices.map { $0.kind }, [.keptThisDevice], "B's edit is later: it keeps it")
+    XCTAssertTrue(report.notices[0].message.contains("kept as a copy"))
     XCTAssertEqual(b.library.record(made.id)?.title, "B's title")
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(made.id)), 1, "B's version")
+    // A's version is not thrown away: B keeps it as a copy and sends it up.
+    let copy = try XCTUnwrap(b.library.records.first { $0.title == "A's title (conflict copy)" })
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(copy.id)), 2, "A's ink")
+    XCTAssertFalse(b.library.record(copy.id)!.sync.dirty, "pushed in the same run")
     let seen = try await a.sync()
     XCTAssertEqual(a.library.record(made.id)?.title, "B's title")
-    XCTAssertEqual(seen.pulled, 1)
-    XCTAssertEqual(a.library.records.count, 1, "no copy: nothing was lost")
+    XCTAssertGreaterThanOrEqual(seen.pulled, 1)
+    XCTAssertEqual(try strokeCount(in: a.library.packageURL(copy.id)), 2, "A gets its own version back as the copy")
+  }
+
+  func testAPushThatReplacesAnUnseenVersionKeepsThatVersionAsACopy() async throws {
+    // A's edit lands between B's pull and B's push, and B's edit is the later one: the server applies B's and hands back A's.
+    let made = try await publish()
+    try await b.sync()
+    a.clock.tick()
+    try writeStroke(into: a.library.packageURL(made.id), seed: 4)
+    a.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
+    try await a.sync()
+    b.clock.time = a.clock.time.addingTimeInterval(30)
+    b.library.rename(made.id, to: "B later")
+    server.hidePullOnce = true
+    let report = try await b.sync()
+    XCTAssertEqual(report.notices.first?.kind, .keptThisDevice)
+    let copy = try XCTUnwrap(b.library.records.first { $0.title.hasSuffix("(conflict copy)") })
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(copy.id)), 2, "A's version, kept")
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(made.id)), 1)
   }
 
   func testAnEarlierEditLosesToTheServerAndIsKeptAsAConflictCopy() async throws {

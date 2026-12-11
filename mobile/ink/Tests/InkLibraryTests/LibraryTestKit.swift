@@ -81,7 +81,12 @@ final class FakeInkServer: ApiTransport {
       let parts = path.split(separator: "/").map(String.init)
       guard parts.count >= 3, parts[1] == "blobs" else { return answer(404, Data(), for: request) }
       let key = path
-      if request.httpMethod == "PUT" { blobs[key] = request.httpBody; return answer(200, data(["key": key]), for: request) }
+      if request.httpMethod == "PUT" {
+        // As the Go server: a blob named by a hash must have those bytes.
+        if parts[2] != "cover", parts.last != Digest.hex(request.httpBody ?? Data()) { return answer(400, Data(#"{"code":"VALIDATION","message":"hash"}"#.utf8), for: request) }
+        blobs[key] = request.httpBody
+        return answer(200, data(["key": key]), for: request)
+      }
       if let blob = blobs[key] { return answer(200, blob, for: request) }
       return answer(404, Data(#"{"code":"NOT_FOUND","message":"blob not found"}"#.utf8), for: request)
     }
@@ -103,6 +108,8 @@ final class FakeInkServer: ApiTransport {
       server.deleted = existing!.deleted
       return WirePushResult(id: incoming.id, status: "rejected", revision: server.revision, conflict: true, server: server)
     }
+    var replaced: WireNotebook?
+    if write, conflict, let e = existing, !e.deleted { replaced = e.notebook }
     if write {
       revision += 1
       var row = Row(notebook: incoming, deleted: incoming.deleted)
@@ -111,7 +118,7 @@ final class FakeInkServer: ApiTransport {
       if incoming.deleted, var e = existing { e.notebook.revision = revision; e.notebook.editedAt = incoming.editedAt; e.deleted = true; row = e }
       rows[incoming.id] = row
     }
-    return WirePushResult(id: incoming.id, status: "applied", revision: rows[incoming.id]?.notebook.revision ?? 0, conflict: conflict, server: nil)
+    return WirePushResult(id: incoming.id, status: "applied", revision: rows[incoming.id]?.notebook.revision ?? 0, conflict: conflict, server: replaced)
   }
 }
 

@@ -96,8 +96,8 @@ func TestPostgresPushPullAndConflicts(t *testing.T) {
 	later := notebook(rev1, t0.Add(2*time.Hour))
 	later.Title = "later"
 	r, _ = svc.Push(ctx, PushRequest{Notebooks: []Notebook{later}})
-	if res := r.Results[0]; res.Status != StatusApplied || !res.Conflict {
-		t.Fatalf("later: %+v", res)
+	if res := r.Results[0]; res.Status != StatusApplied || !res.Conflict || res.Server == nil || res.Server.Title != "second" || res.Server.Revision != rev2 {
+		t.Fatalf("later: the push applies and hands back the row it replaced (kept as a copy by the device): %+v", res)
 	}
 
 	// Delete: gone from a snapshot, a tombstone for a pull, and a later push revives it.

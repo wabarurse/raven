@@ -78,8 +78,10 @@ type PushResult struct {
 	Revision int64  `json:"revision"`
 	// Conflict: another device changed the notebook since the device's base, and the device's edit was the
 	// later one, so it won (applied) or lost (rejected).
-	Conflict bool      `json:"conflict"`
-	Server   *Notebook `json:"server,omitempty"`
+	Conflict bool `json:"conflict"`
+	// Server: for a rejected push, the server's row (the device takes it); for a push applied over a conflict, the row it replaced (the
+	// device keeps it as a copy).
+	Server *Notebook `json:"server,omitempty"`
 }
 
 type PushResponse struct {
