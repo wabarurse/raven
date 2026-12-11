@@ -58,6 +58,30 @@ public final class NotebookLibrary {
     } else {
       index = Index()
     }
+    recoverOrphans()
+  }
+
+  public static let recoveredTitle = "Recovered notebook"
+
+  /// A package in `notebooks/` that the index does not list (the app stopped between moving a package in and writing the index, or the index
+  /// could not be written) is listed again, so nothing on disk is ever invisible. A package that does not read is left alone.
+  private func recoverOrphans() {
+    let directory = root.appendingPathComponent(Self.packagesDirectory)
+    let listed = Set(index.notebooks.map { $0.id })
+    guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+    var recovered = false
+    for name in names where name.hasSuffix(".inkbook") {
+      guard let id = UUID(uuidString: String(name.dropLast(".inkbook".count))), !listed.contains(id),
+            let opened = try? NotebookStorage.open(at: packageURL(id), makePages: { [] }), !opened.pages.isEmpty else { continue }
+      // Its edit clock is the manifest's last write, not now: a recovered copy of a notebook the server knows must not out-date a later edit
+      // made elsewhere.
+      let written = (try? FileManager.default.attributesOfItem(atPath: packageURL(id).appendingPathComponent(NotebookPackage.manifestName).path))?[.modificationDate] as? Date
+      var record = NotebookRecord(id: id, title: Self.recoveredTitle, now: written ?? now())
+      apply(NotebookSummary(pages: opened.pages), to: &record)
+      index.notebooks.append(record)
+      recovered = true
+    }
+    if recovered { save() }
   }
 
   // MARK: Reading

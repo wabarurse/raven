@@ -10,14 +10,13 @@ public enum LegacyMigration {
   @discardableResult
   public static func run(library: NotebookLibrary, legacy: URL) -> NotebookRecord? {
     guard !library.legacyMigrated else { return nil }
-    defer { library.legacyMigrated = true }
-    guard FileManager.default.fileExists(atPath: legacy.appendingPathComponent("manifest.rinkm").path) else { return nil }
-    // A notebook that cannot be moved or read stays where it is (the next launch tries again: the flag is only set on success or absence).
-    do {
-      return try library.adopt(directory: legacy, title: legacyTitle)
-    } catch {
-      library.legacyMigrated = false
+    guard FileManager.default.fileExists(atPath: legacy.appendingPathComponent("manifest.rinkm").path) else {
+      library.legacyMigrated = true
       return nil
     }
+    // A notebook that cannot be moved or read stays where it is (the next launch tries again: the flag is only set on success or absence).
+    guard let record = try? library.adopt(directory: legacy, title: legacyTitle) else { return nil }
+    library.legacyMigrated = true
+    return record
   }
 }

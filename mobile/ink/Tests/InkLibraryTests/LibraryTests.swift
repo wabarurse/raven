@@ -127,6 +127,40 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(try makeLibrary().records.count, 1)
   }
 
+  func testANotebookThatCannotBeReadStaysWhereItIsAndIsTriedAgain() throws {
+    let legacy = root.appendingPathComponent("notebook.inkbook")
+    let document = Document(pageCount: 2, template: .gridDark)
+    _ = try NotebookStorage.open(at: legacy, makePages: { document.pages })
+    let manifest = legacy.appendingPathComponent(NotebookPackage.manifestName)
+    let good = try Data(contentsOf: manifest)
+    try Data("damaged".utf8).write(to: manifest)
+    let library = try makeLibrary()
+    XCTAssertNil(LegacyMigration.run(library: library, legacy: legacy))
+    XCTAssertFalse(library.legacyMigrated, "not remembered as done: the next launch tries again")
+    XCTAssertFalse(try makeLibrary().legacyMigrated)
+    XCTAssertTrue(FileManager.default.fileExists(atPath: manifest.path), "left where it was")
+    XCTAssertTrue(library.records.isEmpty)
+    // A later build that reads it moves it then.
+    try good.write(to: manifest)
+    let made = try XCTUnwrap(LegacyMigration.run(library: try makeLibrary(), legacy: legacy))
+    XCTAssertEqual(made.pageCount, 2)
+  }
+
+  func testAPackageTheIndexDoesNotListIsListedAgain() throws {
+    // The app stopped between moving a package in and writing the index: the package must not become invisible.
+    let library = try makeLibrary()
+    let kept = try library.create(title: "Kept", template: .gridDark)
+    let stray = UUID()
+    let document = Document(pageCount: 2, template: .gridDark)
+    _ = try NotebookStorage.open(at: library.packageURL(stray), makePages: { document.pages })
+    try writeStroke(into: library.packageURL(stray))
+    let reopened = try makeLibrary()
+    XCTAssertEqual(Set(reopened.records.map { $0.id }), [kept.id, stray])
+    XCTAssertEqual(reopened.record(stray)?.title, NotebookLibrary.recoveredTitle)
+    XCTAssertEqual(reopened.record(stray)?.pageCount, 2)
+    XCTAssertEqual(try makeLibrary().records.count, 2, "listed once")
+  }
+
   func testNothingToMigrateIsRememberedToo() throws {
     let library = try makeLibrary()
     XCTAssertNil(LegacyMigration.run(library: library, legacy: root.appendingPathComponent("notebook.inkbook")))
