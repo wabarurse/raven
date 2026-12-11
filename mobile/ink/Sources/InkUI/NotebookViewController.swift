@@ -27,6 +27,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public let tools: ToolController
   private let options: InkLaunchOptions
   private let context: InkNotebookContext
+  /// The app's own chrome (the SwiftUI navigation, tab and tool rows) sits above this view instead of over it: nothing of the notebook needs to
+  /// stay clear of a toolbar, and the page-template button is the chrome's.
+  private let embedded: Bool
+  /// Called on the main thread after each completed autosave (the library keeps the notebook's page count and paper colour).
+  public var onSaved: (() -> Void)?
 
   /// The cheap latency wins, switchable from the debug menu. Applied at once.
   public var latencyPolicy = LatencyPolicy.lowLatency {
@@ -69,8 +74,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var idleWork: IdleWork?
   private var pencilAdapter: PencilInteractionAdapter?
 
-  public init(context: InkNotebookContext) {
+  public init(context: InkNotebookContext, embedded: Bool = false) {
     self.context = context
+    self.embedded = embedded
     options = context.options
     strokes = context.strokes
     content = context.content
@@ -245,7 +251,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   /// The strip at the top of the screen the app's toolbar covers (view points): the iPhone's sits under the Dynamic Island, 54 points
   /// down, and is about 36 tall; the iPad's starts 14 points down. The rotate handle stays out of it.
-  private var toolbarClearance: Double { traitCollection.horizontalSizeClass == .compact ? 96 : 56 }
+  private var toolbarClearance: Double { embedded ? 0 : (traitCollection.horizontalSizeClass == .compact ? 96 : 56) }
 
   /// The tool in hand, by identifier (the toolbar's buttons).
   public func selectTool(_ identifier: ToolID) { tools.select(identifier) }
@@ -257,6 +263,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     renderer?.topClearance = toolbarClearance
     // Bottom left: the pen toolbar owns the top left and the debug controls the right.
     let insets = view.safeAreaInsets
+    picker.isHidden = embedded
     picker.frame = CGRect(x: 12 + insets.left, y: view.bounds.height - insets.bottom - 34 - 12, width: 40, height: 34)
   }
 
@@ -314,6 +321,62 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     let pages = session.document.pages
     let index = session.currentPageIndex
     picker.setShown(pages.indices.contains(index) ? pages[index].background.template : nil)
+  }
+
+  // MARK: The chrome's calls (the page template, the pages)
+
+  /// The template of the page in the middle of the screen (nil for a page that has none: a PDF page).
+  public var currentTemplate: PageTemplate? { currentPage.background.template }
+
+  /// The template tool's choice (what the picker did): the page in the middle and the pages added from now on take it.
+  public func applyTemplate(_ template: PageTemplate) { pick(template) }
+
+  /// The page in the middle of the screen, 0-based.
+  public var currentPageIndex: Int { min(session.currentPageIndex, max(session.document.pages.count - 1, 0)) }
+
+  /// Adds a page of the new-page template after the page in the middle and brings it to the top of the screen; one undo step.
+  public func addPageAfterCurrent() {
+    guard !tools.isBusy else { return }
+    selectionController.flush()
+    let document = session.document
+    let at = currentPageIndex + 1
+    let page = document.makeNewPage(after: currentPageIndex)
+    commands.perform(AddPageCommand(document: document, page: page, at: at))
+    scroll(toPage: at)
+  }
+
+  /// Deletes pages (one undo step; at least one page always stays). The selection is put down first, so nothing stays selected on a page that went.
+  @discardableResult
+  public func deletePages(ids: Set<PageID>) -> Bool {
+    guard !tools.isBusy, let command = DeletePagesCommand(document: session.document, ids: ids) else { return false }
+    selectionController.flush()
+    commands.perform(command)
+    return true
+  }
+
+  /// Moves a page to a new place in the notebook (one undo step).
+  @discardableResult
+  public func movePage(from: Int, to: Int) -> Bool {
+    guard !tools.isBusy, let command = MovePageCommand(document: session.document, from: from, to: to) else { return false }
+    selectionController.flush()
+    commands.perform(command)
+    return true
+  }
+
+  /// Glides so the page `index` is at the top of the screen.
+  public func scroll(toPage index: Int) {
+    guard session.layout.frames.indices.contains(index) else { return }
+    session.movement.glide(toTopOf: session.layout.frames[index])
+    coordinator?.setNeedsRender()
+  }
+
+  /// Everything of the notebook is on disk (a stroke in progress is committed first): before the notebook closes, its pages are drawn
+  /// for the overview, or it is sent to the server.
+  public func prepareToClose() {
+    stylusQueue.drain()
+    tools.stylusCancelled(.appResigned)
+    selectionController.flush()
+    saveNow()
   }
 
   // MARK: Content (sample strokes, calibration, files)
@@ -413,7 +476,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func startPersistence() {
     guard let storage = context.storage else { return }
     let saver = Autosaver(storage: storage, document: session.document, store: strokes, images: images)
-    saver.onSaved = { [weak self] in self?.refreshReadout() }
+    saver.onSaved = { [weak self] in
+      self?.refreshReadout()
+      self?.onSaved?()
+    }
     autosaver = saver
   }
 

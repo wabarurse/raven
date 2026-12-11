@@ -1,0 +1,112 @@
+import SwiftUI
+import InkCore
+import InkLibrary
+import InkUI
+
+/// The open notebook as the screen sees it: the pen, the eraser, the tool in hand, undo and redo, the page in view, the pages. It watches the
+/// objects the engine's view controller uses (they are built once, in `InkNotebookContext`) and publishes what the chrome shows; the chrome's
+/// buttons call back through it. One per open notebook; the app drops it (after saving) when another tab comes to the front.
+final class NotebookScreenModel: ObservableObject, Identifiable, PenConfigurationObserver, EraserConfigurationObserver, CommandStackObserver, InkPreferencesObserver, ToolControllerObserver, DocumentObserver, CameraObserver {
+  let id: UUID
+  let context: InkNotebookContext
+  let controller: NotebookViewController
+  @Published private(set) var configuration: PenConfiguration
+  @Published private(set) var eraser: EraserConfiguration
+  @Published private(set) var activeTool: ToolID
+  @Published private(set) var canUndo = false
+  @Published private(set) var canRedo = false
+  @Published private(set) var pencilOnly: Bool
+  /// The page in the middle of the screen (0-based) and the page count.
+  @Published private(set) var pageIndex = 0
+  @Published private(set) var pageCount: Int
+  /// Bumped when the pages change (added, deleted, moved, a template switched): the page overview redraws.
+  @Published private(set) var pagesRevision = 0
+  @Published private(set) var template: PageTemplate?
+  @Published var latency = LatencyPolicy.lowLatency
+  @Published var hud: Bool
+  /// PDFs handed over before the screen exists are imported by the controller once its view loads.
+
+  private var lastPage = -1
+
+  init(id: UUID, context: InkNotebookContext, onSaved: @escaping () -> Void) {
+    self.id = id
+    self.context = context
+    controller = NotebookViewController(context: context, embedded: true)
+    configuration = context.configuration.configuration
+    eraser = context.eraser.configuration
+    activeTool = context.options.tool.map { ToolID($0) } ?? .pen
+    pencilOnly = context.preferences.drawWithPencilOnly
+    pageCount = context.document.pages.count
+    hud = context.options.hud
+    template = context.document.pages.first?.background.template
+    context.configuration.observers.add(self)
+    context.eraser.observers.add(self)
+    context.commands.observers.add(self)
+    context.preferences.observers.add(self)
+    context.document.observers.add(self)
+    controller.tools.observers.add(self)
+    controller.session.movement.cameraObservers.add(self)
+    controller.onSaved = onSaved
+  }
+
+  var document: InkCore.Document { context.document }
+
+  /// Saves the notebook now (a stroke in progress is committed first): before the tab changes, the app goes to the background or the pages are drawn.
+  func close() { controller.prepareToClose() }
+
+  // MARK: Observers
+
+  func penConfigurationDidChange(_ store: PenConfigurationStore) { configuration = store.configuration }
+  func eraserConfigurationDidChange(_ store: EraserConfigurationStore) { eraser = store.configuration }
+  func toolControllerDidSelect(_ controller: ToolController) { activeTool = controller.active.identifier }
+  func commandStackDidChange(_ stack: CommandStack) { canUndo = stack.canUndo; canRedo = stack.canRedo }
+  func inkPreferencesDidChange(_ preferences: InkPreferences) { pencilOnly = preferences.drawWithPencilOnly }
+
+  func document(_ document: InkCore.Document, didChange change: DocumentChange) {
+    pageCount = document.pages.count
+    pagesRevision += 1
+    refreshPage()
+  }
+
+  func cameraDidChange(_ source: CameraSource) { refreshPage() }
+
+  private func refreshPage() {
+    let index = controller.currentPageIndex
+    let current = controller.currentTemplate
+    if index != pageIndex { pageIndex = index }
+    if current != template { template = current }
+  }
+
+  // MARK: The chrome's calls
+
+  func setThickness(_ v: Double) { context.configuration.configuration.thickness = v }
+  func setSensitivity(_ v: Double) { context.configuration.configuration.pressureSensitivity = v }
+  func setSharpness(_ v: Double) { context.configuration.configuration.tipSharpness = v }
+  func setColour(_ colour: InkColor) { context.configuration.configuration.color = colour }
+  func setEraserSize(_ v: Double) { context.eraser.configuration.size = v }
+  func setEraserMode(_ mode: EraserMode) { context.eraser.configuration.mode = mode }
+  func selectTool(_ identifier: ToolID) { controller.selectTool(identifier) }
+  func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
+  func insertImage() { controller.presentImagePicker() }
+  func importPDF() { controller.presentPDFPicker() }
+  func undo() { controller.undo() }
+  func redo() { controller.redo() }
+  func addPage() { controller.addPageAfterCurrent() }
+  func apply(template: PageTemplate) { controller.applyTemplate(template) }
+  func jump(to page: Int) { controller.scroll(toPage: page) }
+  @discardableResult func deletePages(_ ids: Set<PageID>) -> Bool { controller.deletePages(ids: ids) }
+  @discardableResult func movePage(from: Int, to: Int) -> Bool { controller.movePage(from: from, to: to) }
+
+  func setHUD(_ on: Bool) { hud = on; controller.setHUDVisible(on) }
+  func setLatency(_ policy: LatencyPolicy) { latency = policy; controller.latencyPolicy = policy }
+}
+
+extension Color {
+  init(ink: InkColor) { self.init(red: Double(ink.red) / 255, green: Double(ink.green) / 255, blue: Double(ink.blue) / 255) }
+
+  var inkColor: InkColor {
+    var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+    UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+    return InkColor(r: UInt8((r * 255).rounded()), g: UInt8((g * 255).rounded()), b: UInt8((b * 255).rounded()))
+  }
+}
