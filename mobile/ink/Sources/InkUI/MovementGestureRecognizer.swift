@@ -17,112 +17,79 @@ import InkCore
 /// Which fingers move the page is the `TouchArbiter`'s decision, not this class's: a palm, a finger that
 /// landed while the Pencil was down (or just after), and (with "draw with Pencil only" off) a lone finger
 /// that draws, are not reported. When the arbiter takes a finger away (the Pencil lands during a pan), the
-/// movement is cancelled: the page settles where it is, with no momentum.
-final class MovementGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver {
+/// movement is cancelled: the page settles where it is, with no momentum. The bookkeeping (which fingers are
+/// down, which of them move the page, their centroid and spread) is `MovementTouchFilter`'s, in InkCore, so the
+/// unit tests replay real pinches through the same code; this class only feeds it UIKit's touches.
+final class MovementGestureRecognizer: UIGestureRecognizer, MovementTouchFilterDelegate {
   var onBegan: (() -> Void)?
   var onSample: ((TouchSample, TimeInterval) -> Void)?
   var onEnded: ((TimeInterval) -> Void)?
   var onCancelled: ((TimeInterval) -> Void)?
 
-  private let arbiter: TouchArbiter
-  /// Every finger down (whatever its role): the roles can change under them.
-  private var held: [UITouch] = []
-  private var moving = false
+  private let filter: MovementTouchFilter
+  /// Every finger down (whatever its role), for reading their live positions.
+  private var held: [Int: UITouch] = [:]
 
   init(arbiter: TouchArbiter) {
-    self.arbiter = arbiter
+    filter = MovementTouchFilter(arbiter: arbiter)
     super.init(target: nil, action: nil)
     allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
     cancelsTouchesInView = false
     delaysTouchesBegan = false
     delaysTouchesEnded = false
-    arbiter.observers.add(self)
+    filter.delegate = self
+    filter.locate = { [weak self] id in
+      guard let self, let touch = self.held[id], let view = self.view else { return nil }
+      let p = touch.location(in: view)
+      return Vec2(Double(p.x), Double(p.y))
+    }
   }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-    for touch in touches where !held.contains(where: { $0 === touch }) {
-      held.append(touch)
-      arbiter.fingerBegan(StylusGestureRecognizer.id(touch), majorRadius: Double(touch.majorRadius), at: event.timestamp)
+    for touch in touches {
+      let id = StylusGestureRecognizer.id(touch)
+      held[id] = touch
+      filter.began(id, at: position(touch), majorRadius: Double(touch.majorRadius), time: event.timestamp)
     }
     if state == .possible { state = .began } else { state = .changed }
-    refresh(at: event.timestamp)
+    filter.commit(at: event.timestamp)
   }
 
   override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-    for touch in touches { arbiter.fingerMoved(StylusGestureRecognizer.id(touch), majorRadius: Double(touch.majorRadius)) }
+    for touch in touches { filter.moved(StylusGestureRecognizer.id(touch), to: position(touch), majorRadius: Double(touch.majorRadius)) }
     guard state == .began || state == .changed else { return }
     state = .changed
-    refresh(at: event.timestamp)
+    filter.commit(at: event.timestamp)
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-    let lifted = held.filter { touch in touches.contains(where: { $0 === touch }) }
-    held.removeAll { touch in touches.contains(where: { $0 === touch }) }
-    let remaining = movingTouches()
-    for touch in lifted { arbiter.fingerEnded(StylusGestureRecognizer.id(touch)) }
-    if remaining.isEmpty {
-      if moving {
-        moving = false
-        onEnded?(event.timestamp)
-      }
-      if held.isEmpty { state = .ended }
-    } else {
-      state = .changed
-      report(remaining, at: event.timestamp)
-    }
+    let ids = touches.map { StylusGestureRecognizer.id($0) }
+    for id in ids { held.removeValue(forKey: id) }
+    filter.ended(ids, at: event.timestamp)
+    state = held.isEmpty ? .ended : .changed
   }
 
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-    for touch in held { arbiter.fingerEnded(StylusGestureRecognizer.id(touch)) }
     held.removeAll()
-    if moving {
-      moving = false
-      onCancelled?(event.timestamp)
-    }
+    filter.cancelled(at: event.timestamp)
     state = .cancelled
   }
 
   override func reset() {
     held.removeAll()
-    moving = false
+    filter.reset()
   }
 
-  /// The Pencil came down, a palm was recognised, a second finger turned a drawing finger into a moving one.
-  func touchArbiterDidChangeRoles(_ arbiter: TouchArbiter) {
-    refresh(at: ProcessInfo.processInfo.systemUptime, rolesChanged: true)
+  private func position(_ touch: UITouch) -> Vec2 {
+    let p = touch.location(in: view)
+    return Vec2(Double(p.x), Double(p.y))
   }
 
-  // MARK: Reporting
+  // MARK: MovementTouchFilterDelegate
 
-  private func movingTouches() -> [UITouch] {
-    held.filter { arbiter.role(of: StylusGestureRecognizer.id($0)) == .movement }
-  }
-
-  private func refresh(at time: TimeInterval, rolesChanged: Bool = false) {
-    let list = movingTouches()
-    if list.isEmpty {
-      if moving {
-        moving = false
-        onCancelled?(time)
-      }
-      return
-    }
-    if !moving {
-      moving = true
-      onBegan?()
-    }
-    report(list, at: time)
-  }
-
-  private func report(_ list: [UITouch], at time: TimeInterval) {
-    guard let view, !list.isEmpty else { return }
-    let points = list.map { touch -> Vec2 in
-      let p = touch.location(in: view)
-      return Vec2(Double(p.x), Double(p.y))
-    }
-    let centroid = points.reduce(Vec2.zero, +) / Double(points.count)
-    let spread = points.count > 1 ? points.map { simd_length($0 - centroid) }.reduce(0, +) / Double(points.count) : 0
-    onSample?(TouchSample(centroid: centroid, spread: spread, count: points.count), time)
-  }
+  func movementTouchFilterDidBegin(_ filter: MovementTouchFilter) { onBegan?() }
+  func movementTouchFilter(_ filter: MovementTouchFilter, didSample sample: TouchSample, at time: TimeInterval) { onSample?(sample, time) }
+  func movementTouchFilter(_ filter: MovementTouchFilter, didEndAt time: TimeInterval) { onEnded?(time) }
+  func movementTouchFilter(_ filter: MovementTouchFilter, didCancelAt time: TimeInterval) { onCancelled?(time) }
 }
 #endif

@@ -51,7 +51,63 @@ final class InputRulesTests: XCTestCase {
     XCTAssertEqual(a.fingerBegan(2, majorRadius: 32.67, at: 1.01), .movement)
     a.fingerMoved(1, majorRadius: 31.27)
     XCTAssertEqual(a.role(of: 1), .movement, "pressing a little harder mid-pan does not stop the pan")
-    XCTAssertEqual(a.fingerBegan(3, majorRadius: 41.7, at: 1.02), .ignored)
+    XCTAssertEqual(a.fingerBegan(3, majorRadius: 41.7, at: 1.02), .movement, "beside fingers moving the page, 41.6 is a pressed thumb")
+    let lone = TouchArbiter(pencilOnly: true)
+    XCTAssertEqual(lone.fingerBegan(1, majorRadius: 41.7, at: 1), .ignored, "alone, 41.6 is a palm")
+    XCTAssertEqual(lone.fingerBegan(2, majorRadius: 72.8, at: 1.01), .ignored, "and 72.8 is a palm beside anything")
+  }
+
+  /// The pinch regression of step 3 (owner, iPad): a thumb that pressed to 41.6 mid-pinch became a palm, the zoom
+  /// stopped and the pinch went on as a pan. Fingers moving the page together have the pinch's palm size.
+  func testAPinchingThumbThatPressesStaysInThePinch() {
+    let a = TouchArbiter(pencilOnly: true)
+    let spy = Spy()
+    a.observers.add(spy)
+    a.fingerBegan(1, majorRadius: 20.8, at: 1)
+    a.fingerBegan(2, majorRadius: 20.8, at: 1.02)
+    for r in [31.2, 41.6, 52.0, 62.4] { a.fingerMoved(1, majorRadius: r) }
+    XCTAssertEqual(a.fingers(with: .movement), [1, 2])
+    a.fingerEnded(2)
+    a.fingerMoved(1, majorRadius: 52.0)
+    XCTAssertEqual(a.role(of: 1), .movement, "the thumb left after the pinch goes on panning")
+    a.fingerMoved(1, majorRadius: 72.8)
+    XCTAssertEqual(a.role(of: 1), .ignored, "a palm-sized contact still stops")
+    XCTAssertEqual(spy.changes, 1)
+    XCTAssertEqual(a.statistics.largestRadius, 72.8)
+    XCTAssertEqual(a.statistics.mostMoving, 2)
+  }
+
+  func testALoneFingerThatGrowsIsAPalmUntilASecondFingerMakesItAPinch() {
+    let a = TouchArbiter(pencilOnly: true)
+    a.fingerBegan(1, majorRadius: 31.2, at: 1)
+    a.fingerMoved(1, majorRadius: 41.6)
+    XCTAssertEqual(a.role(of: 1), .ignored, "a lone contact that grows to 40 stops panning")
+    XCTAssertEqual(a.fingerBegan(2, majorRadius: 20.8, at: 1.08), .movement)
+    XCTAssertEqual(a.role(of: 1), .movement, "thumb first, then the index: a pinch")
+    XCTAssertEqual(a.statistics.revived, 1)
+
+    let b = TouchArbiter(pencilOnly: true)
+    b.fingerBegan(1, majorRadius: 31.2, at: 1)
+    b.fingerMoved(1, majorRadius: 72.8)
+    b.fingerBegan(2, majorRadius: 20.8, at: 1.08)
+    XCTAssertEqual(b.role(of: 1), .ignored, "a contact that reached palm size beside anything is not brought back")
+
+    let drawing = TouchArbiter(pencilOnly: false)
+    XCTAssertEqual(drawing.fingerBegan(1, majorRadius: 41.6, at: 1), .ignored)
+    XCTAssertEqual(drawing.fingerBegan(2, majorRadius: 20.8, at: 1.1), .stylus, "finger drawing: a resting palm stays a palm, the finger draws")
+    XCTAssertEqual(drawing.role(of: 1), .ignored)
+    XCTAssertEqual(drawing.fingerBegan(3, majorRadius: 41.6, at: 1.2), .ignored, "and a palm landing beside a drawing finger is a palm")
+    XCTAssertEqual(drawing.role(of: 2), .stylus)
+  }
+
+  func testFingersThePencilHoldsAreNeverBroughtBack() {
+    let a = TouchArbiter(pencilOnly: true, grace: 0.4)
+    a.fingerBegan(1, majorRadius: 41.6, at: 1)
+    a.pencilBegan(9, at: 1.1)
+    XCTAssertEqual(a.fingerBegan(2, majorRadius: 20.8, at: 1.2), .ignored)
+    a.pencilEnded(9, at: 2)
+    XCTAssertEqual(a.fingerBegan(3, majorRadius: 20.8, at: 2.5), .movement, "after the grace a finger pans")
+    XCTAssertEqual(a.fingers(with: .movement), [3], "the resting palm and the finger that landed with the Pencil stay ignored")
   }
 
   func testWhileThePencilIsDownAndForAGraceAfterFingersDoNothing() {
