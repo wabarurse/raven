@@ -662,10 +662,13 @@ number below is a design value or a claim for the reviewer to measure.
 
 ### Pressure, sharpness, thickness (how each slider maps)
 
-- **thickness** (0.4-16 page units, default 2.2): the line's diameter at neutral force. Page units, never times the zoom (tested at 3 zooms).
-- **pressure sensitivity** s (0-1, default 0.5): width factor = 2^(s x 2.4 x (x - 0.4)), x = (force / 0.55)^0.8 clamped to 0..1 (the force
-  is a fraction of the Pencil's maximum; normal writing is 0.1-0.4, so the curve spends its range there). s = 0 is constant width; s = 1 is
-  0.51x at no force, 1 at x = 0.4 (neutral) and 2.7x at x = 1; s = 0.5 is 0.71-1.65x. Decorators: `ClampedPressureCurve` (0.3-3) and, for
+- **thickness** (0.1-5 page units, default 2.2; owner 2026-12-11, was 0.4-16; a saved value is clamped into the range, so 8 becomes 5): the line's diameter at neutral force. Page units, never times the zoom (tested at 3 zooms). The slider is linear and prints one decimal. A 0.1 line is radius 0.05 (0.026 at the lightest force): the shader's one-pixel ramp gives its centre line at least 0.5 coverage at any zoom, so it is faint but never gaps or vanishes (tested at 1 and 4 px/unit). The fit tolerance is also capped at half the thickness (0.05 at 0.1; no change from 0.24 up), so the fit error is never wider than the line.
+- **pressure sensitivity** s (0-1, default 0.5): width factor = 2^(s x e(x)), x = (force / 0.55)^0.8 clamped to 0..1 (the force
+  is a fraction of the Pencil's maximum; normal writing is 0.1-0.4, so the curve spends its range there). e is the smooth quadratic
+  through e(0) = -0.96, e(0.4) = 0 and e(1) = log2 3.4, measured from neutral: e = 2.62 (x - 0.4) + 0.54 (x - 0.4)^2 (slope 2.2 at no
+  force, 3.4 at firm force, never reverses). s = 0 is constant width; s = 1 is 0.51x at no force, 1 at x = 0.4 (neutral) and **3.4x** at
+  x = 1 (owner 2026-12-11: "a bit higher"; it was 2.7x from a straight exponent 2^(2.4 s (x - 0.4)), light end unchanged); s = 0.5 is
+  0.71-1.84x (was 1.65x). Decorators: `ClampedPressureCurve` (0.3-4, the top was 3) and, for
   input with no force (a finger), `SpeedThinningCurve`: 1 at rest down to 1 - 0.45 s at 900 units/s. A factory stacks them.
 - **tip sharpness** k (0-1, default 0.35): both ends taper over 2.5 x thickness x k from 1 - 0.92 k of the full radius (smoothstep): 0 is a
   round blunt end, 1 a fine point.
@@ -762,8 +765,7 @@ Measured (head after review):
 Open (for the author): stop a coasting page when the Pencil lands, and stamp recorded cameras with the frame's
 presentation time (a sample is mapped with a camera about a frame newer than the one on the glass); fit the radius as
 well as the position (pressure is quadratic over a span of up to 24 units on a straight line); a page going from 0 to N
-strokes is lost if the app dies between its page file and the manifest; the thickness slider is linear 0.4-16 (most use
-is 1-3); `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
+strokes is lost if the app dies between its page file and the manifest; the thickness slider is linear 0.1-5; `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
 step 2 head too (simulator screenshot timing).
 
 ## 14. Step 4 as built (the eraser), and what is unverified
@@ -784,7 +786,7 @@ type-checks. No test was run. Every number below is a design value or a claim fo
 - **Storage.** `NotebookStorage` lists `pages/` when it opens: a page is read if the manifest count OR a file says it has strokes (a page that went from
   none to some and died before the manifest keeps its strokes); a file removed before the manifest reads as empty. `Autosaver` never writes a page the store
   could not read (`unreadablePages`): its edits stay in memory, `heldBackPages` and `held=` in the readout say so, the damaged file is left for the owner.
-- **Thickness slider** is logarithmic (`SliderScale`, 1-3 units take 30 % of the travel); the eraser's size uses the same scale. **Launch flags** (fill,
+- **Thickness slider** goes through `SliderScale`: logarithmic on the old 0.4...16 (1-3 units took 30 % of the travel), linear since step 3 trimmed the range to 0.1...5 (1-3 units have 41 % of a linear slider, 28 % of a logarithmic one; the same slider the owner approved on step 3). The eraser's size (3...150) keeps the logarithmic scale. **Launch flags** (fill,
   calibration) apply only when the run created the notebook (`NotebookStorage.wasCreated`).
 - **F3.** See "Edits" below.
 

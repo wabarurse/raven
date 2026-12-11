@@ -130,8 +130,11 @@ final class StylusGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver {
     return (samples, predicted)
   }
 
+  /// The position is `preciseLocation`: `location` is rounded to the screen's pixel grid (half a point at 2x),
+  /// which the stroke builder's 0.2 pt fit follows into a staircase of up to half a device pixel along the
+  /// edge (the "grainy" edges of step 3; EdgeSmoothnessTests measures it). A finger gets its regular location.
   private func sample(_ touch: UITouch) -> ViewSample {
-    let point = view.map { touch.location(in: $0) } ?? touch.location(in: nil)
+    let point = view.map { touch.preciseLocation(in: $0) } ?? touch.preciseLocation(in: nil)
     let maximum = Double(touch.maximumPossibleForce)
     let hasForce = maximum > 0
     let isPencil = touch.type == .pencil
