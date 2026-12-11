@@ -123,11 +123,11 @@ final class Device {
   var busy: Set<UUID> = []
   var engine: SyncEngine!
 
-  init(server: FakeInkServer, clock: TestClock = TestClock(), token: String = "secret") throws {
+  init(server: ApiTransport, address: String = "http://127.0.0.1:1", clock: TestClock = TestClock(), token: String = "secret") throws {
     self.clock = clock
     library = try NotebookLibrary(root: temporaryDirectory("device"), now: clock.now)
     settings = SyncSettings(defaults: UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!, tokens: MemoryTokenStore(token))
-    settings.serverURL = "http://127.0.0.1:1"
+    settings.serverURL = address
     engine = SyncEngine(library: library, api: InkApi(settings: settings, transport: server), isBusy: { [unowned self] in self.busy.contains($0) }, now: clock.now)
   }
 
