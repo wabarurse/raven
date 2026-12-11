@@ -28,28 +28,45 @@ public protocol PressureCurve {
 ///
 /// Force is first normalised against `firmForce` (writing rarely exceeds a third of the Pencil's range, so
 /// the curve spends its range where the hand is), eased with a power below 1 (light touches count a bit
-/// more), and then mapped through an exponential: the width factor is 2^(sensitivity * span * (x - neutral)).
+/// more), and then mapped through an exponential: the width factor is 2^(sensitivity * e(x)), where the
+/// exponent e is a smooth quadratic through three fixed points:
+///
+///   e(0) = -0.96        so no force gives 2^-0.96 = 0.51x at sensitivity 1
+///   e(neutral) = 0      so the thickness slider is the width of a normal stroke (neutral = 0.4)
+///   e(1) = log2(3.4)    so firm force gives 3.4x at sensitivity 1 (it was 2.7x with a straight exponent)
 ///
 ///   sensitivity 0   constant width: the factor is 1 whatever the force
-///   sensitivity 1   x = 0 gives 2^-0.96 = 0.51, x = 1 gives 2^1.44 = 2.7, x = neutral (0.4) gives exactly 1
-///   sensitivity 0.5 0.71 ... 1.65
+///   sensitivity 1   0.51 ... 3.4
+///   sensitivity 0.5 0.71 ... 1.84
 ///
-/// An exponential keeps it smooth, monotonic and symmetric in ratio (the same force step doubles or halves
-/// the width at every thickness); `neutral` makes the thickness slider mean "the width of a normal stroke".
+/// The quadratic is a x + b x^2 (x measured from neutral): a is 2.62 and b 0.54, so the slope never
+/// reverses (it is 2.2 at no force and 3.4 at firm force) and the curve is smooth and monotonic. It is
+/// ratio-symmetric locally (the same force step multiplies the width by the same amount at every thickness).
 /// Without force (a finger, a mouse) the base curve is 1: `SpeedThinningCurve` gives those a response.
 public struct ForceResponseCurve: PressureCurve {
   public var sensitivity: Double
   public static let firmForce = 0.55
   public static let easing = 0.8
-  public static let span = 2.4
   public static let neutral = 0.4
+  /// The width factor at sensitivity 1 with no force and with firm force (the curve's two ends).
+  public static let lightFactor = pow(2, -0.96)
+  public static let firmFactor = 3.4
+
+  private static let lowExponent = log2(lightFactor)
+  private static let highExponent = log2(firmFactor)
+  /// e(x) = linear * (x - neutral) + quadratic * (x - neutral)^2 through the three points above.
+  private static let quadratic: Double = {
+    let lo = neutral, hi = 1 - neutral
+    return (highExponent / hi - lowExponent / -lo) / (hi + lo)
+  }()
+  private static let linear = highExponent / (1 - neutral) - quadratic * (1 - neutral)
 
   public init(sensitivity: Double) { self.sensitivity = min(max(sensitivity, 0), 1) }
 
   public func widthFactor(_ input: PressureInput) -> Double {
     guard input.hasForce else { return 1 }
-    let x = pow(min(max(input.force / Self.firmForce, 0), 1), Self.easing)
-    return pow(2, sensitivity * Self.span * (x - Self.neutral))
+    let x = pow(min(max(input.force / Self.firmForce, 0), 1), Self.easing) - Self.neutral
+    return pow(2, sensitivity * (Self.linear * x + Self.quadratic * x * x))
   }
 }
 
@@ -59,7 +76,7 @@ public struct ClampedPressureCurve: PressureCurve {
   public let lower: Double
   public let upper: Double
 
-  public init(_ base: PressureCurve, lower: Double = 0.3, upper: Double = 3) {
+  public init(_ base: PressureCurve, lower: Double = 0.3, upper: Double = 4) {
     self.base = base
     self.lower = lower
     self.upper = upper
