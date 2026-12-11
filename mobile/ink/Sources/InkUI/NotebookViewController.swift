@@ -492,6 +492,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     return [
       "pen=\(f(c.thickness))/\(f(c.pressureSensitivity))/\(f(c.tipSharpness))/\(String(format: "%02X%02X%02X", c.color.red, c.color.green, c.color.blue))",
       "pencilOnly=\(preferences.drawWithPencilOnly ? 1 : 0)",
+      "touchRadius=\(String(format: "%.1f", arbiter.statistics.largestRadius))",
+      "touchPalms=\(arbiter.statistics.palms)",
       "undo=\(commands.undoCount)",
       "redo=\(commands.redoCount)",
       "saves=\(autosaver?.saves ?? 0)",
@@ -514,7 +516,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func refreshHUD() {
     let d = diagnostics()
     let page = session.layout.nearestPageIndex(toY: d.camera.centre.y) + 1
-    hud.update(d, pageNumber: page)
+    hud.update(d, pageNumber: page, touches: arbiter.statistics, palmRadii: (arbiter.palmRadius, arbiter.pinchPalmRadius))
   }
 
   private func showFailure(_ message: String) {
