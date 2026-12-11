@@ -143,6 +143,34 @@ final class InputRulesTests: XCTestCase {
 
   // MARK: Pressure
 
+  func testForceResponseEndsAndNeutral() {
+    let neutralForce = pow(ForceResponseCurve.neutral, 1 / ForceResponseCurve.easing) * ForceResponseCurve.firmForce
+    func factor(_ s: Double, _ force: Double) -> Double { ForceResponseCurve(sensitivity: s).widthFactor(PressureInput(force: force, hasForce: true)) }
+    XCTAssertEqual(factor(1, 0), 0.514, accuracy: 0.001, "the light end is the old 0.51x")
+    XCTAssertEqual(factor(1, 0), pow(2, -0.96), accuracy: 1e-12)
+    XCTAssertEqual(factor(1, ForceResponseCurve.firmForce), 3.4, accuracy: 1e-9, "firm force: 3.4x (was 2.7x)")
+    XCTAssertEqual(factor(1, 1), 3.4, accuracy: 1e-9, "beyond firm force stays there")
+    XCTAssertEqual(factor(0.5, ForceResponseCurve.firmForce), sqrt(3.4), accuracy: 1e-9)
+    for s in [0.0, 0.25, 1.0] { XCTAssertEqual(factor(s, neutralForce), 1, accuracy: 1e-12, "neutral force is the chosen thickness") }
+    for force in stride(from: 0.0, through: 1.0, by: 0.05) { XCTAssertEqual(factor(0, force), 1, "sensitivity 0 is constant") }
+  }
+
+  func testForceResponseIsSmoothAndMonotonicAndTheClampDoesNotCapIt() {
+    let curve = PressureCurveFactory.make(sensitivity: 1)
+    var last = 0.0, lastSlope = 0.0
+    let step = 0.001
+    for i in 0...Int(ForceResponseCurve.firmForce / step) {
+      let force = Double(i) * step
+      let f = curve.widthFactor(PressureInput(force: force, hasForce: true))
+      XCTAssertGreaterThanOrEqual(f, last, "monotonic at force \(force)")
+      if i > 5 { XCTAssertLessThan(abs((f - last) / step - lastSlope), 1.0, "no kink at force \(force)") }
+      lastSlope = (f - last) / step
+      last = f
+    }
+    XCTAssertEqual(last, 3.4, accuracy: 1e-9, "the clamp (0.3...4) leaves the top alone")
+    XCTAssertGreaterThan(curve.widthFactor(PressureInput(force: 0, hasForce: true)), 0.5)
+  }
+
   func testClampAndSpeedDecoratorsWrapAnyCurve() {
     struct Wild: PressureCurve { func widthFactor(_ input: PressureInput) -> Double { input.force * 100 } }
     let clamped = ClampedPressureCurve(Wild(), lower: 0.5, upper: 2)
@@ -165,7 +193,7 @@ final class InputRulesTests: XCTestCase {
     for force in stride(from: 0.0, through: 1.0, by: 0.1) { XCTAssertEqual(flat.widthFactor(PressureInput(force: force, hasForce: true)), 1, accuracy: 1e-12) }
     for speed in [0.0, 500, 5000] { XCTAssertEqual(flat.widthFactor(PressureInput(force: 0, hasForce: false, speed: speed)), 1, accuracy: 1e-12) }
     let strong = PressureCurveFactory.make(sensitivity: 1)
-    XCTAssertLessThanOrEqual(strong.widthFactor(PressureInput(force: 1, hasForce: true)), 3)
+    XCTAssertLessThanOrEqual(strong.widthFactor(PressureInput(force: 1, hasForce: true)), 4)
     XCTAssertGreaterThanOrEqual(strong.widthFactor(PressureInput(force: 0, hasForce: true)), 0.3)
     XCTAssertGreaterThan(strong.widthFactor(PressureInput(force: 0.5, hasForce: true)), strong.widthFactor(PressureInput(force: 0.1, hasForce: true)))
   }
@@ -209,7 +237,23 @@ final class InputRulesTests: XCTestCase {
     defaults.set(Data("junk".utf8), forKey: PenConfigurationStore.defaultsKey)
     XCTAssertEqual(PenConfigurationStore(defaults: defaults).configuration, .default)
     XCTAssertEqual(PenConfiguration(thickness: .nan, colorPacked: 0, pressureSensitivity: -3, tipSharpness: .infinity).sanitized.thickness, PenConfiguration.default.thickness)
-    XCTAssertEqual(PenConfiguration(thickness: 99, colorPacked: 0, pressureSensitivity: 0.5, tipSharpness: 0.5).sanitized.thickness, 16)
+    XCTAssertEqual(PenConfiguration(thickness: 99, colorPacked: 0, pressureSensitivity: 0.5, tipSharpness: 0.5).sanitized.thickness, 5)
+    XCTAssertEqual(PenConfiguration(thickness: 0.01, colorPacked: 0, pressureSensitivity: 0.5, tipSharpness: 0.5).sanitized.thickness, 0.1)
+    XCTAssertEqual(PenConfiguration.thicknessRange, 0.1...5.0)
+    XCTAssertEqual(PenConfiguration.default.thickness, 2.2, "the default is inside the new range and unchanged")
+  }
+
+  func testASavedThicknessOfEightBecomesFive() throws {
+    // A preference saved while the range was 0.4...16.
+    let defaults = UserDefaults(suiteName: "ink-pen-old-\(UUID().uuidString)")!
+    var old = PenConfiguration.default
+    old.thickness = 8
+    defaults.set(try JSONEncoder().encode(old), forKey: PenConfigurationStore.defaultsKey)
+    let store = PenConfigurationStore(defaults: defaults)
+    XCTAssertEqual(store.configuration.thickness, 5)
+    XCTAssertEqual(store.configuration.pressureSensitivity, old.pressureSensitivity)
+    store.configuration.thickness = 0.02
+    XCTAssertEqual(store.configuration.thickness, 0.1)
   }
 
   func testPencilOnlyDefaultsOnAndPersists() {
