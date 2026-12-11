@@ -1358,7 +1358,8 @@ the engine's paper decorators under the covers). UI code never calls HTTP: it wr
 `Documents/ink-library/notebooks/<uuid>.inkbook` (the existing `NotebookPackage`, unchanged format, version 5). The index is rewritten atomically after each change and is never
 replaced when it cannot be read (the app shows the error). Covers: the first page drawn by `PagePreviewRenderer` on its real paper colour into `Caches/ink-previews/`, keyed by the
 notebook's last edit (so a stale one is never shown and an unchanged one never redrawn), with the paper colour as the placeholder; no border, no shadow (a test reads the edge pixels).
-Migration: on the first launch `Documents/notebook.inkbook` (the test notebook of the engine's PRs) is MOVED into the library as "Notebook"; once (the index remembers it ran).
+Migration: on the first launch `Documents/notebook.inkbook` (the test notebook of the engine's PRs) is MOVED into the library as "Notebook"; once (the index remembers it ran); a notebook that does not read stays where it is and is tried again next launch). A package in `notebooks/` that the index does not list
+(a crash between the move and the index write, or a failed index write) is listed again at launch as "Recovered notebook" (review fix.
 
 ### Deleting and reordering pages (storage)
 
@@ -1371,13 +1372,14 @@ pages that come back by undo again (`.pagesInserted` marks them dirty). Reorder 
 New server resource `backend/internal/inknotes` (migration `0020_ink_notebooks`, table `ink_notebooks`; the hnotes tables are NOT touched, ravenh cannot see an ink notebook).
 Every route is under `/api`, so `RequireAPIToken` guards all of them, the blob reads too. `updated_at` and `sync_revision` are stamped by triggers; `edited_at` is the DEVICE's clock
 (what last-writer-wins compares). Every list query filters `deleted_at IS NULL`; the one deliberate exception is the pull's tombstone query, which reads only id, revision and
-edited_at of deleted rows, so an offline device learns a notebook is gone.
+edited_at of deleted rows, so an offline device learns a notebook is gone. The pull waits for pushes in flight (`LOCK TABLE … IN SHARE MODE`, as the notes sync) and reads up to the revision it hands out, in one
+transaction: a sequence is not commit order, and a cursor past an uncommitted write would skip it for good (review fix).
 
 | route | |
 |---|---|
 | `POST /api/inknotes/sync/push` | metadata of changed notebooks (title, bookmark, page count, paper tone, SHA-256 of the manifest, of every page file, names of the assets, `baseRevision`, `editedAt`, `deleted`); answers per notebook `applied` or `rejected` (+ the server's row) |
 | `GET /api/inknotes/sync/pull?since=<revision>` / `.../snapshot` | live notebooks with revision > since, tombstones, the new cursor / every live notebook |
-| `PUT` / `GET /api/inknotes/{id}/blobs/{manifest}` `{page}/{uuid}` `{asset}/{sha256}` `{cover}` | the bytes, by canonical key `inknotes/<id>/…`; PUT touches no row (blobs first, then the push) |
+| `PUT` / `GET /api/inknotes/{id}/blobs/manifest/{sha256}` `page/{uuid}/{sha256}` `asset/{sha256}` `cover` | the bytes, by canonical key `inknotes/<id>/…`; every blob but the cover is named by its content and the PUT checks the SHA-256 (review fix: a losing or interrupted push never replaces a file the row lists); PUT touches no row (blobs first, then the push) |
 
 Last-writer-wins per notebook (`inknotes.Decide`): no row, create; the device's `baseRevision` equals the stored revision, it wins; otherwise the later `editedAt` wins (a tie goes to
 the server), either way a conflict. The loser is never thrown away: the device keeps its version as "<title> (conflict copy)" (a new notebook that goes up in the same run), and says
