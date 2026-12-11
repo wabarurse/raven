@@ -118,44 +118,62 @@ func (r *pgRepository) Apply(ctx context.Context, in Notebook, decide func(exist
 	return res, nil
 }
 
-// Changes. Every list query filters deleted_at IS NULL; the tombstone query below is the one deliberate
-// exception: it reads ONLY the id and revision of deleted rows, so a device that was offline learns the
-// notebook is gone (ravenh's pull has no such need: it never deletes locally).
+// Changes. Every list query filters deleted_at IS NULL; the tombstone query below is the one deliberate exception: it reads ONLY the id,
+// revision and edit clock of deleted rows, so a device that was offline learns the notebook is gone (ravenh's pull has no such need: it never
+// deletes locally).
+//
+// The cursor must never pass a change the device has not been given. sync_revision comes from a sequence, and a sequence is not commit order:
+// a push that took revision 10 can commit after one that took 11. So, as the notes sync does (internal/sync), the pull waits for the writers
+// in flight (SHARE lock: pushes queue behind it for the length of three reads), reads the highest revision, and reads only up to it, all in
+// one transaction.
 func (r *pgRepository) Changes(ctx context.Context, since int64) ([]Notebook, []Tombstone, int64, error) {
-	rows, err := r.pool.Query(ctx, `SELECT `+columns+` FROM ink_notebooks WHERE deleted_at IS NULL AND sync_revision > $1 ORDER BY sync_revision`, since)
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, nil, 0, shared.DBError(err)
 	}
-	defer rows.Close()
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `LOCK TABLE ink_notebooks IN SHARE MODE`); err != nil {
+		return nil, nil, 0, shared.DBError(err)
+	}
+	var highest int64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(sync_revision), 0) FROM ink_notebooks`).Scan(&highest); err != nil {
+		return nil, nil, 0, shared.DBError(err)
+	}
+	rows, err := tx.Query(ctx, `SELECT `+columns+` FROM ink_notebooks WHERE deleted_at IS NULL AND sync_revision > $1 AND sync_revision <= $2 ORDER BY sync_revision`, since, highest)
+	if err != nil {
+		return nil, nil, 0, shared.DBError(err)
+	}
 	var live []Notebook
 	for rows.Next() {
 		s, err := scanRow(rows)
 		if err != nil {
+			rows.Close()
 			return nil, nil, 0, shared.DBError(err)
 		}
 		live = append(live, s.Notebook)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, nil, 0, shared.DBError(err)
 	}
-	drows, err := r.pool.Query(ctx, `SELECT id, sync_revision, edited_at FROM ink_notebooks WHERE deleted_at IS NOT NULL AND sync_revision > $1 ORDER BY sync_revision`, since)
+	drows, err := tx.Query(ctx, `SELECT id, sync_revision, edited_at FROM ink_notebooks WHERE deleted_at IS NOT NULL AND sync_revision > $1 AND sync_revision <= $2 ORDER BY sync_revision`, since, highest)
 	if err != nil {
 		return nil, nil, 0, shared.DBError(err)
 	}
-	defer drows.Close()
 	var deleted []Tombstone
 	for drows.Next() {
 		var t Tombstone
 		if err := drows.Scan(&t.ID, &t.Revision, &t.EditedAt); err != nil {
+			drows.Close()
 			return nil, nil, 0, shared.DBError(err)
 		}
 		deleted = append(deleted, t)
 	}
+	drows.Close()
 	if err := drows.Err(); err != nil {
 		return nil, nil, 0, shared.DBError(err)
 	}
-	var highest int64
-	if err := r.pool.QueryRow(ctx, `SELECT COALESCE(MAX(sync_revision), 0) FROM ink_notebooks`).Scan(&highest); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return nil, nil, 0, shared.DBError(err)
 	}
 	return live, deleted, highest, nil

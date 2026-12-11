@@ -2,6 +2,8 @@ package inknotes
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,11 +34,11 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Post("/inknotes/sync/push", shared.Handler(h.push))
 	r.Get("/inknotes/sync/pull", shared.Handler(h.pull))
 	r.Get("/inknotes/sync/snapshot", shared.Handler(h.snapshot))
-	// manifest and cover have no name; page and asset are named by their UUID / SHA-256.
-	r.Put("/inknotes/{id}/blobs/{kind}", shared.Handler(h.putBlob))
-	r.Put("/inknotes/{id}/blobs/{kind}/{name}", shared.Handler(h.putBlob))
-	r.Get("/inknotes/{id}/blobs/{kind}", shared.Handler(h.getBlob))
-	r.Get("/inknotes/{id}/blobs/{kind}/{name}", shared.Handler(h.getBlob))
+	// The cover has no name; the manifest and an asset are named by their SHA-256, a page by its UUID and SHA-256 (BlobKey).
+	for _, path := range []string{"/inknotes/{id}/blobs/{kind}", "/inknotes/{id}/blobs/{kind}/{name}", "/inknotes/{id}/blobs/{kind}/{name}/{hash}"} {
+		r.Put(path, shared.Handler(h.putBlob))
+		r.Get(path, shared.Handler(h.getBlob))
+	}
 }
 
 func (h *Handler) push(w http.ResponseWriter, r *http.Request) error {
@@ -78,8 +80,12 @@ func (h *Handler) snapshot(w http.ResponseWriter, r *http.Request) error {
 // maxBlob matches ravenh's blob limit: the largest blobs are PDFs.
 const maxBlob = 64 << 20
 
+func blobKey(r *http.Request) (key, contentType, want string, err error) {
+	return BlobKey(chi.URLParam(r, "id"), chi.URLParam(r, "kind"), chi.URLParam(r, "name"), chi.URLParam(r, "hash"))
+}
+
 func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request) error {
-	key, contentType, err := BlobKey(chi.URLParam(r, "id"), chi.URLParam(r, "kind"), chi.URLParam(r, "name"))
+	key, contentType, want, err := blobKey(r)
 	if err != nil {
 		return err
 	}
@@ -90,6 +96,9 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request) error {
 	if len(data) == 0 {
 		return shared.Validation("blob body is empty")
 	}
+	if sum := sha256.Sum256(data); want != "" && hex.EncodeToString(sum[:]) != want {
+		return shared.Validation("blob bytes do not match the SHA-256 in its name")
+	}
 	// Deliberately no database access: the row may not exist yet (blobs first, then the metadata push).
 	if err := h.storage.PutObject(r.Context(), key, data, contentType); err != nil {
 		return err
@@ -98,7 +107,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request) error {
-	key, _, err := BlobKey(chi.URLParam(r, "id"), chi.URLParam(r, "kind"), chi.URLParam(r, "name"))
+	key, _, _, err := blobKey(r)
 	if err != nil {
 		return err
 	}

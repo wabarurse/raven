@@ -154,6 +154,31 @@ final class SyncTests: XCTestCase {
     XCTAssertTrue(b.library.records.allSatisfy { !$0.sync.dirty }, "the copy was pushed in the same run")
   }
 
+  func testTheLosersUploadNeverReplacesTheWinnersFilesOnTheServer() async throws {
+    // Both devices write ink on the same page; A's later edit lands between B's pull and B's push. B uploads its page before the push is
+    // rejected: that upload must not take the place of A's page on the server (B, and any third device, then downloads A's version).
+    let made = try await publish()
+    try await b.sync()
+    b.clock.tick()
+    try writeStroke(into: b.library.packageURL(made.id), seed: 5)
+    b.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
+    a.clock.time = b.clock.time.addingTimeInterval(60)
+    try writeStroke(into: a.library.packageURL(made.id), seed: 6)
+    try writeStroke(into: a.library.packageURL(made.id), seed: 7)
+    a.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
+    try await a.sync()
+    server.hidePullOnce = true
+    let report = try await b.sync()
+    XCTAssertEqual(report.notices.first?.kind, .tookServerKeptCopy)
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(made.id)), 3, "A's version")
+    let copy = try XCTUnwrap(b.library.records.first { $0.title.hasSuffix("(conflict copy)") })
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(copy.id)), 2, "B's version, kept")
+    let c = try Device(server: server, clock: a.clock)
+    try await c.sync()
+    XCTAssertEqual(try strokeCount(in: c.library.packageURL(made.id)), 3, "a third device gets A's version")
+    XCTAssertEqual(try strokeCount(in: c.library.packageURL(copy.id)), 2)
+  }
+
   func testEditedHereAfterAnotherDeviceDeletedItBringsItBack() async throws {
     let made = try await publish()
     try await b.sync()

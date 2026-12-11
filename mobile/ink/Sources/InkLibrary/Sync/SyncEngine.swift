@@ -47,8 +47,9 @@ public struct SyncReport: Equatable {
 /// Pulls what changed on the server and pushes what changed here: the notebook-level last-writer-wins of the protocol (`backend/internal/inknotes`).
 ///
 ///   1. pull everything after the cursor; for each notebook, decide (see `receive`); for each deletion, decide (see `receive(deletion:)`);
-///   2. push each notebook with local changes: its changed files first (a blob is named by content, so an interrupted push leaves only
-///      harmless extra blobs), then its metadata; the server answers applied or rejected (another device's later edit won).
+///   2. push each notebook with local changes: its changed files first (every blob is named by its content hash, so an interrupted or a
+///      losing push leaves only harmless extra blobs and never replaces a file the server's row lists), then its metadata; the server
+///      answers applied or rejected (another device's later edit won).
 ///
 /// A notebook open for editing (`isBusy`) is never replaced under the owner's pen: it is taken on a later sync, after it is closed.
 /// Local-first: nothing here is called from a screen; the coordinator runs it.
@@ -167,20 +168,21 @@ public final class SyncEngine {
     let ownFiles = Dictionary(uniqueKeysWithValues: PackageFiles.scan(own).map { ($0.name, $0.url) })
     let notebook = remote.id
 
-    func take(_ name: String, to target: URL, expecting hash: String?, blob: InkApi.BlobKind) async throws {
+    func take(_ name: String, to target: URL, expecting hash: String, blob: InkApi.BlobKind) async throws {
       // An asset is named by its hash (nothing to read); a page or the manifest is hashed (cached) and reused when it is the very file.
-      if let url = ownFiles[name], let hash, name.hasPrefix("assets/") || (try? digests.digest(of: url, needBytes: false).digest) == hash {
+      if let url = ownFiles[name], name.hasPrefix("assets/") || (try? digests.digest(of: url, needBytes: false).digest) == hash {
         if (try? fm.linkItem(at: url, to: target)) == nil { try fm.copyItem(at: url, to: target) }
         return
       }
       let data = try await api.get(blob, of: notebook)
-      if let hash, Digest.hex(data) != hash { throw ApiFailure.badResponse("\(name) does not match its hash") }
+      if Digest.hex(data) != hash { throw ApiFailure.badResponse("\(name) does not match its hash") }
       try data.write(to: target)
     }
 
-    try await take("manifest", to: directory.appendingPathComponent(NotebookPackage.manifestName), expecting: remote.manifestHash.isEmpty ? nil : remote.manifestHash, blob: .manifest)
+    guard !remote.manifestHash.isEmpty else { throw ApiFailure.badResponse("the notebook has no manifest") }
+    try await take("manifest", to: directory.appendingPathComponent(NotebookPackage.manifestName), expecting: remote.manifestHash, blob: .manifest(hash: remote.manifestHash))
     for page in remote.pages {
-      try await take("pages/" + page.id.lowercased(), to: pagesDirectory.appendingPathComponent(page.id.lowercased() + ".rinkp"), expecting: page.hash, blob: .page(page.id))
+      try await take("pages/" + page.id.lowercased(), to: pagesDirectory.appendingPathComponent(page.id.lowercased() + ".rinkp"), expecting: page.hash, blob: .page(page.id, hash: page.hash))
     }
     for asset in remote.assets {
       // An asset is named by the hash of its bytes: the name is the check.
@@ -289,8 +291,8 @@ public final class SyncEngine {
           (digest, data) = try digests.digest(of: file.url, needBytes: true)
           if digest != known, let data {
             switch file.kind {
-            case .manifest: try await api.put(.manifest, of: notebook, data: data)
-            case .page(let id): try await api.put(.page(id), of: notebook, data: data)
+            case .manifest: try await api.put(.manifest(hash: digest), of: notebook, data: data)
+            case .page(let id): try await api.put(.page(id, hash: digest), of: notebook, data: data)
             case .asset: break
             }
             uploaded[file.name] = digest

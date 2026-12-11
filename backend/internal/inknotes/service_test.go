@@ -82,21 +82,23 @@ func TestValidate(t *testing.T) {
 
 func TestBlobKey(t *testing.T) {
 	hash := strings.Repeat("b", 64)
-	for _, c := range []struct{ kind, name, want string }{
-		{"manifest", "", "inknotes/" + id + "/manifest.rinkm"},
-		{"cover", "", "inknotes/" + id + "/cover.png"},
-		{"page", id, "inknotes/" + id + "/pages/" + id + ".rinkp"},
-		{"asset", hash, "inknotes/" + id + "/assets/" + hash + ".img"},
+	for _, c := range []struct{ kind, name, hash, want, wantHash string }{
+		{"manifest", hash, "", "inknotes/" + id + "/manifests/" + hash + ".rinkm", hash},
+		{"cover", "", "", "inknotes/" + id + "/cover.png", ""},
+		{"page", id, strings.ToUpper(hash), "inknotes/" + id + "/pages/" + id + "/" + hash + ".rinkp", hash},
+		{"asset", hash, "", "inknotes/" + id + "/assets/" + hash + ".img", hash},
 	} {
-		got, _, err := BlobKey(strings.ToUpper(id), c.kind, c.name)
-		if err != nil || got != c.want {
-			t.Errorf("%s: %q %v, want %q", c.kind, got, err, c.want)
+		got, _, want, err := BlobKey(strings.ToUpper(id), c.kind, c.name, c.hash)
+		if err != nil || got != c.want || want != c.wantHash {
+			t.Errorf("%s: %q %q %v, want %q %q", c.kind, got, want, err, c.want, c.wantHash)
 		}
 	}
-	for _, c := range []struct{ id, kind, name string }{
-		{id, "page", "../../hnotes/x"}, {id, "asset", "abc"}, {id, "other", ""}, {"hnotes/x", "manifest", ""}, {id, "page", ""},
+	for _, c := range []struct{ id, kind, name, hash string }{
+		{id, "page", "../../hnotes/x", hash}, {id, "page", id, ""}, {id, "page", id, "abc"}, {id, "page", "", hash},
+		{id, "asset", "abc", ""}, {id, "asset", hash, hash}, {id, "manifest", "", ""}, {id, "manifest", "abc", ""},
+		{id, "cover", hash, ""}, {id, "other", "", ""}, {"hnotes/x", "manifest", hash, ""},
 	} {
-		if _, _, err := BlobKey(c.id, c.kind, c.name); err == nil {
+		if _, _, _, err := BlobKey(c.id, c.kind, c.name, c.hash); err == nil {
 			t.Errorf("%+v must be refused", c)
 		}
 	}

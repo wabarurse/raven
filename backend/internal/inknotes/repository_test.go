@@ -130,3 +130,49 @@ func TestPostgresPushPullAndConflicts(t *testing.T) {
 		t.Fatalf("hnotes: %d %v", n, err)
 	}
 }
+
+// A push that took a lower revision but commits after a higher one is never skipped: the pull waits for writers in flight, so the cursor
+// it hands out never passes a change the device has not been given.
+func TestPostgresPullNeverSkipsAWriteStillInFlight(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	svc := NewService(NewRepository(pool))
+	slow, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Rollback(ctx)
+	// The slow writer takes its revision first...
+	if _, err := slow.Exec(ctx, `INSERT INTO ink_notebooks (id, title) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'slow')`); err != nil {
+		t.Fatal(err)
+	}
+	// ...a fast one takes a higher revision and commits.
+	if _, err := pool.Exec(ctx, `INSERT INTO ink_notebooks (id, title) VALUES ('aaaaaaaa-0000-4000-8000-000000000002', 'fast')`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan PullResponse, 1)
+	go func() {
+		resp, err := svc.Pull(ctx, 0)
+		if err != nil {
+			t.Error(err)
+		}
+		done <- resp
+	}()
+	select {
+	case resp := <-done:
+		t.Fatalf("the pull answered while a write was in flight: %+v", resp)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := slow.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	resp := <-done
+	if len(resp.Notebooks) != 2 {
+		t.Fatalf("the pull must carry both writes, got %d (cursor %d)", len(resp.Notebooks), resp.Revision)
+	}
+	for _, n := range resp.Notebooks {
+		if n.Revision > resp.Revision {
+			t.Fatalf("a notebook above the cursor: %d > %d", n.Revision, resp.Revision)
+		}
+	}
+}

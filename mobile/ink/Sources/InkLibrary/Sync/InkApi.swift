@@ -79,15 +79,17 @@ public final class InkApi {
 
   // MARK: Blobs
 
+  /// Every file is named by its content (the SHA-256 of its bytes, which the server checks): an upload never takes the place of another
+  /// version's file, so a device whose push then loses (or never comes) cannot damage what the server's row lists.
   public enum BlobKind: Equatable {
-    case manifest
-    case page(String)
+    case manifest(hash: String)
+    case page(String, hash: String)
     case asset(String)
 
     var path: String {
       switch self {
-      case .manifest: return "blobs/manifest"
-      case .page(let id): return "blobs/page/\(id.lowercased())"
+      case .manifest(let hash): return "blobs/manifest/\(hash.lowercased())"
+      case .page(let id, let hash): return "blobs/page/\(id.lowercased())/\(hash.lowercased())"
       case .asset(let hash): return "blobs/asset/\(hash.lowercased())"
       }
     }

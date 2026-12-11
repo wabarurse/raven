@@ -282,29 +282,38 @@ func (s *service) Snapshot(ctx context.Context) (PullResponse, error) {
 	return resp, nil
 }
 
-// Blob keys: canonical object-storage keys. `kind` is one of manifest, page, asset, cover.
-func BlobKey(notebookID, kind, name string) (string, string, error) {
+// Blob keys: canonical object-storage keys. `kind` is one of manifest, page, asset, cover. Every blob but the cover is named by its
+// content: the manifest by its SHA-256 (`name`), a page by its UUID (`name`) and SHA-256 (`hash`), an asset by its SHA-256 (`name`). So an
+// upload never takes the place of another version's bytes: a device whose push is then rejected (another device's later edit won), or
+// never comes (it lost the connection), leaves only an extra object, and the files the row lists stay what their hashes say.
+// `want` is the SHA-256 the uploaded bytes must have ("" for the cover).
+func BlobKey(notebookID, kind, name, hash string) (key, contentType, want string, err error) {
 	id := strings.ToLower(notebookID)
 	if !uuidRE.MatchString(id) {
-		return "", "", shared.Validation("notebook id must be a UUID")
+		return "", "", "", shared.Validation("notebook id must be a UUID")
 	}
+	name, hash = strings.ToLower(name), strings.ToLower(hash)
 	switch kind {
 	case "manifest":
-		return "inknotes/" + id + "/manifest.rinkm", "application/octet-stream", nil
+		if !hashRE.MatchString(name) || hash != "" {
+			return "", "", "", shared.Validation("a manifest is named by its SHA-256 in hex")
+		}
+		return "inknotes/" + id + "/manifests/" + name + ".rinkm", "application/octet-stream", name, nil
 	case "cover":
-		return "inknotes/" + id + "/cover.png", "image/png", nil
+		if name != "" || hash != "" {
+			return "", "", "", shared.Validation("the cover has no name")
+		}
+		return "inknotes/" + id + "/cover.png", "image/png", "", nil
 	case "page":
-		name = strings.ToLower(name)
-		if !uuidRE.MatchString(name) {
-			return "", "", shared.Validation("a page is named by its UUID")
+		if !uuidRE.MatchString(name) || !hashRE.MatchString(hash) {
+			return "", "", "", shared.Validation("a page is named by its UUID and the SHA-256 of its bytes")
 		}
-		return "inknotes/" + id + "/pages/" + name + ".rinkp", "application/octet-stream", nil
+		return "inknotes/" + id + "/pages/" + name + "/" + hash + ".rinkp", "application/octet-stream", hash, nil
 	case "asset":
-		name = strings.ToLower(name)
-		if !hashRE.MatchString(name) {
-			return "", "", shared.Validation("an asset is named by its SHA-256 in hex")
+		if !hashRE.MatchString(name) || hash != "" {
+			return "", "", "", shared.Validation("an asset is named by its SHA-256 in hex")
 		}
-		return "inknotes/" + id + "/assets/" + name + ".img", "application/octet-stream", nil
+		return "inknotes/" + id + "/assets/" + name + ".img", "application/octet-stream", name, nil
 	}
-	return "", "", shared.Validation("kind must be manifest, page, asset or cover")
+	return "", "", "", shared.Validation("kind must be manifest, page, asset or cover")
 }

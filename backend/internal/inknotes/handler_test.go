@@ -3,6 +3,8 @@ package inknotes
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -63,10 +65,12 @@ func TestEveryRouteNeedsTheToken(t *testing.T) {
 		{"POST", "/api/inknotes/sync/push"},
 		{"GET", "/api/inknotes/sync/pull"},
 		{"GET", "/api/inknotes/sync/snapshot"},
-		{"PUT", "/api/inknotes/" + id + "/blobs/manifest"},
-		{"GET", "/api/inknotes/" + id + "/blobs/manifest"},
-		{"PUT", "/api/inknotes/" + id + "/blobs/page/" + page},
-		{"GET", "/api/inknotes/" + id + "/blobs/page/" + page},
+		{"PUT", "/api/inknotes/" + id + "/blobs/manifest/" + xHash},
+		{"GET", "/api/inknotes/" + id + "/blobs/manifest/" + xHash},
+		{"PUT", "/api/inknotes/" + id + "/blobs/page/" + page + "/" + xHash},
+		{"GET", "/api/inknotes/" + id + "/blobs/page/" + page + "/" + xHash},
+		{"PUT", "/api/inknotes/" + id + "/blobs/asset/" + xHash},
+		{"GET", "/api/inknotes/" + id + "/blobs/asset/" + xHash},
 		{"PUT", "/api/inknotes/" + id + "/blobs/cover"},
 		{"GET", "/api/inknotes/" + id + "/blobs/cover"},
 	}
@@ -80,13 +84,21 @@ func TestEveryRouteNeedsTheToken(t *testing.T) {
 	}
 }
 
+func sha(data string) string {
+	sum := sha256.Sum256([]byte(data))
+	return hex.EncodeToString(sum[:])
+}
+
+// xHash is the SHA-256 of "x", the body the token test sends.
+var xHash = sha("x")
+
 func TestBlobRoundTripAndValidation(t *testing.T) {
 	srv, store := server(t)
-	path := "/api/inknotes/" + id + "/blobs/manifest"
+	path := "/api/inknotes/" + id + "/blobs/manifest/" + sha("RINM-bytes")
 	if resp, _ := do(t, srv, "PUT", path, "secret", []byte("RINM-bytes")); resp.StatusCode != 200 {
 		t.Fatalf("put: %d", resp.StatusCode)
 	}
-	if string(store.objects["inknotes/"+id+"/manifest.rinkm"]) != "RINM-bytes" {
+	if string(store.objects["inknotes/"+id+"/manifests/"+sha("RINM-bytes")+".rinkm"]) != "RINM-bytes" {
 		t.Fatalf("stored at %v", store.objects)
 	}
 	if resp, body := do(t, srv, "GET", path, "secret", nil); resp.StatusCode != 200 || string(body) != "RINM-bytes" {
@@ -98,13 +110,27 @@ func TestBlobRoundTripAndValidation(t *testing.T) {
 	if resp, _ := do(t, srv, "PUT", path, "secret", nil); resp.StatusCode != 400 {
 		t.Fatalf("an empty body is a 400, got %d", resp.StatusCode)
 	}
-	for _, bad := range []string{"/api/inknotes/" + id + "/blobs/page/..%2F..%2Fx", "/api/inknotes/" + id + "/blobs/asset/xyz", "/api/inknotes/" + id + "/blobs/zzz", "/api/inknotes/not-a-uuid/blobs/manifest"} {
+	page := "11111111-2222-4333-8444-555555555555"
+	for _, bad := range []string{
+		"/api/inknotes/" + id + "/blobs/page/..%2F..%2Fx/" + xHash, "/api/inknotes/" + id + "/blobs/page/" + page, "/api/inknotes/" + id + "/blobs/asset/xyz",
+		"/api/inknotes/" + id + "/blobs/zzz", "/api/inknotes/" + id + "/blobs/manifest", "/api/inknotes/not-a-uuid/blobs/manifest/" + xHash,
+		// The bytes must be what the name says: a different version never lands under another's name.
+		"/api/inknotes/" + id + "/blobs/manifest/" + sha("other"), "/api/inknotes/" + id + "/blobs/page/" + page + "/" + sha("other"),
+		"/api/inknotes/" + id + "/blobs/asset/" + sha("other"),
+	} {
 		if resp, _ := do(t, srv, "PUT", bad, "secret", []byte("x")); resp.StatusCode < 400 || resp.StatusCode >= 500 {
 			t.Errorf("%s must be a 4xx, got %d", bad, resp.StatusCode)
 		}
 	}
 	if len(store.objects) != 1 {
 		t.Fatalf("nothing but the manifest may be stored: %v", store.objects)
+	}
+	pagePath := "/api/inknotes/" + id + "/blobs/page/" + page + "/" + xHash
+	if resp, _ := do(t, srv, "PUT", pagePath, "secret", []byte("x")); resp.StatusCode != 200 {
+		t.Fatalf("page put: %d", resp.StatusCode)
+	}
+	if resp, body := do(t, srv, "GET", pagePath, "secret", nil); resp.StatusCode != 200 || string(body) != "x" {
+		t.Fatalf("page get: %d %q", resp.StatusCode, body)
 	}
 }
 
