@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// The app around the engine: the library, the tabs, the notebook's rows, the page panel, the settings. Each test starts in the library of a
 /// throwaway directory (`-RAVENINK_LIBRARY 1`); no server exists (a test run has none unless RAVEN_TEST_API_URL says so).
@@ -7,7 +8,7 @@ final class AppUITests: XCTestCase {
 
   override func setUp() {
     continueAfterFailure = false
-    XCUIDevice.shared.orientation = .landscapeLeft
+    XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
   }
 
   override func tearDown() { XCUIDevice.shared.orientation = .portrait }

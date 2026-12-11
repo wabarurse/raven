@@ -75,6 +75,7 @@ private struct NavigationRow: View {
   @ObservedObject var model: NotebookScreenModel
   @State private var renaming = false
   @State private var draft = ""
+  @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
     ZStack {
@@ -88,8 +89,10 @@ private struct NavigationRow: View {
           IconButton(icon: "bm", color: app.library.record(model.id)?.bookmarked == true ? Mono.fg : Mono.navIcon, identifier: "bookmark-button", label: "bookmark") { app.toggleBookmark(model.id) }
         }
         IconButton(icon: "pdf", identifier: "add-page-button", label: "add page") { model.addPage() }
-        MoreMenu(app: app, model: model)
+        MoreMenu(app: app, model: model, rename: { draft = app.title(of: model.id); renaming = true })
       }
+      // On a phone the buttons take the whole row: the title is in the tab below, and "Rename" is in the more menu.
+      if sizeClass != .compact {
       Button {
         draft = app.title(of: model.id)
         renaming = true
@@ -104,6 +107,7 @@ private struct NavigationRow: View {
       .accessibilityIdentifier("title-button")
       .accessibilityLabel("rename notebook")
       .disabled(app.scratch)
+      }
     }
     .padding(.horizontal, 10)
     .frame(height: 56)
@@ -120,9 +124,11 @@ private struct NavigationRow: View {
 private struct MoreMenu: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
+  let rename: () -> Void
 
   var body: some View {
     Menu {
+      if !app.scratch { Button(action: rename) { Label("Rename", systemImage: "pencil") } }
       Button { app.showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
       Button { app.syncNow() } label: { Label("Sync now", systemImage: "arrow.triangle.2.circlepath") }
         .disabled(!app.settings.isSyncAvailable)
