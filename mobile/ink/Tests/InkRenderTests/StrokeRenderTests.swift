@@ -81,6 +81,39 @@ final class StrokeRenderTests: XCTestCase {
     }
   }
 
+  /// The widest line the pen can make: thickness 5 at firm force (3.4x, radius 8.5), ramping up from the
+  /// lightest (0.51x) and turning back on itself, so its own segments overlap heavily. The GPU's union equals
+  /// the CPU reference: no seams, double-blended overlaps or clipped quads at the new maximum.
+  func testTheWidestPenLineMatchesTheCPUReference() throws {
+    let context = try makeContext()
+    guard context.device.hasUnifiedMemory else { throw XCTSkip("readback below assumes unified memory") }
+    let store = StrokeStore()
+    let page = Page(size: Vec2(100, 100), paper: PaperTemplate.blank.makePaper())
+    let rMin = 2.5 * ForceResponseCurve.lightFactor, rMax = 2.5 * ForceResponseCurve.firmFactor
+    var points: [StrokeNode] = []
+    for k in 0..<14 {
+      let t = Double(k) / 13
+      points.append(node(50 + 30 * cos(t * 1.6 * .pi), 50 + 22 * sin(t * 2.4 * .pi), rMin + (rMax - rMin) * min(1, t * 1.5)))
+    }
+    let stroke = Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.smooth(points))
+    store.append(contentsOf: [stroke], to: page.id)
+    let image = try RenderHarness.render(context: context, store: store, page: page, pixelsPerUnit: 4)
+    var worst = 0.0, total = 0.0, samples = 0.0, inked = 0.0
+    for py in stride(from: 0, to: image.size, by: 2) {
+      for px in stride(from: 0, to: image.size, by: 2) {
+        let expected = StrokeGeometry.coverage(of: stroke, at: Vec2((Double(px) + 0.5) / 4, (Double(py) + 0.5) / 4), pixelsPerUnit: 4)
+        let got = image.value(px, py)
+        worst = max(worst, abs(got - expected))
+        total += abs(got - expected)
+        samples += 1
+        inked += got
+      }
+    }
+    XCTAssertGreaterThan(inked / samples, 0.1, "the stroke covers a good part of the page (it is that wide)")
+    XCTAssertLessThan(worst, 0.06, "no pixel is far from the reference")
+    XCTAssertLessThan(total / samples, 0.004, "and on average they agree closely")
+  }
+
   func testGPUCoverageMatchesTheCPUReference() throws {
     let context = try makeContext()
     guard context.device.hasUnifiedMemory else { throw XCTSkip("readback below assumes unified memory") }
