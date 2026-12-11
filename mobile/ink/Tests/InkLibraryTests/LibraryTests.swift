@@ -240,4 +240,12 @@ final class LibraryTests: XCTestCase {
     noServer.token = " abc "
     XCTAssertEqual(tokens.token(), " abc ", "the token store keeps what it is given (the keychain one trims)")
   }
+
+  func testATestRunReachesOnlyALoopbackServer() {
+    let defaults = UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!
+    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true).effectiveBaseURL, "no test server: no sync")
+    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: SyncSettings.productionURL).effectiveBaseURL)
+    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: "http://192.168.1.5:8080").effectiveBaseURL)
+    XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: "http://127.0.0.1:5000").effectiveBaseURL?.absoluteString, "http://127.0.0.1:5000")
+  }
 }

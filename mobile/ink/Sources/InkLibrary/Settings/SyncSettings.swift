@@ -94,7 +94,11 @@ public final class SyncSettings {
 
   /// The base URL the sync uses, or nil when there is none to use: a test run without a test server, or an address that is no URL.
   public var effectiveBaseURL: URL? {
-    if isTestRun { return testURL.flatMap { URL(string: $0) } }
+    if isTestRun {
+      // Only a loopback server: a test run never reaches production or any other real server, whatever it is handed.
+      guard let url = testURL.flatMap({ URL(string: $0) }), let host = url.host?.lowercased(), ["127.0.0.1", "localhost", "::1"].contains(host) else { return nil }
+      return url
+    }
     var text = serverURL
     while text.hasSuffix("/") { text.removeLast() }
     guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return nil }
