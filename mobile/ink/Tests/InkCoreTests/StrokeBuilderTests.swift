@@ -249,7 +249,10 @@ final class StrokeBuilderTests: XCTestCase {
     XCTAssertTrue(flat.allSatisfy { abs(Double($0.r) - 1.1) < 1e-6 }, "no sensitivity, no taper: every radius is thickness / 2")
     let strong = build(samples, settings(sensitivity: 1, sharpness: 0))
     let radii = strong.enumerated().filter { $0.offset % 2 == 0 }.map { Double($0.element.r) }
-    XCTAssertGreaterThan(radii.last! / radii.first!, 3, "pressing harder makes the line much wider")
+    let ends = ForceResponseCurve(sensitivity: 1)
+    let expectedRatio = ends.widthFactor(PressureInput(force: 0.55, hasForce: true)) / ends.widthFactor(PressureInput(force: 0.05, hasForce: true))
+    XCTAssertEqual(radii.last! / radii.first!, expectedRatio, accuracy: 0.35, "pressing harder makes the line much wider (the ramp 0.05 ... 0.55 spans 0.62x ... 3.4x)")
+    XCTAssertGreaterThan(radii.last! / radii.first!, 4.5)
     for (a, b) in zip(radii, radii.dropFirst()) { XCTAssertGreaterThanOrEqual(b, a - 0.02, "and monotonically, as the force ramps up") }
     let half = build(samples, settings(sensitivity: 0.5, sharpness: 0))
     let halfRatio = Double(half.last!.r) / Double(half.first!.r)
@@ -374,6 +377,26 @@ final class StrokeBuilderTests: XCTestCase {
     }
     XCTAssertGreaterThan(width(speed: 60, sensitivity: 1), width(speed: 900, sensitivity: 1) * 1.4, "slow is wider than fast")
     XCTAssertEqual(width(speed: 60, sensitivity: 0), width(speed: 900, sensitivity: 0), accuracy: 1e-9)
+  }
+
+  func testAHairlineOfPointOneIsBuiltAndItsFitStaysInsideTheLine() {
+    let configuration = PenConfiguration(thickness: 0.1, colorPacked: 0, pressureSensitivity: 1, tipSharpness: 1)
+    for zoom in [0.5, 1.4, 8.4] {
+      let s = StrokeBuilderSettings(configuration: configuration, zoom: zoom)
+      XCTAssertLessThanOrEqual(s.tolerance, 0.05 + 1e-12, "the fit error is at most half the line's width")
+      XCTAssertGreaterThanOrEqual(s.tolerance, StrokeBuilderSettings.toleranceRange.lowerBound)
+      var b = StrokeBuilder(settings: s)
+      b.append(circle())
+      let nodes = b.nodes()
+      XCTAssertGreaterThan(nodes.count, 8)
+      XCTAssertTrue(nodes.allSatisfy { $0.r > 0 && Double($0.r) <= 0.05 * 3.4 + 1e-6 }, "radii stay positive and within thickness / 2 x 3.4")
+      let taper = configuration.taper
+      XCTAssertEqual(taper.length, 0.25, accuracy: 1e-12)
+      XCTAssertEqual(Double(nodes.first!.r), 0.05 * taper.tip * s.curve.widthFactor(PressureInput(force: 0, hasForce: false)), accuracy: 0.05 * 3.4)
+    }
+    // From 0.24 up the cap is the old one.
+    let normal = StrokeBuilderSettings(configuration: PenConfiguration(thickness: 2.2, colorPacked: 0, pressureSensitivity: 0.5, tipSharpness: 0.35), zoom: 0.5)
+    XCTAssertEqual(normal.tolerance, 0.12)
   }
 
   func testThicknessIsInPageUnitsWhateverTheZoom() {
