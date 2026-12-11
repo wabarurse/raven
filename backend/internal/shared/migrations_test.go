@@ -433,3 +433,47 @@ func TestRemoveTodosEventsHabitsMigration(t *testing.T) {
 		t.Fatalf("re-apply 0017: %v", err)
 	}
 }
+
+// Migration 0020: ravenink's notebooks get a table of their own (never hnotes'), the trigger stamps
+// updated_at and a fresh sync_revision on every update, and the down file removes all of it.
+func TestInkNotebooksMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Up(); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	var rev1 int64
+	if err := db.QueryRow(`INSERT INTO ink_notebooks (id, title) VALUES (gen_random_uuid(), 'a') RETURNING id, sync_revision`).Scan(&id, &rev1); err != nil {
+		t.Fatal(err)
+	}
+	var before, after string
+	var rev2 int64
+	if err := db.QueryRow(`SELECT updated_at::text FROM ink_notebooks WHERE id = $1`, id).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`SELECT pg_sleep(0.01)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`UPDATE ink_notebooks SET title = 'b', updated_at = '2000-01-01' WHERE id = $1 RETURNING updated_at::text, sync_revision`, id).Scan(&after, &rev2); err != nil {
+		t.Fatal(err)
+	}
+	if after == before || strings.HasPrefix(after, "2000") {
+		t.Fatalf("updated_at must be stamped by the trigger, got %s (was %s)", after, before)
+	}
+	if rev2 <= rev1 {
+		t.Fatalf("sync_revision must grow on update: %d then %d", rev1, rev2)
+	}
+	if _, err := db.Exec(`INSERT INTO ink_notebooks (id, cover_tone) VALUES (gen_random_uuid(), 'blue')`); err == nil {
+		t.Fatal("cover_tone must be dark or light")
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM ink_notebooks`); err == nil {
+		t.Fatal("the down file must drop ink_notebooks")
+	}
+	if err := m.Up(); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

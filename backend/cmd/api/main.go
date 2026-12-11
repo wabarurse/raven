@@ -16,6 +16,7 @@ import (
 	"github.com/wabarurse/raven/internal/connections"
 	"github.com/wabarurse/raven/internal/files"
 	"github.com/wabarurse/raven/internal/hnotes"
+	"github.com/wabarurse/raven/internal/inknotes"
 	"github.com/wabarurse/raven/internal/links"
 	"github.com/wabarurse/raven/internal/notes"
 	sharepkg "github.com/wabarurse/raven/internal/share"
@@ -95,6 +96,8 @@ func main() {
 		hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, cfg.APIPublicBaseURL)
 		hnotes.NewHandler(hnoteService).RegisterRoutes(api)
 		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes(api)
+		// ravenink's notebooks (mobile/ink): their own table and object keys, never the hnotes ones ravenh reads.
+		inknotes.NewHandler(inknotes.NewService(inknotes.NewRepository(pool)), store).RegisterRoutes(api)
 		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
 		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
 		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher, cfg)).RegisterRoutes(api)
