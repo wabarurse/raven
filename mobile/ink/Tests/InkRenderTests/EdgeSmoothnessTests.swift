@@ -163,7 +163,7 @@ final class EdgeSmoothnessTests: XCTestCase {
   /// Precise samples give an edge that strays from a smooth curve by a small fraction of a pixel; samples
   /// rounded to the pixel grid (what the app read before) give one several times rougher.
   func testPreciseSamplesGiveSmoothEdgesRoundedOnesDoNot() {
-    var report = ["path\tzoom\tpen\treading\trms px\tp99 px\tmax px"]
+    var report = ["path\tzoom\tpen\treading\trms px\tp99 px\tmax px\tsegments"]
     var worstPrecise = 0.0
     var ratios: [Double] = []
     for path in Self.paths {
@@ -178,7 +178,7 @@ final class EdgeSmoothnessTests: XCTestCase {
             let stroke = Self.stroke(samples, zoom: zoom, configuration: configuration)
             let r = Self.edgeRoughness(stroke, path: path, zoom: zoom, configuration: configuration)
             row[reading] = r
-            report.append(String(format: "%@\t%@\t%@\t%@\t%.3f\t%.3f\t%.3f", path.name, zoomName, penName, reading.rawValue, r.rms, r.p99, r.max))
+            report.append(String(format: "%@\t%@\t%@\t%@\t%.3f\t%.3f\t%.3f\t%d", path.name, zoomName, penName, reading.rawValue, r.rms, r.p99, r.max, stroke.segmentCount))
           }
           worstPrecise = max(worstPrecise, row[.precise]!.rms)
           ratios.append(row[.rounded]!.rms / max(row[.precise]!.rms, 1e-6))
