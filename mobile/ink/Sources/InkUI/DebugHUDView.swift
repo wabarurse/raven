@@ -22,7 +22,7 @@ final class DebugHUDView: UIView {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  func update(_ d: DiagnosticsSnapshot, pageNumber: Int) {
+  func update(_ d: DiagnosticsSnapshot, pageNumber: Int, touches t: TouchArbiterStatistics = TouchArbiterStatistics(), palmRadii: (Double, Double) = (0, 0)) {
     let f = d.frame
     let moving = f.fps > 0
     let line1 = moving
@@ -51,7 +51,9 @@ final class DebugHUDView: UIView {
       format: "pdf: %d pages on view, %d in the notebook; %d tiles drawn (%d stood in for a missing one); textures %d, %.1f of 160 MB; rasters %d running, %d waiting, last %.1f ms; %d failed",
       c.pdfPages, c.pdfPagesInNotebook, c.pdfTilesDrawn, c.pdfFallbacks, c.pdfTextures, Double(c.pdfBytes) / 1_048_576, c.pdfPending, c.pdfWaiting, c.pdfRasterMs, c.pdfFailures)
     let line13 = String(format: "app memory %.0f MB", Double(c.footprintBytes) / 1_048_576)
-    label.text = [line1, line2, line3, line4, line5, line6, line7, line8, line9, line10, line11, line12, line13].joined(separator: "\n")
+    // The radii the iPad reports, against the palm sizes (alone / pinching): what the palm rules are tuned on.
+    let line14 = String(format: "touches: largest radius %.1f (palm %.0f alone, %.0f pinching), %d moving, %d palms, %d revived", t.largestRadius, palmRadii.0, palmRadii.1, t.mostMoving, t.palms, t.revived)
+    label.text = [line1, line2, line3, line4, line5, line6, line7, line8, line9, line10, line11, line12, line13, line14].joined(separator: "\n")
     let size = label.sizeThatFits(CGSize(width: 480, height: 200))
     label.frame = CGRect(x: 8, y: 6, width: size.width, height: size.height)
     frame.size = CGSize(width: size.width + 16, height: size.height + 12)

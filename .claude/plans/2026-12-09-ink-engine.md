@@ -687,7 +687,7 @@ number below is a design value or a claim for the reviewer to measure.
 
 `StylusGestureRecognizer` takes `.pencil` (and `.direct` for the finger-draw mode) and reports every coalesced sample, predicted samples, force with
 the estimation index, altitude and azimuth. `MovementGestureRecognizer` takes `.direct` only. `TouchArbiter` (pure) decides roles: a contact radius
-of 40 points or more is a palm for its whole life (24 as written; changed in review, §13); while a Pencil is down and for 0.4 s after it, a finger that lands is ignored for its life, and
+of 40 points or more on a lone finger is a palm (24 as written; changed in review, §13); fingers moving the page together (a pinch) and a finger landing beside one have a palm size of 70, and a lone finger held at 40-70 joins a pinch when a second finger lands (owner, iPad: step 3's zoom regressed because a pressing thumb, 41.6, dropped out of the pinch); while a Pencil is down and for 0.4 s after it, a finger that lands is ignored for its life, and
 fingers already down stop moving the page (the movement is cancelled, no momentum); pencil-only (default on): fingers move the page; off: a lone
 finger draws, a second finger turns both into moving fingers. **A stroke in progress is committed with what it has** when a second finger lands, the
 Pencil comes down over a finger stroke, the app resigns active, the tool changes or the system cancels the touch; the one exception is a finger
@@ -705,7 +705,7 @@ the live stroke on its own thread. The iPad decides.
 ### What the iPad must show
 
 Latency against PencilKit (same iPad, same stroke, the HUD number against a screen recording at 240 fps if possible), the pressure feel (the constants are
-mine: change them in `ForceResponseCurve`), palm rejection with a real hand (40-point palm radius, 0.4 s grace), tilt recorded (no nib uses it yet), 120 Hz
+mine: change them in `ForceResponseCurve`), palm rejection with a real hand (40-point palm radius alone, 70 in a pinch, 0.4 s grace; the HUD's "touches" line shows the largest radius read), tilt recorded (no nib uses it yet), 120 Hz
 while writing, 2 drawables not stalling, writing at 3 000 and 10 000 strokes, the sharpness slider's look at the owner's writing size, autosave and
 relaunch.
 

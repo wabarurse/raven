@@ -262,8 +262,10 @@ final class LassoToolTests: XCTestCase {
     XCTAssertEqual(arbiter.role(of: 2), .movement, "and takes the first one with it: two fingers pan and zoom with a selection up")
     XCTAssertEqual(spy.changes, 1)
     XCTAssertEqual(claimed.count, 1)
-    // A palm is never claimed, and neither is a finger while the Pencil is down.
-    XCTAssertEqual(arbiter.fingerBegan(4, majorRadius: 45, at: 3, position: Vec2(50, 50)), .ignored)
+    // A palm is never claimed: beside fingers moving the page the bar is the pinch's 70, alone it is 40.
+    XCTAssertEqual(arbiter.fingerBegan(4, majorRadius: 75, at: 3, position: Vec2(50, 50)), .ignored)
+    arbiter.fingerEnded(2); arbiter.fingerEnded(3); arbiter.fingerEnded(4)
+    XCTAssertEqual(arbiter.fingerBegan(5, majorRadius: 45, at: 4, position: Vec2(50, 50)), .ignored, "a lone 45 on the selection is a palm, not the lasso's")
     // With no claim set (any other tool), pencil-only keeps its old rule.
     let plain = TouchArbiter(pencilOnly: true)
     XCTAssertEqual(plain.fingerBegan(1, majorRadius: 10, at: 1, position: Vec2(50, 50)), .movement)
