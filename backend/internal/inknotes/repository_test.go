@@ -113,7 +113,7 @@ func TestPostgresPushPullAndConflicts(t *testing.T) {
 		t.Fatalf("snapshot lists a deleted notebook: %+v", snap)
 	}
 	pull, _ = svc.Pull(ctx, cur)
-	if len(pull.Deleted) != 1 || len(pull.Notebooks) != 0 || pull.Revision != r.Results[0].Revision {
+	if len(pull.Deleted) != 1 || !pull.Deleted[0].EditedAt.Equal(t0.Add(3*time.Hour)) || len(pull.Notebooks) != 0 || pull.Revision != r.Results[0].Revision {
 		t.Fatalf("tombstone: %+v", pull)
 	}
 	revive := notebook(r.Results[0].Revision, t0.Add(4*time.Hour))

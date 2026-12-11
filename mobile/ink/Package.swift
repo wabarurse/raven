@@ -5,6 +5,8 @@ import PackageDescription
 // One-way dependencies: InkCore <- InkRender <- InkUI <- the app.
 //   InkCore   pure Swift (Foundation + simd): model, layout, camera, movement. `swift test` runs it on the Mac.
 //   InkRender Metal: shaders, page-layer renderers, the notebook renderer.
+//   InkLibrary  pure Swift (Foundation): the notebook library (an index and one package per notebook), the open tabs, the settings, covers and the
+//             sync with the server (a client of the ink notebooks API). Knows InkCore only; `swift test` runs it on the Mac.
 //   InkUI     UIKit: the Metal-backed view, touch recognizer, display link, HUD. (Compiled only where UIKit exists.)
 // The engine is optimised in Debug builds too: the owner installs Debug builds (they carry the
 // sample-content menu and the HUD), and unoptimised Swift builds a 3 000-stroke page's GPU
@@ -20,12 +22,15 @@ let package = Package(
     .library(name: "InkCore", targets: ["InkCore"]),
     .library(name: "InkRender", targets: ["InkRender"]),
     .library(name: "InkUI", targets: ["InkUI"]),
+    .library(name: "InkLibrary", targets: ["InkLibrary"]),
   ],
   targets: [
     .target(name: "InkCore", swiftSettings: optimised),
     .target(name: "InkRender", dependencies: ["InkCore"], swiftSettings: optimised),
     .target(name: "InkUI", dependencies: ["InkCore", "InkRender"], swiftSettings: optimised),
+    .target(name: "InkLibrary", dependencies: ["InkCore"], swiftSettings: optimised),
     .testTarget(name: "InkCoreTests", dependencies: ["InkCore"]),
+    .testTarget(name: "InkLibraryTests", dependencies: ["InkCore", "InkLibrary"]),
     // Shader compile, instance packing, and the page layers rendered offscreen on the Mac's GPU against a CPU reference (skipped where there is no Metal device).
     .testTarget(name: "InkRenderTests", dependencies: ["InkCore", "InkRender"]),
   ]

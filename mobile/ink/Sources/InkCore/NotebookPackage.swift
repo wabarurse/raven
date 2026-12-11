@@ -364,5 +364,13 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
     let nextID = storedNextID
     lock.unlock()
     try NotebookPackage.encodeManifest(entries, nextStrokeID: nextID, newPageTemplate: template).write(to: url.appendingPathComponent(NotebookPackage.manifestName), options: .atomic)
+    // The files of pages the manifest no longer lists (deleted pages) go last: a crash before this leaves a stray file the next save removes.
+    // An undone deletion writes the page's file again (the autosave marks pages that come back as changed).
+    let listed = Set(pages.map { $0.id })
+    lock.lock()
+    let strays = onDisk.filter { !listed.contains($0) }
+    for id in strays { onDisk.remove(id); counts[id] = nil; imageCounts[id] = nil; aheadOfManifest.remove(id) }
+    lock.unlock()
+    for id in strays { try? fm.removeItem(at: directory.appendingPathComponent(NotebookPackage.fileName(for: id))) }
   }
 }

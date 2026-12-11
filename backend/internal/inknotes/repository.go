@@ -138,7 +138,7 @@ func (r *pgRepository) Changes(ctx context.Context, since int64) ([]Notebook, []
 	if err := rows.Err(); err != nil {
 		return nil, nil, 0, shared.DBError(err)
 	}
-	drows, err := r.pool.Query(ctx, `SELECT id, sync_revision FROM ink_notebooks WHERE deleted_at IS NOT NULL AND sync_revision > $1 ORDER BY sync_revision`, since)
+	drows, err := r.pool.Query(ctx, `SELECT id, sync_revision, edited_at FROM ink_notebooks WHERE deleted_at IS NOT NULL AND sync_revision > $1 ORDER BY sync_revision`, since)
 	if err != nil {
 		return nil, nil, 0, shared.DBError(err)
 	}
@@ -146,7 +146,7 @@ func (r *pgRepository) Changes(ctx context.Context, since int64) ([]Notebook, []
 	var deleted []Tombstone
 	for drows.Next() {
 		var t Tombstone
-		if err := drows.Scan(&t.ID, &t.Revision); err != nil {
+		if err := drows.Scan(&t.ID, &t.Revision, &t.EditedAt); err != nil {
 			return nil, nil, 0, shared.DBError(err)
 		}
 		deleted = append(deleted, t)

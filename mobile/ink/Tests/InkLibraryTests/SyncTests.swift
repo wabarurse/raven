@@ -1,0 +1,257 @@
+import XCTest
+import InkCore
+@testable import InkLibrary
+
+/// The sync of two devices through the protocol of backend/internal/inknotes (the fake server applies the same rules as the Go service).
+final class SyncTests: XCTestCase {
+  var server: FakeInkServer!
+  var a: Device!
+  var b: Device!
+
+  override func setUpWithError() throws {
+    server = FakeInkServer()
+    let clock = TestClock()
+    a = try Device(server: server, clock: clock)
+    b = try Device(server: server, clock: clock)
+  }
+
+  /// A notebook on A with one stroke, pushed.
+  func publish(_ title: String = "Maths") async throws -> NotebookRecord {
+    let record = try a.library.create(title: title, template: .gridDark)
+    try writeStroke(into: a.library.packageURL(record.id))
+    a.clock.tick()
+    a.library.noteSaved(record.id, summary: NotebookSummary(pages: try NotebookStorage.readAll(at: a.library.packageURL(record.id)).pages))
+    try await a.sync()
+    return a.library.record(record.id)!
+  }
+
+  func testANotebookCreatedOnOneDeviceArrivesOnTheOtherWithItsInk() async throws {
+    let made = try await publish()
+    XCTAssertFalse(made.sync.dirty)
+    XCTAssertEqual(made.sync.serverRevision, 1)
+    let report = try await b.sync()
+    XCTAssertEqual(report.pulled, 1)
+    let got = try XCTUnwrap(b.library.record(made.id))
+    XCTAssertEqual(got.title, "Maths")
+    XCTAssertFalse(got.sync.dirty)
+    XCTAssertEqual(got.sync.serverRevision, 1)
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(made.id)), 1)
+    XCTAssertEqual(try NotebookStorage.readAll(at: b.library.packageURL(made.id)).pages, try NotebookStorage.readAll(at: a.library.packageURL(made.id)).pages)
+    // Nothing more to do on either side: the next syncs send and take nothing.
+    let putsBefore = server.puts.count
+    let again = try await b.sync()
+    XCTAssertEqual(again.pulled + again.pushed, 0)
+    let theirs = try await a.sync()
+    XCTAssertEqual(theirs.pulled + theirs.pushed, 0)
+    XCTAssertEqual(server.puts.count, putsBefore)
+  }
+
+  func testEveryRequestCarriesTheBearerToken() async throws {
+    _ = try await publish()
+    XCTAssertFalse(server.requests.isEmpty)
+    for request in server.requests { XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret", "\(request.url!.path)") }
+  }
+
+  func testOnlyChangedFilesGoUp() async throws {
+    let made = try await publish()
+    let firstPuts = server.puts.count
+    XCTAssertGreaterThanOrEqual(firstPuts, 2, "the manifest and the page with ink")
+    // A rename touches no file: only the metadata is pushed.
+    a.clock.tick()
+    a.library.rename(made.id, to: "Maths II")
+    try await a.sync()
+    XCTAssertEqual(server.puts.count, firstPuts)
+    // More ink changes the page file and nothing else of the pages.
+    try writeStroke(into: a.library.packageURL(made.id), seed: 2)
+    a.clock.tick()
+    a.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
+    try await a.sync()
+    XCTAssertEqual(server.puts.count - firstPuts, 2, "the manifest and the one page")
+    let report = try await b.sync()
+    XCTAssertEqual(report.pulled, 1)
+    XCTAssertEqual(b.library.record(made.id)?.title, "Maths II")
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(made.id)), 2)
+  }
+
+  func testRenameBookmarkAndDeleteTravel() async throws {
+    let made = try await publish()
+    try await b.sync()
+    b.clock.tick()
+    b.library.setBookmarked(made.id, true)
+    try await b.sync()
+    try await a.sync()
+    XCTAssertEqual(a.library.record(made.id)?.bookmarked, true)
+    a.clock.tick(); a.clock.tick()
+    a.library.delete(made.id)
+    try await a.sync()
+    XCTAssertNil(a.library.record(made.id), "the tombstone is gone once the server has it")
+    let report = try await b.sync()
+    XCTAssertEqual(report.removed, 1)
+    XCTAssertNil(b.library.record(made.id))
+    XCTAssertFalse(FileManager.default.fileExists(atPath: b.library.packageURL(made.id).path))
+  }
+
+  // MARK: Conflicts
+
+  func testTheLaterEditWinsAndTheOtherIsKeptAsACopy() async throws {
+    let made = try await publish()
+    try await b.sync()
+    // Both edit from the same base; B edits last.
+    a.clock.tick()
+    a.library.rename(made.id, to: "A's title")
+    b.clock.time = a.clock.time.addingTimeInterval(30)
+    b.library.rename(made.id, to: "B's title")
+    try await a.sync()      // A pushes first and is applied (its base is current)
+    let report = try await b.sync()
+    XCTAssertEqual(report.notices.map { $0.kind }, [.keptThisDevice], "B's edit is later: it keeps it")
+    XCTAssertEqual(b.library.record(made.id)?.title, "B's title")
+    let seen = try await a.sync()
+    XCTAssertEqual(a.library.record(made.id)?.title, "B's title")
+    XCTAssertEqual(seen.pulled, 1)
+    XCTAssertEqual(a.library.records.count, 1, "no copy: nothing was lost")
+  }
+
+  func testAnEarlierEditLosesToTheServerAndIsKeptAsAConflictCopy() async throws {
+    let made = try await publish()
+    try await b.sync()
+    b.clock.tick()
+    b.library.rename(made.id, to: "B early")
+    try writeStroke(into: b.library.packageURL(made.id), seed: 5)
+    b.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
+    // A edits later (and gets there first).
+    a.clock.time = b.clock.time.addingTimeInterval(60)
+    a.library.rename(made.id, to: "A late")
+    try await a.sync()
+    let report = try await b.sync()
+    let notice = try XCTUnwrap(report.notices.first)
+    XCTAssertEqual(notice.kind, .tookServerKeptCopy)
+    XCTAssertTrue(notice.message.contains("kept as a copy"))
+    XCTAssertEqual(b.library.record(made.id)?.title, "A late")
+    let copy = try XCTUnwrap(b.library.record(try XCTUnwrap(notice.copyID)))
+    XCTAssertEqual(copy.title, "B early (conflict copy)")
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(copy.id)), 2, "B's version, with its ink, is intact")
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(made.id)), 1, "the notebook itself is the server's")
+    // The copy goes up in the same run and reaches A.
+    XCTAssertFalse(b.library.record(copy.id)!.sync.dirty)
+    try await a.sync()
+    XCTAssertEqual(a.library.records.count, 2)
+  }
+
+  func testAPushRejectedForAStaleBaseKeepsACopyToo() async throws {
+    // A's edit lands between B's pull and B's push: the server rejects B's (earlier) edit and B takes the server's version.
+    let made = try await publish()
+    try await b.sync()
+    b.clock.tick()
+    b.library.rename(made.id, to: "B early")
+    a.clock.time = b.clock.time.addingTimeInterval(60)
+    a.library.rename(made.id, to: "A late")
+    try await a.sync()
+    server.hidePullOnce = true
+    let report = try await b.sync()
+    XCTAssertEqual(report.notices.first?.kind, .tookServerKeptCopy)
+    XCTAssertEqual(b.library.record(made.id)?.title, "A late")
+    XCTAssertEqual(b.library.records.map { $0.title }.sorted(), ["A late", "B early (conflict copy)"])
+    XCTAssertTrue(b.library.records.allSatisfy { !$0.sync.dirty }, "the copy was pushed in the same run")
+  }
+
+  func testEditedHereAfterAnotherDeviceDeletedItBringsItBack() async throws {
+    let made = try await publish()
+    try await b.sync()
+    a.clock.tick()
+    a.library.delete(made.id)
+    try await a.sync()
+    b.clock.time = a.clock.time.addingTimeInterval(120)
+    b.library.rename(made.id, to: "still here")
+    let report = try await b.sync()
+    XCTAssertEqual(report.notices.map { $0.kind }, [.keptThisDevice])
+    XCTAssertEqual(b.library.record(made.id)?.title, "still here")
+    XCTAssertFalse(server.rows[made.uuidLower]!.deleted, "the notebook is live on the server again")
+    try await a.sync()
+    XCTAssertEqual(a.library.record(made.id)?.title, "still here")
+  }
+
+  func testDeletedElsewhereAfterMyEditKeepsMyVersionAsACopy() async throws {
+    let made = try await publish()
+    try await b.sync()
+    b.clock.tick()
+    b.library.rename(made.id, to: "edited early")
+    a.clock.time = b.clock.time.addingTimeInterval(120)
+    a.library.delete(made.id)
+    try await a.sync()
+    let report = try await b.sync()
+    XCTAssertEqual(report.notices.map { $0.kind }, [.deletedElsewhereKeptCopy])
+    XCTAssertNil(b.library.record(made.id))
+    XCTAssertEqual(b.library.records.map { $0.title }, ["edited early (conflict copy)"])
+  }
+
+  func testDeletedHereAfterAnotherDeviceEditedItRestoresIt() async throws {
+    let made = try await publish()
+    try await b.sync()
+    b.clock.tick()
+    b.library.rename(made.id, to: "B edit")
+    try await b.sync()
+    a.clock.time = b.clock.time.addingTimeInterval(-5)   // A deleted before B's edit (by the clocks)
+    a.library.delete(made.id)
+    let report = try await a.sync()
+    XCTAssertEqual(report.notices.map { $0.kind }, [.restoredFromServer])
+    XCTAssertEqual(a.library.record(made.id)?.title, "B edit")
+    XCTAssertEqual(try strokeCount(in: a.library.packageURL(made.id)), 1)
+  }
+
+  func testAnOpenNotebookIsNotReplacedUnderTheOwnerAndIsTakenLater() async throws {
+    let made = try await publish()
+    try await b.sync()
+    a.clock.tick()
+    a.library.rename(made.id, to: "A renamed")
+    try await a.sync()
+    b.busy = [made.id]
+    let first = try await b.sync()
+    XCTAssertEqual(first.deferred, 1)
+    XCTAssertEqual(b.library.record(made.id)?.title, "Maths", "untouched while open")
+    XCTAssertEqual(b.library.syncCursor, 1, "the cursor stays behind it")
+    b.busy = []
+    let second = try await b.sync()
+    XCTAssertEqual(second.pulled, 1)
+    XCTAssertEqual(b.library.record(made.id)?.title, "A renamed")
+  }
+
+  // MARK: Failures
+
+  func testAWrongTokenIsReportedAsRejected() async throws {
+    _ = try a.library.create(template: .gridDark)
+    server.token = "other"
+    do { _ = try await a.sync(); XCTFail("must throw") } catch { XCTAssertEqual(error as? ApiFailure, .unauthorized) }
+    XCTAssertTrue(a.library.records[0].sync.dirty, "nothing is lost: it is sent when the token is right")
+  }
+
+  func testAServerWithoutTheRoutesIsReportedAsSuch() async throws {
+    server.routesExist = false
+    do { _ = try await a.sync(); XCTFail("must throw") } catch { XCTAssertEqual(error as? ApiFailure, .serverLacksInkNotebooks) }
+  }
+
+  func testOfflineIsReportedAndKeepsEverythingDirty() async throws {
+    _ = try a.library.create(template: .gridDark)
+    server.offline = true
+    do { _ = try await a.sync(); XCTFail("must throw") } catch { guard case .offline? = error as? ApiFailure else { return XCTFail("\(error)") } }
+    XCTAssertTrue(a.library.records[0].sync.dirty)
+    server.offline = false
+    let report = try await a.sync()
+    XCTAssertEqual(report.pushed, 1)
+  }
+
+  func testAnInterruptedDownloadChangesNothing() async throws {
+    let made = try await publish()
+    try await b.sync()
+    a.clock.tick()
+    try writeStroke(into: a.library.packageURL(made.id), seed: 9)
+    a.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
+    try await a.sync()
+    // A page's bytes go missing on the server: B's download fails, B's notebook stays as it was.
+    for key in server.blobs.keys where key.contains("/blobs/page/") { server.blobs[key] = Data("damaged".utf8) }
+    do { _ = try await b.sync(); XCTFail("must throw") } catch { XCTAssertEqual((error as? ApiFailure).map { "\($0)" }?.contains("hash"), true) }
+    XCTAssertEqual(try strokeCount(in: b.library.packageURL(made.id)), 1)
+    XCTAssertEqual(b.library.syncCursor, 1)
+  }
+}
+
+extension NotebookRecord { var uuidLower: String { id.uuidString.lowercased() } }

@@ -50,10 +50,12 @@ type Notebook struct {
 	Deleted bool `json:"deleted"`
 }
 
-// Tombstone says a notebook was deleted, and at which revision.
+// Tombstone says a notebook was deleted, at which revision, and when by the deleting device's clock (what a device that edited the
+// notebook meanwhile compares its own edit with).
 type Tombstone struct {
-	ID       string `json:"id"`
-	Revision int64  `json:"revision"`
+	ID       string    `json:"id"`
+	Revision int64     `json:"revision"`
+	EditedAt time.Time `json:"editedAt"`
 }
 
 type PushRequest struct {

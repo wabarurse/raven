@@ -158,7 +158,7 @@ func (m *memoryRepo) Changes(ctx context.Context, since int64) ([]Notebook, []To
 			continue
 		}
 		if r.Deleted {
-			dead = append(dead, Tombstone{ID: r.ID, Revision: r.Revision})
+			dead = append(dead, Tombstone{ID: r.ID, Revision: r.Revision, EditedAt: r.EditedAt})
 		} else {
 			live = append(live, r.Notebook)
 		}
@@ -203,7 +203,7 @@ func TestPushPullTwoDevices(t *testing.T) {
 		t.Fatalf("delete: %+v", r)
 	}
 	pull, _ = svc.Pull(ctx, 2)
-	if len(pull.Notebooks) != 0 || len(pull.Deleted) != 1 || pull.Deleted[0].ID != id || pull.Revision != 3 {
+	if len(pull.Notebooks) != 0 || len(pull.Deleted) != 1 || pull.Deleted[0].ID != id || pull.Revision != 3 || !pull.Deleted[0].EditedAt.Equal(t0.Add(2*time.Hour)) {
 		t.Fatalf("tombstone pull: %+v", pull)
 	}
 	snap, _ := svc.Snapshot(ctx)

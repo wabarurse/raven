@@ -1,0 +1,312 @@
+import Foundation
+import InkCore
+
+/// Something the sync decided that the owner should know: two devices changed the same notebook, and one version lost. Nothing is ever
+/// thrown away: the losing version is kept as a notebook of its own, "(conflict copy)".
+public struct SyncNotice: Equatable, Identifiable {
+  public enum Kind: Equatable {
+    /// This device's version was the later edit: it replaced the server's.
+    case keptThisDevice
+    /// The server's version was the later edit: it replaced this device's, which is kept as a copy.
+    case tookServerKeptCopy
+    /// Another device deleted the notebook after this device's last edit; the notebook is gone here and this device's version is kept as a copy.
+    case deletedElsewhereKeptCopy
+    /// This device deleted a notebook that another device edited later: it is back.
+    case restoredFromServer
+  }
+
+  public let id = UUID()
+  public var kind: Kind
+  public var title: String
+  public var copyID: UUID?
+
+  public var message: String {
+    switch kind {
+    case .keptThisDevice: return "“\(title)” was changed on two devices. This device's edit was the later one and replaced the other."
+    case .tookServerKeptCopy: return "“\(title)” was changed on two devices. The other device's edit was the later one and replaced this one. Your version is kept as a copy."
+    case .deletedElsewhereKeptCopy: return "“\(title)” was deleted on another device after your last edit. Your version is kept as a copy."
+    case .restoredFromServer: return "“\(title)” was edited on another device after you deleted it, so it is back."
+    }
+  }
+}
+
+public struct SyncReport: Equatable {
+  /// Notebooks downloaded (new or changed elsewhere), notebooks sent, notebooks removed here because they were deleted elsewhere.
+  public var pulled = 0
+  public var pushed = 0
+  public var removed = 0
+  /// Notebooks not touched because they are open for editing; they are taken after the owner leaves them.
+  public var deferred = 0
+  public var notices: [SyncNotice] = []
+  /// Conflict copies made this run (their own push follows).
+  var copiesMade = 0
+
+  public init() {}
+}
+
+/// Pulls what changed on the server and pushes what changed here: the notebook-level last-writer-wins of the protocol (`backend/internal/inknotes`).
+///
+///   1. pull everything after the cursor; for each notebook, decide (see `receive`); for each deletion, decide (see `receive(deletion:)`);
+///   2. push each notebook with local changes: its changed files first (a blob is named by content, so an interrupted push leaves only
+///      harmless extra blobs), then its metadata; the server answers applied or rejected (another device's later edit won).
+///
+/// A notebook open for editing (`isBusy`) is never replaced under the owner's pen: it is taken on a later sync, after it is closed.
+/// Local-first: nothing here is called from a screen; the coordinator runs it.
+public final class SyncEngine {
+  private let library: NotebookLibrary
+  private let api: InkApi
+  private let isBusy: (UUID) -> Bool
+  private let now: () -> Date
+  private let digests = DigestCache()
+
+  public init(library: NotebookLibrary, api: InkApi, isBusy: @escaping (UUID) -> Bool = { _ in false }, now: @escaping () -> Date = Date.init) {
+    self.library = library
+    self.api = api
+    self.isBusy = isBusy
+    self.now = now
+  }
+
+  public func sync() async throws -> SyncReport {
+    var report = SyncReport()
+    try? FileManager.default.removeItem(at: staging)
+    let pull = try await api.pull(since: library.syncCursor)
+    for remote in pull.notebooks { try await receive(remote, &report) }
+    for tombstone in pull.deleted { receive(deletion: tombstone, &report) }
+    // A notebook that was deferred is pulled again next time: the cursor stays behind it.
+    if report.deferred == 0 { library.syncCursor = max(library.syncCursor, pull.revision) }
+    var rounds = 0
+    repeat {
+      report.copiesMade = 0
+      try await pushDirty(&report)
+      rounds += 1
+    } while report.copiesMade > 0 && rounds < 3
+    return report
+  }
+
+  // MARK: Pulling
+
+  private func receive(_ remote: WireNotebook, _ report: inout SyncReport) async throws {
+    guard let id = UUID(uuidString: remote.id) else { return }
+    guard let local = library.record(id) else {
+      try await download(remote, over: nil)
+      report.pulled += 1
+      return
+    }
+    if remote.revision <= local.sync.serverRevision { return }
+
+    if local.isDeleted {
+      if remote.editedAt > (local.deletedAt ?? .distantPast) {
+        library.update(id) { $0.deletedAt = nil }
+        try await download(remote, over: local)
+        report.pulled += 1
+        report.notices.append(SyncNotice(kind: .restoredFromServer, title: remote.title, copyID: nil))
+      } else {
+        library.update(id) { $0.sync.serverRevision = remote.revision }
+      }
+      return
+    }
+    if !local.sync.dirty {
+      if isBusy(id) { report.deferred += 1; return }
+      try await download(remote, over: local)
+      report.pulled += 1
+      return
+    }
+    // Both sides changed since they last agreed: the later edit wins, the other is kept.
+    if remote.editedAt > local.editedAt {
+      if isBusy(id) { report.deferred += 1; return }
+      let copy = try library.makeConflictCopy(of: id)
+      report.copiesMade += 1
+      try await download(remote, over: local)
+      report.pulled += 1
+      report.notices.append(SyncNotice(kind: .tookServerKeptCopy, title: local.title, copyID: copy.id))
+    } else {
+      // Ours is later: agree on the server's revision as the base, so the push that follows is a plain one.
+      library.update(id) { $0.sync.serverRevision = remote.revision }
+      report.notices.append(SyncNotice(kind: .keptThisDevice, title: local.title, copyID: nil))
+    }
+  }
+
+  private func receive(deletion tombstone: WireTombstone, _ report: inout SyncReport) {
+    guard let id = UUID(uuidString: tombstone.id), let local = library.record(id) else { return }
+    if local.isDeleted { library.purge(id); return }
+    if !local.sync.dirty {
+      if isBusy(id) { report.deferred += 1; return }
+      library.purge(id)
+      report.removed += 1
+      return
+    }
+    if local.editedAt > (tombstone.editedAt ?? .distantPast) {
+      // Edited here after the deletion: the edit wins, and its push brings the notebook back.
+      library.update(id) { $0.sync.serverRevision = tombstone.revision }
+      report.notices.append(SyncNotice(kind: .keptThisDevice, title: local.title, copyID: nil))
+    } else {
+      if isBusy(id) { report.deferred += 1; return }
+      let copy = try? library.makeConflictCopy(of: id)
+      if copy != nil { report.copiesMade += 1 }
+      library.purge(id)
+      report.removed += 1
+      report.notices.append(SyncNotice(kind: .deletedElsewhereKeptCopy, title: local.title, copyID: copy?.id))
+    }
+  }
+
+  private var staging: URL { library.root.appendingPathComponent("staging") }
+
+  /// Downloads a notebook's files into a staging directory (reusing the pages and assets this device already has), checks them against the
+  /// hashes the server listed, then swaps the package in and updates the record. Nothing of the notebook on disk changes until every file is here.
+  private func download(_ remote: WireNotebook, over local: NotebookRecord?) async throws {
+    guard let id = UUID(uuidString: remote.id) else { return }
+    let fm = FileManager.default
+    let directory = staging.appendingPathComponent(UUID().uuidString)
+    let pagesDirectory = directory.appendingPathComponent(NotebookPackage.pagesDirectory)
+    let assetsDirectory = directory.appendingPathComponent(DirectoryAssetStore.directoryName)
+    try fm.createDirectory(at: pagesDirectory, withIntermediateDirectories: true)
+    try fm.createDirectory(at: assetsDirectory, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: directory) }
+
+    let own = library.packageURL(id)
+    let ownFiles = Dictionary(uniqueKeysWithValues: PackageFiles.scan(own).map { ($0.name, $0.url) })
+    let notebook = remote.id
+
+    func take(_ name: String, to target: URL, expecting hash: String?, blob: InkApi.BlobKind) async throws {
+      // An asset is named by its hash (nothing to read); a page or the manifest is hashed (cached) and reused when it is the very file.
+      if let url = ownFiles[name], let hash, name.hasPrefix("assets/") || (try? digests.digest(of: url, needBytes: false).digest) == hash {
+        if (try? fm.linkItem(at: url, to: target)) == nil { try fm.copyItem(at: url, to: target) }
+        return
+      }
+      let data = try await api.get(blob, of: notebook)
+      if let hash, Digest.hex(data) != hash { throw ApiFailure.badResponse("\(name) does not match its hash") }
+      try data.write(to: target)
+    }
+
+    try await take("manifest", to: directory.appendingPathComponent(NotebookPackage.manifestName), expecting: remote.manifestHash.isEmpty ? nil : remote.manifestHash, blob: .manifest)
+    for page in remote.pages {
+      try await take("pages/" + page.id.lowercased(), to: pagesDirectory.appendingPathComponent(page.id.lowercased() + ".rinkp"), expecting: page.hash, blob: .page(page.id))
+    }
+    for asset in remote.assets {
+      // An asset is named by the hash of its bytes: the name is the check.
+      try await take("assets/" + asset.lowercased(), to: assetsDirectory.appendingPathComponent(asset.lowercased() + ".img"), expecting: asset.lowercased(), blob: .asset(asset))
+    }
+    // The package must read before it replaces anything.
+    let opened = try NotebookStorage.open(at: directory, makePages: { [] })
+    guard !opened.pages.isEmpty else { throw ApiFailure.badResponse("the notebook has no pages") }
+    let summary = NotebookSummary(pages: opened.pages)
+
+    try library.replacePackage(id, withDirectoryAt: directory)
+    var record = local ?? NotebookRecord(id: id, title: remote.title, now: now())
+    record.title = remote.title
+    record.bookmarked = remote.bookmarked
+    record.createdAt = remote.createdAt
+    record.editedAt = remote.editedAt
+    record.pageCount = summary.pageCount
+    record.coverTone = summary.coverTone
+    record.hasPDF = summary.hasPDF
+    record.coverStale = true
+    record.deletedAt = nil
+    record.sync.serverRevision = remote.revision
+    record.sync.dirty = false
+    record.sync.lastSyncedAt = now()
+    record.sync.uploaded = Dictionary(uniqueKeysWithValues:
+      [("manifest", remote.manifestHash)] + remote.pages.map { ("pages/" + $0.id.lowercased(), $0.hash) } + remote.assets.map { ("assets/" + $0.lowercased(), $0.lowercased()) })
+    library.insert(record)
+  }
+
+  // MARK: Pushing
+
+  private func pushDirty(_ report: inout SyncReport) async throws {
+    for record in library.allRecords where record.sync.dirty {
+      if record.isDeleted {
+        let wire = WireNotebook(
+          id: record.id.uuidString.lowercased(), title: record.title, createdAt: record.createdAt, editedAt: record.editedAt, baseRevision: record.sync.serverRevision, deleted: true)
+        guard let result = try await api.push([wire], now: now()).first else { continue }
+        if result.isApplied {
+          library.purge(record.id)
+          report.pushed += 1
+        } else if let server = result.server {
+          // Another device edited it after this device deleted it: its edit wins, the notebook comes back.
+          try await receive(server, &report)
+        }
+        continue
+      }
+      guard FileManager.default.fileExists(atPath: library.packageURL(record.id).appendingPathComponent(NotebookPackage.manifestName).path) else { continue }
+      let (wire, uploaded) = try await upload(record)
+      guard let result = try await api.push([wire], now: now()).first else { continue }
+      if result.isApplied {
+        let editedAt = record.editedAt
+        library.update(record.id) { current in
+          current.sync.serverRevision = result.revision
+          current.sync.uploaded = uploaded
+          current.sync.lastSyncedAt = self.now()
+          // Edited again while this went up: still a local change.
+          if current.editedAt == editedAt { current.sync.dirty = false }
+        }
+        report.pushed += 1
+        if result.conflict { report.notices.append(SyncNotice(kind: .keptThisDevice, title: record.title, copyID: nil)) }
+      } else if let server = result.server {
+        try await lose(to: server, local: record, &report)
+      }
+    }
+  }
+
+  /// The server holds a later edit of this notebook: it replaces the local one, which is kept as a copy.
+  private func lose(to server: WireNotebook, local: NotebookRecord, _ report: inout SyncReport) async throws {
+    if isBusy(local.id) { report.deferred += 1; return }
+    let copy = try library.makeConflictCopy(of: local.id)
+    report.copiesMade += 1
+    if server.deleted {
+      library.purge(local.id)
+      report.removed += 1
+      report.notices.append(SyncNotice(kind: .deletedElsewhereKeptCopy, title: local.title, copyID: copy.id))
+    } else {
+      try await download(server, over: library.record(local.id))
+      report.pulled += 1
+      report.notices.append(SyncNotice(kind: .tookServerKeptCopy, title: local.title, copyID: copy.id))
+    }
+  }
+
+  /// Uploads the files of the notebook that differ from what was uploaded last, and returns the metadata to push and the new upload record.
+  private func upload(_ record: NotebookRecord) async throws -> (WireNotebook, [String: String]) {
+    let notebook = record.id.uuidString.lowercased()
+    var uploaded = record.sync.uploaded
+    var manifestHash = ""
+    var pages: [WirePageRef] = []
+    var assets: [String] = []
+    var present: Set<String> = []
+    for file in PackageFiles.scan(library.packageURL(record.id)) {
+      present.insert(file.name)
+      switch file.kind {
+      case .asset(let hash):
+        // Named by content: uploaded once, never read here.
+        if uploaded[file.name] != hash {
+          try await api.put(.asset(hash), of: notebook, data: try Data(contentsOf: file.url))
+          uploaded[file.name] = hash
+        }
+        assets.append(hash)
+      case .manifest, .page:
+        let known = uploaded[file.name]
+        var (digest, data) = try digests.digest(of: file.url, needBytes: false)
+        if digest != known {
+          // Changed since the last upload: read the bytes once, hash THESE bytes, send them.
+          (digest, data) = try digests.digest(of: file.url, needBytes: true)
+          if digest != known, let data {
+            switch file.kind {
+            case .manifest: try await api.put(.manifest, of: notebook, data: data)
+            case .page(let id): try await api.put(.page(id), of: notebook, data: data)
+            case .asset: break
+            }
+            uploaded[file.name] = digest
+          }
+        }
+        switch file.kind {
+        case .manifest: manifestHash = digest
+        case .page(let id): pages.append(WirePageRef(id: id, hash: digest))
+        case .asset: break
+        }
+      }
+    }
+    uploaded = uploaded.filter { present.contains($0.key) }
+    let wire = WireNotebook(
+      id: notebook, title: record.title, bookmarked: record.bookmarked, pageCount: record.pageCount, coverTone: record.coverTone.rawValue, hasCover: false,
+      manifestHash: manifestHash, pages: pages, assets: assets, createdAt: record.createdAt, editedAt: record.editedAt, baseRevision: record.sync.serverRevision)
+    return (wire, uploaded)
+  }
+}
