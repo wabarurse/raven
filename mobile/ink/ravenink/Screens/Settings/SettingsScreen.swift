@@ -42,6 +42,7 @@ struct SettingsScreen: View {
               }
               .buttonStyle(FlatButtonStyle())
               .disabled(!app.settings.isSyncAvailable)
+              .opacity(app.settings.isSyncAvailable ? 1 : 0.35)
               .accessibilityIdentifier("settings-sync-now")
             }
             if let report = app.sync.lastReport {

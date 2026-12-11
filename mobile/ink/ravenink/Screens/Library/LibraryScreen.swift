@@ -12,6 +12,11 @@ struct LibraryScreen: View {
   @State private var renaming: NotebookRecord?
   @State private var draft = ""
   @State private var deleting: NotebookRecord?
+  @Environment(\.horizontalSizeClass) private var sizeClass
+
+  /// A phone (compact width): the header takes two rows, the sections scroll sideways, the margins and the covers are smaller.
+  private var compact: Bool { sizeClass == .compact }
+  private var margin: CGFloat { compact ? 16 : 34 }
 
   private var shown: [NotebookRecord] {
     // The model's `records` is what makes this redraw; the section and the search are the library's own filter.
@@ -27,7 +32,7 @@ struct LibraryScreen: View {
         if shown.isEmpty {
           empty
         } else {
-          LazyVGrid(columns: [GridItem(.adaptive(minimum: 170, maximum: 230), spacing: 26, alignment: .top)], alignment: .leading, spacing: 30) {
+          LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 140 : 170, maximum: 230), spacing: compact ? 16 : 26, alignment: .top)], alignment: .leading, spacing: compact ? 22 : 30) {
             ForEach(shown) { record in
               Button { app.open(record.id) } label: { Card(app: app, record: record) }
                 .buttonStyle(FlatButtonStyle())
@@ -39,7 +44,7 @@ struct LibraryScreen: View {
                 .accessibilityIdentifier("notebook-\(record.title)")
             }
           }
-          .padding(.horizontal, 34).padding(.top, 10).padding(.bottom, 40)
+          .padding(.horizontal, margin).padding(.top, 10).padding(.bottom, 40)
         }
       }
     }
@@ -58,21 +63,48 @@ struct LibraryScreen: View {
   // MARK: Header
 
   private var header: some View {
-    HStack(spacing: 12) {
-      Text("Library").font(.system(size: 34, weight: .bold)).foregroundStyle(Mono.fg)
-      Spacer()
-      HStack(spacing: 8) {
-        InkIcon(name: "search", size: 18).foregroundStyle(Mono.muted)
-        TextField("Search notebooks", text: $search).font(Mono.body(14)).textInputAutocapitalization(.never).autocorrectionDisabled()
-          .accessibilityIdentifier("library-search")
-        if !search.isEmpty { Button { search = "" } label: { InkIcon(name: "x", size: 14).foregroundStyle(Mono.muted) } }
+    Group {
+      if compact {
+        VStack(spacing: 12) {
+          HStack(spacing: 10) {
+            title
+            Spacer()
+            buttons
+          }
+          searchField.frame(maxWidth: .infinity)
+        }
+      } else {
+        HStack(spacing: 12) {
+          title
+          Spacer()
+          searchField.frame(width: 280)
+          buttons
+        }
       }
-      .padding(.horizontal, 14).frame(width: 280, height: 40)
-      .background(Mono.p2, in: Capsule()).overlay(Capsule().stroke(Mono.line, lineWidth: 1))
+    }
+    .padding(.horizontal, margin).padding(.top, compact ? 12 : 26).padding(.bottom, 14)
+  }
+
+  private var title: some View {
+    Text("Library").font(.system(size: compact ? 30 : 34, weight: .bold)).foregroundStyle(Mono.fg).lineLimit(1)
+  }
+
+  private var searchField: some View {
+    HStack(spacing: 8) {
+      InkIcon(name: "search", size: 18).foregroundStyle(Mono.muted)
+      TextField("Search notebooks", text: $search).font(Mono.body(14)).textInputAutocapitalization(.never).autocorrectionDisabled()
+        .accessibilityIdentifier("library-search")
+      if !search.isEmpty { Button { search = "" } label: { InkIcon(name: "x", size: 14).foregroundStyle(Mono.muted) } }
+    }
+    .padding(.horizontal, 14).frame(height: 40)
+    .background(Mono.p2, in: Capsule()).overlay(Capsule().stroke(Mono.line, lineWidth: 1))
+  }
+
+  private var buttons: some View {
+    HStack(spacing: 12) {
       roundButton("sliders", id: "settings-button", label: "settings") { app.showSettings = true }
       roundButton("plus", id: "new-notebook-button", label: "new notebook") { app.newNotebook() }
     }
-    .padding(.horizontal, 34).padding(.top, 26).padding(.bottom, 14)
   }
 
   private func roundButton(_ icon: String, id: String, label: String, action: @escaping () -> Void) -> some View {
@@ -88,25 +120,43 @@ struct LibraryScreen: View {
   // MARK: Sections and the sync status
 
   private var sections: some View {
-    HStack(spacing: 6) {
-      ForEach(LibrarySection.allCases, id: \.self) { s in
-        let count = app.library.records(in: s).count
-        Button { withAnimation(Mono.quick) { section = s } } label: {
-          HStack(spacing: 6) {
-            Text(s.title)
-            if s != .all || count > 0 { Text("\(count)").foregroundStyle(section == s ? Color(hex: 0x555555) : Mono.dim) }
+    Group {
+      if compact {
+        // A phone: the sections scroll sideways, the sync status is a line of its own under them.
+        VStack(alignment: .leading, spacing: 8) {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) { sectionButtons }.padding(.horizontal, margin)
           }
-          .font(Mono.body(14)).foregroundStyle(section == s ? Color.black : Mono.muted)
-          .padding(.horizontal, 16).frame(height: 34)
-          .background(section == s ? Color.white : Color.clear, in: Capsule())
+          SyncChip(app: app).padding(.horizontal, margin)
         }
-        .buttonStyle(FlatButtonStyle())
-        .accessibilityIdentifier("section-\(s.rawValue)")
+        .padding(.bottom, 12)
+      } else {
+        HStack(spacing: 6) {
+          sectionButtons
+          Spacer()
+          SyncChip(app: app)
+        }
+        .padding(.horizontal, margin).padding(.bottom, 14)
       }
-      Spacer()
-      SyncChip(app: app)
     }
-    .padding(.horizontal, 34).padding(.bottom, 14)
+  }
+
+  private var sectionButtons: some View {
+    ForEach(LibrarySection.allCases, id: \.self) { s in
+      let count = app.library.records(in: s).count
+      Button { withAnimation(Mono.quick) { section = s } } label: {
+        HStack(spacing: 6) {
+          Text(s.title).lineLimit(1)
+          if s != .all || count > 0 { Text("\(count)").foregroundStyle(section == s ? Color(hex: 0x555555) : Mono.dim) }
+        }
+        .font(Mono.body(14)).foregroundStyle(section == s ? Color.black : Mono.muted)
+        .padding(.horizontal, 16).frame(height: 34)
+        .background(section == s ? Color.white : Color.clear, in: Capsule())
+        .fixedSize()
+      }
+      .buttonStyle(FlatButtonStyle())
+      .accessibilityIdentifier("section-\(s.rawValue)")
+    }
   }
 
   private var empty: some View {

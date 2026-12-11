@@ -214,7 +214,7 @@ private struct ToolRow: View {
   @ObservedObject var presets: ToolPresets
   @State private var showPen = false
   @State private var showEraser = false
-  @State private var colourToAdd = Color.white
+  @State private var addingColour = false
 
   init(app: AppModel, model: NotebookScreenModel) {
     self.app = app
@@ -345,21 +345,26 @@ private struct ToolRow: View {
         .accessibilityLabel(String(format: "ink colour %06X", hex))
         .accessibilityValue(selected ? "selected" : "")
       }
-      // "+": the system colour picker; the colour picked joins the row and is chosen.
-      ZStack {
-        RoundedRectangle(cornerRadius: 9).stroke(Mono.dim, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 28, height: 28)
-        InkIcon(name: "plus", size: 14).foregroundStyle(Mono.muted)
-        // The system picker, nearly invisible over the "+": it is what opens when the "+" is tapped.
-        ColorPicker("", selection: Binding(get: { colourToAdd }, set: { picked in
-          colourToAdd = picked
-          let ink = picked.inkColor
+      // "+": the system colour picker; the colour picked joins the row ONCE, when the picker closes (the picker reports every colour on the
+      // way while a finger drags across its spectrum or slider: adding each of those filled the row with stray swatches).
+      Button { addingColour = true } label: {
+        ZStack {
+          RoundedRectangle(cornerRadius: 9).stroke(Mono.dim, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 28, height: 28)
+          InkIcon(name: "plus", size: 14).foregroundStyle(Mono.muted)
+        }
+        .frame(width: 36, height: 36).contentShape(Rectangle())
+      }
+      .buttonStyle(FlatButtonStyle())
+      .accessibilityIdentifier("add-colour")
+      .accessibilityLabel("add ink colour")
+      .popover(isPresented: $addingColour) {
+        ColourPickerSheet(initial: UIColor(Color(ink: model.configuration.color))) { picked in
+          let ink = Color(uiColor: picked).inkColor
           presets.add(ink.hexValue)
           model.setColour(ink)
-        }), supportsOpacity: false)
-          .labelsHidden().opacity(0.02).frame(width: 36, height: 36)
-          .accessibilityIdentifier("add-colour")
+        }
+        .frame(minWidth: 320, minHeight: 480)
       }
-      .frame(width: 36, height: 36)
     }
   }
 
@@ -375,6 +380,43 @@ private struct ToolRow: View {
     .accessibilityLabel(model.pencilOnly ? "pencil only" : "finger draws")
     .accessibilityValue(model.pencilOnly ? "on" : "off")
   }
+}
+
+/// The system colour picker, reporting ONE colour: the last one chosen, when it closes (by its own close button or a tap outside its popover).
+/// Nothing is reported when the colour was not changed.
+struct ColourPickerSheet: UIViewControllerRepresentable {
+  let initial: UIColor
+  let onPick: (UIColor) -> Void
+
+  final class Coordinator: NSObject, UIColorPickerViewControllerDelegate {
+    let onPick: (UIColor) -> Void
+    var picked: UIColor?
+    init(onPick: @escaping (UIColor) -> Void) { self.onPick = onPick }
+
+    func colorPickerViewController(_ viewController: UIColorPickerViewController, didSelect color: UIColor, continuously: Bool) { picked = color }
+    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) { commit() }
+
+    /// Once per session.
+    func commit() {
+      guard let picked else { return }
+      self.picked = nil
+      onPick(picked)
+    }
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+
+  func makeUIViewController(context: Context) -> UIColorPickerViewController {
+    let picker = UIColorPickerViewController()
+    picker.supportsAlpha = false
+    picker.selectedColor = initial
+    picker.delegate = context.coordinator
+    return picker
+  }
+
+  func updateUIViewController(_ picker: UIColorPickerViewController, context: Context) {}
+
+  static func dismantleUIViewController(_ picker: UIColorPickerViewController, coordinator: Coordinator) { coordinator.commit() }
 }
 
 extension InkColor {
