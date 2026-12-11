@@ -41,7 +41,7 @@ final class ContentMatrixTests: InkTestCase {
     let vw = Double(r.viewport.width), vh = Double(r.viewport.height + r.origin.y)
     func clear(_ view: CGPoint) -> Bool {
       // On screen with room to scan, and not under the debug buttons (top right) or the pen toolbar (top left).
-      guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > 40, Double(view.y) < vh - 40 else { return false }
+      guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > Double(r.origin.y) + 40, Double(view.y) < vh - 40 else { return false }
       // (On a phone the toolbar sits below the Dynamic Island, down to y 90, and the debug buttons are at the bottom.)
       let toolbarBand = vw < 500 ? 44.0...100.0 : 0.0...90.0
       guard !(Double(view.x) > vw - 240 && Double(view.y) < 80 && vw >= 500), !(Double(view.x) < 340 && toolbarBand.contains(Double(view.y))) else { return false }

@@ -108,12 +108,12 @@ final class TemplateUITests: XCTestCase {
   /// View y of horizontal ruling line `k` of page `page` (page index from 0).
   func lineViewY(_ r: Readout, page: Int, k: Int) -> Double {
     let y = Self.topPadding + Double(page) * (Self.pageHeight + Self.pageGap) + Double(k) * Self.pitch
-    return (y - Double(r.centre.y)) * r.zoom + Double(r.viewport.height) / 2
+    return (y - Double(r.centre.y)) * r.zoom + Double(r.viewport.height) / 2 + Double(r.origin.y)
   }
 
   func lineViewX(_ r: Readout, k: Int) -> Double {
     // Page units start at the page's left edge (the readout's centre x is 306 at the fit).
-    (Double(k) * Self.pitch - Double(r.centre.x)) * r.zoom + Double(r.viewport.width) / 2
+    (Double(k) * Self.pitch - Double(r.centre.x)) * r.zoom + Double(r.viewport.width) / 2 + Double(r.origin.x)
   }
 
   /// The ruling line nearest the screen's middle: (k, view y) for page 0, and a column between two
