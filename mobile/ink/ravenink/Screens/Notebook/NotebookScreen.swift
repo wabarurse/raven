@@ -30,6 +30,8 @@ struct NotebookScreen: View {
       .clipped()
     }
     .background(Mono.bg)
+    // The pages run under the home indicator; the rows keep to the top.
+    .ignoresSafeArea(.container, edges: .bottom)
     .animation(Mono.smooth, value: app.showPages)
   }
 }
@@ -338,15 +340,20 @@ private struct ToolRow: View {
         .accessibilityValue(selected ? "selected" : "")
       }
       // "+": the system colour picker; the colour picked joins the row and is chosen.
-      ColorPicker("", selection: Binding(get: { colourToAdd }, set: { picked in
-        colourToAdd = picked
-        let ink = picked.inkColor
-        presets.add(ink.hexValue)
-        model.setColour(ink)
-      }), supportsOpacity: false)
-        .labelsHidden()
-        .frame(width: 36, height: 36)
-        .accessibilityIdentifier("add-colour")
+      ZStack {
+        RoundedRectangle(cornerRadius: 9).stroke(Mono.dim, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 28, height: 28)
+        InkIcon(name: "plus", size: 14).foregroundStyle(Mono.muted)
+        // The system picker, nearly invisible over the "+": it is what opens when the "+" is tapped.
+        ColorPicker("", selection: Binding(get: { colourToAdd }, set: { picked in
+          colourToAdd = picked
+          let ink = picked.inkColor
+          presets.add(ink.hexValue)
+          model.setColour(ink)
+        }), supportsOpacity: false)
+          .labelsHidden().opacity(0.02).frame(width: 36, height: 36)
+          .accessibilityIdentifier("add-colour")
+      }
+      .frame(width: 36, height: 36)
     }
   }
 

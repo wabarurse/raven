@@ -578,7 +578,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func penReadout() -> String {
     let c = penConfiguration.configuration
     func f(_ v: Double) -> String { String(format: "%.2f", v) }
+    // Where the notebook's view sits in the window: the app's own rows are above it, and a test turns view points into screen points with it.
+    let origin = metalView.convert(CGPoint.zero, to: nil)
     return [
+      "origin=\(f(Double(origin.x))),\(f(Double(origin.y)))",
       "pen=\(f(c.thickness))/\(f(c.pressureSensitivity))/\(f(c.tipSharpness))/\(String(format: "%02X%02X%02X", c.color.red, c.color.green, c.color.blue))",
       "pencilOnly=\(preferences.drawWithPencilOnly ? 1 : 0)",
       "touchRadius=\(String(format: "%.1f", arbiter.statistics.largestRadius))",

@@ -18,6 +18,8 @@ class InkTestCase: XCTestCase {
     var maxZoom = 1.0
     var centre = CGPoint.zero
     var viewport = CGSize.zero
+    /// Where the notebook's view starts on the screen (the app's rows sit above it): view points plus this are screen points.
+    var origin = CGPoint.zero
     var content = CGSize.zero
     var pages = 0
     var phase = ""
@@ -134,6 +136,7 @@ class InkTestCase: XCTestCase {
         case "footprintMB": footprintMB = Double(kv[1]) ?? 0
         case "imported": imported = Int(kv[1]) ?? 0
         case "importFailures": importFailures = Int(kv[1]) ?? 0
+        case "origin": if let p = pair(",") { origin = CGPoint(x: p.0, y: p.1) }
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
         case "content": if let p = pair("x") { content = CGSize(width: p.0, height: p.1) }
         case "pages": pages = Int(kv[1]) ?? 0
@@ -148,14 +151,14 @@ class InkTestCase: XCTestCase {
       }
     }
 
-    /// Where the page point `p` is on screen (view points).
+    /// Where the page point `p` is on screen (screen points: the view's own plus where the view starts).
     func viewPoint(of p: CGPoint) -> CGPoint {
-      CGPoint(x: (p.x - centre.x) * zoom + viewport.width / 2, y: (p.y - centre.y) * zoom + viewport.height / 2)
+      CGPoint(x: (p.x - centre.x) * zoom + viewport.width / 2 + origin.x, y: (p.y - centre.y) * zoom + viewport.height / 2 + origin.y)
     }
 
-    /// The page point under the view point `v`.
+    /// The page point under the screen point `v`.
     func pagePoint(under v: CGPoint) -> CGPoint {
-      CGPoint(x: (v.x - viewport.width / 2) / zoom + centre.x, y: (v.y - viewport.height / 2) / zoom + centre.y)
+      CGPoint(x: (v.x - origin.x - viewport.width / 2) / zoom + centre.x, y: (v.y - origin.y - viewport.height / 2) / zoom + centre.y)
     }
 
     /// The eraser's ring is up (a finger or Pencil is erasing).
@@ -172,7 +175,7 @@ class InkTestCase: XCTestCase {
     }
     var tool: String { raw.split(separator: " ").first { $0.hasPrefix("tool=") }.map { String($0.dropFirst(5)) } ?? "" }
     var pageMidX: Double { content.width / 2 }
-    var screenCentre: CGPoint { CGPoint(x: viewport.width / 2, y: viewport.height / 2) }
+    var screenCentre: CGPoint { CGPoint(x: origin.x + viewport.width / 2, y: origin.y + viewport.height / 2) }
   }
 
   var app: XCUIApplication!

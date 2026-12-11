@@ -41,6 +41,7 @@ struct PagePanel: View {
       Button("Delete", role: .destructive) { if model.deletePages(selection) { selection = [] } }
       Button("Cancel", role: .cancel) {}
     } message: { Text("You can undo it.") }
+    .accessibilityElement(children: .contain)
     .accessibilityIdentifier("page-panel")
   }
 

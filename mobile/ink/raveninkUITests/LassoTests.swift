@@ -81,7 +81,7 @@ final class LassoTests: InkTestCase {
   }
 
   /// The lowest edge of the toolbar's buttons in the top half of the screen (view points).
-  func belowToolbar(_ r: Readout) -> CGFloat { toolbarFrames.map { $0.maxY }.filter { $0 < r.viewport.height / 2 }.max() ?? 0 }
+  func belowToolbar(_ r: Readout) -> CGFloat { r.origin.y }   // the app's rows are above the notebook's view, not over it
 
   /// Page rect `rectInPage` (page units, page 1) moved down just enough that its top is 16 points below the toolbar: on an iPhone at the
   /// 0.65 fit page 1's top 200 units are under the toolbar, and a loop that starts there is the toolbar's, not the lasso's.
