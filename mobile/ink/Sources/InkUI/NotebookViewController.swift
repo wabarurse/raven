@@ -46,12 +46,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var lastShot = "none"
   /// The screenshot flow's milliseconds (render, preview up, encode, write, sheet made, sheet presented): the readout and the numbers a review prints.
   private var lastShotMs = "none"
-  private var screenshotPreview: ScreenshotPreview?
-  private var screenshotJob: ScreenshotJob?
-  private var screenshotSheet: UIActivityViewController?
+  /// The screenshot sheet while it is up.
+  private var screenshotSheet: ScreenshotViewController?
   private var screenshotTimes: [String: Double] = [:]
-  /// The PNG of the last screenshot was put on the pasteboard (Copy).
-  private var screenshotCopied = false
 
   private let metalView = MetalNotebookView()
   private let arbiter: TouchArbiter
@@ -508,8 +505,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "menu=\(editMenu.isUp ? 1 : 0)",
       "shot=\(lastShot)",
       "shotMs=\(lastShotMs)",
-      "shotPreview=\(screenshotPreview == nil ? 0 : 1)",
-      "shotCopied=\(screenshotCopied ? 1 : 0)",
+      "shotPreview=\(screenshotSheet == nil ? 0 : 1)",
     ].joined(separator: " ")
   }
 
@@ -668,15 +664,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     return { PNGEncoder.encode(image) }
   }
 
-  // MARK: The screenshot: preview, then copy or share (the flow of ravenh)
+  // MARK: The screenshot: a form sheet with Cancel and Share (the flow of Goodnotes)
 
   /// Take Screenshot: the selected area's bounding box, paper and ruling included, drawn at the pixels the screen shows it with (capped:
-  /// `ScreenshotPlan`) and put on a preview card AT ONCE; the PNG is encoded and written off the main thread meanwhile (`ScreenshotJob`).
-  /// Copy puts the PNG on the pasteboard, Share opens the system share sheet from its button, Cancel only takes the card down (the selection
-  /// stays). The sheet saves through the system: this app asks for no Photos permission.
+  /// `ScreenshotPlan`) and put on a native form sheet AT ONCE (`ScreenshotViewController`); the PNG is encoded and written off the main thread
+  /// meanwhile (`ScreenshotJob`). Cancel only takes the sheet down (the selection stays); Share opens the system share sheet from the share
+  /// button (it has Copy, Save Image, ...). The sheet saves through the system: this app asks for no Photos permission.
   private func takeScreenshot() {
-    guard screenshotPreview == nil, let renderer, let selection = selectionController.selection else { return }
-    let host: UIView = view.window ?? view
+    guard screenshotSheet == nil, let renderer, let selection = selectionController.selection else { return }
     let t0 = CACurrentMediaTime()
     let box = screenshotBox(page: selection.page, rect: selection.area)
     let screenScale = Double(view.window?.screen.scale ?? view.traitCollection.displayScale)
@@ -685,72 +680,34 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
           let cg = PNGEncoder.cgImage(image) else { return }
     lastShot = "\(image.width)x\(image.height)"
     let t1 = CACurrentMediaTime()
-    let picture = UIImage(cgImage: cg)
     let job = ScreenshotJob(image)
-    let preview = ScreenshotPreview(image: picture, frame: host.bounds)
-    preview.onCancel = { [weak self] in self?.dismissScreenshotPreview() }
-    preview.onCopy = { [weak self] in
-      job.whenReady { data in
-        guard let data else { return }
-        UIPasteboard.general.setItems([["public.png": data]], options: [:])
-        UIAccessibility.post(notification: .announcement, argument: "Image copied")
-        self?.screenshotCopied = true
-        self?.refreshReadout()
-      }
-      self?.dismissScreenshotPreview()
+    let sheet = ScreenshotViewController(image: UIImage(cgImage: cg), job: job)
+    sheet.onDismissed = { [weak self, weak sheet] in
+      guard let self, self.screenshotSheet === sheet else { return }
+      self.screenshotSheet = nil
+      self.refreshReadout()
     }
-    preview.onShare = { [weak self] button in self?.shareScreenshot(picture, job: job, from: button) }
-    host.addSubview(preview)
-    screenshotPreview = preview
-    screenshotJob = job
-    screenshotSheet = nil
-    screenshotCopied = false
-    screenshotTimes = ["render": (t1 - t0) * 1000, "preview": (CACurrentMediaTime() - t0) * 1000]
+    sheet.onSharePresented = { [weak self] ms in
+      self?.screenshotTimes["share"] = ms
+      self?.refreshShotTimes()
+    }
+    screenshotSheet = sheet
+    screenshotTimes = ["render": (t1 - t0) * 1000]
+    present(sheet.inNavigationController(), animated: true) { [weak self] in
+      self?.screenshotTimes["shown"] = (CACurrentMediaTime() - t0) * 1000
+      self?.refreshShotTimes()
+    }
+    screenshotTimes["present"] = (CACurrentMediaTime() - t0) * 1000
     refreshShotTimes()
-    // The share sheet costs most of a second to make the first time: make it now, a turn after the card has painted, not at the tap.
-    DispatchQueue.main.async { [weak self] in
-      guard let self, self.screenshotPreview === preview else { return }
-      let made = CACurrentMediaTime()
-      self.screenshotSheet = self.makeShareSheet(picture, job: job)
-      self.screenshotTimes["sheetInit"] = (CACurrentMediaTime() - made) * 1000
-      self.refreshShotTimes()
-    }
     job.whenReady { [weak self] _ in
       self?.screenshotTimes["encode"] = job.encodeMs
       self?.screenshotTimes["write"] = job.writeMs
       self?.refreshShotTimes()
     }
-    refreshReadout()
-  }
-
-  private func makeShareSheet(_ picture: UIImage, job: ScreenshotJob) -> UIActivityViewController {
-    UIActivityViewController(activityItems: [ScreenshotShareItem(job: job, placeholder: picture)], applicationActivities: nil)
-  }
-
-  /// Share: the sheet (made already, or made now) opens from the Share button; the card goes when the sheet is done.
-  private func shareScreenshot(_ picture: UIImage, job: ScreenshotJob, from button: UIView) {
-    let tap = CACurrentMediaTime()
-    let sheet = screenshotSheet ?? makeShareSheet(picture, job: job)
-    screenshotSheet = nil
-    sheet.popoverPresentationController?.sourceView = button
-    sheet.popoverPresentationController?.sourceRect = button.bounds
-    sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in self?.dismissScreenshotPreview() }
-    present(sheet, animated: false) { [weak self] in
-      self?.screenshotTimes["sheet"] = (CACurrentMediaTime() - tap) * 1000
-      self?.refreshShotTimes()
-    }
-  }
-
-  private func dismissScreenshotPreview() {
-    screenshotPreview?.removeFromSuperview()
-    screenshotPreview = nil
-    screenshotJob = nil
-    screenshotSheet = nil
-    refreshReadout()
   }
 
   private func refreshShotTimes() {
-    let order = ["render", "preview", "encode", "write", "sheetInit", "sheet"]
+    let order = ["render", "present", "shown", "encode", "write", "share"]
     lastShotMs = order.compactMap { key in screenshotTimes[key].map { "\(key):\(Int($0.rounded()))" } }.joined(separator: ",")
     refreshReadout()
   }
