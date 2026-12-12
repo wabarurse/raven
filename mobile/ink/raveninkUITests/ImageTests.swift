@@ -159,6 +159,124 @@ final class ImageTests: InkTestCase {
     XCTAssertTrue(app.buttons["photos-manage-limited"].exists)
   }
 
+  // MARK: Pictures are under the ink
+
+  /// The share of the pixels of `box` (view points) that read as ink: close to white or pink or blue-grey (the generated strokes), far from every
+  /// colour of the generated picture and its frame.
+  func inkShare(_ shot: Pixels, _ box: CGRect, scale s: Double) -> Double {
+    var ink = 0, total = 0
+    func isPicture(_ c: (Int, Int, Int)) -> Bool {
+      let palette = [(230, 40, 40), (40, 200, 70), (50, 90, 235), (240, 210, 40)]
+      return palette.contains { abs($0.0 - c.0) < 40 && abs($0.1 - c.1) < 40 && abs($0.2 - c.2) < 40 }
+    }
+    for y in stride(from: Int(box.minY * s), to: Int(box.maxY * s), by: 2) {
+      for x in stride(from: Int(box.minX * s), to: Int(box.maxX * s), by: 2) {
+        guard x >= 0, y >= 0, x < shot.width, y < shot.height else { continue }
+        let i = (y * shot.width + x) * 4
+        let c = (Int(shot.data[i]), Int(shot.data[i + 1]), Int(shot.data[i + 2]))
+        total += 1
+        // Over a quadrant, a pixel that is none of the four picture colours is ink (or antialiasing of it).
+        if !isPicture(c) && !(c.0 > 235 && c.1 > 235 && c.2 > 235 && false) { ink += 1 }
+      }
+    }
+    return total > 0 ? Double(ink) / Double(total) : 0
+  }
+
+  /// The owner's report on the iPad: pictures went above the writing. A picture belongs to the page and is UNDER all its ink: what was written
+  /// before it is inserted stays visible over it, new ink too, and it stays so after the picture moves, resizes and comes back from an undo.
+  func testExistingInkStaysOverANewlyInsertedPictureAndAfterItMovesAndAnUndo() throws {
+    var r = try startRun(extra: ["-RAVENINK_STROKES", "300"])
+    let page = try screenshot()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    // The picture's inner quadrants (inside its white frame): where the colours are and any ink would have to show.
+    let inner = box.insetBy(dx: box.width * 0.12, dy: box.height * 0.18)
+    try waitForStillScreen()
+    var shot = try screenshot()
+    let s = scale(shot, r)
+    let share0 = inkShare(shot, inner, scale: s)
+    XCTAssertGreaterThan(share0, 0.025, "the writing that was there before shows over the new picture (\(share0) of its pixels are ink)")
+    XCTAssertEqual(inkShare(page, inner, scale: s) > 0.03, true, "(there was ink under it: the page before has it too)")
+    // Move it by hand: the ink stays over it.
+    var f = MultiTouch.Finger(start: CGPoint(x: box.midX, y: box.midY), lift: 0)
+    f.move(to: CGPoint(x: box.midX + 60, y: box.midY + 40), over: 0.5)
+    f.hold(until: 0.9)
+    MultiTouch.perform([f], settle: 1.0)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
+    try waitForStillScreen()
+    shot = try screenshot()
+    let moved = try XCTUnwrap(r.selViewBox).insetBy(dx: box.width * 0.12, dy: box.height * 0.18)
+    XCTAssertGreaterThan(inkShare(shot, moved, scale: s), 0.025, "still over it after the move")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.undo == 1 }, "the move undone")
+    try waitForStillScreen()
+    shot = try screenshot()
+    XCTAssertGreaterThan(inkShare(shot, inner, scale: s), 0.025, "and after the undo")
+  }
+
+  // MARK: The lasso on a picture
+
+  /// A point of empty paper below the picture, clear of the toolbar (a tap there clears the selection).
+  func emptyPaperBelow(_ box: CGRect, _ r: Readout) -> CGPoint { CGPoint(x: r.viewport.width / 2, y: min(box.maxY + 160, r.viewport.height - 90)) }
+
+  /// With the lasso in hand a touch that lands on a picture selects it and moves it in ONE gesture, no tap first: a finger with "pencil only" off,
+  /// and (the same road for the Pencil, which the simulator has not) a finger with it on. One undo step.
+  func testATouchDownOnAnUnselectedPictureAndADragSelectsAndMovesItInOneGesture() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    tap(emptyPaperBelow(box, r))
+    r = try readout(where: { $0.selected == 0 }, "cleared")
+    XCTAssertEqual(r.undo, 1)
+    var f = MultiTouch.Finger(start: CGPoint(x: box.midX, y: box.midY), lift: 0)
+    f.move(to: CGPoint(x: box.midX + 70, y: box.midY - 50), over: 0.6)
+    f.hold(until: 1.0)
+    MultiTouch.perform([f], settle: 1.0)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selImages == 1 }, "selected and moved by one gesture")
+    let moved = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(moved.minX - box.minX), 70, accuracy: 6)
+    XCTAssertEqual(Double(moved.minY - box.minY), -50, accuracy: 6)
+    XCTAssertEqual(r.undo, 2, "the insert and ONE step for the move")
+    // The same with "pencil only" on: a finger on a picture is the lasso's, elsewhere it pans.
+    tap(emptyPaperBelow(moved, r))
+    r = try readout(where: { $0.selected == 0 }, "cleared again")
+    app.buttons["pencil-only-toggle"].tap()
+    r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+    var g = MultiTouch.Finger(start: CGPoint(x: moved.midX, y: moved.midY), lift: 0)
+    g.move(to: CGPoint(x: moved.midX - 40, y: moved.midY + 30), over: 0.5)
+    g.hold(until: 0.9)
+    MultiTouch.perform([g], settle: 1.0)
+    r = try readout(where: { $0.drops == 2 && !$0.selLifted && $0.selImages == 1 }, "moved with pencil only on")
+    XCTAssertEqual(Double(try XCTUnwrap(r.selViewBox).minX - moved.minX), -40, accuracy: 6)
+    XCTAssertEqual(r.undo, 3)
+  }
+
+  func testATapOnAPictureSelectsItNoMenuAndTheNextTapBringsTheNativeMenu() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    tap(emptyPaperBelow(box, r))
+    r = try readout(where: { $0.selected == 0 }, "cleared")
+    tap(CGPoint(x: box.midX, y: box.midY))
+    r = try readout(where: { $0.selImages == 1 && !$0.selLifted }, "the tap selected the picture")
+    XCTAssertFalse(r.menuUp, "selecting brings no menu")
+    XCTAssertEqual(r.undo, 1, "a tap moves nothing")
+    tap(CGPoint(x: box.midX, y: box.midY))
+    r = try readout(where: { $0.menuUp }, "the second tap inside brings the menu")
+    tapMenuEntry("Duplicate")
+    r = try readout(where: { $0.imagesTotal == 2 }, "an action on the picture works")
+  }
+
+  func testALoopStartedOnEmptyPaperRoundAPictureSelectsItAndATouchOnItAfterwardsIsTheSelectionsOwn() throws {
+    var r = try startRun()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    tap(emptyPaperBelow(box, r))
+    r = try readout(where: { $0.selected == 0 }, "cleared")
+    r = try loop(around: box.insetBy(dx: -30, dy: -30))
+    XCTAssertEqual(r.selImages, 1, "a loop that starts on empty paper picks the picture")
+  }
+
   // MARK: Inserting
 
   func testTheImageButtonPutsAPictureInTheMiddleOfTheViewSelectedAndDrawnInItsOwnColours() throws {

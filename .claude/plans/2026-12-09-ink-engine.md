@@ -1304,3 +1304,26 @@ Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GP
 - **Open for the author / the iPad / step 7.** See the review notebook page (a quick first tier, gamma-space mips, re-hashing a file on every decode,
   asset garbage collection, the memory-warning purge of textures in view, and the seams a PDF background needs: a background in `PaperSpec` and the
   page header with a version bump, a texture key per PDF page and tiles past 4096 pixels).
+
+
+## 20. Step 6 owner feedback (2026-12-12, on e9a207dc): layering, the photo strip, the lasso on pictures, paste of a picture
+
+Owner on the iPad: "inserted images go above strokes, then you can draw over them again"; "you should preload the first 5 images and theres an option to pick from your gallery"; "you can move the images
+around by hand (select the image) if you are on the lasso". His step-6 spec: "images on pages. same behavior as a stroke on a paper, is a property of the page, strokes can exist on top of it".
+
+1. **Layering: a picture is under ALL ink of its page, always.** The page pass is paper, ruling, shadow, THEN the page's pictures (`ImageLayerDecorator`), THEN the ink (`StrokeLayerDecorator` wraps the picture layer: committed
+   ink, the lifted ink, the stroke being drawn): not a number in a list, the order of the layers. I could not reproduce "pictures go above ink" on the simulator in any path: a new picture over existing writing leaves the writing
+   on top (UI test `testExistingInkStaysOverANewlyInsertedPictureAndAfterItMovesAndAnUndo`: ink pixels over the picture's colours after the insert, after a move by hand and after the undo), the render tests already
+   compose ink over a picture whichever was added first, a lifted picture stays under the ink, and the screenshot uses the same pass. (The generated test picture has a WHITE frame and the test ink is white: ink over the frame
+   is faint by construction; a photo does not have that.) Left to look at on the iPad if it still shows: the framebuffer-fetch variant of the ink shader (`exactUnion`) runs on a device and not on the simulator.
+2. **The image tool is ravenh's.** `RecentPhotosProvider` (InkCore, pure, tested with a fake library: `RecentPhotosTests`) over a `PhotoLibrarySource`: PhotoKit's newest five images (thumbnails 72 pt, JPEG bytes decoded once by the
+   SwiftUI model) PREFETCHED when the notebook opens if access was granted already, NEVER prompting then; the first open of the tool asks (`NSPhotoLibraryUsageDescription` is in the Info.plist); denied leaves the
+   gallery entry and a line saying why; limited adds "choose photos" (the system's limited-library sheet); a change of the library reloads the strip; a stale load never overwrites a newer one. The toolbar's image button opens a
+   popover with the strip and a "gallery" entry (the system's `PHPickerViewController`, any photo, no access needed; the existing import path). Tapping a thumbnail inserts that photo as today (import off the main thread, one undo
+   step "image"). `-RAVENINK_FAKE_PHOTOS 1|limited|denied|ask` stands in for the library in UI tests (`-RAVENINK_TEST_IMAGE` still makes the button insert a generated picture at once).
+3. **The lasso on pictures** (`LassoTool`, `SelectionController.selectImage`): a touch that lands on a picture that is not under the current selection is the picture's: finger or Pencil, also one finger in pencil-only mode
+   (`claimsTouch`); a drag selects and moves it in ONE gesture (the pick happens at the first movement past the slop, so a pinch whose first finger lands on a picture selects nothing), one undo step per move or resize; a tap
+   only selects it (outline = the picture's own, handles on its bounds; no menu; the next tap inside brings the native menu). **Choice:** a touch-down on a picture is the picture's even where ink is written over it (Goodnotes'
+   tap on an image selects the image); to pick ink over a picture draw a loop that starts on empty paper or off the pictures. A loop round a picture takes the picture and the ink (unchanged).
+4. **Paste of a picture** is the paste hold of step 5 over the pasteboard's picture (PNG, JPEG, HEIC: `contains(pasteboardTypes:)`/`hasImages`, no prompt until the paste): it lands at the held point as a page picture sized as an
+   imported one, selected, one undo step, and ink on the clipboard pastes ink first. A screenshot copied from the share sheet is a picture on the pasteboard, so it pastes here (UI test `testAScreenshotCopiedFromTheShareSheetIsPastedAsAPageImage`).
