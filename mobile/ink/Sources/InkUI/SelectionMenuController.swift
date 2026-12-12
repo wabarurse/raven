@@ -29,6 +29,8 @@ final class SelectionMenuController {
     /// The GPU part of a picture of `rect` of `page` (the renderer the screen uses); `finish` it on any queue.
     func menuPicture(page: PageID, rect: Rect, pixelsPerUnit: Double) -> NotebookRenderer.PendingImage?
     func menuPresent(_ controller: UIViewController, animated: Bool, completion: (() -> Void)?)
+    /// The original bytes of a picture of the notebook (the file it was imported as), for sharing it.
+    func menuPictureData(for asset: AssetID) -> Data?
     /// An action changed something the screen shows (the readout, the toolbar).
     func menuDidAct()
   }
@@ -47,6 +49,9 @@ final class SelectionMenuController {
       editMenu.targetRect = { [weak self] mode in
         guard let self, mode == .selection, let host = self.host, let area = self.selectedAreaOnGlass(host) else { return nil }
         return area.intersection(host.menuContainer.bounds)
+      }
+      editMenu.itemsFor = { [weak self] mode in
+        SelectionMenuItem.items(for: mode, singlePicture: self?.selection.singlePicture != nil)
       }
       editMenu.install(on: host.menuContainer)
     }
@@ -147,6 +152,7 @@ final class SelectionMenuController {
     // Not while a drop is waiting for its commit or a touch is moving the selection (the menu is dismissed then; a late pick is stale).
     guard let host, !host.menuToolIsBusy, !selection.state.isLifted, !selection.hasPendingDrop else { return }
     if item == .screenshot { takeScreenshot() }
+    if item == .share { sharePicture() }
     selection.perform(item)
     update()
     host.menuDidAct()
@@ -159,6 +165,24 @@ final class SelectionMenuController {
     update()
     host.menuDidAct()
   }
+
+  // MARK: Sharing a picture
+
+  /// "Share" on a selected picture: the system share sheet with the picture (the original bytes, or its cropped pixels), anchored to it.
+  private func sharePicture() {
+    guard let host, let picture = selection.singlePicture, let area = selectedAreaOnGlass(host) else { return }
+    let asset = picture.asset
+    let placeholder = host.menuPictureData(for: asset).map { PictureShareItem.thumbnail(of: $0, crop: picture.crop) } ?? UIImage()
+    let item = PictureShareItem(crop: picture.crop, placeholder: placeholder) { [weak host] in host?.menuPictureData(for: asset) }
+    let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+    sheet.popoverPresentationController?.sourceView = host.menuContainer
+    sheet.popoverPresentationController?.sourceRect = area
+    sharedPicture = true
+    host.menuPresent(sheet, animated: false, completion: nil)
+  }
+
+  /// A picture was handed to the share sheet (the readout's `shotMs` stays about screenshots; this is for tests).
+  private(set) var sharedPicture = false
 
   // MARK: The picture
 

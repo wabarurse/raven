@@ -2,13 +2,15 @@ import Foundation
 import Metal
 import InkCore
 
-/// Mirrors `ImageParams` in ShaderSource+Images.swift field for field (32 bytes).
+/// Mirrors `ImageParams` in ShaderSource+Images.swift field for field (48 bytes).
 struct ImageParams {
   var center = SIMD2<Float>(0, 0)
   var halfSize = SIMD2<Float>(0, 0)
   var rot = SIMD2<Float>(1, 0)
   var opacity: Float = 1
   var pad: Float = 0
+  /// The part of the texture that shows (a crop): x0, y0, width, height as fractions of the whole picture.
+  var uvRect = SIMD4<Float>(0, 0, 1, 1)
 }
 
 /// The images' side of drawing: the textured quads of a page's images (under its ink), the lifted selection's images, the texture cache,
@@ -106,7 +108,14 @@ public final class ImageRenderResources: SelectionParticipant {
     images.ensureLoaded(page.id)
     let list = images.images(on: page.id)
     let hidden = shown?.hidden(.images, on: page.id) ?? []
+    let cropping = shown?.cropSession.flatMap { $0.page == page.id ? $0 : nil }
     for item in list where !hidden.contains(item.id.raw) {
+      if let cropping, cropping.original.id == item.id {
+        // Being cropped: the whole picture dimmed, the window bright over it.
+        draw(cropping.whole, uniforms: geometry, liftScale: 1, opacity: 0.35, into: encoder)
+        draw(cropping.shown, uniforms: geometry, liftScale: 1, into: encoder)
+        continue
+      }
       guard item.bounds.intersects(visible) else { continue }
       draw(item, uniforms: geometry, liftScale: 1, into: encoder)
     }
@@ -117,14 +126,16 @@ public final class ImageRenderResources: SelectionParticipant {
   }
 
   /// One image through `uniforms` (the page's, with the lift's transform in them when it is a lifted one).
-  func draw(_ item: ImageItem, uniforms: PageUniforms, liftScale: Double, into encoder: MTLRenderCommandEncoder) {
+  func draw(_ item: ImageItem, uniforms: PageUniforms, liftScale: Double, opacity: Float = 1, into encoder: MTLRenderCommandEncoder) {
     var u = uniforms
     var params = ImageParams()
+    params.opacity = opacity
+    params.uvRect = SIMD4<Float>(Float(item.crop.x0), Float(item.crop.y0), Float(item.crop.width), Float(item.crop.height))
     params.center = SIMD2<Float>(Float(item.center.x), Float(item.center.y))
     params.halfSize = SIMD2<Float>(Float(item.width / 2), Float(item.height / 2))
     params.rot = SIMD2<Float>(Float(cos(item.angle)), Float(sin(item.angle)))
     // How many device pixels the picture's longer side covers: the tier of texture worth having.
-    let pixels = max(item.width, item.height) * Double(u.scale) * Double(u.pixelsPerPoint) * liftScale
+    let pixels = item.fullWidth * max(1, Double(item.pixelHeight) / Double(item.pixelWidth)) * Double(u.scale) * Double(u.pixelsPerPoint) * liftScale
     let ceiling = ImageTextureCache.ceilingTier(pixelWidth: item.pixelWidth, pixelHeight: item.pixelHeight)
     let texture = cache.texture(for: item.asset, wantTier: ImageTextureCache.tier(forPixels: pixels), ceiling: ceiling, frame: frame)
     drawing.images += 1

@@ -138,6 +138,8 @@ public final class SelectionController: CommandStackObserver {
     let started = ProcessInfo.processInfo.systemUptime
     guard let set = registry.handler(for: .images)?.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, content: content) as? ImageSet,
           let image = set.images.first, let made = Selection(page: frame.id, sets: [set], outline: image.corners) else { return false }
+    // Already the selection (a long hold picked it and its menu is up): leave it as it is, the menu included.
+    if singlePicture?.id == image.id, state.selection?.page == frame.id { return true }
     statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made.count)
     state.select(made)
     return true
@@ -292,6 +294,94 @@ public final class SelectionController: CommandStackObserver {
     return true
   }
 
+  // MARK: Pictures: remove with the X button, crop
+
+  /// The selected picture when the selection is exactly one (the X button and "Crop" are for it; a selection of ink, or of ink and pictures,
+  /// has neither).
+  public var singlePicture: ImageItem? {
+    guard let selection = state.selection, selection.sets.count == 1, let set = selection.sets.first as? ImageSet, set.images.count == 1 else { return nil }
+    return set.images[0]
+  }
+
+  /// The X button: the selected picture leaves the page, one undo step named "delete image".
+  @discardableResult
+  public func removeSelectedPicture() -> Bool {
+    guard singlePicture != nil else { return false }
+    return delete(name: "delete image")
+  }
+
+  /// A long hold on a picture: it is selected and the options menu comes up at once (the same menu a tap inside a selected area brings, with
+  /// "Crop"). False if no picture is there.
+  @discardableResult
+  public func selectPictureWithMenu(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    guard selectImage(at: point, reach: reach, on: frame) else { return false }
+    state.setMenuVisible(true)
+    return true
+  }
+
+  /// A finger held 0.5 s on a picture (`PasteHold.duration`): the picture is selected and its menu comes up, as for a held lasso area. A hold inside a
+  /// selection of several things only opens that selection's menu. The touch is still down: `heldPicture` tells the lasso tool that its lift is
+  /// not a tap that toggles the menu. False when no picture is there.
+  @discardableResult
+  public func holdPicture(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    flush()
+    guard state.cropSession == nil, !state.isLifted else { return false }
+    if let selection = state.selection, singlePicture == nil, selection.page == frame.id, LassoOutline.contains(point, in: selection.outline) {
+      state.setMenuVisible(true)
+      heldPicture = true
+      return true
+    }
+    guard selectPictureWithMenu(at: point, reach: reach, on: frame) else { return false }
+    heldPicture = true
+    return true
+  }
+
+  /// Set from `holdPicture` until the next touch begins on the lasso.
+  public private(set) var heldPicture = false
+  public func endHeldPicture() { heldPicture = false }
+
+  /// "Crop": the selected picture enters crop mode (false unless exactly one picture is selected).
+  @discardableResult
+  public func beginCrop() -> Bool {
+    flush()
+    guard state.cropSession == nil, !state.isLifted, let image = singlePicture, let page = state.selection?.page else { return false }
+    state.startCrop(CropSession(page: page, original: image))
+    return true
+  }
+
+  /// The window the user dragged to (clamped); the renderer follows.
+  public func updateCrop(_ crop: CropRect) { state.setCrop(crop) }
+
+  /// Done: the picture shows the working window (one undo step "crop image"; nothing if it did not change) and is selected again.
+  @discardableResult
+  public func commitCrop() -> Bool {
+    flush()
+    guard let session = state.cropSession else { return false }
+    let shown = session.shown
+    defer { state.endCrop() }
+    let list = content.images.images(on: session.page)
+    guard session.changed, let index = list.firstIndex(where: { $0.id == session.original.id }) else {
+      reselect(session.original, on: session.page)
+      return false
+    }
+    let edit = ImageEdit(changes: [.init(index: index, removed: [list[index]], inserted: [shown])])
+    perform(ImageEditCommand(name: "crop image", steps: [.init(page: session.page, edit: edit)]))
+    reselect(shown, on: session.page)
+    return true
+  }
+
+  /// Cancel: the picture is as it was and selected.
+  public func cancelCrop() {
+    guard let session = state.cropSession else { return }
+    state.endCrop()
+    let list = content.images.images(on: session.page)
+    if let current = list.first(where: { $0.id == session.original.id }) { reselect(current, on: session.page) }
+  }
+
+  private func reselect(_ image: ImageItem, on page: PageID) {
+    state.select(Selection(page: page, sets: [ImageSet(page: page, images: [image])], outline: image.corners))
+  }
+
   /// A copy of the selection a little way off on the same page, selected.
   @discardableResult
   public func duplicate() -> Bool {
@@ -349,6 +439,7 @@ public final class SelectionController: CommandStackObserver {
 
   /// Another stack change (undo, redo, a stroke) ends the selection: what it held may be gone or somewhere else.
   public func commandStackDidChange(_ stack: CommandStack) {
+    if !performing, state.cropSession != nil { state.endCrop() }   // an undo (or anything) while cropping: the crop is dropped
     guard !performing, state.selection != nil || state.pasteOffer != nil else { return }
     pending = nil
     state.select(nil)

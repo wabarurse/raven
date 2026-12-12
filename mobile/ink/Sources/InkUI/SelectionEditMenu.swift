@@ -17,6 +17,8 @@ final class SelectionEditMenu: NSObject, UIEditMenuInteractionDelegate {
   /// above it, or below it when there is no room above, never over it (a source point alone let it flip down onto the area near the top of the
   /// screen, where a tap meant for the area hit an entry). Nil: the source point (paste).
   var targetRect: ((SelectionMenuMode) -> CGRect?)?
+  /// The entries of a menu (a selection that is one picture has Share and Crop): the owner knows the selection.
+  var itemsFor: ((SelectionMenuMode) -> [SelectionMenuItem])?
   /// The menu is on the screen (or about to be): from the present call to the system's dismissal.
   private(set) var isUp = false
   /// What was asked for last (nil: nothing; the owner compares it with what is wanted now).
@@ -48,7 +50,7 @@ final class SelectionEditMenu: NSObject, UIEditMenuInteractionDelegate {
   /// A single flat inline menu: the horizontal bar. The suggested (responder-chain) actions are dropped, so no stock text action appears.
   func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
     guard let mode else { return UIMenu(options: .displayInline, children: []) }
-    let actions = SelectionMenuItem.items(for: mode).map { item in
+    let actions = (itemsFor?(mode) ?? SelectionMenuItem.items(for: mode)).map { item in
       UIAction(title: item.title, attributes: item.isDestructive ? .destructive : []) { [weak self] _ in self?.onPick?(item) }
     }
     return UIMenu(options: .displayInline, children: actions)

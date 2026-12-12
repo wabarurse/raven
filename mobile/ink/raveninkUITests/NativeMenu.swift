@@ -3,7 +3,7 @@ import XCTest
 /// Apple's native edit menu (the lasso's options and "paste"), as the tests find and tap it: shared by the lasso's and the images' tests.
 extension InkTestCase {
   /// The titles of the system edit menu's entries (Apple's native floating bar: the lasso's options and "paste").
-  static let menuTitles = ["Cut", "Copy", "Delete", "Duplicate", "Take Screenshot", "Deselect", "Paste"]
+  static let menuTitles = ["Cut", "Copy", "Delete", "Duplicate", "Take Screenshot", "Share", "Crop", "Deselect", "Paste"]
 
   /// An entry of the native menu, found by its title whatever the system calls the element (menu item or button).
   func menuEntry(_ title: String) -> XCUIElement {

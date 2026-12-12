@@ -30,6 +30,10 @@ import Foundation
 ///                     tag 2, images (ink step 6): varint k, then k x (u64 id, 32 bytes asset (SHA-256 of the image file in the notebook's
 ///                       assets directory), varint pixel width, varint pixel height, f64 centre x, f64 centre y, f64 width, f64 angle), bottom
 ///                       image first. A reader that does not know the tag stops there and reads the page as it was before images.
+///                     tag 3, image crops (ink step 6, the crop feature): varint k, then k x (u64 image id, f64 x0, f64 y0, f64 x1, f64 y1) for the
+///                       images of tag 2 that show only part of their picture (fractions of the whole picture, from its top-left corner; the
+///                       image's width above is the width of the part that shows). A file without the tag has no crop anywhere (every file
+///                       before the feature), and a reader before it stops at the tag and shows whole pictures.
 ///                   (bytes after what this version knows are skipped: the length frames the payload)
 ///
 /// Columns keep like values together (a later version can delta- or quantise-code a column
@@ -187,6 +191,31 @@ public enum NotebookArchive {
       w.f64(image.width)
       w.f64(image.angle)
     }
+    // Extension tag 3: the crops (only of the images that have one: a page without any writes nothing more).
+    let cropped = images.filter { !$0.crop.isFull }
+    guard !cropped.isEmpty else { return }
+    w.u8(3)
+    w.varint(UInt64(cropped.count))
+    for image in cropped {
+      w.u64(image.id.raw)
+      w.f64(image.crop.x0)
+      w.f64(image.crop.y0)
+      w.f64(image.crop.x1)
+      w.f64(image.crop.y1)
+    }
+  }
+
+  /// Tag 3 read: the crops by image id (an id that is not there is ignored).
+  private static func decodeCrops(_ r: inout ByteReader) throws -> [UInt64: CropRect] {
+    let k = try r.count()
+    var out: [UInt64: CropRect] = [:]
+    for _ in 0..<k {
+      let id = try r.u64()
+      let crop = CropRect(x0: try r.f64(), y0: try r.f64(), x1: try r.f64(), y1: try r.f64())
+      guard crop.isValid else { throw Failure.corrupt("image crop") }
+      out[id] = crop
+    }
+    return out
   }
 
   private static func decodeImages(_ r: inout ByteReader) throws -> [ImageItem] {
@@ -356,6 +385,10 @@ public enum NotebookArchive {
         guard wantImages || strict else { break extensions }
         let decoded = try decodeImages(&r)
         if wantImages { images = decoded }
+      case 3:
+        guard wantImages || strict else { break extensions }
+        let crops = try decodeCrops(&r)
+        if wantImages { for i in images.indices { if let crop = crops[images[i].id.raw] { images[i].crop = crop } } }
       default:
         break extensions
       }
