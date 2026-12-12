@@ -887,3 +887,7 @@ where this section corrects it (undo, the rotation flake).
   edited frame). Compaction runs at idle: 0.3-0.8 ms per page. Pen per batch 2.4 us (1.5 us at step 3) with the 6 % radius bound; pressure
   detail on a 60-unit straight line: 7 nodes before, 15-83 now, and the width range follows the force.
 - **Open for the author / the iPad.** See the review notebook page; the A12X figures are estimates (about three times the Mac).
+
+## 16. Owner bug found at step 6 (2026-12-12): a saturated pick in the system colour picker trapped (fix from step 3, merged forward)
+
+The pen popover's `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (since step 3, 6cfa42c9). The picker hands over extended sRGB; a saturated pick on a wide-gamut (Display P3) screen has components outside 0...1 (P3 green is -0.512, 1.018, -0.311), and `UInt8(-130)` is a fatal error: the app stops dead. Fix: `InkColor(extendedRed:green:blue:)` clamps to 0...1 and maps non-finite to 0. Tests: swift `InkColorTests`, UI `PenColorTests`.
