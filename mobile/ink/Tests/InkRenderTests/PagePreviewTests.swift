@@ -56,6 +56,47 @@ final class PagePreviewTests: XCTestCase {
     XCTAssertLessThan(ink.g, 60, "the stroke is red")
   }
 
+  /// The library's covers and the page overview draw what the notebook has beyond ink: a picture with ink over it, and a PDF page.
+  func testACoverShowsAPictureUnderItsInkAndAPDFPageShowsThePDF() throws {
+    try FileManager.default.createDirectory(at: directory.appendingPathComponent("assets"), withIntermediateDirectories: true)
+    let assets = DirectoryAssetStore(notebook: directory)
+    let picture = try assets.put(TestImageFiles.make(width: 80, height: 80))
+    let pdf = try assets.put(Self.greenPDF())
+    let pages = [Page(background: .template(.blankDark)), Page(background: .pdf(PDFPageRef(asset: pdf, index: 0)))]
+    let opened = try NotebookStorage.open(at: directory, makePages: { pages })
+    let store = StrokeStore()
+    // A picture 200 units wide centred at (306, 396); a white line across its lower half (the blue and yellow quadrants).
+    let image = ImageItem(id: ImageID(1), asset: picture, pixelWidth: 80, pixelHeight: 80, center: Vec2(306, 396), width: 200)
+    let ink = Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.line(from: StrokeNode(Vec2(150, 446), radius: 6), to: StrokeNode(Vec2(462, 446), radius: 6)))
+    try opened.storage.write(pages: pages, content: [pages[0].id: .init(strokes: [ink], images: [image])])
+    let renderer = try PagePreviewRenderer()
+
+    let cover = try decode(try XCTUnwrap(renderer.previewPNG(notebook: directory, pageIndex: 0, width: 306)))   // half scale
+    let red = cover.pixel(153 - 25, 198 - 25), green = cover.pixel(153 + 25, 198 - 25)
+    XCTAssertTrue(red.r > 200 && red.g < 60 && red.b < 60, "the picture's red quadrant: \(red)")
+    XCTAssertTrue(green.g > 200 && green.r < 60, "and its green one: \(green)")
+    let over = cover.pixel(153 - 25, 223)
+    XCTAssertTrue(over.r > 220 && over.g > 220 && over.b > 220, "the white line is drawn over the blue quadrant: \(over)")
+
+    let pdfPage = try decode(try XCTUnwrap(renderer.previewPNG(notebook: directory, pageIndex: 1, width: 306)))
+    let middle = pdfPage.pixel(153, 198)
+    XCTAssertTrue(middle.g > 150 && middle.r < 80 && middle.b < 80, "the PDF's green fill: \(middle)")
+  }
+
+  /// A one-page Letter PDF filled green.
+  static func greenPDF() -> Data {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let consumer = CGDataConsumer(data: data as CFMutableData)!
+    let context = CGContext(consumer: consumer, mediaBox: &box, nil)!
+    context.beginPDFPage(nil)
+    context.setFillColor(CGColor(srgbRed: 0, green: 0.8, blue: 0, alpha: 1))
+    context.fill(box)
+    context.endPDFPage()
+    context.closePDF()
+    return data as Data
+  }
+
   func testALightFirstPageGivesAWhiteCoverAndASecondPageCanBeAskedFor() throws {
     try makeNotebook(first: .blankDark, withInk: false)
     let renderer = try PagePreviewRenderer()

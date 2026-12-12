@@ -28,6 +28,8 @@ public struct InkNotebookContext {
 
   public static let defaultNotebookName = "notebook"
   static let testSuite = "ravenink.uitest"
+  /// The test run's settings were wiped at this launch (`-RAVENINK_FRESH`).
+  private static var freshSettingsWiped = false
 
   public static func documentsURL(_ name: String) -> URL {
     FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
@@ -43,7 +45,10 @@ public struct InkNotebookContext {
     let persistence: InkLaunchOptions.Persistence = notebookURL == nil ? options.persistence : .named("library")
     var defaults = UserDefaults.standard
     if options.uiTest, let suite = UserDefaults(suiteName: testSuite) {
-      if options.fresh || persistence == .none { suite.removePersistentDomain(forName: testSuite) }
+      // FRESH wipes them once per launch: the app opens a context per notebook (each tab), and a wipe at every open had each tab start with
+      // the default pen and "pencil only" again, whatever the run set in the tab before.
+      if (options.fresh && !freshSettingsWiped) || persistence == .none { suite.removePersistentDomain(forName: testSuite) }
+      if options.fresh { freshSettingsWiped = true }
       defaults = suite
     }
     let configuration = PenConfigurationStore(defaults: defaults)

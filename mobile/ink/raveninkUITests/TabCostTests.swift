@@ -121,7 +121,6 @@ final class TabCostTests: XCTestCase {
     var opens: [Double] = [], mems: [Int] = [], alive: [Int] = []
     // A finger draws: before each switch a short line goes on the page in view, so the switch saves a page of
     // 3000 strokes (`closeMs`) as it would after writing.
-    // (A test run with -RAVENINK_FRESH starts each notebook it opens with fresh settings: the switch is flipped on each.)
     let window = app.windows.firstMatch.frame
     for round in 0..<2 {
       for index in 0..<4 {
