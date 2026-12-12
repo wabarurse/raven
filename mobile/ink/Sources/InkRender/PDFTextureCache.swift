@@ -27,6 +27,8 @@ public struct PDFTextureStatistics: Equatable {
   public var failures = 0
   public var lastRasterMs = 0.0
   public var evictions = 0
+  /// The most bytes the cache has held at any moment since launch (a texture landing counts the moment it lands).
+  public var peakBytes = 0
 
   public init() {}
 }
@@ -54,6 +56,8 @@ public final class PDFTextureCache {
     var texture: MTLTexture
     var bytes: Int
     var lastUsed: UInt64
+    /// A whole-page raster's width: a larger one asked for later replaces it (the smaller is drawn until the larger lands).
+    var pixelWidth: Int
   }
 
   private struct Job {
@@ -145,7 +149,8 @@ public final class PDFTextureCache {
   public func want(_ job: PDFRasterJob, tile: PDFTileKey?, priority: Double) {
     let key = PDFTextureKey(page: job.page, tile: tile)
     if inFrame { wantedThisFrame.insert(key) }
-    if entries[key] != nil || failed.contains(key) || running.contains(key) { return }
+    if let entry = entries[key], tile != nil || entry.pixelWidth >= job.pixelWidth { return }
+    if failed.contains(key) || running.contains(key) { return }
     waiting[key] = Job(key: key, job: job, priority: priority)
     if !inFrame || isSynchronous { pump() }
   }
@@ -196,9 +201,22 @@ public final class PDFTextureCache {
     running.remove(key)
     runningBytes[key] = nil
     if let texture {
-      entries[key] = Entry(texture: texture, bytes: ImageTextureCache.textureBytes(width: texture.width, height: texture.height), lastUsed: 0)
+      let bytes = ImageTextureCache.textureBytes(width: texture.width, height: texture.height)
       statistics.rasters += 1
       statistics.lastRasterMs = ms
+      // Room is made BEFORE the texture goes in (evicting only at a frame's end let a fling's rasters pile up between two frames: 201 MB on an
+      // iPhone against 160): the least recently drawn textures the last frame did not draw go until it fits. If what is left (the last frame's own
+      // textures and the pinned whole pages) leaves no room, a raster the last frame did not ask for is dropped, not kept over the budget; one it
+      // did ask for (`wantedThisFrame` still holds the last frame's wants between frames) is kept (it is on the glass next frame: the visible set may be over the budget, and a visible tile is never given up).
+      let replaced = entries[key]   // (an upgrade replaces what is on the glass: it is kept whatever the room)
+      entries[key] = nil   // (an upgrade of a whole page: the old one is replaced, so it is not counted twice and cannot be its own victim)
+      makeRoom(forBytes: bytes)
+      if currentBytes + bytes > budget && replaced == nil && !wantedThisFrame.contains(key) {
+        statistics.evictions += 1
+      } else {
+        // One frame of grace: it is not evicted before the frame that wanted it has had it.
+        entries[key] = Entry(texture: texture, bytes: bytes, lastUsed: currentFrame, pixelWidth: texture.width)
+      }
     } else {
       failed.insert(key)
       statistics.failures += 1
@@ -211,18 +229,24 @@ public final class PDFTextureCache {
 
   // MARK: The budget
 
-  private func evict(keeping frame: UInt64) {
-    var total = entries.values.reduce(0) { $0 + $1.bytes }
-    guard total > budget else { return }
-    // Not drawn by this frame and not a pinned whole page; tiles before whole pages (a whole page is what keeps a page from being white), each
-    // least recently drawn first, of equal age the finer tile first.
-    let victims = entries.filter { $0.value.lastUsed < frame && !($0.key.tile == nil && pinnedWhole.contains($0.key)) }.sorted { a, b in
+  private var currentBytes: Int { entries.values.reduce(0) { $0 + $1.bytes } }
+
+  private func evict(keeping frame: UInt64) { makeRoom(forBytes: 0, frame: frame, sparingWanted: false) }
+
+  /// Evicts until `bytes` more fit in the budget, or nothing evictable is left. Not evictable: what `frame` drew (the current frame by default),
+  /// what the frame drew, the pinned whole pages, and (when a raster lands, `sparingWanted`) what the current or last frame asked for. Tiles go before whole pages (a whole page is what keeps a page from being white), each least recently drawn first,
+  /// of equal age the finer tile first.
+  private func makeRoom(forBytes bytes: Int, frame: UInt64? = nil, sparingWanted: Bool = true) {
+    let frame = frame ?? currentFrame
+    var total = currentBytes
+    guard total + bytes > budget else { return }
+    let victims = entries.filter { $0.value.lastUsed < frame && !((sparingWanted && wantedThisFrame.contains($0.key)) || ($0.key.tile == nil && (pinnedWhole.contains($0.key) || wantedThisFrame.contains($0.key)))) }.sorted { a, b in
       let wa = a.key.tile == nil, wb = b.key.tile == nil
       if wa != wb { return !wa }
       if a.value.lastUsed != b.value.lastUsed { return a.value.lastUsed < b.value.lastUsed }
       return (a.key.tile?.level ?? -1) > (b.key.tile?.level ?? -1)
     }
-    for (key, entry) in victims where total > budget {
+    for (key, entry) in victims where total + bytes > budget {
       total -= entry.bytes
       entries[key] = nil
       statistics.evictions += 1
@@ -243,6 +267,7 @@ public final class PDFTextureCache {
     statistics.textures = entries.count
     statistics.tiles = entries.keys.filter { $0.tile != nil }.count
     statistics.bytes = entries.values.reduce(0) { $0 + $1.bytes }
+    statistics.peakBytes = max(statistics.peakBytes, statistics.bytes)
     statistics.pending = running.count
     statistics.waiting = waiting.count
   }

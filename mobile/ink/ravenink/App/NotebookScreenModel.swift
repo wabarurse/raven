@@ -87,7 +87,12 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   func setEraserMode(_ mode: EraserMode) { context.eraser.configuration.mode = mode }
   func selectTool(_ identifier: ToolID) { controller.selectTool(identifier) }
   func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
+  /// The gallery: the system's photo picker (a generated picture in a test run that inserts those).
   func insertImage() { controller.presentImagePicker() }
+  /// Whether the image button opens the photo strip (else it goes straight to the picker: a test run with a generated picture).
+  var imageButtonOpensTool: Bool { controller.imageButtonOpensTool }
+  var recentPhotos: RecentPhotosModel? { controller.recentPhotos }
+  func insertRecentPhoto(_ id: String) { controller.insertRecentPhoto(id: id) }
   func importPDF() { controller.presentPDFPicker() }
   func undo() { controller.undo() }
   func redo() { controller.redo() }

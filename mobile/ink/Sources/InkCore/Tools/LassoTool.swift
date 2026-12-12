@@ -9,6 +9,12 @@ import simd
 /// selected when at least half of its length is inside: `StrokeSelector`), which then stays as the selection's outline. The Pencil draws
 /// the loop; a finger draws it only with "pencil only" off (the arbiter decides what reaches a tool).
 ///
+/// **Pictures.** A touch that lands on a picture (and not on the selection) is the picture's: with the lasso in hand a finger or the Pencil
+/// selects it and moves it in ONE gesture (the picture is picked when the touch moves past the slop, or when it lifts as a tap, and does nothing
+/// if a second finger makes it a pinch); a tap on it only selects it (no menu: the next tap inside brings it). Ink written over a picture does
+/// not change that (a loop picks ink), and a loop must start on empty paper or on ink off the pictures. `claimsTouch` tells the arbiter, so one
+/// finger on a picture is the lasso's also in pencil-only mode.
+///
 /// **Tapping.** A touch that hardly moved (under 8 points in under 0.6 s) is a tap. Inside the selected area it shows the options menu
 /// (a second tap hides it). Outside it, or with nothing selected, it clears the selection. A tap never picks a stroke and never offers
 /// "paste": that is a hold on the page, in any tool (`PasteHold`, recognised by the view controller).
@@ -31,6 +37,8 @@ public final class LassoTool: Tool {
   public static let tapDuration = 0.6
   /// A grabbed selection starts to move after this much travel (view points).
   public static let dragSlop = PenTool.accidentalTravel
+  /// A touch this far (view points) outside a picture still lands on it.
+  public static let imageReach = 6.0
   /// Loop points closer than this to the last (view points) are dropped.
   public static let loopSpacing = 2.0
 
@@ -42,8 +50,13 @@ public final class LassoTool: Tool {
   }
 
   private final class Manipulation {
-    let gesture: SelectionGesture
+    var gesture: SelectionGesture
     let frame: PageFrame
+    /// A touch that landed on a picture that is not selected yet (page units): it selects the picture when it moves (and lifts it at once)
+    /// or when it lifts as a tap, and does nothing if a second finger makes it a pinch.
+    var pendingImage: Vec2?
+    /// The picture was picked by this touch: its tap does not bring the menu up.
+    var picked = false
     var lifted = false
     var latest: Vec2
     /// The menu was up when the touch began: a tap inside the area flips that.
@@ -93,9 +106,13 @@ public final class LassoTool: Tool {
   public func claimsTouch(atView view: Vec2, time: TimeInterval) -> Bool {
     guard session == nil else { return false }
     controller.flush()   // a drop waiting for its commit: the box is where the drop left it
-    guard let selection = controller.selection, let frame = controller.frame(of: selection.page) else { return false }
-    let geometry = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin)
-    return geometry.hit(view, camera: environment.camera(time)) != nil
+    let camera = environment.camera(time)
+    if let selection = controller.selection, let frame = controller.frame(of: selection.page),
+       SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).hit(view, camera: camera) != nil { return true }
+    // A picture under the finger is the lasso's too (select and move it by hand), as is the Pencil's.
+    let notebook = camera.notebookPoint(fromView: view)
+    guard let frame = page(near: notebook) else { return false }
+    return controller.hasImage(at: notebook - frame.rect.origin, reach: Self.imageReach / camera.zoom, on: frame)
   }
 
   // MARK: StylusInputSink
@@ -114,6 +131,16 @@ public final class LassoTool: Tool {
       if let handle = geometry.hit(first.position, camera: camera, reach: reach),
          let gesture = SelectionGesture(handle: handle, base: selection.area, start: notebook - frame.rect.origin, smallestScale: selection.smallestScale) {
         mode = .manipulate(Manipulation(gesture: gesture, frame: frame, start: notebook, menuWasVisible: controller.state.menuVisible))
+      }
+    }
+    // Not on the selection: a touch that lands on a picture is the picture's (a loop must start on empty paper or on ink).
+    if mode == nil, let frame = page(near: notebook) {
+      let local = notebook - frame.rect.origin
+      if controller.hasImage(at: local, reach: Self.imageReach / camera.zoom, on: frame) {
+        let placeholder = SelectionGesture(kind: .move, base: Rect(origin: local, size: .zero), start: local)
+        let m = Manipulation(gesture: placeholder, frame: frame, start: notebook, menuWasVisible: false)
+        m.pendingImage = local
+        mode = .manipulate(m)
       }
     }
     let resolved = mode ?? .loop(Loop(frame: page(near: notebook)))
@@ -139,8 +166,9 @@ public final class LassoTool: Tool {
       controller.flush()
       controller.clear()
     case .secondFinger:
-      // The first finger of a pinch (or of a drag a second finger joins): a loop is dropped, a drag keeps what it moved.
-      finish(committing: false)
+      // The first finger of a pinch (or of a drag a second finger joins): a loop is dropped, a drag of the selection keeps what it moved,
+      // and a picture this touch picked up goes back unselected (the finger drifted past the slop before the second one landed: a pinch).
+      finish(committing: false, pinching: true)
     case .appResigned, .systemCancelled:
       finish(committing: false)
       controller.flush()
@@ -182,6 +210,7 @@ public final class LassoTool: Tool {
   private func follow(_ m: Manipulation, session s: Session, since started: TimeInterval) {
     if !m.lifted {
       guard s.travel >= Self.dragSlop else { return }
+      if !pickImage(m, zoom: s.zoom) { return }
       controller.beginDrag()
       m.lifted = true
     }
@@ -189,18 +218,35 @@ public final class LassoTool: Tool {
     controller.statistics.recordDragStep(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000)
   }
 
+  /// The picture a touch landed on becomes the selection (once: a touch that moves, or lifts as a tap) and the gesture moves it. False if
+  /// there is none any more.
+  private func pickImage(_ m: Manipulation, zoom: Double) -> Bool {
+    guard let point = m.pendingImage else { return true }
+    m.pendingImage = nil
+    guard controller.selectImage(at: point, reach: Self.imageReach / zoom, on: m.frame), let selection = controller.selection,
+          let gesture = SelectionGesture(handle: .body, base: selection.area, start: point, smallestScale: selection.smallestScale) else { return false }
+    m.gesture = gesture
+    m.picked = true
+    return true
+  }
+
   /// The touch is over. `committing`: it ended normally (a loop selects, a tap picks); otherwise a loop is dropped and a drag that
   /// moved the selection is committed where it is.
-  private func finish(committing: Bool) {
+  private func finish(committing: Bool, pinching: Bool = false) {
     guard let s = session else { return }
     session = nil
     environment.cursor.hideLoop()
     switch s.mode {
+    case .manipulate(let m) where pinching && m.picked:
+      if m.lifted { controller.cancelDrag() }
+      controller.clear()
     case .manipulate(let m):
+      // A touch that began on a picture and never moved: a tap selects the picture (no menu: that is the next tap's).
+      if committing, m.pendingImage != nil, !m.lifted { _ = pickImage(m, zoom: s.zoom) }
       let tapped = committing && isTap(s)
       // A finger's tap jitters a few points, past the slop that lifts a selection: a touch that is a tap as a whole moved nothing.
       if m.lifted { if tapped { controller.cancelDrag() } else { controller.endDrag(name: m.gesture.commandName) } }
-      if tapped, m.gesture.kind == .move { controller.setMenuVisible(!m.menuWasVisible) }   // a tap inside the area
+      if tapped, !m.picked, m.gesture.kind == .move { controller.setMenuVisible(!m.menuWasVisible) }   // a tap inside the area
     case .loop(let loop):
       guard committing, !controller.heldOffer else { return }   // a hold that offered "paste" ends here: its lift clears nothing
       if !isTap(s), let frame = loop.frame, loop.local.count >= 3 {

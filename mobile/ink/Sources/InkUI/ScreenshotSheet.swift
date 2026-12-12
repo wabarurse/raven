@@ -54,16 +54,25 @@ final class ScreenshotJob {
 }
 
 /// What the share sheet is given: a placeholder picture at once (the sheet opens without waiting for anything) and, when an activity asks for
-/// the item, the written file (the system asks on a secondary thread, so waiting for the job there costs the main thread nothing).
+/// the item, the written file (the system asks on a secondary thread, so waiting for the job there costs the main thread nothing). Copy and
+/// Save Image get the PICTURE itself, not the file's address (a copied file URL is a link, not an image any paste can take).
 final class ScreenshotShareItem: UIActivityItemProvider, @unchecked Sendable {
   private let job: ScreenshotJob
+  private let picture: UIImage
 
   init(job: ScreenshotJob, placeholder: UIImage) {
     self.job = job
+    picture = placeholder
     super.init(placeholderItem: placeholder)
   }
 
-  override var item: Any { job.waitForFile() ?? placeholderItem as Any }
+  /// The activities that want an image, whatever the file would do for them.
+  static func wantsImage(_ type: UIActivity.ActivityType?) -> Bool { type == .copyToPasteboard || type == .saveToCameraRoll }
+
+  override var item: Any {
+    if Self.wantsImage(activityType) { return picture }
+    return job.waitForFile() ?? picture
+  }
 }
 
 /// The screenshot sheet, as Goodnotes shows it: a native form sheet (a page sheet on an iPhone) over the page, with a standard navigation bar

@@ -40,6 +40,23 @@ final class PDFTileTests: XCTestCase {
     XCTAssertEqual(PDFTileScheme.wholePageDensity(pageSize: Vec2(3000, 3200)), 0.64, accuracy: 1e-12)
   }
 
+  func testTheWholePageRasterIsMadeAtTheSizeTheGlassCanUse() {
+    // An iPhone 17 Pro at the fit of a notebook whose widest page is 842 wide: 0.31 points a unit, 3 pixels a point.
+    let phone = 0.31 * 3
+    XCTAssertEqual(PDFTileScheme.wholePageLongSide(forDensity: phone, pageSize: letter), 1024, "a Letter page is 740 pixels tall on that glass")
+    XCTAssertEqual(PDFTileScheme.wholePagePixels(pageSize: letter, longSide: 1024).height, 1024)
+    XCTAssertEqual(PDFTileScheme.wholePagePixels(pageSize: letter, longSide: 1024).width, 792)
+    XCTAssertEqual(PDFTileScheme.textureBytes(width: 792, height: 1024), 792 * 1024 * 16 / 3, "4.3 MB with its mips: a quarter of the large one's")
+    // An iPad Pro 11 at the fit: 0.886 points a unit, 2 pixels a point.
+    XCTAssertEqual(PDFTileScheme.wholePageLongSide(forDensity: 0.886 * 2, pageSize: letter), 2048)
+    XCTAssertEqual(PDFTileScheme.wholePageLongSide(forDensity: 1024 * 1.15 / 792 - 0.001, pageSize: letter), 1024, "up to 15 % over what the small raster has")
+    XCTAssertEqual(PDFTileScheme.wholePageLongSide(forDensity: 1024 * 1.15 / 792 + 0.001, pageSize: letter), 2048)
+    XCTAssertEqual(PDFTileScheme.wholePageLongSide(forDensity: 40, pageSize: letter), 2048, "never above the largest: tiles do the rest")
+    XCTAssertEqual(PDFTileScheme.wholePageLongSide(forDensity: 0, pageSize: letter), 1024)
+    XCTAssertTrue(PDFTileScheme.needsTiles(pageSize: letter, density: 3.0), "tiles still begin where the LARGE raster ends, not the small one")
+    XCTAssertFalse(PDFTileScheme.needsTiles(pageSize: letter, density: 2.8))
+  }
+
   func testTheFitOfAnIPadProNeedsNoTilesAndTheNextLevelOfZoomDoes() {
     XCTAssertFalse(PDFTileScheme.needsTiles(pageSize: letter, density: 2.8), "0.65 of 834 over 612 is 0.886 a point, 1.77 a pixel; even 2.8 is within the whole raster's 15 %")
     XCTAssertFalse(PDFTileScheme.needsTiles(pageSize: letter, density: 1.77))

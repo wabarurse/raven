@@ -123,6 +123,26 @@ public final class SelectionController: CommandStackObserver {
     return made != nil
   }
 
+  /// Whether an image lies under `point` (page units; `reach` of slack) on `frame`'s page: the lasso grabs it with a touch.
+  public func hasImage(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    flush()
+    return registry.handler(for: .images)?.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, content: content) != nil
+  }
+
+  /// The topmost IMAGE under `point` becomes the selection, with its picture's outline as the area (the same selection a loop round it
+  /// makes). Ink is not asked: a touch on a picture is the picture's, whatever is written over it (a loop picks the ink). True if there was
+  /// an image; otherwise nothing changes.
+  @discardableResult
+  public func selectImage(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    flush()
+    let started = ProcessInfo.processInfo.systemUptime
+    guard let set = registry.handler(for: .images)?.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, content: content) as? ImageSet,
+          let image = set.images.first, let made = Selection(page: frame.id, sets: [set], outline: image.corners) else { return false }
+    statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made.count)
+    state.select(made)
+    return true
+  }
+
   /// Drops the selection (nothing was changed by selecting it).
   public func clear() {
     flush()

@@ -121,3 +121,61 @@ struct EraserSettings: View {
     .preferredColorScheme(.dark)
   }
 }
+
+/// The image tool's popover: the newest photos (prefetched when the notebook opened, so they are there when it opens), tap one to put it on the page;
+/// "Gallery" opens the system's photo picker for any photo (it needs no access). Denied access leaves only the gallery, limited access adds "Choose
+/// photos". The first time it opens it asks for access. Black and white like the rest; the photos are the only colour.
+struct ImageToolPopover: View {
+  @ObservedObject var photos: RecentPhotosModel
+  let insert: (String) -> Void
+  let gallery: () -> Void
+  /// The thumbnails' side: 72 points, 58 on a phone (five of 72 are wider than an iPhone 17 Pro).
+  let side: CGFloat
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Recent photos").font(Mono.title(14))
+      if photos.access.canRead || photos.access == .notDetermined {
+        HStack(spacing: 6) {
+          ForEach(photos.items) { item in
+            Button { insert(item.id) } label: {
+              Image(uiImage: item.thumbnail).resizable().scaledToFill()
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+            }
+            .buttonStyle(FlatButtonStyle())
+            .accessibilityIdentifier("recent-photo").accessibilityLabel("insert recent photo")
+          }
+          // Placeholders hold the strip's size while the first load runs.
+          ForEach(photos.items.count..<RecentPhotosModel.count, id: \.self) { _ in
+            RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)).frame(width: side, height: side)
+              .overlay { if photos.loading { ProgressView() } }
+              .accessibilityHidden(true)
+          }
+        }
+        if photos.access.canRead && !photos.loading && photos.items.isEmpty {
+          Text(photos.access == .limited ? "No photos selected for ravenink." : "No photos in your library yet.")
+            .font(Mono.caption(11)).foregroundStyle(Mono.muted)
+        }
+      } else {
+        Text("Photos access is off: pick from the gallery, or allow access in Settings.")
+          .font(Mono.caption(11)).foregroundStyle(Mono.muted).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("photos-denied")
+      }
+      HStack(spacing: 16) {
+        Button(action: gallery) { Label("Gallery", systemImage: "photo.on.rectangle").frame(minHeight: 36) }
+          .accessibilityIdentifier("photo-gallery-button")
+        if photos.access == .limited {
+          Button("Choose photos") { photos.manageLimitedSelection() }.accessibilityIdentifier("photos-manage-limited")
+        }
+      }
+    }
+    .padding(16)
+    .frame(width: side * CGFloat(RecentPhotosModel.count) + 6 * CGFloat(RecentPhotosModel.count - 1) + 32, alignment: .leading)
+    .foregroundStyle(Mono.fg)
+    .background(Color(hex: 0x101010))
+    .preferredColorScheme(.dark)
+    .onAppear { photos.prepareForPicker() }
+  }
+}

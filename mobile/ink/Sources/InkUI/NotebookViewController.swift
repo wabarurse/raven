@@ -51,6 +51,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var pdfImport: PDFImportController?
   private var pendingPDFURLs: [URL] = []
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
+  /// Two fingers tapping twice: undo, in every tool.
+  private let undoTap: TwoFingerDoubleTapRecognizer
+  /// The camera when each of the last two possible taps began (the first finger landing): where the page was before the two taps of a double tap touched it.
+  private var gestureCameras = GestureCameraMemory()
+  /// The last double tap's latency: the touch event, the callback, the undo call, the first frame drawn after it (the readout's `undoMs`).
+  private var undoTimes: (event: TimeInterval, recognised: TimeInterval, undoMs: Double, drawn: TimeInterval?)?
   private let pasteHold = UILongPressGestureRecognizer()
   private var pasteHoldOrigin: CGPoint?
 
@@ -96,6 +102,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusQueue = queue
     gesture = MovementGestureRecognizer(arbiter: arbiter)
     stylusGesture = StylusGestureRecognizer(arbiter: arbiter, queue: queue)
+    undoTap = TwoFingerDoubleTapRecognizer(arbiter: arbiter)
     cameraRecorder = recorder
     let selection = SelectionController(content: context.content, commands: context.commands, layout: { session.layout })
     selection.clipboard = SystemClipboard()
@@ -122,7 +129,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.backgroundColor = UIColor(red: 0x22 / 255.0, green: 0x22 / 255.0, blue: 0x24 / 255.0, alpha: 1)
 
     do {
-      let context = try MetalContext()
+      let context = try MetalContext(unionFetch: options.unionFetch)
       context.configure(metalView.metalLayer)
       renderer = try NotebookRenderer.contentRenderer(
         context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets), pdf: CGPDFPageRasterizer(assets: self.context.assets))
@@ -155,6 +162,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     pdfImport = PDFImportController(document: session.document, commands: commands, assets: context.assets, options: options, host: self)
     for url in pendingPDFURLs { pdfImport?.open(url: url) }
     pendingPDFURLs = []
+    insertion?.photos.prefetch()
     self.coordinator = coordinator
 
     applyLaunchContent()
@@ -178,10 +186,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     adapter.install(on: metalView)
     pencilAdapter = adapter
     applyLatencyPolicy()
+    NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshReadout() }
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
-    gesture.onBegan = { [weak self] in self?.coordinator?.gestureBegan() }
+    gesture.onBegan = { [weak self] in
+      guard let self else { return }
+      self.coordinator?.gestureBegan()
+    }
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
@@ -190,6 +202,13 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
+    undoTap.onDoubleTap = { [weak self] eventTime in self?.undoByDoubleTap(eventTime: eventTime) }
+    undoTap.onGroupBegan = { [weak self] in
+      guard let self else { return }
+      self.gestureCameras.began(camera: self.session.movement.camera, at: ProcessInfo.processInfo.systemUptime)
+    }
+    undoTap.delegate = self
+    metalView.addGestureRecognizer(undoTap)
     pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))
     pasteHold.minimumPressDuration = PasteHold.duration
     pasteHold.allowableMovement = CGFloat(PasteHold.travel)
@@ -251,6 +270,24 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func selectionDidChange(_ state: SelectionState) {
     menuController.update()
     refreshReadout()
+  }
+
+  private var undoTimesText: String {
+    guard let t = undoTimes else { return "none" }
+    func ms(_ x: Double) -> String { String(format: "%.1f", x * 1000) }
+    return "lift:\(ms(t.recognised - t.event)),undo:\(String(format: "%.1f", t.undoMs)),frame:\(t.drawn.map { ms($0 - t.recognised) } ?? "wait")"
+  }
+
+  /// Two fingers tapped twice: undo at once, and the page is where it was before the first tap touched it (a tap that jittered must not
+  /// leave a zoom or a pan behind). The fingers still down move nothing until they are up.
+  private func undoByDoubleTap(eventTime: TimeInterval) {
+    let now = ProcessInfo.processInfo.systemUptime
+    gesture.suppressMovement(at: now)
+    if let camera = gestureCameras.restorable(at: now) { session.movement.jump(to: camera) }
+    undo()
+    let done = ProcessInfo.processInfo.systemUptime
+    undoTimes = (event: eventTime, recognised: now, undoMs: (done - now) * 1000, drawn: nil)
+    coordinator?.setNeedsRender()
   }
 
   /// The tool in hand, by identifier (the toolbar's buttons).
@@ -539,6 +576,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
+    if let t = undoTimes, t.drawn == nil, drew {
+      undoTimes?.drawn = frameStart
+      refreshReadout()
+    }
     menuController.update()
     refreshPicker()
     if drew && options.uiTest && frameStart - lastReadout > 0.1 {
@@ -607,6 +648,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "pdfImportFailures=\(pdfImport?.failures ?? 0)",
       "shotMs=\(menuController.lastShotMs)",
       "shotPreview=\(menuController.isPreviewUp ? 1 : 0)",
+      "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
+      "undoMs=\(undoTimesText)",
+      "boardURL=\(UIPasteboard.general.hasURLs ? 1 : 0)",
     ].joined(separator: " ")
   }
 
@@ -635,15 +679,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     guard let pdfImport else { pendingPDFURLs.append(url); return }
     pdfImport.open(url: url)
   }
+  /// The image tool: the newest photos (prefetched when the notebook opened), shown in the toolbar's popover.
+  public var recentPhotos: RecentPhotosModel? { insertion?.photos }
+  /// The image button opens that popover, except in a run that inserts generated pictures (then it inserts one).
+  public var imageButtonOpensTool: Bool { insertion?.opensTool ?? false }
+  public func insertRecentPhoto(id: String) { insertion?.insertRecent(id: id) }
 
   /// A picture on the system pasteboard, at the middle of the view.
   public func pasteImageAtViewCentre() { insertion?.pasteFromPasteboard() }
-
-  /// The touch at `view` is on the selected area or its handles (the lasso's own `claimsTouch` says no while that very touch is its session).
-  private func isOnSelection(_ view: Vec2) -> Bool {
-    guard let selection = selectionController.selection, let frame = selectionController.frame(of: selection.page) else { return false }
-    return SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).hit(view, camera: session.movement.camera) != nil
-  }
 
   /// A finger held on the page (`PasteHold`): "paste" is offered at the held point; it goes away when the finger travels on.
   @objc private func pasteHoldChanged(_ gesture: UILongPressGestureRecognizer) {
@@ -653,13 +696,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       let here = Vec2(Double(point.x), Double(point.y))
       let allowed = PasteHold.allows(
         arbiter: arbiter, at: ProcessInfo.processInfo.systemUptime, tool: tools.active.identifier, toolBusy: tools.isBusy,
-        onSelection: isOnSelection(here), clipboardHasInk: selectionController.hasClip)
+        selectionUp: selectionController.selection != nil, clipboardHasInk: selectionController.hasClip)
       guard allowed else { return }
       pasteHoldOrigin = point
       selectionController.offerPasteHeld(at: session.movement.camera.notebookPoint(fromView: here))
     case .changed:
       guard let origin = pasteHoldOrigin, PasteHold.hasMoved(from: Vec2(Double(origin.x), Double(origin.y)), to: Vec2(Double(point.x), Double(point.y))) else { return }
       pasteHoldOrigin = nil
+      // The finger has become a drag: with the lasso it is now a loop, and its lift must select what it went round.
+      selectionController.endHeldOffer()
       if selectionController.state.selection == nil { selectionController.state.offerPaste(at: nil) }
     default:
       pasteHoldOrigin = nil

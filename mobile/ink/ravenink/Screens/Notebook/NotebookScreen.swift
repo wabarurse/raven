@@ -259,7 +259,20 @@ private struct ToolRow: View {
       .popover(isPresented: $showEraser, attachmentAnchor: .rect(.bounds), arrowEdge: .top) { EraserSettings(model: model).presentationCompactAdaptation(.popover) }
       tool("lasso", icon: "las", id: "lasso-button") { model.selectTool(.lasso) }
       // Actions, not tools: the photo picker (a generated picture in a test run) and the document picker for a PDF.
-      action(icon: "img", id: "image-button", label: "image") { model.insertImage() }
+      action(icon: "img", id: "image-button", label: "image") {
+        if model.imageButtonOpensTool { showImages.toggle() } else { model.insertImage() }
+      }
+      // The photo strip, anchored to this button: the newest photos (prefetched when the notebook opened), "gallery" for any photo; 58 pt thumbnails on a phone.
+      .popover(isPresented: $showImages, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+        if let photos = model.recentPhotos {
+          ImageToolPopover(
+            photos: photos,
+            insert: { id in showImages = false; model.insertRecentPhoto(id) },
+            gallery: { showImages = false; model.insertImage() },
+            side: sizeClass == .compact ? 58 : RecentPhotosModel.thumbnailSide)
+            .presentationCompactAdaptation(.popover)
+        }
+      }
       action(icon: "doc", id: "pdf-button", label: "pdf") { model.importPDF() }
       templateMenu
     }

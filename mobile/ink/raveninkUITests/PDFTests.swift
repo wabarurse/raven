@@ -295,6 +295,120 @@ final class PDFTests: InkTestCase {
     XCTAssertLessThanOrEqual(transitional, 6, "the boundary is \(transitional) device pixels wide: sharp (an upscaled whole-page raster would be 20 or more)")
   }
 
+  // MARK: A PDF page with what steps 5 and 6 added (two-finger undo, a picture over the PDF, paste)
+
+  /// A notebook of 3 plain pages with one PDF page imported after the first, scrolled so the middle of the PDF page is the middle of the screen
+  /// (an iPhone shows the page at the top of the screen otherwise, and what lands "in the middle of the view" lands on the next page).
+  func openPDFPageAtTheMiddle(extra: [String]) throws -> Readout {
+    let r0 = try launch(pages: 3, extra: extra + ["-RAVENINK_TEST_PDF", "1"])
+    // The PDF goes after the page in the middle of the view: the first on an iPad, the second on an iPhone (it shows more of the notebook).
+    let current = min(max(Int((Double(r0.centre.y) - 20) / 810), 0), 2)
+    let r = try importPDF(pages: 1)
+    return try align(CGPoint(x: 306, y: Double(current + 1) * 810 + 396), to: r.screenCentre)
+  }
+
+  func twoFingerTaps(at centre: CGPoint, times: [TimeInterval]) {
+    var fingers: [MultiTouch.Finger] = []
+    for t in times {
+      for dx in [CGFloat(-30), 30] {
+        var f = MultiTouch.Finger(start: CGPoint(x: centre.x + dx, y: centre.y), lift: 0, down: t)
+        f.hold(until: t + 0.08)
+        fingers.append(f)
+      }
+    }
+    MultiTouch.perform(fingers, settle: 0.6)
+  }
+
+  func quadrants(_ n: Int) -> [(Int, Int, Int)] {
+    let palette = [(230, 40, 40), (40, 200, 70), (50, 90, 235), (240, 210, 40)]
+    return (0..<4).map { palette[(n + $0) % 4] }
+  }
+
+  func at(_ box: CGRect, _ fx: CGFloat, _ fy: CGFloat) -> CGPoint { CGPoint(x: box.minX + fx * box.width, y: box.minY + fy * box.height) }
+
+  /// Two fingers tapping twice undoes, on a PDF page as on any page: the stroke drawn on it goes, the PDF stays; again, and the import goes.
+  func testTwoFingersTappingTwiceUndoesOnAPDFPage() throws {
+    var r = try openPDFPageAtTheMiddle(extra: Self.pen)
+    let c = r.screenCentre
+    let strokes = r.strokes
+    stroke([CGPoint(x: c.x - 60, y: c.y), CGPoint(x: c.x, y: c.y + 10), CGPoint(x: c.x + 60, y: c.y)], over: 0.6)
+    r = try readout(where: { $0.strokes == strokes + 1 && $0.undo == 2 }, "a stroke on the PDF page")
+    let spot = CGPoint(x: c.x, y: c.y + 80)
+    twoFingerTaps(at: spot, times: [0])
+    r = try atRest("one two-finger tap")
+    XCTAssertEqual(r.undo, 2, "one tap does nothing")
+    twoFingerTaps(at: spot, times: [0, 0.25])
+    r = try readout(where: { $0.undo == 1 }, "two two-finger taps undid the stroke")
+    XCTAssertEqual(r.strokes, strokes)
+    XCTAssertEqual(r.pages, 4, "the PDF page is still there")
+    XCTAssertEqual(field(r, "pdfTotal"), 1)
+    twoFingerTaps(at: spot, times: [0, 0.25])
+    r = try readout(where: { $0.undo == 0 }, "two more undid the import")
+    XCTAssertEqual(r.pages, 3)
+    XCTAssertEqual(field(r, "pdfTotal"), 0)
+  }
+
+  /// A picture placed on a PDF page is over the PDF and one touch on it with the lasso selects and moves it; ink over both stays over.
+  func testAPictureOnAPDFPageIsOverItAndALassoTouchSelectsAndMovesItInOneGesture() throws {
+    var r = try openPDFPageAtTheMiddle(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_TEST_IMAGE", "1200x800"])
+    app.buttons["image-button"].tap()
+    r = try readout(where: { $0.imported >= 1 && $0.selImages >= 1 && !$0.selLifted && $0.imgPending == 0 && $0.imgPlaceholders == 0 && $0.images >= 1 }, "the picture is in and drawn", timeout: 25)
+    var box = try XCTUnwrap(r.selViewBox)
+    try waitForStillScreen()
+    var shot = try screenshot()
+    let s = Double(shot.width) / Double(r.viewport.width)
+    let q = quadrants(1)
+    assertColor(color(shot, at: at(box, 0.40, 0.40), scale: s), q[0], "the picture's top-left quadrant, over the PDF")
+    assertColor(color(shot, at: at(box, 0.40, 0.65), scale: s), q[2], "its bottom-left quadrant, over the PDF")
+    // The PDF is where the picture is not: the red left half of the page.
+    let pdfSpot = CGPoint(x: box.minX - 6, y: box.midY)
+    if pdfSpot.x > 4 { assertColor(color(shot, at: pdfSpot, scale: s), Self.red, "the PDF beside the picture") }
+    // Deselect with a tap on the page below the picture, then touch the picture and drag: one gesture selects and moves.
+    tap(CGPoint(x: r.screenCentre.x, y: box.maxY + 36))
+    r = try readout(where: { $0.selected == 0 }, "cleared")
+    let undos = r.undo
+    var f = MultiTouch.Finger(start: CGPoint(x: box.midX, y: box.midY), lift: 0)
+    f.move(to: CGPoint(x: box.midX + 40, y: box.midY - 30), over: 0.6)
+    f.hold(until: 1.0)
+    MultiTouch.perform([f], settle: 1.0)
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selImages == 1 }, "selected and moved by one gesture")
+    let moved = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(moved.minX - box.minX), 40, accuracy: 6)
+    XCTAssertEqual(Double(moved.minY - box.minY), -30, accuracy: 6)
+    XCTAssertEqual(r.undo, undos + 1, "one undo step for the move")
+    XCTAssertEqual(field(r, "pdfTotal"), 1, "the PDF page did not move or change")
+    box = moved
+  }
+
+  /// A picture on the pasteboard is pasted onto a PDF page where it is held, over the PDF.
+  func testAPictureOnThePasteboardIsPastedOntoAPDFPage() throws {
+    let picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: {
+      let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
+    }()).image { c in
+      UIColor(red: 0.9, green: 0.85, blue: 0.1, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 300, height: 400))
+      UIColor(red: 0.15, green: 0.8, blue: 0.3, alpha: 1).setFill(); c.fill(CGRect(x: 300, y: 0, width: 300, height: 400))
+    }
+    defer { UIPasteboard.general.items = [] }
+    UIPasteboard.general.setData(picture.pngData()!, forPasteboardType: "public.png")
+    var r = try openPDFPageAtTheMiddle(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso"])
+    let spot = CGPoint(x: r.screenCentre.x, y: r.screenCentre.y - 30)
+    var f = MultiTouch.Finger(start: spot, lift: 0)
+    f.hold(until: 1.2)
+    MultiTouch.perform([f], settle: 0.6)
+    r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste is offered on the PDF page")
+    tapMenuEntry("Paste")
+    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+    if allow.waitForExistence(timeout: 3) { allow.tap() }
+    r = try readout(where: { $0.imported >= 1 && $0.selImages == 1 && $0.imgPending == 0 && $0.imgPlaceholders == 0 }, "the picture is pasted", timeout: 20)
+    let box = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(box.midX), Double(spot.x), accuracy: 30, "centred on the hold")
+    try waitForStillScreen()
+    let shot = try screenshot(), s = Double(shot.width) / Double(r.viewport.width)
+    assertColor(color(shot, at: at(box, 0.25, 0.5), scale: s), (230, 217, 26), "its left half, over the PDF")
+    assertColor(color(shot, at: at(box, 0.75, 0.5), scale: s), (38, 204, 77), "its right half, over the PDF")
+    XCTAssertEqual(field(r, "pdfTotal"), 1)
+  }
+
   // MARK: A long PDF, and a relaunch
 
   func testAFiftyPagePDFOpensAndFlingingThroughItKeepsTheCacheInItsBudget() throws {
@@ -314,6 +428,7 @@ final class PDFTests: InkTestCase {
     }
     r = try readout(where: { self.quiet($0) && (self.field($0, "pdfPages") ?? 0) >= 1 }, "settled on a page, drawn", timeout: 40)
     XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024, r.raw)
+    XCTAssertLessThanOrEqual(field(r, "pdfPeakBytes") ?? 0, 160 * 1024 * 1024, "never over the budget at any moment (the peak since launch)")
     XCTAssertEqual(field(r, "pdfFailures"), 0)
     try waitForStillScreen()
     let shot = try screenshot()
@@ -326,6 +441,33 @@ final class PDFTests: InkTestCase {
       }
     }
     XCTAssertGreaterThan(coloured, 500, "the page in view is drawn: red and blue halves are on the glass")
+  }
+
+  /// A steady scroll (a drag at a constant speed, then the next, no fling) through a long PDF: the cache holds its budget at every moment (the
+  /// peak since launch, not only what the last frame left), no frame shows a PDF page white (a page in view with no raster at all), and the
+  /// rasters made are about one whole page for each page that came into view (plus the look-ahead), not a raster per frame.
+  func testASteadyScrollThroughAPDFNeverGoesOverTheBudgetShowsNoWhitePageAndRastersOnlyWhatIsNeeded() throws {
+    var r = try launch(pages: 1, extra: ["-RAVENINK_TEST_PDF", "50"])
+    r = try importPDF(pages: 50, timeout: 60)
+    r = try readout(where: { self.quiet($0) }, "quiet", timeout: 30)
+    let white0 = field(r, "pdfWhite") ?? 0, rasters0 = field(r, "pdfRasters") ?? 0, evictions0 = field(r, "pdfEvictions") ?? 0
+    let y0 = Double(r.centre.y)
+    let x = r.viewport.width / 2
+    for _ in 0..<12 {
+      slowDrag(from: CGPoint(x: x, y: r.viewport.height * 0.85), to: CGPoint(x: x, y: r.viewport.height * 0.2), duration: 1.6, rest: 0.05, settle: 0.1)
+    }
+    r = try readout(where: { self.quiet($0) }, "settled", timeout: 40)
+    let scrolled = Double(r.centre.y) - y0
+    let pitch = 792.0 + 18
+    let pagesPassed = max(scrolled / pitch, 1)
+    let white = (field(r, "pdfWhite") ?? 0) - white0, rasters = (field(r, "pdfRasters") ?? 0) - rasters0, evictions = (field(r, "pdfEvictions") ?? 0) - evictions0
+    let peak = field(r, "pdfPeakBytes") ?? 0
+    print("[pdf scroll] \(r.viewport.width)x\(r.viewport.height): scrolled \(Int(scrolled)) units = \(String(format: "%.1f", pagesPassed)) pages; white frames \(Int(white)); rasters \(Int(rasters)); evictions \(Int(evictions)); peak \(String(format: "%.1f", peak / 1_048_576)) MB; now \(String(format: "%.1f", (field(r, "pdfBytes") ?? 0) / 1_048_576)) MB; textures \(Int(field(r, "pdfTextures") ?? 0)); pages in view \(Int(field(r, "pdfPages") ?? 0)); tiles \(Int(field(r, "pdfTiles") ?? 0)); zoom \(r.zoom)")
+    XCTAssertGreaterThan(pagesPassed, 8, "the scroll went through many pages")
+    XCTAssertLessThanOrEqual(peak, 160 * 1024 * 1024, "the cache never held more than its budget, at any moment")
+    XCTAssertEqual(white, 0, "no frame showed a PDF page white while scrolling")
+    XCTAssertLessThanOrEqual(rasters, pagesPassed * 1.5 + 10, "about one raster for each page that came in (plus the look-ahead), not one for each frame")
+    XCTAssertEqual(field(r, "pdfFailures"), 0)
   }
 
   func testTheImportedPagesAndTheInkOnThemSurviveARelaunch() throws {

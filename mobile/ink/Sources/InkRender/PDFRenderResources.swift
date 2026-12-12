@@ -23,6 +23,9 @@ public final class PDFRenderResources: PageContentResources {
   private let sampler: MTLSamplerState
   private var frame: UInt64 = 0
   private var drawing = ContentStatistics()
+  private var whiteFrames = 0
+  /// The pixels the glass last showed per page unit (the neighbours' whole rasters are made at the size that density needs).
+  private var lastDensity = 0.0
   public private(set) var statistics = ContentStatistics()
   /// The notebook's pages (the renderer sets them before it draws or prepares): `prepare` is given page ids and finds their PDF pages here.
   public var pages: [Page] = []
@@ -69,6 +72,11 @@ public final class PDFRenderResources: PageContentResources {
     drawing.pdfWaiting = t.waiting
     drawing.pdfRasterMs = t.lastRasterMs
     drawing.pdfFailures = t.failures
+    drawing.pdfRasters = t.rasters
+    drawing.pdfEvictions = t.evictions
+    drawing.pdfPeakBytes = t.peakBytes
+    if drawing.pdfBlankPages > 0 { whiteFrames += 1 }
+    drawing.pdfWhiteFrames = whiteFrames
     statistics = drawing
   }
 
@@ -83,7 +91,7 @@ public final class PDFRenderResources: PageContentResources {
       if cache.hasTexture(key) { cache.keep(key); continue }
       if cache.isPending(key) || cache.isFailed(key) { continue }
       if let until = prefetchPausedUntil, ProcessInfo.processInfo.systemUptime < until { continue }
-      let job = wholeJob(ref, size: page.size)
+      let job = wholeJob(ref, size: page.size, density: lastDensity)
       // Only into free room: a neighbour that does not fit would be evicted at the frame's end (it is not drawn) and asked for again.
       guard cache.hasRoom(forBytes: PDFTileScheme.textureBytes(width: job.pixelWidth, height: job.pixelHeight)) else { continue }
       cache.want(job, tile: nil, priority: Self.neighbourPriority + Double(rank))
@@ -111,7 +119,8 @@ public final class PDFRenderResources: PageContentResources {
     guard let ref = page.background.pdfPage else { return }
     drawing.pdfPages += 1
     let density = Double(geometry.scale) * Double(geometry.pixelsPerPoint)
-    cache.want(wholeJob(ref, size: page.size), tile: nil, priority: 0)
+    lastDensity = density
+    cache.want(wholeJob(ref, size: page.size, density: density), tile: nil, priority: 0)
     var plan = self.plan(ref, page.size, density, visible)
     for (rank, tile) in plan.wanted.enumerated() { cache.want(tileJob(ref, size: page.size, tile: tile), tile: tile, priority: 1 + Double(rank)) }
     // A synchronous cache (a test) has made what was asked for by now: plan again with it.
@@ -122,11 +131,14 @@ public final class PDFRenderResources: PageContentResources {
     if let texture = cache.texture(.whole(ref), frame: frame) {
       draw(texture, rect: Rect(origin: .zero, size: page.size), uv: SIMD4<Float>(0, 0, 1, 1), geometry: geometry, into: encoder)
     }
+    var showsPDF = cache.hasTexture(.whole(ref))
     for tile in plan.draw {
       guard let texture = cache.texture(PDFTextureKey(page: ref, tile: tile), frame: frame), let core = tile.clippedCore(pageSize: page.size) else { continue }
       draw(texture, rect: core, uv: Self.uv(of: core, in: tile), geometry: geometry, into: encoder)
       drawing.pdfTilesDrawn += 1
+      showsPDF = true
     }
+    if !showsPDF { drawing.pdfBlankPages += 1 }
     drawing.pdfFallbacks += plan.fallbacks
   }
 
@@ -159,8 +171,8 @@ public final class PDFRenderResources: PageContentResources {
 
   // MARK: Jobs
 
-  private func wholeJob(_ ref: PDFPageRef, size: Vec2) -> PDFRasterJob {
-    let pixels = PDFTileScheme.wholePagePixels(pageSize: size)
+  private func wholeJob(_ ref: PDFPageRef, size: Vec2, density: Double) -> PDFRasterJob {
+    let pixels = PDFTileScheme.wholePagePixels(pageSize: size, longSide: PDFTileScheme.wholePageLongSide(forDensity: density, pageSize: size))
     return PDFRasterJob(page: ref, pageSize: size, region: Rect(origin: .zero, size: size), pixelWidth: pixels.width, pixelHeight: pixels.height)
   }
 
