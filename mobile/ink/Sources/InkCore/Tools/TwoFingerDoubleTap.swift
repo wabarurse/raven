@@ -7,14 +7,16 @@ import simd
 ///
 /// A TAP is two fingers that land within `landingWindow` of each other, never more than two, neither bigger than a palm (`palmRadius`) nor
 /// landing while the Pencil is down or was a moment ago, that move less than `travel` points and are both up within `tapDuration` of the
-/// first landing. So a pinch or a pan (which moves) and a rest of two fingers (which stays) are not taps, and a palm beside a finger is not
+/// first landing. (While two fingers could still be a tap, `MovementTouchFilter` holds their movement back, so the page does not zoom.) So a pinch or a pan (which moves) and a rest of two fingers (which stays) are not taps, and a palm beside a finger is not
 /// a pair. The DOUBLE tap is two taps whose second lands within `gap` of the first's end and within `nearness` of its place.
 public final class TwoFingerDoubleTap {
+  // Lenient on purpose (Goodnotes' own taps are loose): the fingers land up to 150 ms apart (a hand: 80 ms at most), a tap lasts up to 0.35 s, drifts up to 22 points
+  // a finger, the second tap lands within 0.6 s of the first's end. A real pinch (a finger 22 points away, or fingers resting) is none of these.
   public static let landingWindow = 0.15
-  public static let tapDuration = 0.3
-  public static let gap = 0.5
-  public static let travel = 12.0
-  public static let nearness = 120.0
+  public static let tapDuration = 0.35
+  public static let gap = 0.6
+  public static let travel = 22.0
+  public static let nearness = 150.0
 
   private struct Finger {
     var start: Vec2

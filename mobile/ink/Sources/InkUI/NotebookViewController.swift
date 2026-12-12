@@ -41,6 +41,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
+  /// The camera when each of the last two movement gestures began: where the page was before the two taps of a double tap touched it.
+  private var gestureCameras: [(time: TimeInterval, camera: Camera)] = []
   private let pasteHold = UILongPressGestureRecognizer()
   private var pasteHoldOrigin: CGPoint?
   /// The camera when the paste menu came up: a page that moves from there takes it down.
@@ -177,7 +179,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
-    gesture.onBegan = { [weak self] in self?.coordinator?.gestureBegan() }
+    gesture.onBegan = { [weak self] in
+      guard let self else { return }
+      self.gestureCameras.append((ProcessInfo.processInfo.systemUptime, self.session.movement.camera))
+      if self.gestureCameras.count > 2 { self.gestureCameras.removeFirst() }
+      self.coordinator?.gestureBegan()
+    }
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
@@ -186,7 +193,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
-    undoTap.onDoubleTap = { [weak self] in self?.undo() }
+    undoTap.onDoubleTap = { [weak self] in self?.undoByDoubleTap() }
     undoTap.delegate = self
     metalView.addGestureRecognizer(undoTap)
     pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))
@@ -250,6 +257,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func selectionDidChange(_ state: SelectionState) {
     updateMenu()
     refreshReadout()
+  }
+
+  /// Two fingers tapped twice: undo, and the page is where it was before the first tap touched it (a tap that jittered must not leave a
+  /// zoom or a pan behind, whatever the movement did while the fingers were down).
+  private func undoByDoubleTap() {
+    let now = ProcessInfo.processInfo.systemUptime
+    if gestureCameras.count == 2, now - gestureCameras[0].time < 2 { session.movement.jump(to: gestureCameras[0].camera) }
+    gestureCameras.removeAll()
+    undo()
   }
 
   /// The tool in hand, by identifier (the toolbar's buttons).

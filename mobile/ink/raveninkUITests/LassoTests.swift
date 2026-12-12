@@ -534,12 +534,13 @@ final class LassoTests: InkTestCase {
   // MARK: Two fingers tapping twice = undo
 
   /// Two fingers side by side on `centre` tapping once per entry of `times` (seconds from the gesture's start; each tap lasts 0.08 s).
-  func twoFingerTaps(at centre: CGPoint, times: [TimeInterval]) {
+  func twoFingerTaps(at centre: CGPoint, times: [TimeInterval], skew: TimeInterval = 0, drift: CGFloat = 0, hold: TimeInterval = 0.08) {
     var fingers: [MultiTouch.Finger] = []
     for t in times {
       for dx in [CGFloat(-30), 30] {
-        var f = MultiTouch.Finger(start: CGPoint(x: centre.x + dx, y: centre.y), lift: 0, down: t)
-        f.hold(until: t + 0.08)
+        let late = dx > 0 ? skew : 0   // the second finger lands (and lifts) a little after the first
+        var f = MultiTouch.Finger(start: CGPoint(x: centre.x + dx, y: centre.y), lift: 0, down: t + late)
+        if drift > 0 { f.move(to: CGPoint(x: centre.x + dx + (dx > 0 ? drift : -drift), y: centre.y + drift / 2), over: hold) } else { f.hold(until: t + late + hold) }
         fingers.append(f)
       }
     }
@@ -576,6 +577,28 @@ final class LassoTests: InkTestCase {
     r = try atRest("a double tap with nothing to undo")
     XCTAssertEqual(r.undo, 0)
     XCTAssertEqual(r.redo, 1, "nothing to undo: nothing happens, and it is not a redo")
+  }
+
+  /// A loose double tap, as a hand makes it: the fingers drift 14 points apart while they are down and the taps are 0.3 s apart. Recognised on
+  /// the first try, and the page does not zoom. (Fingers landing 80 ms apart are in the replay unit tests: the simulator's event synthesizer
+  /// delivers a late-landing finger with a phantom touch at the start, so a staggered landing cannot be played here.)
+  func testALooseTwoFingerDoubleTapUndoesOnTheFirstTryAndDoesNotZoom() throws {
+    let r0 = try launch(extra: Self.flags + Self.penFlags + Self.blankPage)
+    var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
+    app.buttons["pen-button"].tap()
+    let c = r.screenCentre
+    MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y)], over: 0.6)], settle: 0.8)
+    r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
+    // "Pencil only" on, as with a Pencil in the hand: fingers move the page, they never draw.
+    app.buttons["pencil-only-toggle"].tap()
+    r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+    let zoom = r.zoom, centre = r.centre
+    twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 200), times: [0, 0.3], drift: 14, hold: 0.12)
+    r = try readout(where: { $0.undo == 0 }, "the loose double tap undid the stroke")
+    r = try atRest("after the double tap")
+    XCTAssertEqual(r.zoom, zoom, accuracy: zoom * 1e-6, "no zoom")
+    XCTAssertEqual(Double(r.centre.x), Double(centre.x), accuracy: 3)
+    XCTAssertEqual(Double(r.centre.y), Double(centre.y), accuracy: 3, "and the page is where it was")
   }
 
   // MARK: The share sheet's Copy
