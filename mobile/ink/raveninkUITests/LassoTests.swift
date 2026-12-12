@@ -39,6 +39,12 @@ final class LassoTests: InkTestCase {
 
   /// Taps an entry of the native menu, paging through its "›" (Forward) overflow when the bar cannot show it.
   func tapMenuEntry(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
+    revealMenuEntry(title, file: file, line: line).tap()
+  }
+
+  /// An entry of the native menu on show, paging through its "›" (Forward) overflow when the bar cannot show it.
+  @discardableResult
+  func revealMenuEntry(_ title: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
     let entry = menuEntry(title)
     var pages = 0
     while !entry.waitForExistence(timeout: 2) && pages < 4 {
@@ -48,7 +54,7 @@ final class LassoTests: InkTestCase {
       pages += 1
     }
     XCTAssertTrue(entry.exists, "\(title) is in the native menu", file: file, line: line)
-    entry.tap()
+    return entry
   }
 
   func path(_ points: [CGPoint], over duration: TimeInterval, hold: TimeInterval = 0) -> MultiTouch.Finger {
@@ -512,6 +518,27 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([f], settle: 0.8)
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "the finger moved the selection in pencil-only mode")
     XCTAssertEqual(r.selViewBox?.minX ?? 0, Double(inside.minX + 90), accuracy: 8)
+  }
+
+  /// The capsule this menu replaced dropped every tap made while another touch was on the glass (a thumb holding the iPad, a resting
+  /// palm): the native menu's entries must work then too. Pencil only is on, so the resting finger is the canvas's (a pan that never moves).
+  func testAMenuEntryWorksWhileAnotherFingerRestsOnThePage() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 600)
+    let total = r.strokes, n = r.selected
+    app.buttons["pencil-only-toggle"].tap()
+    r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+    r = try openMenu(r)
+    let entry = revealMenuEntry("Delete")
+    let target = CGPoint(x: entry.frame.midX, y: entry.frame.midY)
+    // The resting finger: on empty paper away from the area and the menu, down first and still down after the tap.
+    let resting = emptyPaper(r)
+    var thumb = MultiTouch.Finger(start: resting, lift: 0)
+    thumb.hold(until: 1.4)
+    var tapFinger = MultiTouch.Finger(start: target, lift: 0, down: 0.6)
+    tapFinger.hold(until: 0.7)
+    MultiTouch.perform([thumb, tapFinger], settle: 0.8)
+    r = try readout(where: { $0.strokes == total - n && $0.selected == 0 }, "Delete worked with a finger resting on the page")
+    XCTAssertEqual(r.undo, 1, "one undo step")
   }
 
   // MARK: Relaunch
