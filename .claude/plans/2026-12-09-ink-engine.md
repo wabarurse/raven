@@ -1059,6 +1059,11 @@ no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's i
 corner, the screenshot's share sheet, the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
 entry's undo).
 
+Review of §16a (opus, 2026-12-12): one change. A corner handle reached 24 view points for the Pencil as for a finger, so a new loop the Pencil started just beside a
+corner (a ring of empty paper round each, most of it outside a round area) resized the old selection instead. The Pencil's reach is now 12 points
+(`SelectionGeometry.pencilHandleReach`, three times the 4-point disc; the tip lands within a point or two), a finger keeps 24 (`claimsTouch` and finger loops);
+the drawing is unchanged. `LassoToolTests.testAPencilLoopStartedBesideACornerHandleDrawsALoopWhileAFingerThereStillGrabsTheHandle` pins it.
+
 ## 17. Step 5 review (simulators, 2026-12-10)
 
 Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GPU (M5 Pro) and a Release-simulator trace build; no iPad, no Pencil.

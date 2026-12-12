@@ -17,6 +17,9 @@ public enum SelectionHandle: Equatable {
 public struct SelectionGeometry: Equatable {
   /// A touch this close (view points) to a handle grabs it: finger-sized, over the small disc that is drawn.
   public static let handleReach = 24.0
+  /// The Pencil's reach (view points): its tip lands within a point or two of the 4-point disc, and a new loop started just beside a
+  /// handle must still draw a loop (the finger's 24 would take a ring of empty paper round every corner from the Pencil).
+  public static let pencilHandleReach = 12.0
   /// A touch this far outside the outline still moves the selection (a thin area is a thin target).
   public static let bodySlop = 8.0
 
@@ -48,7 +51,8 @@ public struct SelectionGeometry: Equatable {
     (outline ?? LassoOutline.rectangle(base)).map { camera.viewPoint(fromNotebook: transform.apply($0) + pageOrigin) }
   }
 
-  public func hit(_ view: Vec2, camera: Camera) -> SelectionHandle? {
+  /// What `view` grabs. `reach`: how close to a corner handle grabs it (`handleReach` for a finger, `pencilHandleReach` for the Pencil).
+  public func hit(_ view: Vec2, camera: Camera, reach: Double = Self.handleReach) -> SelectionHandle? {
     let c = viewCorners(camera)
     var best: (SelectionHandle, Double)?
     // Inside the bounds a corner only reaches a quarter of the shorter side: on a small selection (a word at the fit is about 40 x 14
@@ -56,7 +60,7 @@ public struct SelectionGeometry: Equatable {
     // Outside the bounds the corners keep their full reach.
     let inside = containsBounds(view, camera: camera)
     let side = min(simd_length(c[1] - c[0]), simd_length(c[3] - c[0]))
-    let cornerReach = inside ? min(Self.handleReach, side / 4) : Self.handleReach
+    let cornerReach = inside ? min(reach, side / 4) : reach
     for i in 0..<4 {
       let d = simd_length(view - c[i])
       if d <= cornerReach, best == nil || d < best!.1 { best = (.corner(i), d) }

@@ -293,6 +293,27 @@ final class LassoToolTests: XCTestCase {
     XCTAssertFalse(rig.tool.claimsTouch(atView: view(rig, box, above), time: 60), "no rotate handle: this starts a new loop")
   }
 
+  func testAPencilLoopStartedBesideACornerHandleDrawsALoopWhileAFingerThereStillGrabsTheHandle() throws {
+    let (rig, box) = makeRig()
+    let made = fill(rig)
+    selectFirstRow(rig, box)
+    let b = try XCTUnwrap(rig.controller.selection).area
+    // 13 units (18 view points at 1.4) under the bottom-left corner: past the Pencil's reach, inside the finger's.
+    let beside = Vec2(b.minX, b.maxY + 13)
+    XCTAssertTrue(rig.tool.claimsTouch(atView: view(rig, box, beside), time: 30), "a finger there grabs the corner")
+    drawLoop(rig, box, around: [beside, Vec2(460, beside.y), Vec2(460, 260), Vec2(b.minX, 260)], at: 40)
+    let selection = try XCTUnwrap(rig.controller.selection)
+    XCTAssertEqual(selection.count, 4, "the Pencil drew a new loop: the second row")
+    XCTAssertGreaterThan(selection.bounds.minY, Double(made[0].nodes[0].y) + 50)
+    XCTAssertEqual(page(rig).map { $0.id }, made.map { $0.id }, "nothing moved")
+    XCTAssertEqual(rig.commands.undoCount, 0, "nothing was resized")
+    // The Pencil right on the 4-point disc still resizes.
+    let nb = selection.area
+    drag(rig, box, from: Vec2(nb.maxX, nb.maxY) + Vec2(4, 4) / box.camera.zoom, to: Vec2(nb.maxX + 60, nb.maxY + 30), t0: 50)
+    rig.queued.run()
+    XCTAssertEqual(rig.commands.nextUndoName, "resize")
+  }
+
   // MARK: Tool switching, claiming
 
   func testSwitchingToolDropsTheSelectionAndCommitsADragInProgress() {
