@@ -70,7 +70,7 @@ final class LassoTests: InkTestCase {
     var avoid: [CGRect] = []
     if let box = r.selViewBox { avoid.append(box.insetBy(dx: -12, dy: -12)) }
     if app.otherElements["lasso-menu"].exists { avoid.append(app.otherElements["lasso-menu"].frame.insetBy(dx: -12, dy: -12)) }
-    let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.viewport.height - 60)
+    let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.origin.y + r.viewport.height - 60)
     var y = first.y
     while y < bottom {
       let p = CGPoint(x: first.x, y: y)
@@ -294,7 +294,7 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(r.undo, 2, "the line and the resize")
     // And on the glass, with the selection cleared (a tap on empty paper well below the line).
     let after = try XCTUnwrap(r.selViewBox)
-    tap(CGPoint(x: after.midX, y: min(after.maxY + 200, r.viewport.height - 100)))
+    tap(CGPoint(x: after.midX, y: min(after.maxY + 200, r.origin.y + r.viewport.height - 100)))
     r = try readout(where: { $0.selected == 0 }, "cleared")
     let pixels0 = height0 * r.zoom, pixels1 = try lineThickness(at: CGPoint(x: after.midX, y: after.midY), r)
     XCTAssertEqual(pixels1, pixels0 * factor, accuracy: 1.5, "the line on the glass is \(pixels1) pt thick, \(factor) x \(pixels0)")
@@ -432,7 +432,7 @@ final class LassoTests: InkTestCase {
     XCTAssertTrue(delete.waitForExistence(timeout: 5))
     let onMenu = CGPoint(x: delete.frame.midX, y: delete.frame.midY)
     // The second finger 260 points below the menu finger, away from the box; the fingers part along that line.
-    let other = CGPoint(x: onMenu.x, y: min(onMenu.y + 260, r.viewport.height - 160))
+    let other = CGPoint(x: onMenu.x, y: min(onMenu.y + 260, r.origin.y + r.viewport.height - 160))
     var a = MultiTouch.Finger(start: onMenu, lift: 0)
     a.hold(until: 0.15)
     a.move(to: CGPoint(x: onMenu.x, y: onMenu.y - 90), over: 0.7, startingAt: 0.15)
@@ -456,7 +456,7 @@ final class LassoTests: InkTestCase {
     let b = try XCTUnwrap(r.selViewBox)
     // A finger outside the selection pans (the page moves under it).
     let centre0 = r.centre
-    let outside = CGPoint(x: r.viewport.width * 0.8, y: min(b.maxY + 120, r.viewport.height - 80))
+    let outside = CGPoint(x: r.viewport.width * 0.8, y: min(b.maxY + 120, r.origin.y + r.viewport.height - 80))
     // A pan with a rest before the lift (no fling): at the 0.65 fit the page is short enough that a flick carried the
     // selection off the top of the screen, and the finger meant for it landed above the screen.
     MultiTouch.perform([path([outside, CGPoint(x: outside.x, y: outside.y - 90)], over: 0.4, hold: 0.3)], settle: 1.0)
@@ -524,7 +524,7 @@ final class LassoTests: InkTestCase {
     // (On an iPhone the toolbar sits below the Dynamic Island, down to y 100, over page 1's top 200 units at the 0.65 fit.)
     let tl = r0.viewPoint(of: CGPoint(x: 6, y: max(Self.pageTop + 6, r0.pagePoint(under: CGPoint(x: 0, y: max(64, belowToolbar(r0) + 16))).y)))
     // The bottom edge stays 50 points clear of the screen's edge (the system's home-indicator zone: a finger path through it was not a loop).
-    let br = r0.viewPoint(of: CGPoint(x: 606, y: min(Self.pageTop + 786, r0.pagePoint(under: CGPoint(x: 0, y: r0.viewport.height - 50)).y)))
+    let br = r0.viewPoint(of: CGPoint(x: 606, y: min(Self.pageTop + 786, r0.pagePoint(under: CGPoint(x: 0, y: r0.origin.y + r0.viewport.height - 50)).y)))
     var r = try lasso(CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y), over: 2.2)
     // Nearly all the strokes the loop could reach (all of them on an iPad; the part of the page below the toolbar on an iPhone).
     let reach = Double(r0.pagePoint(under: br).y - r0.pagePoint(under: tl).y) / 792

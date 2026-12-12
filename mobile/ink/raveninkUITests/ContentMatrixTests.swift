@@ -34,14 +34,18 @@ final class ContentMatrixTests: InkTestCase {
   @discardableResult
   func verifyBars(_ r: Readout, _ what: String, file: StaticString = #filePath, line: UInt = #line) throws -> (horizontal: Int, vertical: Int) {
     let pixels = try screenshot()
-    let scale = Double(pixels.width) / Double(r.viewport.width)
-    // The screenshot is the whole screen; the notebook's view starts below the app's rows (`origin`) and runs to the bottom.
+    // The screenshot is the whole screen (screen points × scale); the notebook's view starts at `origin` (below the app's rows, and right of
+    // a phone's landscape safe area) and runs to the bottom.
+    // (The window's frame may be given in the portrait axes: its long side goes with the screenshot's long side.)
+    let window = app.windows.firstMatch.frame.size
+    let screenWidth = pixels.width > pixels.height ? max(window.width, window.height) : min(window.width, window.height)
+    let scale = Double(pixels.width) / Double(screenWidth)
     XCTAssertEqual(Double(pixels.height) / scale, Double(r.viewport.height + r.origin.y), accuracy: 2, "\(what): the screenshot is the whole screen", file: file, line: line)
     var checked = (horizontal: 0, vertical: 0)
-    let vw = Double(r.viewport.width), vh = Double(r.viewport.height + r.origin.y)
+    let vw = Double(r.viewport.width + r.origin.x), vh = Double(r.viewport.height + r.origin.y)
     func clear(_ view: CGPoint) -> Bool {
       // On screen with room to scan, and not under the debug buttons (top right) or the pen toolbar (top left).
-      guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > Double(r.origin.y) + 40, Double(view.y) < vh - 40 else { return false }
+      guard Double(view.x) > Double(r.origin.x) + 40, Double(view.x) < vw - 40, Double(view.y) > Double(r.origin.y) + 40, Double(view.y) < vh - 40 else { return false }
       // (On a phone the toolbar sits below the Dynamic Island, down to y 90, and the debug buttons are at the bottom.)
       let toolbarBand = vw < 500 ? 44.0...100.0 : 0.0...90.0
       guard !(Double(view.x) > vw - 240 && Double(view.y) < 80 && vw >= 500), !(Double(view.x) < 340 && toolbarBand.contains(Double(view.y))) else { return false }
@@ -97,7 +101,7 @@ final class ContentMatrixTests: InkTestCase {
       // bars back afterwards.
       let bars = r0.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105))
       let margin = max(from, to) / 2 + 60
-      let at = CGPoint(x: bars.x, y: min(max(bars.y, margin), r0.viewport.height - margin))
+      let at = CGPoint(x: bars.x, y: min(max(bars.y, r0.origin.y + margin), r0.origin.y + r0.viewport.height - margin))
       MultiTouch.pinch(at: at, from: from, to: to, duration: 0.8, settle: 1.6)
     }
     var r = try atRest("\(what): zoomed")
@@ -138,7 +142,7 @@ final class ContentMatrixTests: InkTestCase {
     checked += try verifyBars(r, "after a pinch").horizontal
 
     // Back to the top-left, then pinch below the fit and let it spring back.
-    r = try align(CGPoint(x: 300, y: 105), to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height / 3))
+    r = try align(CGPoint(x: 300, y: 105), to: CGPoint(x: r.viewport.width / 2, y: r.origin.y + r.viewport.height / 3))
     // About the bars, so they stay in view: about the screen centre, zooming out to the iPhone's 0.427 fit
     // left the camera at notebook y 1280, a page below the bars (the iPad's taller fit page kept them in view).
     MultiTouch.pinch(at: r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105)), from: 240, to: 70, settle: 1.8)

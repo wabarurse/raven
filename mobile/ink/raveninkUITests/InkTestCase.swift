@@ -350,3 +350,21 @@ class InkTestCase: XCTestCase {
   }
 
 }
+
+extension XCUIApplication {
+  /// Scrolls the tool row (it scrolls sideways on a phone) until `element` is on the screen, then returns it. A no-op where it already is.
+  @discardableResult
+  func revealInToolRow(_ element: XCUIElement) -> XCUIElement {
+    let window = windows.firstMatch.frame
+    for _ in 0..<6 {
+      let f = element.frame
+      if f.minX >= window.minX + 4 && f.maxX <= window.maxX - 4 { break }
+      let y = f.midY
+      let start = windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+      let (from, to): (CGFloat, CGFloat) = f.maxX > window.maxX ? (window.width * 0.8, window.width * 0.2) : (window.width * 0.2, window.width * 0.8)
+      start.withOffset(CGVector(dx: from, dy: y)).press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: to, dy: y)))
+      Thread.sleep(forTimeInterval: 0.5)
+    }
+    return element
+  }
+}

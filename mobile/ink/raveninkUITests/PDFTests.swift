@@ -271,7 +271,7 @@ final class PDFTests: InkTestCase {
     // Into the PDF page's middle (page 2 of the notebook), wherever it is on the screen (an iPhone at the fit shows both pages, and the middle
     // of the screen is on page 1).
     let middleOfPDF = onGlass(r, page: CGPoint(x: 0, y: 20 + 792 + 18), CGPoint(x: 306, y: 396))
-    let at = CGPoint(x: middleOfPDF.x, y: min(max(middleOfPDF.y, r.viewport.height * 0.3), r.viewport.height * 0.8))
+    let at = CGPoint(x: middleOfPDF.x, y: min(max(middleOfPDF.y, r.origin.y + r.viewport.height * 0.3), r.origin.y + r.viewport.height * 0.8))
     MultiTouch.pinch(at: at, from: 60, to: 300, duration: 0.9, settle: 1.6)
     r = try readout(where: { self.quiet($0) && $0.zoom > atFit * 3 && (self.field($0, "pdfTiles") ?? 0) >= 1 }, "zoomed in and the tiles have landed", timeout: 40)
     assertSmooth(r, "pinch into a PDF page")
@@ -308,12 +308,12 @@ final class PDFTests: InkTestCase {
     XCTAssertEqual(r.assetFiles, 1, "one file, fifty pages")
     // Fling down through the pages.
     for _ in 0..<5 {
-      var f = MultiTouch.Finger(start: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.85), lift: 0)
-      f.move(to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.15), over: 0.12)
+      var f = MultiTouch.Finger(start: CGPoint(x: r.viewport.width / 2, y: r.origin.y + r.viewport.height * 0.85), lift: 0)
+      f.move(to: CGPoint(x: r.viewport.width / 2, y: r.origin.y + r.viewport.height * 0.15), over: 0.12)
       MultiTouch.perform([f], settle: 1.2)
     }
     r = try readout(where: { self.quiet($0) && (self.field($0, "pdfPages") ?? 0) >= 1 }, "settled on a page, drawn", timeout: 40)
-    XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024)
+    XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024, r.raw)
     XCTAssertEqual(field(r, "pdfFailures"), 0)
     try waitForStillScreen()
     let shot = try screenshot()

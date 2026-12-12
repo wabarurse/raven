@@ -104,7 +104,12 @@ final class ImageTests: InkTestCase {
     XCTAssertEqual(r.tool, "lasso", "the lasso is in hand so the picture can be moved and resized at once")
     let box = try XCTUnwrap(r.selViewBox)
     XCTAssertEqual(Double(box.midX), r.screenCentre.x, accuracy: 12, "in the middle of the view")
-    XCTAssertEqual(Double(box.midY), r.screenCentre.y, accuracy: 12)
+    // At the middle of the view, moved the least that keeps it on the page under the middle (a phone's shorter view at the fit has the middle
+    // near page 1's bottom edge).
+    let centre = r.pagePoint(under: r.screenCentre).y, half = Double(box.height) / r.zoom / 2
+    let page = max(0, ((centre - Self.pageTop) / (792 + 18)).rounded(.down)), top = Self.pageTop + page * (792 + 18)
+    let expectedY = r.viewPoint(of: CGPoint(x: 0, y: min(max(centre, top + half), top + 792 - half))).y
+    XCTAssertEqual(Double(box.midY), Double(expectedY), accuracy: 12)
     // 1200 x 800 pixels: 60 % of the page's width (367.2 units of a 612-unit Letter page) and its aspect.
     XCTAssertEqual(Double(box.width) / r.zoom, 367.2, accuracy: 2)
     XCTAssertEqual(Double(box.width / box.height), 1.5, accuracy: 0.02)
@@ -329,7 +334,7 @@ final class ImageTests: InkTestCase {
     app.buttons["lasso-cut"].tap()
     r = try readout(where: { $0.imagesTotal == 0 && $0.selected == 0 && $0.clipboardHasInk }, "cut")
     // Paste where nothing is: a tap on empty paper offers it.
-    tap(CGPoint(x: 40, y: r.viewport.height * 0.55))
+    tap(CGPoint(x: 40, y: r.origin.y + r.viewport.height * 0.55))
     r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered")
     app.buttons["lasso-paste"].tap()
     r = try readout(where: { $0.imagesTotal == 1 && $0.selImages == 1 }, "pasted, selected")
@@ -383,12 +388,14 @@ final class ImageTests: InkTestCase {
     r = try insert()
     let box = try XCTUnwrap(r.selViewBox)
     var f = MultiTouch.Finger(start: CGPoint(x: box.midX, y: box.midY), lift: 0)
-    f.move(to: CGPoint(x: box.midX + 50, y: box.midY + 70), over: 0.5)
+    // Up and right: on a phone the picture starts against page 1's bottom edge (the middle of its shorter view is near it), and a move down
+    // would take it across the gap.
+    f.move(to: CGPoint(x: box.midX + 50, y: box.midY - 70), over: 0.5)
     f.hold(until: 0.9)
     MultiTouch.perform([f], settle: 0.8)
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
     let moved = try XCTUnwrap(r.selViewBox)
-    tap(CGPoint(x: 40, y: r.viewport.height * 0.8))   // deselect
+    tap(CGPoint(x: 40, y: r.origin.y + r.viewport.height * 0.8))   // deselect
     r = try readout(where: { $0.selected == 0 && $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
     try waitForStillScreen()
     let saved = try screenshot(), s = scale(saved, r)
@@ -403,7 +410,8 @@ final class ImageTests: InkTestCase {
     let toolbar = ["pen-button", "eraser-button", "lasso-button", "image-button", "pdf-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
       .map { app.buttons[$0] }.filter { $0.exists }.map { $0.frame.insetBy(dx: -6, dy: -6) }
     var changed = 0
-    for y in 120..<saved.height {
+    // The notebook's view only: the app's rows above it show the session (undo is off after a relaunch), not the page.
+    for y in max(120, Int((r.origin.y * s).rounded(.up))) ..< saved.height {
       for x in 0..<saved.width {
         let i = (y * saved.width + x) * 4
         if abs(Int(saved.data[i]) - Int(reopened.data[i])) > 12 {

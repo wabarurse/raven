@@ -126,7 +126,8 @@ final class AppUITests: XCTestCase {
   func testTheNotebookSurvivesARelaunch() {
     launch()
     newNotebook()
-    app.buttons["title-button"].tap()
+    // The title in the navigation row renames; a phone has no room for it there and renames from "more".
+    if app.buttons["title-button"].exists { app.buttons["title-button"].tap() } else { any("more-menu").tap(); app.buttons["Rename"].tap() }
     let field = app.alerts.textFields.firstMatch
     exists(field, "rename alert")
     replaceText(field, with: "Kept")
@@ -211,10 +212,10 @@ final class AppUITests: XCTestCase {
     app.buttons["lasso-button"].tap()
     XCTAssertFalse(app.buttons["eraser-width-0"].exists || app.buttons["pen-width-0"].exists, "the lasso has none")
     app.buttons["pen-button"].tap()
-    app.buttons["toolbar-swatch-FF6B5E"].tap()
+    app.revealInToolRow(app.buttons["toolbar-swatch-FF6B5E"]).tap()
     XCTAssertEqual(app.buttons["toolbar-swatch-FF6B5E"].value as? String, "selected")
     snap("tool-row")
-    app.buttons["pen-button"].tap()   // second tap: the popover
+    app.revealInToolRow(app.buttons["pen-button"]).tap()   // second tap: the popover
     exists(app.sliders["pen-thickness"], "the pen's settings")
     snap("pen-popover")
   }
