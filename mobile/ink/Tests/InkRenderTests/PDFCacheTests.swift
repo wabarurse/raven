@@ -65,6 +65,76 @@ final class PDFCacheTests: XCTestCase {
     XCTAssertLessThanOrEqual(cache.statistics.bytes, budget)
   }
 
+  /// Room is made BEFORE a landed raster goes in: the cache never holds more than its budget at any moment (`peakBytes`), where evicting only at
+  /// a frame's end let rasters landing between two frames pile up (201 MB on an iPhone against 160).
+  func testALandingRasterEvictsTheLeastRecentlyDrawnFirstAndTheCacheNeverPassesItsBudget() throws {
+    let budget = PDFTileScheme.tileBytes * 4 + 1000
+    let cache = try makeCache(budget: budget, source: FormulaPDFRasterizer(), synchronous: true)
+    let old = (0..<4).map { key(3, $0) }
+    cache.beginFrame()
+    for (rank, tile) in old.enumerated() { cache.want(tileJob(tile), tile: tile, priority: Double(rank)) }
+    for tile in old { _ = cache.texture(PDFTextureKey(page: page, tile: tile), frame: 1) }
+    cache.endFrame(1)
+    XCTAssertEqual(cache.statistics.textures, 4)
+
+    // Frame 2 draws two of them and wants a fifth, which lands in the middle of the frame: one of the two it did not draw goes to make room.
+    let fifth = key(3, 4)
+    cache.beginFrame()
+    _ = cache.texture(PDFTextureKey(page: page, tile: old[0]), frame: 2)
+    _ = cache.texture(PDFTextureKey(page: page, tile: old[1]), frame: 2)
+    cache.want(tileJob(fifth), tile: fifth, priority: 0)
+    XCTAssertTrue(cache.hasTexture(PDFTextureKey(page: page, tile: fifth)))
+    XCTAssertTrue(cache.hasTexture(PDFTextureKey(page: page, tile: old[0])) && cache.hasTexture(PDFTextureKey(page: page, tile: old[1])), "what the frame drew stays")
+    XCTAssertEqual(cache.statistics.textures, 4, "one of the two not drawn went before the fifth came in")
+    XCTAssertLessThanOrEqual(cache.statistics.peakBytes, budget, "the cache never passed its budget, not even for an instant")
+    cache.endFrame(2)
+    XCTAssertLessThanOrEqual(cache.statistics.bytes, budget)
+  }
+
+  func testARasterNobodyAskedForIsDroppedWhenItDoesNotFitAndAWantedOneIsKept() throws {
+    let budget = PDFTileScheme.tileBytes * 2 + 1000
+    let cache = try makeCache(budget: budget, source: FormulaPDFRasterizer(), synchronous: true)
+    cache.beginFrame()
+    for x in 0..<2 { cache.want(tileJob(key(3, x)), tile: key(3, x), priority: Double(x)) }
+    for x in 0..<2 { _ = cache.texture(PDFTextureKey(page: page, tile: key(3, x)), frame: 1) }
+    cache.endFrame(1)
+    // Between frames something the last frame did not ask for lands with no room: it is dropped, nothing the frame drew is.
+    cache.want(tileJob(key(3, 9)), tile: key(3, 9), priority: 0)
+    XCTAssertFalse(cache.hasTexture(PDFTextureKey(page: page, tile: key(3, 9))))
+    XCTAssertEqual(cache.statistics.textures, 2)
+    XCTAssertLessThanOrEqual(cache.statistics.peakBytes, budget)
+    // The visible set itself may be over the budget: a tile the frame asked for is kept, whatever else is.
+    cache.beginFrame()
+    for x in 0..<3 { cache.want(tileJob(key(4, x)), tile: key(4, x), priority: Double(x)) }
+    XCTAssertEqual((0..<3).filter { cache.hasTexture(PDFTextureKey(page: page, tile: key(4, $0))) }.count, 3, "all three wanted tiles are kept")
+    cache.endFrame(2)
+  }
+
+  func testALargerWholePageRasterReplacesASmallerOneAndASmallerIsNeverAskedForOverALarger() throws {
+    let formula = FormulaPDFRasterizer()
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: formula, synchronous: true)
+    func job(_ side: Int) -> PDFRasterJob {
+      let p = PDFTileScheme.wholePagePixels(pageSize: size, longSide: side)
+      return PDFRasterJob(page: page, pageSize: size, region: Rect(origin: .zero, size: size), pixelWidth: p.width, pixelHeight: p.height)
+    }
+    cache.beginFrame()
+    cache.want(job(1024), tile: nil, priority: 0)
+    _ = cache.texture(.whole(page), frame: 1)
+    cache.endFrame(1)
+    XCTAssertEqual(cache.statistics.bytes, PDFTileScheme.textureBytes(width: 792, height: 1024))
+    cache.beginFrame()
+    cache.want(job(2048), tile: nil, priority: 0)
+    _ = cache.texture(.whole(page), frame: 2)
+    cache.endFrame(2)
+    XCTAssertEqual(cache.statistics.textures, 1, "replaced, not added")
+    XCTAssertEqual(cache.statistics.bytes, PDFTileScheme.textureBytes(width: 1583, height: 2048), "the larger one's bytes only")
+    XCTAssertEqual(formula.requests.count, 2)
+    cache.beginFrame()
+    cache.want(job(1024), tile: nil, priority: 0)
+    cache.endFrame(3)
+    XCTAssertEqual(formula.requests.count, 2, "nothing smaller is made over a larger")
+  }
+
   func testOfTexturesDrawnEquallyLongAgoFinerTilesGoFirstAndWholePagesLast() throws {
     let tile = PDFTileScheme.tileBytes
     let whole = PDFTileScheme.textureBytes(width: PDFTileScheme.wholePagePixels(pageSize: size).width, height: PDFTileScheme.wholePagePixels(pageSize: size).height)
@@ -179,7 +249,9 @@ final class PDFCacheTests: XCTestCase {
 
   func testANeighboursWholePageIsAskedForOnlyIfItFitsSoAViewNearTheBudgetComesToRest() throws {
     // Two Letter pages; the budget holds one whole page and a little: the page in view uses it, the neighbour does not fit.
-    let whole = PDFTileScheme.textureBytes(width: PDFTileScheme.wholePagePixels(pageSize: size).width, height: PDFTileScheme.wholePagePixels(pageSize: size).height)
+    // (Rendered at 1 pixel a unit: the glass wants the small whole-page raster, 1024 pixels on its longer side.)
+    let small = PDFTileScheme.wholePagePixels(pageSize: size, longSide: 1024)
+    let whole = PDFTileScheme.textureBytes(width: small.width, height: small.height)
     let rasterizer = FormulaPDFRasterizer()
     let scene = try PDFScene(sizes: [size, size], rasterizer: rasterizer, synchronous: true, budget: whole + PDFTileScheme.tileBytes)
     let resources = scene.resources
@@ -209,7 +281,9 @@ final class PDFCacheTests: XCTestCase {
 
   func testANeighboursWholePageTakesTheRoomOfAPageLeftBehindAndStaysWhileItIsANeighbour() throws {
     // Room for two whole pages: page 3 was drawn earlier and left behind; the view is on page 1, page 2 is its neighbour (a fling going down).
-    let whole = PDFTileScheme.textureBytes(width: PDFTileScheme.wholePagePixels(pageSize: size).width, height: PDFTileScheme.wholePagePixels(pageSize: size).height)
+    // (Rendered at 1 pixel a unit: the glass wants the small whole-page raster, 1024 pixels on its longer side.)
+    let small = PDFTileScheme.wholePagePixels(pageSize: size, longSide: 1024)
+    let whole = PDFTileScheme.textureBytes(width: small.width, height: small.height)
     let rasterizer = FormulaPDFRasterizer()
     let scene = try PDFScene(sizes: [size, size, size], rasterizer: rasterizer, synchronous: true, budget: 2 * whole + 1000)
     let resources = scene.resources

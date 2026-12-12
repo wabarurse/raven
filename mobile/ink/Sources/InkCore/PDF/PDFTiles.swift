@@ -18,8 +18,13 @@ public enum PDFTileScheme {
   public static var textureSize: Int { tileSize + 2 * gutter }
   public static let levels: ClosedRange<Int> = 0...5
 
-  /// The longer side of the whole-page raster, in pixels.
+  /// The longer side of the largest whole-page raster, in pixels.
   public static let wholePageLongSide = 2048
+  /// The longer sides a whole-page raster is made at: the smallest that serves the glass (`wholePageLongSide(forDensity:pageSize:)`). A phone shows
+  /// a Letter page at the fit with about 570 x 740 pixels, and 2048 pixels of it (17 MB with the mips) were 4x the memory the glass could use:
+  /// ten pages of look-ahead filled the whole cache (201 MB against 160 on an iPhone). A zoom that needs more asks for the larger one, and the
+  /// smaller one is drawn until it lands.
+  public static let wholePageLongSides = [1024, 2048]
   /// A small page is not rasterised denser than this (pixels a unit): tiles do the rest.
   public static let wholePageDensityCap = 8.0
   /// The whole page serves until the glass wants this much more density than it has (15 %: a Letter page at the iPad Pro 11's fit,
@@ -42,14 +47,21 @@ public enum PDFTileScheme {
     return min(max(level, levels.lowerBound), levels.upperBound)
   }
 
-  /// Pixels a page unit in the whole-page raster.
-  public static func wholePageDensity(pageSize: Vec2) -> Double {
-    min(Double(wholePageLongSide) / max(pageSize.x, pageSize.y, 1), wholePageDensityCap)
+  /// The longer side the whole-page raster is made at for a glass of `density` device pixels a page unit: the smallest of `wholePageLongSides`
+  /// that serves it (within `wholePageSlack`), else the largest.
+  public static func wholePageLongSide(forDensity density: Double, pageSize: Vec2) -> Int {
+    let needed = density * max(pageSize.x, pageSize.y)
+    return wholePageLongSides.first { needed <= Double($0) * wholePageSlack } ?? wholePageLongSides[wholePageLongSides.count - 1]
   }
 
-  /// The whole-page raster's size in pixels.
-  public static func wholePagePixels(pageSize: Vec2) -> (width: Int, height: Int) {
-    let d = wholePageDensity(pageSize: pageSize)
+  /// Pixels a page unit in a whole-page raster (the largest one by default).
+  public static func wholePageDensity(pageSize: Vec2, longSide: Int = wholePageLongSide) -> Double {
+    min(Double(longSide) / max(pageSize.x, pageSize.y, 1), wholePageDensityCap)
+  }
+
+  /// A whole-page raster's size in pixels (the largest one by default).
+  public static func wholePagePixels(pageSize: Vec2, longSide: Int = wholePageLongSide) -> (width: Int, height: Int) {
+    let d = wholePageDensity(pageSize: pageSize, longSide: longSide)
     // (A hair under before rounding up: 792 x (2048 / 792) must not become 2049.)
     return (max(Int((pageSize.x * d - 1e-6).rounded(.up)), 1), max(Int((pageSize.y * d - 1e-6).rounded(.up)), 1))
   }
