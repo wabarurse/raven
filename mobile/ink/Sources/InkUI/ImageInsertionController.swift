@@ -35,12 +35,16 @@ final class ImageInsertionController: NSObject, PHPickerViewControllerDelegate {
   private(set) var failures = 0
   private(set) var lastFailure: String?
   private var generated = 0
+  /// The image tool's strip of the newest photos (the real library, or a generated one in a UI test).
+  let photos: RecentPhotosModel
 
   init(selection: SelectionController, assets: AssetStore, options: InkLaunchOptions, host: Host) {
     self.selection = selection
     self.assets = assets
     self.options = options
     self.host = host
+    let source: PhotoLibrarySource = options.fakePhotos.map { FakePhotoSource(mode: $0) } ?? PhotoKitSource()
+    photos = RecentPhotosModel(source: source)
     super.init()
     // A picture another app copied, pasted from the selection's menu.
     selection.pasteImage = { [weak self] data, point in self?.insert(data, at: point) }
@@ -48,7 +52,18 @@ final class ImageInsertionController: NSObject, PHPickerViewControllerDelegate {
 
   // MARK: Sources
 
-  /// The toolbar's "image" button: the photo picker, or a generated picture when a test run says so.
+  /// The toolbar's "image" button opens the image tool's popover (the newest photos and the gallery), except in a run that inserts generated pictures.
+  var opensTool: Bool { options.testImageSize == nil }
+
+  /// A recent photo of the strip: inserted like a picked one.
+  func insertRecent(id: String) {
+    photos.imageData(for: id) { [weak self] data in
+      guard let data else { self?.fail("the photo could not be loaded"); return }
+      self?.insert(data, at: nil)
+    }
+  }
+
+  /// "gallery": the system's photo picker (any photo; no Photos permission), or a generated picture when a test run says so.
   func present() {
     if let size = options.testImageSize {
       generated += 1

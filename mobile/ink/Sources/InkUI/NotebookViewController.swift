@@ -149,6 +149,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     menuController.host = self
     renderer?.onContentReady = { [weak self] in self?.coordinator?.setNeedsRender() }
     insertion = ImageInsertionController(selection: selectionController, assets: context.assets, options: options, host: self)
+    insertion?.photos.prefetch()
     self.coordinator = coordinator
 
     applyLaunchContent()
@@ -585,6 +586,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   /// The toolbar's "image" button: the photo picker (a generated picture in a test run).
   public func presentImagePicker() { insertion?.present() }
+
+  /// The image tool: the newest photos (prefetched when the notebook opened), shown in the toolbar's popover.
+  public var recentPhotos: RecentPhotosModel? { insertion?.photos }
+  /// The image button opens that popover, except in a run that inserts generated pictures (then it inserts one).
+  public var imageButtonOpensTool: Bool { insertion?.opensTool ?? false }
+  public func insertRecentPhoto(id: String) { insertion?.insertRecent(id: id) }
 
   /// A picture on the system pasteboard, at the middle of the view.
   public func pasteImageAtViewCentre() { insertion?.pasteFromPasteboard() }

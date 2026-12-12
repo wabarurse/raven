@@ -23,6 +23,8 @@ import InkCore
 ///   -RAVENINK_TOOL eraser    start with this tool in hand (pen is the default)
 ///   -RAVENINK_TEST_IMAGE WxH the toolbar's image button inserts a generated W x H picture (four coloured quadrants; a different
 ///                            one each time) instead of opening the photo picker, which a UI test cannot drive; "1" is 1200x800
+///   -RAVENINK_FAKE_PHOTOS m  the image tool's photo strip comes from a generated library instead of the user's: 1 (access granted),
+///                            limited, denied, or ask (never asked: granted when the tool first opens)
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -45,6 +47,8 @@ public struct InkLaunchOptions: Equatable {
   public var tool: String?
   /// The size of the picture the image button inserts instead of opening the picker (a test run), if any.
   public var testImage: String?
+  /// `-RAVENINK_FAKE_PHOTOS`: the generated photo library's mode (see above), nil for the real one.
+  public var fakePhotos: String?
   public var template: String?
 
   public init() {}
@@ -91,6 +95,7 @@ public struct InkLaunchOptions: Equatable {
     eraserSettings = settings("RAVENINK_ERASER")
     tool = defaults.string(forKey: "RAVENINK_TOOL")
     testImage = defaults.string(forKey: "RAVENINK_TEST_IMAGE")
+    fakePhotos = defaults.string(forKey: "RAVENINK_FAKE_PHOTOS")
     template = defaults.string(forKey: "RAVENINK_TEMPLATE")
   }
 

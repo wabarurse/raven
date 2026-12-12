@@ -116,6 +116,49 @@ final class ImageTests: InkTestCase {
 
   func startRun(extra: [String] = []) throws -> Readout { try launch(extra: Self.flags + extra) }
 
+  // MARK: The image tool's photo strip (a generated library: `-RAVENINK_FAKE_PHOTOS`)
+
+  func photosRun(_ mode: String) throws -> Readout {
+    try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_FAKE_PHOTOS", mode])
+  }
+
+  func testTheImageToolShowsTheFiveNewestPhotosAtOnceAndATapInsertsOne() throws {
+    var r = try photosRun("1")
+    app.buttons["image-button"].tap()
+    let first = app.buttons["recent-photo"].firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 5), "the strip is there")
+    XCTAssertEqual(app.buttons.matching(identifier: "recent-photo").count, 5, "the five newest photos (prefetched when the notebook opened)")
+    XCTAssertTrue(app.buttons["photo-gallery-button"].exists, "and the gallery entry")
+    XCTAssertFalse(app.otherElements["photos-denied"].exists)
+    first.tap()
+    r = try readout(where: { $0.imported == 1 && $0.selImages == 1 && $0.imgPending == 0 && $0.imgPlaceholders == 0 }, "the photo was inserted, selected and drawn", timeout: 25)
+    XCTAssertEqual(r.imagesTotal, 1)
+    XCTAssertEqual(r.undo, 1)
+    XCTAssertEqual(r.tool, "lasso")
+  }
+
+  func testTheFirstOpenAsksForAccessAndThenShowsThePhotos() throws {
+    _ = try photosRun("ask")
+    app.buttons["image-button"].tap()
+    XCTAssertTrue(app.buttons["recent-photo"].firstMatch.waitForExistence(timeout: 5), "granted at the first open: the strip fills")
+    XCTAssertEqual(app.buttons.matching(identifier: "recent-photo").count, 5)
+  }
+
+  func testDeniedAccessLeavesTheGalleryAndSaysWhy() throws {
+    _ = try photosRun("denied")
+    app.buttons["image-button"].tap()
+    XCTAssertTrue(app.buttons["photo-gallery-button"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["photos-denied"].exists || app.otherElements["photos-denied"].exists, "a line says why there are no thumbnails")
+    XCTAssertEqual(app.buttons.matching(identifier: "recent-photo").count, 0)
+  }
+
+  func testLimitedAccessShowsTheSelectionAndAChooseEntry() throws {
+    _ = try photosRun("limited")
+    app.buttons["image-button"].tap()
+    XCTAssertTrue(app.buttons["recent-photo"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["photos-manage-limited"].exists)
+  }
+
   // MARK: Inserting
 
   func testTheImageButtonPutsAPictureInTheMiddleOfTheViewSelectedAndDrawnInItsOwnColours() throws {
