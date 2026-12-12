@@ -5,7 +5,7 @@
 /// shrunk by zoom does not shimmer.
 extension ShaderSource {
   static let imageBody = """
-  // One image: its middle and half-sizes in page units, the cosine and sine of its angle. 32 bytes; mirrors ImageParams in
+  // One image: its middle and half-sizes in page units, the cosine and sine of its angle. 48 bytes; mirrors ImageParams in
   // ImageRenderResources.swift field for field.
   struct ImageParams {
     float2 center;
@@ -13,6 +13,7 @@ extension ShaderSource {
     float2 rot;              // cos, sin
     float opacity;
     float pad;
+    float4 uvRect;           // the part of the texture that shows: x0, y0, width, height (fractions); 0, 0, 1, 1 is all of it
   };
 
   struct ImageOut {
@@ -44,7 +45,7 @@ extension ShaderSource {
     ImageOut out;
     out.position = float4(view.x / u.viewport.x * 2.0 - 1.0, 1.0 - view.y / u.viewport.y * 2.0, 0.0, 1.0);
     out.local = local;
-    out.uv = local / p.halfSize * 0.5 + 0.5;
+    out.uv = p.uvRect.xy + (local / p.halfSize * 0.5 + 0.5) * p.uvRect.zw;
     out.pagePoint = pagePoint;
     return out;
   }
@@ -60,7 +61,7 @@ extension ShaderSource {
 
   fragment float4 imageFragment(ImageOut in [[stage_in]], constant PageUniforms &u [[buffer(0)]], constant ImageParams &p [[buffer(1)]],
                                 texture2d<float> tex [[texture(0)]], sampler smp [[sampler(0)]]) {
-    float4 c = tex.sample(smp, clamp(in.uv, 0.0, 1.0));   // premultiplied
+    float4 c = tex.sample(smp, clamp(in.uv, p.uvRect.xy, p.uvRect.xy + p.uvRect.zw));   // premultiplied
     return c * imageCoverage(in, u, p);
   }
 

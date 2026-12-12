@@ -380,6 +380,40 @@ final class PDFTests: InkTestCase {
     box = moved
   }
 
+  /// Step 6's picture controls on a picture over a PDF page: the hold brings the picture's menu (Share and Crop, no Take Screenshot), a crop is
+  /// one undo step and leaves the PDF as it was, and the X removes the picture (the PDF page stays).
+  func testOnAPDFPageAPicturesHoldMenuCropAndXWork() throws {
+    var r = try openPDFPageAtTheMiddle(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_TEST_IMAGE", "1200x800"])
+    app.buttons["image-button"].tap()
+    r = try readout(where: { $0.imported >= 1 && $0.selImages >= 1 && !$0.selLifted && $0.imgPending == 0 && $0.imgPlaceholders == 0 && $0.images >= 1 }, "the picture is in and drawn", timeout: 25)
+    let box = try XCTUnwrap(r.selViewBox)
+    tap(CGPoint(x: r.screenCentre.x, y: box.maxY + 36))
+    r = try readout(where: { $0.selected == 0 }, "cleared")
+    // The hold: selected, its menu up.
+    var hold = MultiTouch.Finger(start: CGPoint(x: box.midX, y: box.midY), lift: 0)
+    hold.hold(until: 0.9)
+    MultiTouch.perform([hold], settle: 0.7)
+    r = try readout(where: { $0.selImages == 1 && $0.menuUp }, "the hold selected the picture and brought its menu")
+    let undo = r.undo
+    tapMenuEntry("Crop")
+    r = try readout(where: { $0.cropping }, "crop mode")
+    var f = MultiTouch.Finger(start: CGPoint(x: box.minX, y: box.minY), lift: 0)
+    f.move(to: CGPoint(x: box.minX + box.width * 0.3, y: box.minY + box.height * 0.3), over: 0.5)
+    f.hold(until: 0.8)
+    MultiTouch.perform([f], settle: 0.6)
+    r = try readout(where: { ($0.crop?[0] ?? 0) > 0.2 }, "the window follows the finger")
+    app.buttons["ink-crop-done"].tap()
+    r = try readout(where: { !$0.cropping && $0.selImages == 1 }, "cropped")
+    XCTAssertEqual(r.undo, undo + 1, "one undo step")
+    XCTAssertEqual(field(r, "pdfTotal"), 1, "the PDF page is unchanged")
+    let x = app.buttons["ink-picture-remove"]
+    XCTAssertTrue(x.waitForExistence(timeout: 3))
+    x.tap()
+    r = try readout(where: { $0.imagesTotal == 0 && $0.selected == 0 }, "the X removed the picture")
+    XCTAssertEqual(r.undo, undo + 2)
+    XCTAssertEqual(field(r, "pdfTotal"), 1, "and only the picture")
+  }
+
   /// A picture on the pasteboard is pasted onto a PDF page where it is held, over the PDF.
   func testAPictureOnThePasteboardIsPastedOntoAPDFPage() throws {
     let picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: {

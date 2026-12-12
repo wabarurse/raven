@@ -63,6 +63,8 @@ public final class SelectionState {
   public private(set) var targetOffset = Vec2.zero
   /// The options menu is up (a tap inside the selected area shows it, a second tap, a tap outside or any change of the selection hides it).
   public private(set) var menuVisible = false
+  /// A picture being cropped (its window is dragged; nothing is committed until Done).
+  public private(set) var cropSession: CropSession?
   /// A place on the notebook where "paste" is on offer (a tap on empty paper while the clipboard has ink).
   public private(set) var pasteOffer: Vec2?
   /// Counts selections made (any change of what is selected).
@@ -108,6 +110,25 @@ public final class SelectionState {
     revision += 1
     layerRevision += 1
     layerBase = .identity
+    notify()
+  }
+
+  public func startCrop(_ session: CropSession) {
+    cropSession = session
+    menuVisible = false
+    notify()
+  }
+
+  public func setCrop(_ crop: CropRect) {
+    guard let cropSession else { return }
+    let before = cropSession.working
+    cropSession.set(crop)
+    if cropSession.working != before { notify() }
+  }
+
+  public func endCrop() {
+    guard cropSession != nil else { return }
+    cropSession = nil
     notify()
   }
 

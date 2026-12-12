@@ -512,21 +512,6 @@ final class ImageTests: InkTestCase {
     r = try readout(where: { $0.imagesTotal == 1 }, "delete undone")
   }
 
-  func testTheScreenshotOfASelectedPictureIsRenderedWithThePictureInIt() throws {
-    var r = try startRun()
-    r = try insert()
-    r = try openMenu(r)
-    tapMenuEntry("Take Screenshot")
-    XCTAssertTrue(app.buttons["ink-screenshot-share"].waitForExistence(timeout: 5), "the screenshot sheet is up")
-    app.buttons["ink-screenshot-share"].tap()
-    let sheet = app.otherElements["ActivityListView"]
-    let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
-    XCTAssertTrue(appeared, "the share sheet is up")
-    XCTAssertFalse(app.alerts.count > 0, "no Photos permission alert")
-    if let live = currentReadout() { r = live }
-    XCTAssertTrue(r.raw.contains("shot=") && !r.raw.contains("shot=none"), "a picture of the selection was rendered")
-  }
-
   // MARK: Pan, zoom, relaunch, memory
 
   func testThePictureStaysWithItsPageThroughAPinchAndStaysSharpAfterIt() throws {

@@ -69,9 +69,20 @@ public final class LassoTool: Tool {
     }
   }
 
+  /// A touch while a picture is being cropped: on a handle of the crop frame (or inside it) it drags the window, elsewhere it does nothing.
+  private final class CropTouch {
+    var drag: CropDrag?
+    let frame: PageFrame
+    init(frame: PageFrame, drag: CropDrag?) {
+      self.frame = frame
+      self.drag = drag
+    }
+  }
+
   private enum Mode {
     case loop(Loop)
     case manipulate(Manipulation)
+    case crop(CropTouch)
   }
 
   private final class Session {
@@ -107,6 +118,11 @@ public final class LassoTool: Tool {
     guard session == nil else { return false }
     controller.flush()   // a drop waiting for its commit: the box is where the drop left it
     let camera = environment.camera(time)
+    if let crop = controller.state.cropSession {
+      // Cropping: a finger on a handle of the frame (or inside it) is the crop's, anywhere else it moves the page.
+      guard let frame = controller.frame(of: crop.page) else { return false }
+      return CropGeometry(session: crop, pageOrigin: frame.rect.origin).hit(view, camera: camera) != nil
+    }
     if let selection = controller.selection, let frame = controller.frame(of: selection.page),
        SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).hit(view, camera: camera) != nil { return true }
     // A picture under the finger is the lasso's too (select and move it by hand), as is the Pencil's.
@@ -115,15 +131,32 @@ public final class LassoTool: Tool {
     return controller.hasImage(at: notebook - frame.rect.origin, reach: Self.imageReach / camera.zoom, on: frame)
   }
 
+  /// A finger held at `view` (`PasteHold`): the picture there is selected with its menu up. False when there is none.
+  public func holdPicture(atView view: Vec2) -> Bool {
+    let camera = environment.camera(ProcessInfo.processInfo.systemUptime)
+    let notebook = camera.notebookPoint(fromView: view)
+    guard let frame = page(near: notebook) else { return false }
+    return controller.holdPicture(at: notebook - frame.rect.origin, reach: Self.imageReach / camera.zoom, on: frame)
+  }
+
   // MARK: StylusInputSink
 
   public func stylusBegan(_ batch: StylusBatch) {
     if session != nil { finish(committing: true) }
     controller.endHeldOffer()
+    controller.endHeldPicture()
     controller.flush()
     guard let first = batch.samples.first else { return }
     let camera = environment.camera(first.time)
     let notebook = camera.notebookPoint(fromView: first.position)
+    if let crop = controller.state.cropSession, let frame = controller.frame(of: crop.page) {
+      let geometry = CropGeometry(session: crop, pageOrigin: frame.rect.origin)
+      let reach = batch.kind == .pencil ? CropGeometry.pencilReach : CropGeometry.handleReach
+      let drag = geometry.hit(first.position, camera: camera, reach: reach).map { CropDrag(handle: $0, geometry: geometry, startPagePoint: notebook - frame.rect.origin) }
+      session = Session(kind: batch.kind, startTime: first.time, startNotebook: notebook, zoom: camera.zoom, mode: .crop(CropTouch(frame: frame, drag: drag)))
+      process(batch.samples)
+      return
+    }
     var mode: Mode?
     if let selection = controller.selection, let frame = controller.frame(of: selection.page) {
       let geometry = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin)
@@ -164,6 +197,7 @@ public final class LassoTool: Tool {
     case .toolChanged:
       finish(committing: true)
       controller.flush()
+      controller.cancelCrop()
       controller.clear()
     case .secondFinger:
       // The first finger of a pinch (or of a drag a second finger joins): a loop is dropped, a drag of the selection keeps what it moved,
@@ -203,6 +237,8 @@ public final class LassoTool: Tool {
     case .manipulate(let m):
       if let newest { m.latest = newest }
       follow(m, session: s, since: started)
+    case .crop(let touch):
+      if let newest, let drag = touch.drag { controller.updateCrop(drag.crop(at: newest - touch.frame.rect.origin)) }
     }
   }
 
@@ -246,7 +282,7 @@ public final class LassoTool: Tool {
       let tapped = committing && isTap(s)
       // A finger's tap jitters a few points, past the slop that lifts a selection: a touch that is a tap as a whole moved nothing.
       if m.lifted { if tapped { controller.cancelDrag() } else { controller.endDrag(name: m.gesture.commandName) } }
-      if tapped, !m.picked, m.gesture.kind == .move { controller.setMenuVisible(!m.menuWasVisible) }   // a tap inside the area
+      if tapped, !m.picked, !controller.heldPicture, m.gesture.kind == .move { controller.setMenuVisible(!m.menuWasVisible) }   // a tap inside the area
     case .loop(let loop):
       guard committing, !controller.heldOffer else { return }   // a hold that offered "paste" ends here: its lift clears nothing
       if !isTap(s), let frame = loop.frame, loop.local.count >= 3 {
@@ -254,6 +290,8 @@ public final class LassoTool: Tool {
       } else {
         tapOutside()
       }
+    case .crop:
+      break   // a handle drag ends where it is: the window stays, Done or Cancel is the buttons'
     }
   }
 
