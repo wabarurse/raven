@@ -532,13 +532,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The X at the selected picture's corner and the crop's buttons follow the model and the camera.
   private func refreshPictureChrome() {
     let state = selectionController.state
-    var corner: CGPoint?
-    if state.cropSession == nil, !state.isLifted, let picture = selectionController.singlePicture, let page = state.selection?.page,
-       let frame = selectionController.frame(of: page) {
-      let point = session.movement.camera.viewPoint(fromNotebook: picture.corners[0] + frame.rect.origin)
-      corner = CGPoint(x: point.x, y: point.y)
+    var handles: [CGPoint] = []
+    if state.cropSession == nil, !state.isLifted, selectionController.singlePicture != nil, let selection = state.selection,
+       let frame = selectionController.frame(of: selection.page) {
+      // The selection's resize handles on the glass (top-left first): the X sits just outside the top-left one and never takes a touch meant
+      // for any of them.
+      handles = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).viewCorners(session.movement.camera).map { CGPoint(x: $0.x, y: $0.y) }
     }
-    pictureChrome.update(xCorner: corner, cropping: state.cropSession != nil)
+    pictureChrome.update(handles: handles, cropping: state.cropSession != nil)
   }
 
   private func removePicture() {

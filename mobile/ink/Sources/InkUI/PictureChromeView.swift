@@ -10,7 +10,7 @@ final class PictureChromeView: UIView {
   var onDone: (() -> Void)?
   var onCancel: (() -> Void)?
 
-  let removeButton = UIButton(type: .custom)
+  let removeButton = HandleAwareButton(type: .custom)
   let doneButton = UIButton(type: .system)
   let cancelButton = UIButton(type: .system)
   private let cropBar = UIView()
@@ -72,16 +72,26 @@ final class PictureChromeView: UIView {
   /// Whether `view` is one of this view's buttons or what they hold (a touch there is not the page's).
   func owns(_ view: UIView) -> Bool { view !== self && view.isDescendant(of: self) }
 
-  /// Places and shows what the model asks for. `xCorner`: where the X sits (the glass point of the picture's top-left corner), nil for none.
-  func update(xCorner: CGPoint?, cropping: Bool) {
-    if let xCorner, !cropping {
+  /// How far (view points, along each axis) the X's middle sits up and left of the top-left resize handle: outside the picture, clear of the
+  /// handle's own reach for the most part (the review found the X centred ON the corner took every touch meant for the top-left handle: a resize
+  /// started there removed the picture).
+  static let xOffset: CGFloat = 30
+
+  /// Places and shows what the model asks for. `handles`: the selection's resize handles on the glass (top-left first), empty for no X.
+  func update(handles: [CGPoint], cropping: Bool) {
+    if let corner = handles.first, !cropping {
       removeButton.isHidden = false
-      // Centred on the corner, kept on screen.
+      // Up and left of the handle, kept on screen.
       let half = Self.xTouch / 2
-      let x = min(max(xCorner.x, half + 2), bounds.width - half - 2), y = min(max(xCorner.y, half + 2), bounds.height - half - 2)
+      let x = min(max(corner.x - Self.xOffset, half + 2), bounds.width - half - 2)
+      let y = min(max(corner.y - Self.xOffset, half + 2), bounds.height - half - 2)
       removeButton.center = CGPoint(x: x, y: y)
+      // Whatever part of its target still lies within a handle's reach is the handle's (near a screen edge the X is pushed onto it).
+      let local = handles.map { convert($0, to: removeButton) }
+      removeButton.excluded = local
     } else {
       removeButton.isHidden = true
+      removeButton.excluded = []
     }
     cropBar.isHidden = !cropping
     guard cropping else { return }
@@ -90,6 +100,18 @@ final class PictureChromeView: UIView {
     cropBar.frame = CGRect(x: (bounds.width - size.width) / 2, y: bounds.height - insets.bottom - size.height - 24, width: size.width, height: size.height)
     cancelButton.frame = CGRect(x: 0, y: 0, width: size.width / 2, height: size.height)
     doneButton.frame = CGRect(x: size.width / 2, y: 0, width: size.width / 2, height: size.height)
+  }
+}
+
+/// A button that gives up the touches within a resize handle's reach (`SelectionGeometry.handleReach`) of `excluded` points (its own
+/// coordinates): they fall through to the page, where the lasso takes them as a resize.
+final class HandleAwareButton: UIButton {
+  var excluded: [CGPoint] = []
+
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    guard super.point(inside: point, with: event) else { return false }
+    let reach = CGFloat(SelectionGeometry.handleReach)
+    return !excluded.contains { hypot($0.x - point.x, $0.y - point.y) <= reach }
   }
 }
 #endif

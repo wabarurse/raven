@@ -76,8 +76,8 @@ final class CropTests: InkTestCase {
     let box = try XCTUnwrap(r.selViewBox)
     let x = app.buttons["ink-picture-remove"]
     XCTAssertTrue(x.waitForExistence(timeout: 3), "a selected picture has an X")
-    XCTAssertLessThan(abs(x.frame.midX - box.minX), 8, "at its left edge")
-    XCTAssertLessThan(abs(x.frame.midY - box.minY), 8, "at its top edge")
+    XCTAssertLessThan(abs(x.frame.midX - (box.minX - 30)), 8, "just left of its top-left corner")
+    XCTAssertLessThan(abs(x.frame.midY - (box.minY - 30)), 8, "just above it")
     let undo = r.undo
     x.tap()
     r = try readout(where: { $0.imagesTotal == 0 && $0.selected == 0 }, "removed")
@@ -88,6 +88,24 @@ final class CropTests: InkTestCase {
     XCTAssertEqual(r.undo, undo)
     r = try clearSelection(r, box)
     XCTAssertFalse(app.buttons["ink-picture-remove"].exists && app.buttons["ink-picture-remove"].isHittable, "an unselected picture has no X")
+  }
+
+  /// The X is beside the top-left resize handle, not on it (review: centred on the corner it took the handle's touches, so a resize from the
+  /// top-left removed the picture): a drag from that corner resizes about the opposite one and the picture stays.
+  func testTheTopLeftHandleStillResizesWithTheXBesideIt() throws {
+    var r = try start()
+    r = try insert()
+    let box = try XCTUnwrap(r.selViewBox)
+    XCTAssertTrue(app.buttons["ink-picture-remove"].waitForExistence(timeout: 3))
+    let undo = r.undo
+    drag(from: CGPoint(x: box.minX, y: box.minY), to: CGPoint(x: box.minX - box.width * 0.2, y: box.minY - box.height * 0.2))
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selImages == 1 }, "resized from the top-left corner")
+    XCTAssertEqual(r.imagesTotal, 1, "the picture is still there")
+    XCTAssertEqual(r.undo, undo + 1, "one step: the resize")
+    let after = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(after.maxX), Double(box.maxX), accuracy: 4, "the bottom-right corner stayed")
+    XCTAssertEqual(Double(after.maxY), Double(box.maxY), accuracy: 4)
+    XCTAssertEqual(Double(after.width / box.width), 1.2, accuracy: 0.04)
   }
 
   // MARK: The hold, Share and the menu's entries
