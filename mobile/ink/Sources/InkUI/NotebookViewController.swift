@@ -41,7 +41,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
-  /// The camera when each of the last two movement gestures began: where the page was before the two taps of a double tap touched it.
+  /// The camera when each of the last two possible taps began (the first finger landing): where the page was before the two taps of a double tap touched it.
   private var gestureCameras = GestureCameraMemory()
   /// The last double tap's latency: the touch event, the callback, the undo call, the first frame drawn after it (the readout's `undoMs`).
   private var undoTimes: (event: TimeInterval, recognised: TimeInterval, undoMs: Double, drawn: TimeInterval?)?
@@ -183,7 +183,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
     gesture.onBegan = { [weak self] in
       guard let self else { return }
-      self.gestureCameras.began(camera: self.session.movement.camera, at: ProcessInfo.processInfo.systemUptime)
       self.coordinator?.gestureBegan()
     }
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
@@ -195,6 +194,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
     undoTap.onDoubleTap = { [weak self] eventTime in self?.undoByDoubleTap(eventTime: eventTime) }
+    undoTap.onGroupBegan = { [weak self] in
+      guard let self else { return }
+      self.gestureCameras.began(camera: self.session.movement.camera, at: ProcessInfo.processInfo.systemUptime)
+    }
     undoTap.delegate = self
     metalView.addGestureRecognizer(undoTap)
     pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))

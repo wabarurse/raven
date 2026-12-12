@@ -11,9 +11,9 @@ final class TwoFingerDoubleTapTests: XCTestCase {
   @discardableResult
   func tap(_ d: TwoFingerDoubleTap, at t: TimeInterval, hold: TimeInterval = 0.08, skew: TimeInterval = 0.02, radius: Double = 20, pencil: Bool = false, at place: Vec2 = .zero,
            ids: (Int, Int) = (1, 2), moving: Double = 0) -> Bool {
-    d.began(ids.0, at: a + place, radius: radius, pencilActive: pencil, time: t)
-    d.began(ids.1, at: b + place, radius: radius, pencilActive: pencil, time: t + skew)
-    if moving > 0 { d.moved(ids.0, to: a + place + Vec2(moving, 0)) }
+    d.began(ids.0, at: a + place, radius: radius, pencilDown: pencil, time: t)
+    d.began(ids.1, at: b + place, radius: radius, pencilDown: pencil, time: t + skew)
+    if moving > 0 { d.moved(ids.0, to: a + place + Vec2(moving, 0), radius: radius) }
     let early = d.ended(ids.0, time: t + hold)
     let late = d.ended(ids.1, time: t + hold + 0.01)
     return early || late
@@ -30,8 +30,8 @@ final class TwoFingerDoubleTapTests: XCTestCase {
   func testTheDoubleTapIsReportedAtTheFirstLiftOfTheSecondTapAndOnlyOnce() {
     let d = TwoFingerDoubleTap()
     tap(d, at: 10)
-    d.began(1, at: a, radius: 20, pencilActive: false, time: 10.25)
-    d.began(2, at: b, radius: 20, pencilActive: false, time: 10.26)
+    d.began(1, at: a, radius: 20, pencilDown: false, time: 10.25)
+    d.began(2, at: b, radius: 20, pencilDown: false, time: 10.26)
     XCTAssertTrue(d.ended(1, time: 10.33), "reported when the first finger comes up, not when the second does")
     XCTAssertFalse(d.ended(2, time: 10.36), "and not again")
     XCTAssertFalse(tap(d, at: 10.6), "the pair is spent: the next tap starts a new one")
@@ -66,9 +66,9 @@ final class TwoFingerDoubleTapTests: XCTestCase {
     XCTAssertFalse(tap(pencil, at: 10.25, pencil: true), "the Pencil is down: these touches are a hand resting")
     let three = TwoFingerDoubleTap()
     tap(three, at: 10)
-    three.began(1, at: a, radius: 20, pencilActive: false, time: 10.25)
-    three.began(2, at: b, radius: 20, pencilActive: false, time: 10.26)
-    three.began(3, at: Vec2(330, 500), radius: 20, pencilActive: false, time: 10.27)
+    three.began(1, at: a, radius: 20, pencilDown: false, time: 10.25)
+    three.began(2, at: b, radius: 20, pencilDown: false, time: 10.26)
+    three.began(3, at: Vec2(330, 500), radius: 20, pencilDown: false, time: 10.27)
     three.ended(1, time: 10.33); three.ended(2, time: 10.34)
     XCTAssertFalse(three.ended(3, time: 10.35), "three fingers are not two")
     let slow = TwoFingerDoubleTap()
@@ -79,7 +79,7 @@ final class TwoFingerDoubleTapTests: XCTestCase {
   func testACancelledTouchForgetsTheFirstTap() {
     let d = TwoFingerDoubleTap()
     tap(d, at: 10)
-    d.began(1, at: a, radius: 20, pencilActive: false, time: 10.2)
+    d.began(1, at: a, radius: 20, pencilDown: false, time: 10.2)
     d.cancelled()
     XCTAssertFalse(tap(d, at: 10.3))
   }
