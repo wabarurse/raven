@@ -46,7 +46,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
   /// The camera when each of the last two movement gestures began: where the page was before the two taps of a double tap touched it.
-  private var gestureCameras: [(time: TimeInterval, camera: Camera)] = []
+  private var gestureCameras = GestureCameraMemory()
+  /// The last double tap's latency: the touch event, the callback, the undo call, the first frame drawn after it (the readout's `undoMs`).
+  private var undoTimes: (event: TimeInterval, recognised: TimeInterval, undoMs: Double, drawn: TimeInterval?)?
   private let pasteHold = UILongPressGestureRecognizer()
   private var pasteHoldOrigin: CGPoint?
 
@@ -176,8 +178,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
     gesture.onBegan = { [weak self] in
       guard let self else { return }
-      self.gestureCameras.append((ProcessInfo.processInfo.systemUptime, self.session.movement.camera))
-      if self.gestureCameras.count > 2 { self.gestureCameras.removeFirst() }
+      self.gestureCameras.began(camera: self.session.movement.camera, at: ProcessInfo.processInfo.systemUptime)
       self.coordinator?.gestureBegan()
     }
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
@@ -188,7 +189,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
-    undoTap.onDoubleTap = { [weak self] in self?.undoByDoubleTap() }
+    undoTap.onDoubleTap = { [weak self] eventTime in self?.undoByDoubleTap(eventTime: eventTime) }
     undoTap.delegate = self
     metalView.addGestureRecognizer(undoTap)
     pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))
@@ -254,13 +255,22 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     refreshReadout()
   }
 
-  /// Two fingers tapped twice: undo, and the page is where it was before the first tap touched it (a tap that jittered must not leave a
-  /// zoom or a pan behind, whatever the movement did while the fingers were down).
-  private func undoByDoubleTap() {
+  private var undoTimesText: String {
+    guard let t = undoTimes else { return "none" }
+    func ms(_ x: Double) -> String { String(format: "%.1f", x * 1000) }
+    return "lift:\(ms(t.recognised - t.event)),undo:\(String(format: "%.1f", t.undoMs)),frame:\(t.drawn.map { ms($0 - t.recognised) } ?? "wait")"
+  }
+
+  /// Two fingers tapped twice: undo at once, and the page is where it was before the first tap touched it (a tap that jittered must not
+  /// leave a zoom or a pan behind). The fingers still down move nothing until they are up.
+  private func undoByDoubleTap(eventTime: TimeInterval) {
     let now = ProcessInfo.processInfo.systemUptime
-    if gestureCameras.count == 2, now - gestureCameras[0].time < 2 { session.movement.jump(to: gestureCameras[0].camera) }
-    gestureCameras.removeAll()
+    gesture.suppressMovement(at: now)
+    if let camera = gestureCameras.restorable(at: now) { session.movement.jump(to: camera) }
     undo()
+    let done = ProcessInfo.processInfo.systemUptime
+    undoTimes = (event: eventTime, recognised: now, undoMs: (done - now) * 1000, drawn: nil)
+    coordinator?.setNeedsRender()
   }
 
   /// The tool in hand, by identifier (the toolbar's buttons).
@@ -487,6 +497,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
+    if let t = undoTimes, t.drawn == nil, drew {
+      undoTimes?.drawn = frameStart
+      refreshReadout()
+    }
     menuController.update()
     refreshPicker()
     if drew && options.uiTest && frameStart - lastReadout > 0.1 {
@@ -548,6 +562,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "shotMs=\(menuController.lastShotMs)",
       "shotPreview=\(menuController.isPreviewUp ? 1 : 0)",
       "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
+      "undoMs=\(undoTimesText)",
       "boardURL=\(UIPasteboard.general.hasURLs ? 1 : 0)",
     ].joined(separator: " ")
   }

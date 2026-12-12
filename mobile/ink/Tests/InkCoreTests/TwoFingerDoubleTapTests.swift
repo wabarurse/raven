@@ -14,8 +14,9 @@ final class TwoFingerDoubleTapTests: XCTestCase {
     d.began(ids.0, at: a + place, radius: radius, pencilActive: pencil, time: t)
     d.began(ids.1, at: b + place, radius: radius, pencilActive: pencil, time: t + skew)
     if moving > 0 { d.moved(ids.0, to: a + place + Vec2(moving, 0)) }
-    _ = d.ended(ids.0, time: t + hold)
-    return d.ended(ids.1, time: t + hold + 0.01)
+    let early = d.ended(ids.0, time: t + hold)
+    let late = d.ended(ids.1, time: t + hold + 0.01)
+    return early || late
   }
 
   func testTwoQuickTapsOfTwoFingersAreADoubleTapAndTheFirstAloneIsNot() {
@@ -24,6 +25,16 @@ final class TwoFingerDoubleTapTests: XCTestCase {
     XCTAssertTrue(tap(d, at: 10.25), "the second, a quarter of a second later, is")
     XCTAssertFalse(tap(d, at: 10.5), "a third tap starts over: it is the first of the next pair")
     XCTAssertTrue(tap(d, at: 10.7))
+  }
+
+  func testTheDoubleTapIsReportedAtTheFirstLiftOfTheSecondTapAndOnlyOnce() {
+    let d = TwoFingerDoubleTap()
+    tap(d, at: 10)
+    d.began(1, at: a, radius: 20, pencilActive: false, time: 10.25)
+    d.began(2, at: b, radius: 20, pencilActive: false, time: 10.26)
+    XCTAssertTrue(d.ended(1, time: 10.33), "reported when the first finger comes up, not when the second does")
+    XCTAssertFalse(d.ended(2, time: 10.36), "and not again")
+    XCTAssertFalse(tap(d, at: 10.6), "the pair is spent: the next tap starts a new one")
   }
 
   func testTapsTooFarApartInTimeOrPlaceAreTwoSingleTaps() {

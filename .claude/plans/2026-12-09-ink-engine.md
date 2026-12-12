@@ -1090,17 +1090,19 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
    finger or the Pencil's hand never complete one, so none can fire on a pinch's start. It leaves no mark and no lasso tap: with "pencil only" off the first finger of the pair starts a
    stroke or a loop and the second finger's landing drops it as accidental (the existing second-finger rule), so nothing reaches the undo stack before the undo runs; with it on the
    fingers only move the page. The undo is `NotebookViewController.undo()` (not while a stroke is in progress). No toast: the engine has none.
-5b'. **The double tap is lenient and never zooms** (owner 2026-12-12: "the undo sometime zooms, can you make it more lenient, it should work on the first try"). Two things. (1) The
-   detector takes a loose hand: fingers landing up to 150 ms apart, a tap up to 0.35 s long, a finger drifting up to 22 points, the second tap landing within 0.6 s of the first's end and
-   150 points of its place. (2) While two fingers could still be a tap the PAGE does not move under them: `MovementTouchFilter` holds their samples back (`holdOffTime` 0.35 s,
-   `holdOffTravel` 20 points a finger), so jitter of two landing fingers is not a pinch; the first sample past either releases the gesture, delivering the first held sample and then the current one,
-   so a real pinch is exactly the pinch it was, with the first 20 points of travel applied in one step (a pinch's first ~10 frames at 120 Hz do not zoom: that is the threshold, and is all the lag);
-   lifting while held back settles the page with no momentum; a lone finger is never held back (a one-finger pan has no lag, so the first finger of a tap can move the page by its own drift before the
-   second lands). (3) When the double tap is recognised `NotebookViewController.undoByDoubleTap` puts the camera back where the first tap found it (the camera at the start of the last two movement
-   gestures, if under 2 s old), so a tap whose fingers drifted past the hold-off still leaves no zoom or pan. Replayed at 120 Hz through the filter, the arbiter, the movement controller and the
-   detector (`TwoFingerTapReplayTests`): taps with 0-15 points of drift and fingers 0-110 ms apart are recognised and change no zoom; two fingers landing together and drifting move nothing at all; a pinch
-   still zooms; a rest longer than a tap is not a tap; `PinchReplayTests` still match step 2 frame for frame after the hold-off. (The simulator's synthesizer cannot play fingers that land apart:
-   it sends the late finger with a phantom touch at the start, so that part is in the replay tests only.)
+5b'. **The double tap is lenient, immediate, leaves no zoom, and the page answers fingers as fast as before** (owner 2026-12-12: "the undo sometime zooms, can you make it more lenient", then on a1b19bf7:
+   "still slow and not responsive"). The first fix held two-finger samples back for up to 0.35 s or 20 points a finger: every pinch and two-finger pan began late and jumped at release. Measured by
+   replay at 120 Hz through the real filter, arbiter and movement controller (`TwoFingerResponseTests`; first frame the camera changed after the fingers began to move): ee87bfb9 8.3 ms (one frame)
+   for pinch, two-finger pan and one-finger pan at every speed; a1b19bf7 308 ms at 60 pt/s, 108 at 200, 42 at 600 (reviewer), 175 / 83 / 42 ms for a pinch at 120 / 250 / 500 pt/s a finger (this
+   author), and an 18-25 point jump at release. **Now no sample is held back at all** (`MovementTouchFilter` is ee87bfb9's plus one method): 8.3 ms at 30-600 pt/s, the camera follows the fingers 1:1 in
+   every frame (largest camera step / finger step 1.00). What the tap's jitter does to the page is put back, not prevented: `GestureCameraMemory` keeps the camera at the start of each movement
+   gesture and when the double tap is recognised `NotebookViewController.undoByDoubleTap` restores the camera of the FIRST tap (if under 2 s old), so no zoom or pan is left behind; and
+   `MovementTouchFilter.suppressUntilIdle` makes the fingers still down move nothing until they are up. **The undo is immediate:** the detector reports the double tap at the FIRST finger's lift of
+   the second tap (both landed, nothing moved far, the touch young), not the second finger's; no recognizer waits for another, nothing delays a touch. Measured on the simulator with 3 000 strokes a page (readout
+   `undoMs`): event to callback 13.8 ms, the undo call 1.9 ms, the next drawn frame starts 2.3 ms after: one stroke's undo is one incremental edit, nothing is re-tessellated. The detector stays lenient (fingers
+   landing up to 150 ms apart, 22 pt drift, 0.35 s a tap, 0.6 s between taps). `TwoFingerTapReplayTests` replay loose double taps (0-110 ms landing skew, 0-19 pt drift) through the filter, the arbiter, the
+   controller, the detector and the camera memory: recognised on the first try, the camera exactly where it was; a pinch still zooms; a rest is no tap; a lone finger pans at once. (While the two taps are
+   going, a jittering pair can flinch the page for a moment; it is put back when the undo fires.)
 5c. **Paste after the share sheet's Copy.** The share sheet's Copy puts an image on the pasteboard (the item is the picture for Copy and Save Image, the written file for the rest;
    checked in a UI test: `boardImage=1`, `boardURL=0`), but on step 5 there is no image item to paste: the paste hold offers "paste" only for ravenink ink (`ClipboardArchive.typeIdentifier`),
    so a screenshot copied from the share sheet offered nothing. Step 6 adds the image items and the paste of an image.
