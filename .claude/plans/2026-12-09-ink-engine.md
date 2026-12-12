@@ -1629,3 +1629,38 @@ previews cached, and a sync against the owner's server after he deploys it.
   160 MB budget is per notebook screen, i.e. app-wide in practice (one alive; the stale one holds none).
 - The native edit menu at the top of the view goes below the area (it never covers the area nor leaves the screen); the photo strip
   opens under its button and fits an iPhone (`PlacementTests`). Covers draw pictures under ink and PDF pages (`PagePreviewTests`).
+
+## 25. PR 8: page scanning (owner 2026-12-12: "yes add it to pr8")
+
+Ported from ravenh's scanning (branch `ravenh-pen-zoom-eraser-touch`, `Scans/`: `ScanSource`, `DocumentCameraSource`, `ScanStore`, the "+ scan" button; its decision: "is there a way to
+scan handwritten pages ... add a scanned pages section", "a button on the tool bar to import a scanned page"). Written by the author without a device; no real camera was used.
+
+**Layers.** InkCore (pure): `ScanSource` (protocol), `ScannedPage` (JPEG bytes + pixel size), `ScanError` (no camera, camera refused, busy), `ScanLimits` (2200 px, 0.85). InkLibrary (pure):
+`ScanStore` + `ScanItem` (the pool: `<library>/scans/<uuid>.jpg` + `index.json`, observer, an unreadable index rebuilt from the images, never read as "no scans"). InkRender:
+`ScanImageEncoder` (CGImage to the capped JPEG), `ScanPDFBuilder` (scans to a PDF). InkUI: `DocumentCameraSource` (VisionKit `VNDocumentCameraViewController`, camera access checked first),
+`GeneratedScanSource` (UI tests), `ScanSources.makeDefault` (the factory), `NotebookViewController.importScannedPages`. App: `ScansModel` (observer of the store, thumbnails), the tool-row
+button, the library section and sheet.
+
+**Choices.**
+1. *A scan page is a PDF page.* The scans of one session are built into ONE PDF (the JPEG embedded as it is, CoreGraphics passes its DCT bytes through; the page's shorter side 612 pt, the
+   other in the scan's proportion) and imported through the existing PDF path: the file kept once by its hash in the notebook's assets, pages = `.pdf(PDFPageRef)`, rasterised by tile at the
+   zoom in view, the same cache and memory budget, ink / eraser / lasso / pictures on top, one undo step (`InsertPagesCommand`). So there is no new page-background kind and NO FORMAT
+   VERSION: a notebook with scans reads in every build that reads step 7. (Reusing the PDF raster path was chosen over a JPEG page kind: no new renderer, no new storage.)
+2. *Stored scans* are JPEG 0.85 with the long side capped at 2200 px (ravenh's numbers), kept on this device only (`ScanStore`); every scan the camera returns is kept, whether it went into a
+   notebook or not.
+3. *Sync*: a scan that became a page syncs with its notebook as the PDF asset, a content-named blob through the existing inknotes push/pull. NO backend change, no migration. The scanned-pages
+   pool itself is not synced (orchestrator default; the owner was not asked).
+4. *Library*: a fifth section "Scanned pages" (covers, newest session first, no border; a "Scan" button where there is a camera). A tap opens a sheet: "Add to notebook" (the open notebooks, or a
+   new one) and "Delete" (asks first; pages made from it keep their own copy). A new notebook keeps its blank first page (the scans come after it).
+5. *Camera*: `NSCameraUsageDescription` in Info.plist; refused or restricted access shows "Camera access is off. Allow it for ravenink in Settings > Privacy & Security > Camera"; a device
+   without a camera (the simulator) has no scan button at all, and the section says scanning needs a camera. `-RAVENINK_FAKE_SCANS 1|unsupported|denied` gives a test run a generated scanner (two
+   pages a scan, one portrait, one landscape), a camera-less device, or a refused camera.
+6. A notebook with scans counts as one with a PDF page (the "PDFs" section lists it).
+
+**Tests.** `swift test`: ScanPagesTests (the encoder's cap and JPEG, the PDF's page sizes by proportion, the JPEG not recompressed, import as pages with one undo, the page drawn in the scan's colours),
+ScanStoreTests (order, persistence, delete, orphans, a damaged index, observers, a scanned page syncing through the fake server). `npm run test:ravenink:sync`: a scanned page's notebook through the REAL
+Go API (5 tests now). UI (`ScanUITests`, iPad and iPhone): the scan button makes two pages after the current one, one undo and redo; every scan is in the section; add to a new notebook; add to an open
+one; delete asks; no camera = no button; a refused camera says how to allow it.
+
+**Only a device can show:** the real document camera, the permission prompt and the refusal, a 20-page session's memory and speed, the sharpness of a scan at full zoom (a 2200 px side on a 612 pt page is
+3.6 px a point: sharp to about 3.6x the fit), a scan of a photographed page's colours.
