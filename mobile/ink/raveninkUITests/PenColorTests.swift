@@ -34,7 +34,12 @@ final class PenColorTests: InkTestCase {
     }
     r = try readout(where: { $0.pen != "" }, "responsive after the spectrum")
     try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/picker1.png"))
-    // The sliders.
+    // The sliders (a spectrum tap near the picker's edge can close it where the popover is smaller, as on the iPad Pro 11: open it again).
+    if !app.buttons["Sliders"].waitForExistence(timeout: 3) {
+      if !app.sliders["pen-thickness"].exists { app.buttons["pen-button"].tap() }
+      app.descendants(matching: .any)["pen-color-picker"].tap()
+      XCTAssertTrue(app.buttons["Sliders"].waitForExistence(timeout: 5), "the picker opens again")
+    }
     app.buttons["Sliders"].tap()
     for k in 0..<10 {
       app.sliders["sliderRed"].adjust(toNormalizedSliderPosition: CGFloat(k % 2))
