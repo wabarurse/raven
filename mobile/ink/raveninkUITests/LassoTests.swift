@@ -117,9 +117,10 @@ final class LassoTests: InkTestCase {
   func emptyPaper(_ r: Readout) -> CGPoint {
     let corner = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
     let first = CGPoint(x: corner.x, y: max(corner.y, belowToolbar(r) + 30))
-    // In the page's left margin, clear of the selection's box and its menu (on an iPhone's 261-point page the menu reaches the margin).
+    // In the page's left margin, clear of the selection's box and its menu (on an iPhone's 261-point page the menu reaches the margin), and
+    // out of a finger's reach of its corner handles (24 points: a touch there grabs the corner instead of landing on the paper).
     var avoid: [CGRect] = []
-    if let box = r.selViewBox { avoid.append(box.insetBy(dx: -12, dy: -12)) }
+    if let box = r.selViewBox { avoid.append(box.insetBy(dx: -28, dy: -28)) }
     if menuFrame != .zero { avoid.append(menuFrame.insetBy(dx: -12, dy: -12)) }
     let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.viewport.height - 60)
     var y = first.y
@@ -302,6 +303,7 @@ final class LassoTests: InkTestCase {
     XCTAssertTrue(menuEntry("Cut").exists && menuEntry("Copy").exists && menuEntry("Delete").exists, "Apple's own menu: Cut, Copy and Delete are on its bar")
     let b = try XCTUnwrap(r.selViewBox)
     XCTAssertTrue(b.insetBy(dx: -300, dy: -300).contains(CGPoint(x: menuFrame.midX, y: menuFrame.midY)), "the menu is next to the area")
+    XCTAssertFalse(menuFrame.intersects(b.insetBy(dx: 2, dy: 2)), "the menu is above or below the area, never over it (menu \(menuFrame), area \(b))")
     // Tap again: hidden, the selection stays.
     tap(CGPoint(x: b.midX, y: min(max(b.midY, belowToolbar(r) + 16), b.maxY - 8)))
     r = try readout(where: { !$0.menuUp }, "the second tap hid the menu")
@@ -610,14 +612,18 @@ final class LassoTests: InkTestCase {
     r = try atRest("held on the selection")
     XCTAssertFalse(r.pasteOffered, "a hold on the selection offers no paste")
     XCTAssertGreaterThan(r.selected, 0)
-    // Elsewhere, with the selection still up: nothing either (a thumb holding the iPad must not take the selection away).
-    hold(emptyPaper(r), for: 1.0)
+    // Elsewhere, with the selection still up: no paste either, and the hold does not take the selection away while the finger rests (a
+    // thumb holding the iPad); with "pencil only" off the finger is the lasso's, and its lift is a touch outside that clears, as a tap does.
+    var beside = MultiTouch.Finger(start: emptyPaper(r), lift: 0)
+    beside.hold(until: 1.2)
+    var during: Readout?
+    MultiTouch.perform([beside], settle: 0.6, during: [(1.0, { during = self.currentReadout() })])
+    XCTAssertEqual(during?.pasteOffered, false, "a hold beside a selection offers no paste")
+    XCTAssertGreaterThan(during?.selected ?? 0, 0, "and the selection stays while the finger rests")
     r = try atRest("held beside the selection")
-    XCTAssertFalse(r.pasteOffered, "a hold beside a selection offers no paste")
-    XCTAssertGreaterThan(r.selected, 0, "and the selection stays")
-    // A tap clears it; then a hold on empty paper offers paste at the held point, and a finger that travels on takes it away.
-    tap(emptyPaper(r))
-    r = try readout(where: { $0.selected == 0 }, "cleared")
+    // Cleared (by that lift); then a hold on empty paper offers paste at the held point, and a finger that travels on takes it away.
+    if r.selected > 0 { tap(emptyPaper(r)) }
+    r = try readout(where: { $0.selected == 0 && !$0.pasteOffered }, "cleared")
     let spot = emptyPaper(r)
     var f = MultiTouch.Finger(start: spot, lift: 0)
     f.hold(until: 0.9)

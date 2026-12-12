@@ -1106,6 +1106,12 @@ gives the selection's menu precedence, so the hold is refused instead); a tap ou
 second (offering paste) and then went on was thrown away at its lift (`heldOffer` stayed set): travel past 10 points now ends the held offer (`endHeldOffer`), so the loop
 selects (`LassoToolTests.testALoopThatPausedLongEnoughToOfferPasteAndThenWentOnStillSelects`). The 3 000-stroke drag failure (worst frame 65 ms, select 28.7 ms instead of
 0.6) came with a load average of 17 from parallel simulator runs: every figure was slow at once; 10 repeat runs on a quieter machine had a worst drag step of 0.6 ms.
+The two iPhone LassoTests failures. (a) A real bug in the menu's placement: with only a source point (top centre of the area) the system flipped the bar
+BELOW that point when the area's top was near the top of the screen (iPhone, under the tool row): the bar covered the area, and a second tap meant for the area hit an
+entry (the selection went). `SelectionEditMenu` now answers `editMenuInteraction(_:targetRectFor:)` with the area on the glass, so the bar sits above or below the
+area, never over it (the UI test asserts it). (b) Test geometry: the hold test's "empty paper" was 12 points from the area's box, inside a finger's 24-point corner
+reach, so the touch grabbed a handle; `emptyPaper` keeps 28 points clear. With "pencil only" off a resting finger beside the selection is a lasso touch whose lift
+clears (as a tap does); while it rests nothing is offered and the selection stays.
 
 ## 17. Step 5 review (simulators, 2026-12-10)
 

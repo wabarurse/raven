@@ -145,6 +145,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     selectionController.imageProvider = { [weak self] page, rect in self?.makeImageEncoder(page: page, rect: rect) }
     arbiter.stylusClaim = { [weak self] point, time in self?.tools.claimsTouch(atView: point, time: time) ?? false }
     editMenu.onPick = { [weak self] item in self?.perform(item) }
+    editMenu.targetRect = { [weak self] mode in
+      guard let self, mode == .selection, let area = self.selectedAreaOnGlass(self.selectionController.state) else { return nil }
+      return area.intersection(self.metalView.bounds)
+    }
     editMenu.install(on: metalView)
     self.coordinator = coordinator
 
