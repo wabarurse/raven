@@ -1071,6 +1071,16 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
    (`ScreenshotShareItem`): a placeholder picture at once and the file when an activity asks, on the system's thread, so nothing waits on the main thread at the tap; it is presented without
    the slide animation (317 ms from the tap to the share sheet, against 919 ms animated; the system's own sheet load is most of it). Paper, ruling, images and ink come from the same renderer
    as the screen. The readout carries `shotMs=render:..,present:..,shown:..,encode:..,write:..,share:..` and `shotPreview=`.
+5b. **Two fingers tapping twice = undo** (owner 2026-12-12, "like Goodnotes"), in every tool, no redo gesture. `TwoFingerDoubleTapRecognizer` (a listener beside the pen and movement
+   recognizers: `.direct` touches, never fails, delays or cancels a touch, touches no arbiter state) feeds `TwoFingerDoubleTap` (pure, tested): a TAP is two fingers that land within
+   0.15 s of each other, never more than two, neither palm-sized (the arbiter's palm radius) nor landing while the Pencil is down or in its grace, that move under 12 points and are both
+   up within 0.3 s; the DOUBLE tap is a second tap landing within 0.5 s of the first's end and 120 points of its place. A pinch or pan (it moves), a rest (it stays), a palm, a third
+   finger or the Pencil's hand never complete one, so none can fire on a pinch's start. It leaves no mark and no lasso tap: with "pencil only" off the first finger of the pair starts a
+   stroke or a loop and the second finger's landing drops it as accidental (the existing second-finger rule), so nothing reaches the undo stack before the undo runs; with it on the
+   fingers only move the page. The undo is `NotebookViewController.undo()` (not while a stroke is in progress). No toast: the engine has none.
+5c. **Paste after the share sheet's Copy.** The share sheet's Copy puts an image on the pasteboard (the item is the picture for Copy and Save Image, the written file for the rest;
+   checked in a UI test: `boardImage=1`, `boardURL=0`), but on step 5 there is no image item to paste: the paste hold offers "paste" only for ravenink ink (`ClipboardArchive.typeIdentifier`),
+   so a screenshot copied from the share sheet offered nothing. Step 6 adds the image items and the paste of an image.
 6. **Unchanged:** thousands of strokes carried by one uniform, one undo step per move/resize/cut/paste/delete/duplicate, the clipboard, pinch and pan with a selection up, the
    save.
 
@@ -1081,7 +1091,7 @@ no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's i
 `SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
 `LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each by tapping the native menu's entries by title after a tap inside, resize by a
 corner, the screenshot's form sheet (Cancel / Screenshot / share on its bar, no Copy button, Cancel keeps the selection, Share opens the activity sheet, the timings on 3 000 strokes), the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
-entry's undo), `ScreenshotPlanTests` (the screen's scale, capped), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
+entry's undo), `TwoFingerDoubleTapTests` (what a tap is, the pair, palm / third finger / Pencil / pinch), `ScreenshotPlanTests` (the screen's scale, capped), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
 keeps its offer, the next tap clears it) and the UI `LassoTests` hold test (a tap offers nothing, a hold on empty paper offers Paste, travel takes it away, a hold on the selection does not,
 Paste lands the ink and undoes).
 

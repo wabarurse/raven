@@ -529,6 +529,72 @@ final class LassoTests: InkTestCase {
     XCTAssertLessThan(try XCTUnwrap(shotMs("share", r)), 600, "the share sheet opens at once from the bar button")
   }
 
+  // MARK: Two fingers tapping twice = undo
+
+  /// Two fingers side by side on `centre` tapping once per entry of `times` (seconds from the gesture's start; each tap lasts 0.08 s).
+  func twoFingerTaps(at centre: CGPoint, times: [TimeInterval]) {
+    var fingers: [MultiTouch.Finger] = []
+    for t in times {
+      for dx in [CGFloat(-30), 30] {
+        var f = MultiTouch.Finger(start: CGPoint(x: centre.x + dx, y: centre.y), lift: 0, down: t)
+        f.hold(until: t + 0.08)
+        fingers.append(f)
+      }
+    }
+    MultiTouch.perform(fingers, settle: 0.6)
+  }
+
+  func testTwoFingersTappingTwiceUndoesInAnyToolAndOneTapOrAPinchDoesNot() throws {
+    let r0 = try launch(extra: Self.flags + Self.penFlags + Self.blankPage)
+    var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
+    app.buttons["pen-button"].tap()
+    let c = r.screenCentre
+    MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y)], over: 0.6)], settle: 0.8)
+    r = try readout(where: { $0.undo == 1 && $0.strokes >= 1 }, "a stroke was drawn")
+    let strokes = r.strokes
+    let spot = CGPoint(x: c.x, y: c.y + 200)
+    // One two-finger tap: nothing, and no mark.
+    twoFingerTaps(at: spot, times: [0])
+    r = try atRest("one tap")
+    XCTAssertEqual(r.undo, 1, "a single two-finger tap does nothing (and leaves no mark)")
+    XCTAssertEqual(r.strokes, strokes)
+    // A pinch: zooms, undoes nothing.
+    MultiTouch.pinch(at: spot, from: 60, to: 140, duration: 0.8, settle: 1.2)
+    r = try readout(where: { $0.phase == "idle" && $0.zoom > r0.zoom * 1.2 }, "zoomed in")
+    XCTAssertEqual(r.undo, 1, "a pinch is not a tap")
+    XCTAssertEqual(r.strokes, strokes)
+    // Two taps in a row: the stroke is undone, in the pen tool, with no redo gesture to bring it back.
+    twoFingerTaps(at: CGPoint(x: r.screenCentre.x, y: r.screenCentre.y + 200), times: [0, 0.25])
+    r = try readout(where: { $0.undo == 0 }, "two two-finger taps undid the stroke")
+    XCTAssertEqual(r.redo, 1)
+    XCTAssertEqual(r.strokes, strokes - 1, "the stroke is gone and no mark was added by the fingers")
+    // And in the lasso tool as well.
+    app.buttons["lasso-button"].tap()
+    twoFingerTaps(at: CGPoint(x: r.screenCentre.x, y: r.screenCentre.y + 200), times: [0, 0.25])
+    r = try atRest("a double tap with nothing to undo")
+    XCTAssertEqual(r.undo, 0)
+    XCTAssertEqual(r.redo, 1, "nothing to undo: nothing happens, and it is not a redo")
+  }
+
+  // MARK: The share sheet's Copy
+
+  /// The share sheet's own Copy puts an IMAGE on the pasteboard (the first build put the PNG's file address there, which nothing can paste).
+  func testTheShareSheetsCopyPutsAnImageOnThePasteboard() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 300)
+    UIPasteboard.general.items = []
+    try openMenu(r)
+    tapMenuEntry("Take Screenshot")
+    XCTAssertTrue(app.buttons["ink-screenshot-share"].waitForExistence(timeout: 5))
+    app.buttons["ink-screenshot-share"].tap()
+    let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy' AND NOT (identifier BEGINSWITH 'ink-')")).firstMatch
+    _ = copy.waitForExistence(timeout: 10)
+    XCTAssertTrue(copy.exists, "the share sheet offers Copy")
+    copy.tap()
+    r = try readout(where: { $0.raw.contains("boardImage=1") }, "the pasteboard holds an image", timeout: 15)
+    XCTAssertTrue(r.raw.contains("boardImage=1"))
+    XCTAssertTrue(r.raw.contains("boardURL=0"), "an image, not the file's address (\(r.raw.split(separator: " ").filter { $0.hasPrefix("board") }))")
+  }
+
   // MARK: Paste is a hold
 
   func testAHoldOnEmptyPaperOffersPasteAtTheHeldPointAndTravellingTakesItAwayAndAHoldOnTheSelectionDoesNot() throws {

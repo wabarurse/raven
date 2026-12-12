@@ -39,6 +39,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public let selectionController: SelectionController
   private let editMenu = SelectionEditMenu()
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
+  /// Two fingers tapping twice: undo, in every tool.
+  private let undoTap: TwoFingerDoubleTapRecognizer
   private let pasteHold = UILongPressGestureRecognizer()
   private var pasteHoldOrigin: CGPoint?
   /// The camera when the paste menu came up: a page that moves from there takes it down.
@@ -90,6 +92,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusQueue = queue
     gesture = MovementGestureRecognizer(arbiter: arbiter)
     stylusGesture = StylusGestureRecognizer(arbiter: arbiter, queue: queue)
+    undoTap = TwoFingerDoubleTapRecognizer(arbiter: arbiter)
     cameraRecorder = recorder
     let selection = SelectionController(store: context.strokes, commands: context.commands, layout: { session.layout })
     selection.clipboard = SystemClipboard()
@@ -166,6 +169,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     adapter.install(on: metalView)
     pencilAdapter = adapter
     applyLatencyPolicy()
+    NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshReadout() }
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
@@ -178,6 +182,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
+    undoTap.onDoubleTap = { [weak self] in self?.undo() }
+    undoTap.delegate = self
+    metalView.addGestureRecognizer(undoTap)
     pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))
     pasteHold.minimumPressDuration = PasteHold.duration
     pasteHold.allowableMovement = CGFloat(PasteHold.travel)
@@ -506,6 +513,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "shot=\(lastShot)",
       "shotMs=\(lastShotMs)",
       "shotPreview=\(screenshotSheet == nil ? 0 : 1)",
+      "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
+      "boardURL=\(UIPasteboard.general.hasURLs ? 1 : 0)",
     ].joined(separator: " ")
   }
 
