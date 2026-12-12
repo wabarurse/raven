@@ -1612,3 +1612,20 @@ AppUITests (library, tabs, rename, bookmark, delete, search, relaunch, pages add
 The feel of the chrome with the Pencil (nothing of the notebook sits under a toolbar now, so a stroke can start anywhere in the view), the cover wall's load with 30 notebooks, the
 time to switch tabs with a big notebook (a save and a rebuild), the drag-to-reorder of the page panel with a finger, the colour picker's "+" over the system well, memory with the
 previews cached, and a sync against the owner's server after he deploys it.
+
+### Review after the merges of steps 5-7 into PR 8 (2026-12-12, round 2)
+
+- The app's shell replaced step 7's floating toolbar; nothing of it is lost: pen (colour, widths, thickness, pressure, sharpness), eraser
+  (size, mode), lasso, image (photo strip popover on the tool row's image button), pdf, undo/redo (navigation row), finger/Pencil switch,
+  Debug menus (sample content, paste, latency, HUD). The union-fetch A/B stays a launch flag (`-RAVENINK_UNION_FETCH 0`).
+- A paste of a picture, its lasso move and a two-finger undo all go through the CommandStack; the autosave writes them and `onSaved`
+  marks the notebook for the sync. `RealServerTests` has a test of exactly that against the real Go API (bar: 4 passed).
+- Fixed: on a phone with four tabs (100 points each) a tap on a tab's title closed it (the touch went to the x beside it); the title is
+  its own tap target now (`TabCostTests.testATapOnATabBringsItsNotebookToTheFront`).
+- Tab switch, measured (`TabCostTests`: 3 notebooks of 5 pages x 3000 strokes + one of a 50-page PDF, a line drawn before each switch):
+  iPhone 17 Pro simulator 29-64 ms from the tap's reconcile to the new notebook's first frame (the save of the one left 1-9 ms of it),
+  footprint 52-76 MB. Only the front notebook is built; SwiftUI keeps the previous notebook's screen until the next switch (always 2
+  alive, never more), so a switch now lets go of its PDF rasters and picture textures at once (`releaseForClose`). The PDF cache's
+  160 MB budget is per notebook screen, i.e. app-wide in practice (one alive; the stale one holds none).
+- The native edit menu at the top of the view goes below the area (it never covers the area nor leaves the screen); the photo strip
+  opens under its button and fits an iPhone (`PlacementTests`). Covers draw pictures under ink and PDF pages (`PagePreviewTests`).

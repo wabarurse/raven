@@ -24,8 +24,7 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   @Published private(set) var template: PageTemplate?
   @Published var latency = LatencyPolicy.lowLatency
   @Published var hud: Bool
-  /// PDFs handed over before the screen exists are imported by the controller once its view loads.
-
+  // (PDFs handed over before the screen exists are kept by the controller and imported once its view loads.)
   private var lastPage = -1
 
   init(id: UUID, context: InkNotebookContext, onSaved: @escaping () -> Void) {

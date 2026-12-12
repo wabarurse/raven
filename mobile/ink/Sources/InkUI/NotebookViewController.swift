@@ -82,6 +82,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public var openStartedAt: CFTimeInterval?
   public var previousCloseMs: Double = 0
   private var firstFrameMs: Double?
+  /// The block observer of the pasteboard (removed in deinit: the app makes a controller per tab it brings to the front).
+  private var pasteboardObserver: NSObjectProtocol?
   private var placedStart = false
   private var idleWork: IdleWork?
   private var pencilAdapter: PencilInteractionAdapter?
@@ -196,7 +198,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     adapter.install(on: metalView)
     pencilAdapter = adapter
     applyLatencyPolicy()
-    NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshReadout() }
+    pasteboardObserver = NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshReadout() }
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
@@ -333,6 +335,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   deinit {
     Self.alive -= 1
+    if let pasteboardObserver { NotificationCenter.default.removeObserver(pasteboardObserver) }
     hudTimer?.invalidate()
     coordinator?.invalidate()
     NotificationCenter.default.removeObserver(self)
