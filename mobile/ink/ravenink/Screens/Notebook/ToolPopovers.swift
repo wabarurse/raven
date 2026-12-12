@@ -1,5 +1,6 @@
 import SwiftUI
 import InkCore
+import InkUI
 
 /// The pen's popover (a second tap on the pen): the colours, the three widths, the thickness, pressure and sharpness sliders, and a preview of the line
 /// those make. Black and white, like everything else; the swatches keep their colours.

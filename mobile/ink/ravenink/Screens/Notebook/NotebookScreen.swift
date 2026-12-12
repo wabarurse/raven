@@ -214,6 +214,8 @@ private struct ToolRow: View {
   @ObservedObject var presets: ToolPresets
   @State private var showPen = false
   @State private var showEraser = false
+  @State private var showImages = false
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @State private var addingColour = false
 
   init(app: AppModel, model: NotebookScreenModel) {
