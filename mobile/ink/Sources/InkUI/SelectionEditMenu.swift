@@ -13,6 +13,10 @@ import InkCore
 final class SelectionEditMenu: NSObject, UIEditMenuInteractionDelegate {
   /// The entry the user picked.
   var onPick: ((SelectionMenuItem) -> Void)?
+  /// What the menu must not cover (the interaction view's points), by mode: the selected area on the glass. The system then puts the menu
+  /// above it, or below it when there is no room above, never over it (a source point alone let it flip down onto the area near the top of the
+  /// screen, where a tap meant for the area hit an entry). Nil: the source point (paste).
+  var targetRect: ((SelectionMenuMode) -> CGRect?)?
   /// The menu is on the screen (or about to be): from the present call to the system's dismissal.
   private(set) var isUp = false
   /// What was asked for last (nil: nothing; the owner compares it with what is wanted now).
@@ -48,6 +52,11 @@ final class SelectionEditMenu: NSObject, UIEditMenuInteractionDelegate {
       UIAction(title: item.title, attributes: item.isDestructive ? .destructive : []) { [weak self] _ in self?.onPick?(item) }
     }
     return UIMenu(options: .displayInline, children: actions)
+  }
+
+  func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
+    if let mode, let rect = targetRect?(mode), !rect.isNull, !rect.isEmpty { return rect }
+    return CGRect(origin: configuration.sourcePoint, size: .zero)
   }
 
   func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: UIEditMenuInteractionAnimating) {

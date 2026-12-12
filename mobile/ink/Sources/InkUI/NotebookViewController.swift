@@ -43,6 +43,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// Pictures onto pages (the photo picker, the pasteboard, a test's generated picture).
   private var insertion: ImageInsertionController?
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
+  /// Two fingers tapping twice: undo, in every tool.
+  private let undoTap: TwoFingerDoubleTapRecognizer
+  /// The camera when each of the last two movement gestures began: where the page was before the two taps of a double tap touched it.
+  private var gestureCameras: [(time: TimeInterval, camera: Camera)] = []
   private let pasteHold = UILongPressGestureRecognizer()
   private var pasteHoldOrigin: CGPoint?
 
@@ -87,6 +91,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusQueue = queue
     gesture = MovementGestureRecognizer(arbiter: arbiter)
     stylusGesture = StylusGestureRecognizer(arbiter: arbiter, queue: queue)
+    undoTap = TwoFingerDoubleTapRecognizer(arbiter: arbiter)
     cameraRecorder = recorder
     let selection = SelectionController(content: context.content, commands: context.commands, layout: { session.layout })
     selection.clipboard = SystemClipboard()
@@ -165,10 +170,16 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     adapter.install(on: metalView)
     pencilAdapter = adapter
     applyLatencyPolicy()
+    NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshReadout() }
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
-    gesture.onBegan = { [weak self] in self?.coordinator?.gestureBegan() }
+    gesture.onBegan = { [weak self] in
+      guard let self else { return }
+      self.gestureCameras.append((ProcessInfo.processInfo.systemUptime, self.session.movement.camera))
+      if self.gestureCameras.count > 2 { self.gestureCameras.removeFirst() }
+      self.coordinator?.gestureBegan()
+    }
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
@@ -177,6 +188,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
+    undoTap.onDoubleTap = { [weak self] in self?.undoByDoubleTap() }
+    undoTap.delegate = self
+    metalView.addGestureRecognizer(undoTap)
     pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))
     pasteHold.minimumPressDuration = PasteHold.duration
     pasteHold.allowableMovement = CGFloat(PasteHold.travel)
@@ -238,6 +252,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func selectionDidChange(_ state: SelectionState) {
     menuController.update()
     refreshReadout()
+  }
+
+  /// Two fingers tapped twice: undo, and the page is where it was before the first tap touched it (a tap that jittered must not leave a
+  /// zoom or a pan behind, whatever the movement did while the fingers were down).
+  private func undoByDoubleTap() {
+    let now = ProcessInfo.processInfo.systemUptime
+    if gestureCameras.count == 2, now - gestureCameras[0].time < 2 { session.movement.jump(to: gestureCameras[0].camera) }
+    gestureCameras.removeAll()
+    undo()
   }
 
   /// The tool in hand, by identifier (the toolbar's buttons).
@@ -524,6 +547,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "importFailures=\(insertion?.failures ?? 0)",
       "shotMs=\(menuController.lastShotMs)",
       "shotPreview=\(menuController.isPreviewUp ? 1 : 0)",
+      "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
+      "boardURL=\(UIPasteboard.general.hasURLs ? 1 : 0)",
     ].joined(separator: " ")
   }
 
@@ -546,12 +571,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// A picture on the system pasteboard, at the middle of the view.
   public func pasteImageAtViewCentre() { insertion?.pasteFromPasteboard() }
 
-  /// The touch at `view` is on the selected area or its handles (the lasso's own `claimsTouch` says no while that very touch is its session).
-  private func isOnSelection(_ view: Vec2) -> Bool {
-    guard let selection = selectionController.selection, let frame = selectionController.frame(of: selection.page) else { return false }
-    return SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).hit(view, camera: session.movement.camera) != nil
-  }
-
   /// A finger held on the page (`PasteHold`): "paste" is offered at the held point; it goes away when the finger travels on.
   @objc private func pasteHoldChanged(_ gesture: UILongPressGestureRecognizer) {
     let point = gesture.location(in: metalView)
@@ -560,13 +579,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       let here = Vec2(Double(point.x), Double(point.y))
       let allowed = PasteHold.allows(
         arbiter: arbiter, at: ProcessInfo.processInfo.systemUptime, tool: tools.active.identifier, toolBusy: tools.isBusy,
-        onSelection: isOnSelection(here), clipboardHasInk: selectionController.hasClip)
+        selectionUp: selectionController.selection != nil, clipboardHasInk: selectionController.hasClip)
       guard allowed else { return }
       pasteHoldOrigin = point
       selectionController.offerPasteHeld(at: session.movement.camera.notebookPoint(fromView: here))
     case .changed:
       guard let origin = pasteHoldOrigin, PasteHold.hasMoved(from: Vec2(Double(origin.x), Double(origin.y)), to: Vec2(Double(point.x), Double(point.y))) else { return }
       pasteHoldOrigin = nil
+      // The finger has become a drag: with the lasso it is now a loop, and its lift must select what it went round.
+      selectionController.endHeldOffer()
       if selectionController.state.selection == nil { selectionController.state.offerPaste(at: nil) }
     default:
       pasteHoldOrigin = nil

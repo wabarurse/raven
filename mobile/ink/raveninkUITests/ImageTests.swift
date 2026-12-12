@@ -468,6 +468,42 @@ final class ImageTests: InkTestCase {
     XCTAssertEqual(r.importFailures, 0)
   }
 
+  /// The owner's flow: Take Screenshot, Copy from the share sheet, then paste: a held finger on empty paper offers "paste" for the screenshot's picture
+  /// (an image from the share sheet's Copy, not ravenink ink) and it lands as a page image at the held point, selected, one undo step.
+  func testAScreenshotCopiedFromTheShareSheetIsPastedAsAPageImage() throws {
+    defer { UIPasteboard.general.items = [] }
+    UIPasteboard.general.items = []
+    var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_STROKES", "300"])
+    let c = r.screenCentre
+    r = try loop(around: CGRect(x: c.x - 150, y: c.y - 120, width: 300, height: 240))
+    r = try openMenu(r)
+    tapMenuEntry("Take Screenshot")
+    XCTAssertTrue(app.buttons["ink-screenshot-share"].waitForExistence(timeout: 5), "the screenshot sheet is up")
+    app.buttons["ink-screenshot-share"].tap()
+    let copy = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Copy' AND NOT (identifier BEGINSWITH 'ink-')")).firstMatch
+    XCTAssertTrue(copy.waitForExistence(timeout: 10), "the share sheet offers Copy")
+    copy.tap()
+    r = try readout(where: { $0.raw.contains("boardImage=1") }, "the pasteboard holds the screenshot as an image", timeout: 15)
+    if app.buttons["ink-screenshot-cancel"].waitForExistence(timeout: 2) { app.buttons["ink-screenshot-cancel"].tap() }
+    r = try readout(where: { $0.raw.contains("shotPreview=0") }, "the screenshot sheet is gone")
+    // The selection is still up (Cancel and a share keep it): a tap on empty paper clears it, then a hold offers paste.
+    let spot = CGPoint(x: r.viewport.width * 0.2, y: c.y + 280)
+    tap(spot)
+    r = try readout(where: { $0.selected == 0 }, "cleared")
+    let before = r.imagesTotal
+    hold(spot)
+    r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered for the screenshot")
+    tapMenuEntry("Paste")
+    let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
+    if allow.waitForExistence(timeout: 3) { allow.tap() }
+    r = try readout(where: { $0.imagesTotal == before + 1 && $0.selImages == 1 && $0.imgPending == 0 }, "the screenshot was pasted as a page image", timeout: 20)
+    let box = try XCTUnwrap(r.selViewBox)
+    XCTAssertGreaterThan(box.width, 40, "a picture with a size, placed on the page (moved the least that keeps it there)")
+    XCTAssertEqual(r.undo, 1, "one undo step")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.imagesTotal == before }, "undone")
+  }
+
   func testTwentyLargePicturesStayWithinTheMemoryBudgetAtTheFitAndZoomedIn() throws {
     var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_TEST_IMAGE", "3000x2000"])
     for n in 1...20 { r = try insert(n) }

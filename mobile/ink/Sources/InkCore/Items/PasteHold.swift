@@ -16,9 +16,11 @@ public enum PasteHold {
   ///   not it): the arbiter's rules decide what is a hand and what is a finger.
   /// - Never while a stroke or an erase is in progress: a tool that is busy with a touch refuses it, except the lasso, whose busy touch is
   ///   only a loop that has not gone anywhere (and whose lift is told not to clear what the hold offered).
-  /// - Never on the selected area (`onSelection`): a touch there is the selection's (its tap shows the selection's own menu).
-  public static func allows(arbiter: TouchArbiter, at time: TimeInterval, tool: ToolID, toolBusy: Bool, onSelection: Bool, clipboardHasInk: Bool) -> Bool {
-    guard clipboardHasInk, !onSelection, !arbiter.isPencilActive(at: time) else { return false }
+  /// - Never while a selection is up (`selectionUp`), on its area or anywhere else: a touch on the area is the selection's (its tap shows its
+  ///   own menu), and a finger held elsewhere is as often a thumb holding the iPad as a request; it must not take the selection and its menu
+  ///   away. A tap outside clears the selection; a hold then offers paste.
+  public static func allows(arbiter: TouchArbiter, at time: TimeInterval, tool: ToolID, toolBusy: Bool, selectionUp: Bool, clipboardHasInk: Bool) -> Bool {
+    guard clipboardHasInk, !selectionUp, !arbiter.isPencilActive(at: time) else { return false }
     guard arbiter.fingers(with: .movement).count + arbiter.fingers(with: .stylus).count == 1 else { return false }
     return !toolBusy || tool == .lasso
   }

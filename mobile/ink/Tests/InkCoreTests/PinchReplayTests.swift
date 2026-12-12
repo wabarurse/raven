@@ -22,6 +22,9 @@ final class PinchReplayTests: XCTestCase {
     var radius: (Double) -> Double
   }
 
+  /// Frames (at 120 Hz) of a pinch that do not zoom because two fingers are still a possible tap (`MovementTouchFilter.holdOffTravel`).
+  static let holdOffFrames = 16
+
   enum Mode: String { case step2, step3, now }
 
   struct Result {
@@ -171,10 +174,10 @@ final class PinchReplayTests: XCTestCase {
     XCTAssertEqual(r[.step2]!.zoom, want, accuracy: 0.002)
     XCTAssertLessThan(r[.step3]!.zoom, want * 0.8, "step 3 as shipped: the thumb drops out and the zoom stops")
     XCTAssertEqual(r[.now]!.zoom, r[.step2]!.zoom, accuracy: 1e-9, "now: frame for frame what step 2 did")
-    XCTAssertEqual(r[.now]!.largestError, r[.step2]!.largestError, accuracy: 1e-9)
+    XCTAssertEqual(r[.now]!.largestError, r[.step2]!.largestError, accuracy: 0.5, "the release applies the held travel in one step")
     XCTAssertLessThan(r[.now]!.largestError, 2, "the point under the fingers stays there (step 2's figure)")
     XCTAssertGreaterThan(r[.step3]!.largestError, 50)
-    XCTAssertEqual(r[.now]!.stuckFrames, 0)
+    XCTAssertLessThanOrEqual(r[.now]!.stuckFrames, Self.holdOffFrames, "only the frames of the tap hold-off (20 points of travel) do not zoom")
     XCTAssertEqual(r[.now]!.cancelled, 0)
   }
 
@@ -185,8 +188,8 @@ final class PinchReplayTests: XCTestCase {
     let r = runAll("thumb to 52 (zoom out)", fingers, measure: 0.02, 0.62)
     XCTAssertGreaterThan(r[.step3]!.stuckFrames, r[.step3]!.frames / 2, "step 3 as shipped stops zooming out")
     XCTAssertEqual(r[.now]!.zoom, r[.step2]!.zoom, accuracy: 1e-9)
-    XCTAssertEqual(r[.now]!.largestError, r[.step2]!.largestError, accuracy: 1e-9)
-    XCTAssertEqual(r[.now]!.stuckFrames, 0)
+    XCTAssertEqual(r[.now]!.largestError, r[.step2]!.largestError, accuracy: 0.5, "the release applies the held travel in one step")
+    XCTAssertLessThanOrEqual(r[.now]!.stuckFrames, Self.holdOffFrames, "only the frames of the tap hold-off (20 points of travel) do not zoom")
   }
 
   /// The thumb is already pressed (41.6) when it lands, 40 ms after the index.
@@ -195,7 +198,7 @@ final class PinchReplayTests: XCTestCase {
     let r = runAll("thumb lands pressed", fingers, measure: 0.06, 0.66)
     XCTAssertEqual(r[.step3]!.stuckFrames, r[.step3]!.frames - 1, "step 3 as shipped: the thumb is a palm, no frame zooms")
     XCTAssertEqual(r[.now]!.zoom, r[.step2]!.zoom, accuracy: 1e-9)
-    XCTAssertEqual(r[.now]!.stuckFrames, 0)
+    XCTAssertLessThanOrEqual(r[.now]!.stuckFrames, Self.holdOffFrames, "only the frames of the tap hold-off (20 points of travel) do not zoom")
   }
 
   /// Thumb first: it presses flat (41.6) before the index lands 80 ms later; the two are a pinch.
@@ -205,7 +208,7 @@ final class PinchReplayTests: XCTestCase {
     XCTAssertEqual(r[.step3]!.stuckFrames, r[.step3]!.frames - 1, "step 3 as shipped: only the index moves (a pan)")
     XCTAssertEqual(r[.now]!.zoom, r[.step2]!.zoom, accuracy: 1e-6)
     XCTAssertLessThan(r[.now]!.largestError, 2)
-    XCTAssertEqual(r[.now]!.stuckFrames, 0)
+    XCTAssertLessThanOrEqual(r[.now]!.stuckFrames, Self.holdOffFrames, "only the frames of the tap hold-off (20 points of travel) do not zoom")
   }
 
   /// After a pinch the index lifts and the pressed thumb goes on panning, as in step 2 (the camera follows it 1:1).
@@ -268,7 +271,7 @@ final class PinchOnASelectionReplayTests: XCTestCase {
     print("[pinch replay] on the selection: step2 \(r2.line); now \(now.line)")
     XCTAssertEqual(now.zoom, r2.zoom, accuracy: 1e-6)
     XCTAssertLessThan(now.largestError, 2)
-    XCTAssertEqual(now.stuckFrames, 0)
+    XCTAssertLessThanOrEqual(now.stuckFrames, PinchReplayTests.holdOffFrames, "only the frames of the tap hold-off do not zoom")
     XCTAssertEqual(now.cancelled, 0)
   }
 
