@@ -313,7 +313,8 @@ final class LassoTests: InkTestCase {
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
     // A horizontal line, drawn with the pen (thickness 3 units), then selected with a loop round it.
     app.buttons["pen-button"].tap()
-    let c = r.screenCentre
+    // The line at page y 450 (below the calibration), not at the screen's middle: on a phone the middle of the view is the page's end, and the doubled area would cross onto the next page.
+    let c = r.viewPoint(of: CGPoint(x: Double(r.centre.x), y: Self.pageTop + 450))
     let half = min(80, r.viewport.width / 8)   // room on the screen for the area to double (an iPhone is 402 points wide)
     let a = CGPoint(x: c.x - half, y: c.y), b = CGPoint(x: c.x + half, y: c.y)
     MultiTouch.perform([path([a, b], over: 0.6)], settle: 0.8)
@@ -338,6 +339,7 @@ final class LassoTests: InkTestCase {
     let after = try XCTUnwrap(r.selViewBox)
     tap(CGPoint(x: after.midX, y: min(after.maxY + 200, r.origin.y + r.viewport.height - 100)))
     r = try readout(where: { $0.selected == 0 }, "cleared")
+    try waitForStillScreen()
     let thickness1 = try lineThickness(at: CGPoint(x: after.midX, y: after.midY), r)
     XCTAssertEqual(thickness1, thickness0 * factor, accuracy: 1.5, "the line on the glass is \(thickness1) pt thick, \(factor) x \(thickness0)")
   }
@@ -346,11 +348,16 @@ final class LassoTests: InkTestCase {
   func lineThickness(at p: CGPoint, _ r: Readout, around y: Double? = nil) throws -> Double {
     let shot = try screenshot()
     let s = scale(shot, r)
-    let x = Int(Double(p.x) * s), centre = Int((y ?? Double(p.y)) * s)
-    var top = centre, bottom = centre
-    while top > 0, shot.coverage(x, top - 1) > 0.5 { top -= 1 }
-    while bottom < shot.height - 1, shot.coverage(x, bottom + 1) > 0.5 { bottom += 1 }
-    return Double(bottom - top + 1) / s
+    let x = Int(Double(p.x) * s), middle = Int((y ?? Double(p.y)) * s)
+    // The thickest run within a few points of the middle (a line a point off the box's middle, which a phone's small scale makes likely, is still the line).
+    var best = 0
+    for centre in stride(from: middle - Int(4 * s), through: middle + Int(4 * s), by: max(Int(s) / 2, 1)) where centre > 0 && centre < shot.height - 1 {
+      var top = centre, bottom = centre
+      while top > 0, shot.coverage(x, top - 1) > 0.5 { top -= 1 }
+      while bottom < shot.height - 1, shot.coverage(x, bottom + 1) > 0.5 { bottom += 1 }
+      if shot.coverage(x, centre) > 0.5 { best = max(best, bottom - top + 1) }
+    }
+    return Double(best) / s
   }
 
   // MARK: Another page
@@ -560,7 +567,7 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y)], over: 0.6)], settle: 0.8)
     r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
     // "Pencil only" on, as with a Pencil in the hand: fingers move the page, they never draw.
-    app.buttons["pencil-only-toggle"].tap()
+    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     let zoom = r.zoom, centre = r.centre
     twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 200), times: [0, 0.3], drift: 14, hold: 0.12)
@@ -581,7 +588,7 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y + 4)], over: 0.6)], settle: 0.8)
     r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
     let strokes = r.strokes
-    app.buttons["pencil-only-toggle"].tap()
+    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 250), times: [0, 0.25], drift: 6, hold: 0.1)
     r = try readout(where: { $0.undo == 0 && $0.raw.contains("undoMs=lift") && !$0.raw.contains("frame:wait") }, "undone and drawn", timeout: 10)
@@ -686,7 +693,7 @@ final class LassoTests: InkTestCase {
 
   func testInPencilOnlyModeAFingerOnTheSelectionMovesItAndElsewhereItStillPansThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
-    app.buttons["pencil-only-toggle"].tap()
+    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     let b = try XCTUnwrap(r.selViewBox)
     // A finger outside the selection pans (the page moves under it).
@@ -715,7 +722,7 @@ final class LassoTests: InkTestCase {
   func testAMenuEntryWorksWhileAnotherFingerRestsOnThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
     let total = r.strokes, n = r.selected
-    app.buttons["pencil-only-toggle"].tap()
+    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     r = try openMenu(r)
     let entry = revealMenuEntry("Delete")
