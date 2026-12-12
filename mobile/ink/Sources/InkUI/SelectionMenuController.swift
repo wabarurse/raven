@@ -15,8 +15,6 @@ final class SelectionMenuController {
     /// The view the menu sits in (its bounds keep the menu on screen).
     var menuContainer: UIView { get }
     var menuCamera: Camera { get }
-    /// The top strip (view points) the app's toolbar covers.
-    var menuTopClearance: Double { get }
     /// Nothing is moving the page and no tool is working: the only time the menu is shown.
     var menuIsStill: Bool { get }
     /// A tool is working (a finger is moving the selection, a stroke is being drawn).
@@ -48,24 +46,21 @@ final class SelectionMenuController {
 
   // MARK: Placing
 
-  /// Shows the menu next to the selection box (above its rotate handle, or below the box when there is no room), or "paste" at the place of
-  /// a tap on empty paper; hidden while the selection is lifted, a stroke is being drawn or the page is moving.
+  /// Shows the menu next to the selected area (above its bounds, or below them when there is no room) while the options are up (a tap
+  /// inside the area), or "paste" at the place of a tap on empty paper; hidden while the selection is lifted, a stroke is being drawn or
+  /// the page is moving.
   func update() {
     guard let host else { return }
     let state = selection.state
     let camera = host.menuCamera
     let container = host.menuContainer.bounds
     let still = host.menuIsStill && !state.isLifted && !selection.hasPendingDrop
-    if still, let current = state.selection, let frame = selection.frame(of: current.page) {
-      let geometry = SelectionGeometry(base: current.bounds, pageOrigin: frame.rect.origin, topClearance: host.menuTopClearance)
-      let corners = geometry.viewCorners(camera)
-      let handle = geometry.rotateHandle(camera)
+    if still, state.menuVisible, let current = state.selection, let frame = selection.frame(of: current.page) {
+      let corners = SelectionGeometry(selection: current, pageOrigin: frame.rect.origin).viewCorners(camera)
       view.actions = [.screenshot, .cut, .copy, .duplicate, .delete]
       let left = corners.map { $0.x }.min() ?? 0, right = corners.map { $0.x }.max() ?? 0
-      let bottom = corners.map { $0.y }.max() ?? 0
-      view.place(
-        above: CGPoint(x: (left + right) / 2, y: min(handle.y, corners.map { $0.y }.min() ?? handle.y) - 12), inside: container,
-        below: CGPoint(x: (left + right) / 2, y: bottom + 14))
+      let top = corners.map { $0.y }.min() ?? 0, bottom = corners.map { $0.y }.max() ?? 0
+      view.place(above: CGPoint(x: (left + right) / 2, y: top - 4), inside: container, below: CGPoint(x: (left + right) / 2, y: bottom + 4))
       view.isHidden = false
     } else if still, state.selection == nil, let point = state.pasteOffer, selection.hasClip {
       let at = camera.viewPoint(fromNotebook: point)
@@ -83,9 +78,9 @@ final class SelectionMenuController {
     // Not while a finger is moving the selection or its drop is waiting (the other finger of a two-finger touch that began on the menu).
     guard let host, !host.menuToolIsBusy, !selection.state.isLifted, !selection.hasPendingDrop else { return }
     switch action {
-    case .screenshot: shareScreenshot(from: button)
+    case .screenshot: shareScreenshot(from: button)   // the menu stays up: the share sheet is anchored on its button
     case .cut: selection.cut()
-    case .copy: selection.copy()
+    case .copy: selection.copy(); selection.hideMenu()
     case .duplicate: selection.duplicate()
     case .delete: selection.delete()
     case .paste: if let point = selection.state.pasteOffer { selection.paste(at: point) }
@@ -124,7 +119,7 @@ final class SelectionMenuController {
   /// The selection's bounding box, paper and ruling included, as a PNG in the system share sheet (save to Photos, copy, AirDrop, ...).
   /// The sheet saves through the system: this app asks for no Photos permission.
   private func shareScreenshot(from source: UIView) {
-    guard let current = selection.selection, let encode = makePictureEncoder(page: current.page, rect: current.bounds) else { return }
+    guard let current = selection.selection, let encode = makePictureEncoder(page: current.page, rect: current.area) else { return }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let png = encode() else { return }
       let url = FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-selection-\(Int(Date().timeIntervalSince1970)).png")

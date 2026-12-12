@@ -42,8 +42,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private let menuController: SelectionMenuController
   /// Pictures onto pages (the photo picker, the pasteboard, a test's generated picture).
   private var insertion: ImageInsertionController?
-  /// The top strip the toolbar covers, shared with the lasso tool (which is built before the view exists).
-  private let reservedTop = ReservedTop()
 
   private let metalView = MetalNotebookView()
   private let arbiter: TouchArbiter
@@ -96,8 +94,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       store: context.strokes, commands: context.commands, configuration: context.configuration,
       layout: { session.layout }, camera: { time in recorder.camera(at: time) },
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics, selection: selection)
-    let reserved = reservedTop
-    environment.topClearance = { reserved.points }
     tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool.map { ToolID($0) } ?? .pen)
     super.init(nibName: nil, bundle: nil)
   }
@@ -236,18 +232,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     refreshReadout()
   }
 
-  /// The strip at the top of the screen the app's toolbar covers (view points): the iPhone's sits under the Dynamic Island, 54 points
-  /// down, and is about 36 tall; the iPad's starts 14 points down. The rotate handle stays out of it.
-  private var toolbarClearance: Double { traitCollection.horizontalSizeClass == .compact ? 96 : 56 }
-
   /// The tool in hand, by identifier (the toolbar's buttons).
   public func selectTool(_ identifier: ToolID) { tools.select(identifier) }
   public var activeToolIdentifier: ToolID { tools.active.identifier }
 
   public override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    reservedTop.points = toolbarClearance
-    renderer?.topClearance = toolbarClearance
     // Bottom left: the pen toolbar owns the top left and the debug controls the right.
     let insets = view.safeAreaInsets
     picker.frame = CGRect(x: 12 + insets.left, y: view.bounds.height - insets.bottom - 34 - 12, width: 40, height: 34)
@@ -570,7 +560,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 extension NotebookViewController: SelectionMenuController.Host {
   var menuContainer: UIView { metalView }
   var menuCamera: Camera { session.movement.camera }
-  var menuTopClearance: Double { toolbarClearance }
   var menuToolIsBusy: Bool { tools.isBusy }
   var menuIsStill: Bool { session.movement.phase == .idle && !tools.isBusy }
 
@@ -581,11 +570,6 @@ extension NotebookViewController: SelectionMenuController.Host {
   func menuPresent(_ controller: UIViewController) { present(controller, animated: true) }
 
   func menuDidAct() { refreshReadout() }
-}
-
-/// A number the lasso tool reads and the view controller sets (the tool is built before the view controller is).
-final class ReservedTop {
-  var points = 0.0
 }
 
 // MARK: The image insertion's host

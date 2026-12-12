@@ -902,6 +902,9 @@ where this section corrects it (undo, the rotation flake).
 
 ## 16. Step 5 as built (the lasso), and what is unverified
 
+> **Owner feedback of 2026-12-12 changed the lasso's behaviour (§16a):** the selection is an area (the loop closed by a straight line), shown as its dashed outline; no
+> automatic menu (a tap inside the area brings it); a tap never picks a stroke; no rotate handle. Where this section says box, tap-to-pick, rotate handle or automatic menu, §16a wins.
+
 Written without building or running anything: the author ran `swiftc -emit-module` / `-typecheck` on InkCore, InkRender, the three test targets (InkCore, InkRender, the
 UI tests) and InkUI and the app against the iOS simulator SDK, and every file type-checks. No test was run; no shader was compiled (the MSL is compiled at launch and by
 `swift test`); every number below is a design value or a claim for the reviewer to measure.
@@ -1020,6 +1023,43 @@ in the menu; the share sheet's accessibility ids in the UI test (`ActivityListVi
 a frame; that `frame(nearest:)` by y alone picks the right page for a selection dragged sideways beyond the page (pages are stacked vertically and centred, so it does); the cost of the first selection's grid on a page whose
 grid is not built (the idle task builds it); the two-finger behaviour when the second finger lands exactly as a lift begins; `Rect`/`Similarity2D` precision at 10 000 strokes carried through many drops (the layer's carried base is composed in Double
 and rounded to Float once per frame).
+
+## 16a. Step 5 owner feedback (2026-12-12): "the lasso not highlight text, it selects an area (what the hnotes app does), and tapping on the selected area pops up the options"
+
+The owner tested #154 on the iPad (box + handles + rotate handle, the menu up as soon as something was selected, a tap picking one stroke) and asked for ravenh's PencilKit
+lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a straight line". Built on `ink-engine-5-lasso`:
+
+1. **The selection is an AREA.** The loop the user draws, closed by a straight line from its last point back to its first (`LassoMask` always closed it; it is now also drawn
+   so). The renderer shows the closing segment live (dashed, same halo look as the rest of the loop: `OverlayRenderer.closedDashed`), and at lift exactly that closed shape
+   selects: strokes by the existing **half-length rule** (a stroke is in when at least half of its centre line is inside the area). Kept on purpose: with a hand-drawn loop
+   a stroke that is more than half inside looks inside, and one that is less is cut by the line; the half rule only misses a long stroke that crosses the whole area edge to edge,
+   which is what Goodnotes also leaves out. (Items of other kinds, images in step 6, join through `PageItemHandler.items(inside:)`: nothing changes there.)
+2. **The selection is its outline.** `Selection.outline` is the closed polygon (`LassoOutline.simplified`: the drawn points thinned to 0.5 page units, so a few hundred segments at
+   most) in the page's units; `Selection.area` is its bounding box. A selection that was not drawn (paste, duplicate) has the rectangle round its items. After the lift the
+   outline is drawn dashed (halo + white dashes, the loop's look) and nothing else: no box, the ink is not tinted or highlighted. The outline moves with a lifted selection (the
+   renderer applies the drag's transform to the outline's points), and at the drop the controller transforms the outline with the strokes (`SelectionController.flush`), so the area
+   still holds what it held after a move or a resize; it stays one with the page at every zoom because it is page data through the frame's camera, like the box was.
+3. **No automatic menu; a tap inside the area brings it.** `SelectionState.menuVisible` (off for every new selection, a drop, a clear): a tap (under 8 points, under 0.6 s) that began
+   inside the area (the outline by the winding rule, or within 8 view points of its edge: `SelectionGeometry.contains`) toggles it; the menu is placed above the area's bounds (below
+   when there is no room) by `NotebookViewController.updateMenu`. A tap outside the area clears the selection (and, with no selection or after clearing, offers "paste" on empty
+   paper if the clipboard has ink, as before). copy hides the menu; screenshot keeps it (the share sheet is anchored on its button); cut, delete, duplicate end or replace the selection.
+4. **Tap-to-pick-one-stroke is gone** (`SelectionController.select(tapAt:)` and the tool's `tapReach` removed; `PageItemHandler.item(at:)` stays, unused by the lasso, for step 6).
+5. **Dragging inside the area moves it** with the Pencil or one finger as before (`claimsTouch`, the palm rules and the "pencil only" claim are unchanged; the body is now the
+   outline, so the empty corner of a round selection's box is not the selection's and a touch there starts a new loop). **Resize** is kept: four small quiet corner handles (4 pt
+   discs, a white fill and a thin accent ring) on the area's bounds, uniform about the opposite corner, one undo step "resize". **Rotate handle removed** from the default look and from
+   the hit test (an invisible handle above the area would eat the touches that start a loop there): `SelectionGesture.rotate` and the transform maths stay and are tested at the
+   controller (`SelectionTests`), no touch asks for it yet. The old tool-level "rotate by the handle" test is gone with the handle. **Screenshot** captures the area's bounding box
+   (`selection.area`, clipped to its page as before); copy's PNG uses the same box.
+6. **Unchanged:** thousands of strokes carried by one uniform, one undo step per move/resize/cut/paste/delete/duplicate, the clipboard, pinch and pan with a selection up, the
+   save.
+
+Tests. InkCore: `LassoTests` (an open loop closes in mask and outline alike, a figure of eight's outline holds both lobes and thinning keeps the shape, the body is the outline and the
+handles are on its bounds, through a transform), `LassoToolTests` (an open loop selects its closed shape, a tap on a stroke picks nothing, a tap inside shows and hides the menu and
+a tap outside clears, a drag moves the outline with the strokes and hides the menu, a point in the area beside the ink grabs, resize about the opposite corner of the area's bounds,
+no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's is its bounds, the menu belongs to the selection, a rotated and scaled selection carries its outline),
+`SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
+`LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each after a tap inside, resize by a
+corner, the screenshot, pan and zoom, pencil-only, relaunch).
 
 ## 17. Step 5 review (simulators, 2026-12-10)
 

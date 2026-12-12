@@ -2,8 +2,9 @@ import XCTest
 import simd
 @testable import InkCore
 
-/// The lasso tool over a scripted camera and the real controller: loops, taps, grabbing a selection with the Pencil or a finger, the
-/// slop, resize and rotate by handles, a second finger, switching tools, the arbiter's claim.
+/// The lasso tool over a scripted camera and the real controller: loops (closed by a straight line when open), taps (inside the area: the
+/// menu; outside: clear), grabbing a selection with the Pencil or a finger, the slop, resize by the corner handles, a second finger,
+/// switching tools, the arbiter's claim.
 final class LassoToolTests: XCTestCase {
   final class CameraBox { var camera: Camera
     init(_ c: Camera) { camera = c } }
@@ -107,19 +108,103 @@ final class LassoToolTests: XCTestCase {
     XCTAssertFalse(rig.tool.isBusy)
   }
 
-  func testATapSelectsAStrokeAndATapOnEmptyPaperClearsAndOffersPasteIfTheClipboardHasInk() {
+  func testAnOpenLoopIsClosedByAStraightLineFromItsLastPointToItsFirstAndThatShapeSelects() throws {
+    let (rig, box) = makeRig()
+    let made = fill(rig)
+    // (50,50) > (460,50) > (460,250) > (250,250), lifted there: the closing line runs back diagonally to (50,50).
+    let points = [Vec2(50, 50), Vec2(460, 50), Vec2(460, 250), Vec2(250, 250)]
+    var path: [Vec2] = []
+    for i in 0..<(points.count - 1) { for k in 0..<12 { path.append(points[i] + (points[i + 1] - points[i]) * (Double(k) / 12)) } }
+    path.append(points[3])
+    rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, path[0], t: 10)]))
+    for (n, p) in path.dropFirst().enumerated() { rig.tool.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, p, t: 10 + Double(n + 1) * 0.01)])) }
+    XCTAssertEqual(rig.cursor.loop?.points.first.map { $0 - rig.first.rect.origin }, Vec2(50, 50), "the loop shown live starts at the first point; the renderer joins its end back to it")
+    rig.tool.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, path.last!, t: 11)]))
+    let selection = try XCTUnwrap(rig.controller.selection)
+    let ids = Set(selection.strokeSets.flatMap { $0.strokes.map { $0.id } })
+    // Row 1 is inside; of row 2 the strokes right of the diagonal are in and the one left of it (x 100) is out; row 3 is below.
+    XCTAssertEqual(ids, Set([0, 1, 2, 3, 5, 6, 7].map { made[$0].id }))
+    // The outline is that closed polygon: the diagonal closing line is part of its edge, so a point just left of it is outside.
+    XCTAssertTrue(LassoOutline.contains(Vec2(300, 200), in: selection.outline))
+    XCTAssertFalse(LassoOutline.contains(Vec2(120, 200), in: selection.outline))
+    XCTAssertEqual(selection.area.minX, 50, accuracy: 1)
+    XCTAssertEqual(selection.area.maxY, 250, accuracy: 1)
+  }
+
+  func testATapWithNothingSelectedDoesNotPickAStrokeAndOffersPasteOnEmptyPaperIfTheClipboardHasInk() {
     let (rig, box) = makeRig()
     let made = fill(rig)
     drag(rig, box, from: Vec2(120, 105), to: Vec2(120, 105), steps: 1)
-    XCTAssertEqual(rig.controller.selection?.strokeSets.first?.strokes.map { $0.id }, [made[0].id], "a tap on a stroke selects it")
-    // Empty paper, clipboard empty: clear, no offer.
+    XCTAssertNil(rig.controller.selection, "a tap on a stroke selects nothing: the lasso selects areas")
     drag(rig, box, from: Vec2(550, 700), to: Vec2(550, 700), steps: 1, t0: 30)
-    XCTAssertNil(rig.controller.selection)
-    XCTAssertNil(rig.controller.state.pasteOffer)
-    // With ink on the clipboard the tap offers paste where it landed.
+    XCTAssertNil(rig.controller.state.pasteOffer, "the clipboard is empty: no offer")
     rig.clipboard.write(archive: ClipboardArchive.encode([StrokeClip(strokes: [made[0]])]), image: nil)
     drag(rig, box, from: Vec2(550, 700), to: Vec2(550, 700), steps: 1, t0: 40)
     XCTAssertEqual(rig.controller.state.pasteOffer, rig.first.rect.origin + Vec2(550, 700), accuracy: 0.01)
+  }
+
+  func testATapInsideTheAreaShowsTheMenuAgainHidesItAndATapOutsideClearsTheSelection() {
+    let (rig, box) = makeRig()
+    fill(rig)
+    selectFirstRow(rig, box)
+    XCTAssertFalse(rig.controller.state.menuVisible, "no automatic menu after the lift")
+    // Inside the area, on paper with no ink under the finger (the area is what counts, not the strokes).
+    drag(rig, box, from: Vec2(250, 150), to: Vec2(250, 150), kind: .finger, steps: 1, t0: 30)
+    XCTAssertTrue(rig.controller.state.menuVisible)
+    XCTAssertNotNil(rig.controller.selection)
+    XCTAssertFalse(rig.controller.state.isLifted)
+    XCTAssertEqual(rig.commands.undoCount, 0, "a tap moves nothing")
+    drag(rig, box, from: Vec2(250, 150), to: Vec2(250, 150), steps: 1, t0: 40)
+    XCTAssertFalse(rig.controller.state.menuVisible, "tap again: hidden")
+    XCTAssertNotNil(rig.controller.selection)
+    drag(rig, box, from: Vec2(250, 150), to: Vec2(250, 150), steps: 1, t0: 50)
+    XCTAssertTrue(rig.controller.state.menuVisible)
+    drag(rig, box, from: Vec2(550, 700), to: Vec2(550, 700), steps: 1, t0: 60)
+    XCTAssertNil(rig.controller.selection, "tap outside the area: cleared")
+    XCTAssertFalse(rig.controller.state.menuVisible)
+  }
+
+  func testAFingersTapThatJittersPastTheSlopStillOnlyTogglesTheMenuAndMovesNothing() {
+    let (rig, box) = makeRig()
+    fill(rig)
+    selectFirstRow(rig, box)
+    let at = Vec2(250, 150)
+    for (n, t0) in [(0, 30.0), (1, 40.0)] {
+      rig.tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, at, t: t0)]))
+      rig.tool.stylusMoved(StylusBatch(kind: .finger, samples: [ViewSample(position: view(rig, box, at) + Vec2(4.5, 0), time: t0 + 0.03)]))
+      XCTAssertTrue(rig.controller.state.isLifted, "4.5 points of jitter is past the 3-point slop: lifted while the finger is down")
+      rig.tool.stylusEnded(StylusBatch(kind: .finger, samples: [ViewSample(position: view(rig, box, at) + Vec2(4.5, 0), time: t0 + 0.08)]))
+      rig.queued.run()
+      XCTAssertFalse(rig.controller.state.isLifted)
+      XCTAssertEqual(rig.controller.state.menuVisible, n == 0, "tap \(n + 1)")
+      XCTAssertEqual(rig.commands.undoCount, 0, "nothing was moved")
+      XCTAssertEqual(rig.controller.selection?.area.minX ?? 0, 50, accuracy: 1)
+    }
+  }
+
+  func testADragMovesTheAreaWithTheSelectionAndHidesTheMenu() throws {
+    let (rig, box) = makeRig()
+    fill(rig)
+    selectFirstRow(rig, box)
+    drag(rig, box, from: Vec2(250, 150), to: Vec2(250, 150), steps: 1, t0: 30)
+    XCTAssertTrue(rig.controller.state.menuVisible)
+    let before = try XCTUnwrap(rig.controller.selection)
+    drag(rig, box, from: Vec2(250, 150), to: Vec2(310, 350), steps: 12, t0: 40)
+    rig.queued.run()
+    let after = try XCTUnwrap(rig.controller.selection)
+    XCTAssertFalse(rig.controller.state.menuVisible, "moving the selection hides its menu")
+    XCTAssertEqual(after.area.minX, before.area.minX + 60, accuracy: 1e-6)
+    XCTAssertEqual(after.area.minY, before.area.minY + 200, accuracy: 1e-6)
+    XCTAssertEqual(after.outline.count, before.outline.count, "the outline went with the strokes")
+    for (a, b) in zip(after.outline, before.outline) { XCTAssertEqual(simd_distance(a, b + Vec2(60, 200)), 0, accuracy: 1e-6) }
+  }
+
+  func testAPointInTheAreaBesideTheInkGrabsAndOneOutsideTheOutlineDoesNot() {
+    let (rig, box) = makeRig()
+    fill(rig)
+    drawLoop(rig, box, around: [Vec2(50, 50), Vec2(460, 50), Vec2(460, 160), Vec2(50, 160)])
+    XCTAssertTrue(rig.tool.claimsTouch(atView: view(rig, box, Vec2(250, 150)), time: 20), "inside the area, away from every stroke")
+    XCTAssertFalse(rig.tool.claimsTouch(atView: view(rig, box, Vec2(250, 190)), time: 20), "below the outline: not the selection's")
   }
 
   // MARK: Grabbing the selection
@@ -182,45 +267,30 @@ final class LassoToolTests: XCTestCase {
     XCTAssertFalse(rig.controller.state.isLifted)
   }
 
-  func testACornerResizesUniformlyAboutTheOppositeCornerAndTheTopHandleRotates() throws {
+  func testACornerOfTheAreasBoundsResizesUniformlyAboutTheOppositeCornerAndThereIsNoRotateHandle() throws {
     let (rig, box) = makeRig()
     let made = fill(rig)
     selectFirstRow(rig, box)
     let selection = try XCTUnwrap(rig.controller.selection)
-    let b = selection.bounds
-    // Drag the bottom-right corner out to 1.5 times the diagonal.
+    let b = selection.area
+    // Drag the bottom-right corner of the area's bounds out to 1.5 times the diagonal.
     let corner = Vec2(b.maxX, b.maxY)
     let target = Vec2(b.minX, b.minY) + (corner - Vec2(b.minX, b.minY)) * 1.5
     drag(rig, box, from: corner, to: target, steps: 12)
     rig.queued.run()
     XCTAssertEqual(rig.commands.nextUndoName, "resize")
+    XCTAssertEqual(rig.commands.undoCount, 1)
     let moved = page(rig).suffix(4)
     for (m, o) in zip(moved, made[0..<4]) {
       XCTAssertEqual(m.nodes[0].r, o.nodes[0].r * 1.5, accuracy: 1e-4, "widths scale with the ink")
       XCTAssertEqual(Double(m.nodes[0].x), b.minX + (Double(o.nodes[0].x) - b.minX) * 1.5, accuracy: 1e-2, "about the opposite corner")
     }
-    // The rotate handle is above the top edge; turn the new box a quarter turn.
-    let nb = try XCTUnwrap(rig.controller.selection).bounds
-    let geometry = SelectionGeometry(base: nb, pageOrigin: rig.first.rect.origin)
-    let handleView = geometry.rotateHandle(box.camera)
-    let centre = view(rig, box, nb.mid)
-    let radius = simd_length(handleView - centre)
-    let quarter = centre + Vec2(radius, 0)   // the handle was straight above the middle; a quarter turn clockwise is to the right
-    let before = page(rig)
-    rig.tool.stylusBegan(StylusBatch(kind: .pencil, samples: [ViewSample(position: handleView, time: 40)]))
-    for k in 1...10 {
-      let a = -Double.pi / 2 + Double.pi / 2 * Double(k) / 10
-      rig.tool.stylusMoved(StylusBatch(kind: .pencil, samples: [ViewSample(position: centre + Vec2(cos(a), sin(a)) * radius, time: 40 + Double(k) * 0.01)]))
-    }
-    rig.tool.stylusEnded(StylusBatch(kind: .pencil, samples: [ViewSample(position: quarter, time: 41)]))
-    rig.queued.run()
-    XCTAssertEqual(rig.commands.nextUndoName, "rotate")
-    XCTAssertEqual(rig.commands.undoCount, 2)
-    let turned = page(rig).suffix(4)
-    for (m, o) in zip(turned, before.suffix(4)) {
-      XCTAssertEqual(m.nodes[0].r, o.nodes[0].r, accuracy: 1e-4, "a rotation keeps the widths")
-    }
-    XCTAssertEqual(try XCTUnwrap(rig.controller.selection).count, 4)
+    let resized = try XCTUnwrap(rig.controller.selection)
+    XCTAssertEqual(resized.area.width, b.width * 1.5, accuracy: 1e-3, "the outline scaled with the ink")
+    XCTAssertEqual(resized.area.height, b.height * 1.5, accuracy: 1e-3)
+    // Where the rotate handle used to be (above the middle of the top edge) a touch is no longer the selection's.
+    let above = Vec2(resized.area.mid.x, resized.area.minY - 36 / box.camera.zoom)
+    XCTAssertFalse(rig.tool.claimsTouch(atView: view(rig, box, above), time: 60), "no rotate handle: this starts a new loop")
   }
 
   // MARK: Tool switching, claiming

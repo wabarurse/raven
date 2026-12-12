@@ -96,6 +96,39 @@ final class LassoTests: XCTestCase {
     }
   }
 
+  // MARK: The outline: the closed area
+
+  func testAnOpenLoopIsClosedByTheStraightLineBackToItsFirstPointInTheMaskAndInTheOutline() {
+    // A "C": three sides of a square, lifted before the fourth. The mask closes it the way the outline does.
+    let open = [Vec2(100, 100), Vec2(300, 100), Vec2(300, 300), Vec2(100, 300)]
+    let mask = LassoMask(loop: open)
+    XCTAssertTrue(mask.contains(Vec2(150, 200)), "the part beside the missing side is in the area")
+    XCTAssertTrue(LassoOutline.contains(Vec2(150, 200), in: open))
+    XCTAssertFalse(LassoOutline.contains(Vec2(90, 200), in: open), "the closing line is the area's edge")
+    XCTAssertFalse(mask.contains(Vec2(90, 200)))
+    for p in [Vec2(120, 280), Vec2(280, 120), Vec2(50, 50), Vec2(310, 200), Vec2(200, 99)] {
+      XCTAssertEqual(mask.contains(p), LassoOutline.contains(p, in: open), "mask and outline are the same shape at \(p)")
+    }
+    XCTAssertEqual(LassoOutline.distance(from: Vec2(90, 200), to: open), 10, accuracy: 1e-9, "distance to the closing side")
+  }
+
+  func testAFigureOfEightOutlineHoldsBothLobesAndSimplifyingKeepsTheShape() {
+    var eight: [Vec2] = []
+    for k in 0..<400 {
+      let t = Double(k) / 400 * 2 * .pi
+      eight.append(Vec2(200 + 100 * sin(t), 200 + 60 * sin(2 * t)))
+    }
+    let thin = LassoOutline.simplified(eight, tolerance: 0.5)
+    XCTAssertLessThan(thin.count, eight.count)
+    XCTAssertEqual(thin.first, eight.first)
+    XCTAssertEqual(thin.last, eight.last)
+    for probe in [Vec2(150, 170), Vec2(250, 230), Vec2(150, 230), Vec2(200, 200), Vec2(500, 500)] {
+      XCTAssertEqual(LassoOutline.contains(probe, in: thin), LassoOutline.contains(probe, in: eight), "at \(probe)")
+    }
+    XCTAssertEqual(LassoOutline.simplified(square(0, 0, 10, 10), tolerance: 1).count, 4, "a rectangle keeps its corners")
+    XCTAssertEqual(LassoOutline.bounds(of: thin)!.width, LassoOutline.bounds(of: eight)!.width, accuracy: 0.5)
+  }
+
   // MARK: A tap
 
   func testATapPicksTheTopmostStrokeUnderIt() {
@@ -131,6 +164,29 @@ final class LassoTests: XCTestCase {
     let bc = big.viewCorners(camera)
     XCTAssertEqual(big.hit(bc[2] + Vec2(-15, -15), camera: camera), .corner(2))
     XCTAssertEqual(big.hit((bc[0] + bc[2]) / 2, camera: camera), .body)
+  }
+
+  /// The body is the outline, not its bounds: the empty corner of a round selection's box is not the selection's (a loop starts there),
+  /// but its corner handles still sit on the bounds.
+  func testTheBodyIsTheOutlineAndTheHandlesAreOnItsBounds() {
+    let camera = Camera(centre: Vec2(200, 200), zoom: 1.4, viewport: Vec2(834, 1210))
+    var circle: [Vec2] = []
+    for k in 0..<64 { let t = Double(k) / 64 * 2 * .pi; circle.append(Vec2(200 + 100 * cos(t), 200 + 100 * sin(t))) }
+    let geometry = SelectionGeometry(base: Rect(x: 100, y: 100, width: 200, height: 200), pageOrigin: .zero, outline: circle)
+    func view(_ p: Vec2) -> Vec2 { camera.viewPoint(fromNotebook: p) }
+    XCTAssertEqual(geometry.hit(view(Vec2(200, 200)), camera: camera), .body)
+    XCTAssertEqual(geometry.hit(view(Vec2(260, 260)), camera: camera), .body)
+    XCTAssertEqual(geometry.hit(view(Vec2(108, 135)), camera: camera), nil, "inside the box, outside the circle")
+    XCTAssertEqual(geometry.hit(view(Vec2(100, 100)), camera: camera), .corner(0), "the handle sits on the box's corner")
+    XCTAssertEqual(geometry.hit(view(Vec2(300, 300)), camera: camera), .corner(2))
+    XCTAssertEqual(geometry.hit(view(Vec2(300, 200)) + Vec2(5, 0), camera: camera), .body, "a few points past the edge still grab (slop)")
+    XCTAssertNil(geometry.hit(view(Vec2(300, 200)) + Vec2(20, 0), camera: camera))
+    // Turned a quarter about the middle and moved: the same test through the transform.
+    var moved = geometry
+    moved.transform = Similarity2D.rotation(.pi / 2, about: Vec2(200, 200)).then(.translation(Vec2(40, 0)))
+    XCTAssertEqual(moved.hit(view(Vec2(240, 200)), camera: camera), .body)
+    XCTAssertNil(moved.hit(view(Vec2(120, 200)), camera: camera), "the circle moved right")
+    XCTAssertEqual(moved.viewOutline(camera).count, 64)
   }
 
   // MARK: The similarity

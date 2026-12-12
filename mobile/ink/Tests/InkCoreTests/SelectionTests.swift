@@ -61,13 +61,43 @@ final class SelectionTests: XCTestCase {
     XCTAssertEqual(rig.commands.undoCount, 0, "selecting is no undo step")
   }
 
-  func testATapOnAStrokeSelectsItAndOnEmptyPaperClears() {
+  func testALoopSelectionKeepsTheClosedLoopAsItsAreaAndAPastedOneHasItsItemsBoundsAsAnArea() throws {
     let rig = makeRig()
-    let made = fill(rig, count: 6)
-    XCTAssertTrue(rig.controller.select(tapAt: Vec2(45, 102), reach: 4, on: rig.first))
-    XCTAssertEqual(rig.controller.selection?.strokeSets.first?.strokes.map { $0.id }, [made[0].id])
-    XCTAssertFalse(rig.controller.select(tapAt: Vec2(400, 600), reach: 4, on: rig.first))
-    XCTAssertNil(rig.controller.selection)
+    fill(rig, count: 6)
+    // Three corners of a rectangle, lifted at the third: the closing line is the fourth side.
+    rig.controller.select(loop: [Vec2(0, 80), Vec2(250, 80), Vec2(250, 125)], on: rig.first)
+    let selection = try XCTUnwrap(rig.controller.selection)
+    XCTAssertEqual(selection.outline.count, 3)
+    XCTAssertEqual(selection.area, Rect(x: 0, y: 80, width: 250, height: 45))
+    XCTAssertTrue(LassoOutline.contains(Vec2(200, 100), in: selection.outline), "inside the triangle the closing line makes")
+    XCTAssertFalse(LassoOutline.contains(Vec2(20, 120), in: selection.outline), "beyond the closing line")
+    rig.controller.copy()
+    XCTAssertTrue(rig.controller.paste(at: rig.first.rect.origin + Vec2(300, 400)))
+    let pasted = try XCTUnwrap(rig.controller.selection)
+    XCTAssertEqual(pasted.outline.count, 4)
+    XCTAssertEqual(pasted.area, pasted.bounds)
+  }
+
+  func testTheMenuBelongsToTheSelectionAndAnyNewSelectionHidesIt() {
+    let rig = makeRig()
+    fill(rig, count: 6)
+    rig.controller.toggleMenu()
+    XCTAssertFalse(rig.controller.state.menuVisible, "nothing selected: no menu")
+    rig.controller.select(loop: square(0, 80, 250, 125), on: rig.first)
+    XCTAssertFalse(rig.controller.state.menuVisible)
+    rig.controller.toggleMenu()
+    XCTAssertTrue(rig.controller.state.menuVisible)
+    rig.controller.toggleMenu()
+    XCTAssertFalse(rig.controller.state.menuVisible)
+    rig.controller.toggleMenu()
+    rig.controller.hideMenu()
+    XCTAssertFalse(rig.controller.state.menuVisible)
+    rig.controller.toggleMenu()
+    rig.controller.select(loop: square(0, 80, 250, 125), on: rig.first)
+    XCTAssertFalse(rig.controller.state.menuVisible, "a new selection starts without it")
+    rig.controller.toggleMenu()
+    rig.controller.clear()
+    XCTAssertFalse(rig.controller.state.menuVisible)
   }
 
   // MARK: Dragging: nothing committed, then one command
@@ -197,13 +227,34 @@ final class SelectionTests: XCTestCase {
     rig.controller.cancelDrag()
   }
 
+  func testARotatedAndResizedSelectionCarriesItsOutlineAndKeepsTheStrokesInsideIt() throws {
+    let rig = makeRig()
+    fill(rig, count: 6)
+    rig.controller.select(loop: square(0, 80, 250, 125), on: rig.first)
+    let before = try XCTUnwrap(rig.controller.selection)
+    let turn = Similarity2D.rotation(Double.pi / 2, about: before.area.mid).then(.scale(2, about: before.area.mid))
+    rig.controller.beginDrag()
+    rig.controller.updateDrag(turn)
+    rig.controller.endDrag(name: "rotate")
+    rig.controller.flush()
+    let after = try XCTUnwrap(rig.controller.selection)
+    XCTAssertEqual(rig.commands.nextUndoName, "rotate")
+    XCTAssertEqual(after.outline.count, before.outline.count)
+    for (a, b) in zip(after.outline, before.outline) { XCTAssertEqual(simd_distance(a, turn.apply(b)), 0, accuracy: 1e-6) }
+    XCTAssertEqual(after.area.width, before.area.height * 2, accuracy: 1e-6, "a quarter turn swaps the sides, and the scale doubles them")
+    let mask = LassoMask(loop: after.outline)
+    for stroke in after.strokeSets.flatMap({ $0.strokes }) {
+      XCTAssertGreaterThanOrEqual(StrokeSelector.insideShare(of: stroke, in: mask), StrokeSelector.selectedShare, "what was inside the area still is")
+    }
+  }
+
   func testOverAGapTheSelectionBelongsToTheNearestPage() {
     let rig = makeRig()
     fill(rig, count: 6)
     rig.controller.select(loop: square(0, 80, 300, 125), on: rig.first)
     rig.controller.beginDrag()
     let gapMiddle = rig.first.rect.maxY + (rig.second.rect.minY - rig.first.rect.maxY) / 2
-    let selectionMiddleY = rig.first.rect.minY + rig.controller.selection!.bounds.mid.y
+    let selectionMiddleY = rig.first.rect.minY + rig.controller.selection!.area.mid.y
     rig.controller.updateDrag(.translation(Vec2(0, gapMiddle - selectionMiddleY - 3)))   // 3 above the middle of the gap: page 1's side
     XCTAssertEqual(rig.controller.state.targetPage, rig.first.id)
     rig.controller.updateDrag(.translation(Vec2(0, gapMiddle - selectionMiddleY + 3)))
