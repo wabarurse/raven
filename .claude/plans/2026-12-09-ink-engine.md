@@ -1068,18 +1068,21 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
    the hit test (an invisible handle above the area would eat the touches that start a loop there): `SelectionGesture.rotate` and the transform maths stay and are tested at the
    controller (`SelectionTests`), no touch asks for it yet. The old tool-level "rotate by the handle" test is gone with the handle. **Screenshot** captures the area's bounding box
    (`selection.area`, clipped to its page as before); copy's PNG uses the same box.
-5a. **Take Screenshot is ravenh's flow: a preview card, then Copy or Share** (owner 2026-12-12: "i popped up but i need a preview + share. the share was super super slow"; ravenh's
-   `screenshotSelection` / `presentScreenshotPreview` / `finalizeScreenshot`). `ScreenshotPreview` (a dim 0.55 layer over the window, a rounded card, the picture aspect-fit on white,
-   native Cancel / Copy (tinted) / Share (filled) buttons with accessibility ids `ink-screenshot-*`) comes up at once. Cancel only takes the card down (the selection stays), Copy puts
-   the PNG on the pasteboard (`public.png`) and takes the card down, Share opens the system share sheet anchored to the Share button and the card goes when the sheet is done. **Where
-   the time went** (simulator, 3 000 strokes, an area of 590 x 700 units; the first build drew 3 px a unit, 1 807 x 2 135 px): render 12 ms (GPU, main thread), PNG encode 93 ms,
-   file write 1 ms, then `UIActivityViewController` make + present 860 ms, all before anything was shown: 970 ms from the tap to a sheet that was the only feedback. **Now:** the
-   area is drawn at the pixels the screen shows it with (`ScreenshotPlan`: zoom x display scale, at most 3 px a unit and 2 560 px a side: 1 320 x 1 560 px here), the card holds the
-   rendered `CGImage` (no encoder in front of it: render 10-14 ms, card in the hierarchy 12-16 ms), the PNG is encoded and written by `ScreenshotJob` on a utility queue meanwhile (52-57
-   ms + 1), the share sheet is made a turn after the card has painted (1-2 ms: creating it is cheap, presenting is the cost) with a `UIActivityItemProvider` (`ScreenshotShareItem`): a
-   placeholder picture at once and the file when an activity asks, on the system's thread, so nothing waits on the main thread at the tap; it is presented without the slide animation
-   (334 ms to the sheet from the Share tap, against 919 ms animated; the system's own sheet load is most of it). Paper, ruling, images and ink come from the same renderer as the screen.
-   The readout carries `shotMs=render:..,preview:..,encode:..,write:..,sheetInit:..,sheet:..`, `shotPreview=` and `shotCopied=`.
+5a. **Take Screenshot is Goodnotes' native form sheet: Cancel, "Screenshot", Share** (owner 2026-12-12: "i popped up but i need a preview + share. the share was super super slow", then, with a
+   Goodnotes screenshot as the reference, "the copy share ui is not right"; ravenh's dim-and-card was tried first and replaced). `ScreenshotViewController` in a `UINavigationController`
+   presented `.formSheet` (the system makes it a page sheet on an iPhone and dims and rounds it): a navigation bar with a plain **Cancel** on the left, the bold title **Screenshot**, a
+   share bar button (`square.and.arrow.up`) on the right (an opaque dark grey bar with a white title and the system blue tint, so the title reads on newer systems whose bar is clear over
+   the body), and a light grey body (#EFEFEF) with the picture aspect-fit and centred, 20 pt margins, no border. **No Copy button**: the share sheet has Copy, Save Image, AirDrop... itself.
+   Cancel (or a swipe down) takes the sheet down and keeps the lasso selection. Share opens the system `UIActivityViewController` anchored to the bar button (a popover on an iPad) with the
+   PNG's file; a share that completes takes the screenshot sheet down, one that is cancelled leaves it (a new activity controller is made for the next tap). **Where the time went**
+   (simulator, 3 000 strokes, an area of 590 x 700 units; the first build drew 3 px a unit, 1 807 x 2 135 px): render 12 ms (GPU, main thread), PNG encode 93 ms, file write 1 ms, then
+   `UIActivityViewController` make + present 860 ms, all before anything was shown: 970 ms from the tap to a sheet that was the only feedback. **Now:** the area is drawn at the pixels the
+   screen shows it with (`ScreenshotPlan`: zoom x display scale, at most 3 px a unit and 2 560 px a side: 1 320 x 1 560 px here), the sheet holds the rendered `CGImage` (no encoder in front
+   of it: render 13 ms, `present` called 17 ms after the tap, the system's slide-in done at about 570 ms), the PNG is encoded and written by `ScreenshotJob` on a utility queue meanwhile
+   (55 ms + 1), the share sheet is made while the screenshot sheet loads (1-2 ms: creating it is cheap, presenting is the cost) with a `UIActivityItemProvider`
+   (`ScreenshotShareItem`): a placeholder picture at once and the file when an activity asks, on the system's thread, so nothing waits on the main thread at the tap; it is presented without
+   the slide animation (317 ms from the tap to the share sheet, against 919 ms animated; the system's own sheet load is most of it). Paper, ruling, images and ink come from the same renderer
+   as the screen. The readout carries `shotMs=render:..,present:..,shown:..,encode:..,write:..,share:..` and `shotPreview=`.
 6. **Unchanged:** thousands of strokes carried by one uniform, one undo step per move/resize/cut/paste/delete/duplicate, the clipboard, pinch and pan with a selection up, the
    save.
 
@@ -1089,7 +1092,7 @@ a tap outside clears, a drag moves the outline with the strokes and hides the me
 no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's is its bounds, the menu belongs to the selection, a rotated and scaled selection carries its outline),
 `SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
 `LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each by tapping the native menu's entries by title after a tap inside, resize by a
-corner, the screenshot's preview card (Cancel keeps the selection, Copy, Share opens the sheet, the card's timings on 3 000 strokes), the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
+corner, the screenshot's form sheet (Cancel / Screenshot / share on its bar, no Copy button, Cancel keeps the selection, Share opens the activity sheet, the timings on 3 000 strokes), the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
 entry's undo), `ScreenshotPlanTests` (the screen's scale, capped), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
 keeps its offer, the next tap clears it) and the UI `LassoTests` hold test (a tap offers nothing, a hold on empty paper offers Paste, travel takes it away, a hold on the selection does not,
 Paste lands the ink and undoes).

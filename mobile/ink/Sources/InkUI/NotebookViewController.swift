@@ -538,7 +538,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "pdfImportFailures=\(pdfImport?.failures ?? 0)",
       "shotMs=\(menuController.lastShotMs)",
       "shotPreview=\(menuController.isPreviewUp ? 1 : 0)",
-      "shotCopied=\(menuController.screenshotCopied ? 1 : 0)",
     ].joined(separator: " ")
   }
 
@@ -629,7 +628,6 @@ extension NotebookViewController: SelectionMenuController.Host {
     renderer?.submitRegion(scene: session.scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)
   }
 
-  var menuOverlayHost: UIView { view.window ?? view }
   var menuScreenScale: Double { Double(view.window?.screen.scale ?? view.traitCollection.displayScale) }
 
   func menuPresent(_ controller: UIViewController, animated: Bool, completion: (() -> Void)?) { present(controller, animated: animated, completion: completion) }
