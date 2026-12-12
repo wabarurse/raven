@@ -26,6 +26,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let sync: SyncCoordinator
   let previews: PreviewService
   let presets: ToolPresets
+  let scans: ScansModel
   /// A test run without a library: one scratch notebook, nothing kept (the engine's UI tests).
   let scratch: Bool
   private let busy = BusyNotebooks()
@@ -46,6 +47,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     settings = env.settings
     previews = env.previews
     presets = env.presets
+    scans = env.scans
     scratch = env.scratch
     let busy = self.busy
     sync = SyncCoordinator(
@@ -139,6 +141,37 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
 
   func title(of id: UUID) -> String { scratch ? "Notebook" : (library.record(id)?.title ?? "Untitled") }
   func isBookmarked(_ id: UUID) -> Bool { library.record(id)?.bookmarked ?? false }
+
+  // MARK: Scans
+
+  enum ScanTarget {
+    case notebook(UUID)
+    case new
+  }
+
+  /// The tool row's scan button: the scanner, then the pages it returns become pages after the one in view (and are kept in the scanned-pages pool).
+  @MainActor func scanIntoFrontNotebook() {
+    guard let model = active else { return }
+    Task { @MainActor in
+      let pages = await scans.scan()
+      guard !pages.isEmpty, active?.id == model.id else { return }
+      model.controller.importScannedPages(pages)
+    }
+  }
+
+  /// The library's "scan" button: into the pool only.
+  @MainActor func scanIntoPool() { Task { @MainActor in _ = await scans.scan() } }
+
+  /// "Add to notebook": kept scans become pages of a notebook that is open (it comes to the front) or of a new one.
+  @MainActor func addScans(_ chosen: [ScanItem], to target: ScanTarget) {
+    let pages = scans.pages(for: chosen)
+    guard !pages.isEmpty else { scans.notice = "These scans could not be read."; return }
+    switch target {
+    case .notebook(let id): open(id)
+    case .new: guard newNotebook() != nil else { return }
+    }
+    active?.controller.importScannedPages(pages)
+  }
 
   // MARK: Sync
 

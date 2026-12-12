@@ -50,6 +50,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// PDFs into the notebook as pages (the document picker, "open in", a test's generated PDF).
   private var pdfImport: PDFImportController?
   private var pendingPDFURLs: [URL] = []
+  /// Scanned pages handed over before the view has loaded (a scan added from the library to a notebook that is still opening).
+  private var pendingScans: [[ScannedPage]] = []
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
@@ -174,6 +176,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     pdfImport = PDFImportController(document: session.document, commands: commands, assets: context.assets, options: options, host: self)
     for url in pendingPDFURLs { pdfImport?.open(url: url) }
     pendingPDFURLs = []
+    for pages in pendingScans { importScannedPages(pages) }
+    pendingScans = []
     insertion?.photos.prefetch()
     self.coordinator = coordinator
 
@@ -705,6 +709,21 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   /// A PDF file another app handed over ("open in", the share sheet): its pages go after the page in the middle of the view. (One that arrives
   /// before the view has loaded, a cold launch from "open in", waits for it.)
+  /// Scanned pages (the document camera's, or kept ones from the library) become pages after the page in the middle of the view: one PDF of them is built off
+  /// the main thread and goes through the PDF import (the file kept once by its hash in the notebook's assets, the pages drawn like PDF pages, one undo step).
+  public func importScannedPages(_ pages: [ScannedPage]) {
+    guard !pages.isEmpty else { return }
+    guard let pdfImport else { pendingScans.append(pages); return }
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      do {
+        let data = try ScanPDFBuilder.makePDF(pages)
+        DispatchQueue.main.async { pdfImport.importData(data) }
+      } catch {
+        DispatchQueue.main.async { self?.pdfShowFailure("\(error)") }
+      }
+    }
+  }
+
   public func importPDF(at url: URL) {
     guard let pdfImport else { pendingPDFURLs.append(url); return }
     pdfImport.open(url: url)

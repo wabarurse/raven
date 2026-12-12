@@ -1,5 +1,6 @@
 import XCTest
 import InkCore
+import InkRender
 @testable import InkLibrary
 
 /// A clock the tests move by hand.
@@ -142,4 +143,24 @@ final class Device {
 
   @discardableResult
   func sync() async throws -> SyncReport { try await engine.sync() }
+}
+
+/// A notebook on `device` with a scanned page in it the way the app makes one: the PDF of the scan kept in the assets by its hash, page 2 a PDF page that
+/// refers to it. Returns the record, the asset's name and the PDF's bytes.
+func makeScanNotebook(on device: Device) throws -> (record: NotebookRecord, asset: AssetID, pdf: Data) {
+  let record = try device.library.create(title: "Scans", template: .gridDark)
+  let c = try XCTUnwrap(CGContext(data: nil, width: 850, height: 1100, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+  c.setFillColor(CGColor(red: 0.9, green: 0.4, blue: 0.2, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 850, height: 1100))
+  let scan = try ScanImageEncoder.encode(try XCTUnwrap(c.makeImage()))
+  let prepared = try PDFImporter.prepare(try ScanPDFBuilder.makePDF([scan]))
+  let package = device.library.packageURL(record.id)
+  let opened = try NotebookStorage.open(at: package, makePages: { [] })
+  try FileManager.default.createDirectory(at: package.appendingPathComponent("assets"), withIntermediateDirectories: true)
+  let asset = try DirectoryAssetStore(notebook: package).put(prepared.data)
+  var pages = opened.pages
+  pages.insert(Page(size: prepared.pages[0].size, background: .pdf(PDFPageRef(asset: asset, index: 0))), at: 1)
+  try opened.storage.write(pages: pages, strokes: [:])
+  device.clock.tick()
+  device.library.noteSaved(record.id, summary: NotebookSummary(pages: pages))
+  return (record, asset, prepared.data)
 }

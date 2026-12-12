@@ -7,12 +7,19 @@ import InkLibrary
 /// (or a right click) on a cover: rename, bookmark, delete (which asks first).
 struct LibraryScreen: View {
   @ObservedObject var app: AppModel
+  /// Watched here so the section's count follows the pool.
+  @ObservedObject private var scans: ScansModel
   @State private var section = LibrarySection.all
   @State private var search = ""
   @State private var renaming: NotebookRecord?
   @State private var draft = ""
   @State private var deleting: NotebookRecord?
   @Environment(\.horizontalSizeClass) private var sizeClass
+
+  init(app: AppModel) {
+    self.app = app
+    scans = app.scans
+  }
 
   /// A phone (compact width): the header takes two rows, the sections scroll sideways, the margins and the covers are smaller.
   private var compact: Bool { sizeClass == .compact }
@@ -29,7 +36,9 @@ struct LibraryScreen: View {
       header
       sections
       ScrollView {
-        if shown.isEmpty {
+        if section == .scans {
+          ScannedPagesSection(app: app, scans: app.scans, compact: compact)
+        } else if shown.isEmpty {
           empty
         } else {
           LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 140 : 170, maximum: 230), spacing: compact ? 16 : 26, alignment: .top)], alignment: .leading, spacing: compact ? 22 : 30) {
@@ -143,7 +152,7 @@ struct LibraryScreen: View {
 
   private var sectionButtons: some View {
     ForEach(LibrarySection.allCases, id: \.self) { s in
-      let count = app.library.records(in: s).count
+      let count = s == .scans ? scans.items.count : app.library.records(in: s).count
       Button { withAnimation(Mono.quick) { section = s } } label: {
         HStack(spacing: 6) {
           Text(s.title).lineLimit(1)

@@ -30,7 +30,7 @@ let package = Package(
     .target(name: "InkUI", dependencies: ["InkCore", "InkRender"], swiftSettings: optimised),
     .target(name: "InkLibrary", dependencies: ["InkCore"], swiftSettings: optimised),
     .testTarget(name: "InkCoreTests", dependencies: ["InkCore"]),
-    .testTarget(name: "InkLibraryTests", dependencies: ["InkCore", "InkLibrary"]),
+    .testTarget(name: "InkLibraryTests", dependencies: ["InkCore", "InkLibrary", "InkRender"]),
     // Shader compile, instance packing, and the page layers rendered offscreen on the Mac's GPU against a CPU reference (skipped where there is no Metal device).
     .testTarget(name: "InkRenderTests", dependencies: ["InkCore", "InkRender"]),
   ]

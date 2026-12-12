@@ -281,6 +281,14 @@ private struct ToolRow: View {
         }
       }
       action(icon: "doc", id: "pdf-button", label: "pdf") { model.importPDF() }
+      // Only where there is a camera (or a test's generated scanner): the pages scanned become pages after the one in view.
+      if app.scans.isSupported {
+        Button { app.scanIntoFrontNotebook() } label: {
+          Image(systemName: "doc.viewfinder").font(.system(size: 21, weight: .regular)).foregroundStyle(Mono.toolIcon).frame(width: 46, height: 54).contentShape(Rectangle())
+        }
+        .buttonStyle(FlatButtonStyle())
+        .accessibilityIdentifier("scan-button").accessibilityLabel("scan")
+      }
       templateMenu
     }
   }

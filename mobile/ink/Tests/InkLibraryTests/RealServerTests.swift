@@ -139,6 +139,17 @@ final class RealServerTests: XCTestCase {
     XCTAssertTrue(seen.isEmpty, "the undone picture is gone on the other device too")
     XCTAssertEqual(a.library.record(made.id)?.sync.dirty, false)
   }
+
+  func testAScannedPageTravelsWithItsNotebookThroughTheRealServer() async throws {
+    let a = try device(), b = try device()
+    let (record, asset, pdf) = try makeScanNotebook(on: a)
+    _ = try await a.sync()
+    _ = try await b.sync()
+    let read = try NotebookStorage.readAll(at: b.library.packageURL(record.id))
+    XCTAssertEqual(read.pages[1].background.pdfPage?.asset, asset, "page 2 is the scanned page")
+    XCTAssertEqual(try DirectoryAssetStore(notebook: b.library.packageURL(record.id)).data(for: asset), pdf)
+    XCTAssertEqual(b.library.record(record.id)?.hasPDF, true)
+  }
 }
 
 /// The engine's objects over one library package, wired as the app wires them (`InkNotebookContext.open`, `ImageInsertionController`'s

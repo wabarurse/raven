@@ -12,8 +12,10 @@ struct AppEnvironment {
   let settings: SyncSettings
   let previews: PreviewService
   let presets: ToolPresets
+  let scans: ScansModel
   let scratch: Bool
 
+  @MainActor
   static func make(options: InkLaunchOptions = .current) throws -> AppEnvironment {
     let testRun = options.uiTest
     let scratch = testRun && !options.libraryTest
@@ -35,6 +37,6 @@ struct AppEnvironment {
     let tabs = OpenTabs(persistence: testRun ? MemoryTabPersistence() : DefaultsTabPersistence(defaults: defaults))
     return AppEnvironment(
       options: options, library: library, tabs: tabs, settings: settings, previews: PreviewService(library: library, directory: testRun ? FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-uitest-previews") : nil),
-      presets: ToolPresets(defaults: defaults), scratch: scratch)
+      presets: ToolPresets(defaults: defaults), scans: ScansModel(store: ScanStore(root: root), source: ScanSources.makeDefault(options: options)), scratch: scratch)
   }
 }

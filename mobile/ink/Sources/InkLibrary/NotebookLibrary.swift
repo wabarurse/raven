@@ -275,6 +275,8 @@ public final class NotebookLibrary {
 
 public enum LibrarySection: String, CaseIterable, Equatable {
   case all, bookmarked, recent, pdfs
+  /// The pool of scanned pages (not notebooks: the section shows `ScanStore`'s items; `records(in:)` has none for it).
+  case scans
 
   public var title: String {
     switch self {
@@ -282,6 +284,7 @@ public enum LibrarySection: String, CaseIterable, Equatable {
     case .bookmarked: return "Bookmarked"
     case .recent: return "Recent"
     case .pdfs: return "PDFs"
+    case .scans: return "Scanned pages"
     }
   }
 }
@@ -294,6 +297,7 @@ extension NotebookLibrary {
     case .all: break
     case .bookmarked: out = out.filter { $0.bookmarked }
     case .pdfs: out = out.filter { $0.hasPDF }
+    case .scans: out = []
     case .recent: out = Array(out.sorted { max($0.openedAt ?? .distantPast, $0.editedAt) > max($1.openedAt ?? .distantPast, $1.editedAt) }.prefix(12))
     }
     let query = search.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -36,6 +36,7 @@ struct RavenInkApp: App {
 }
 
 /// Builds the app's model once. A library that cannot be read is shown as an error and never replaced.
+@MainActor
 final class Boot: ObservableObject {
   let app: AppModel?
   let failure: String?
