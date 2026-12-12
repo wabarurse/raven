@@ -27,7 +27,14 @@ final class RecentPhotosTests: XCTestCase {
       done(grants)
     }
 
-    func recentIdentifiers(limit: Int) -> [String] { access.canRead ? Array(library.prefix(limit)) : [] }
+    /// Listings held until the test releases them (the real library answers later, off the main thread).
+    var heldListings: [() -> Void] = []
+    var holdListings = false
+
+    func recentIdentifiers(limit: Int, _ done: @escaping ([String]) -> Void) {
+      let answer = { [unowned self] in done(self.access.canRead ? Array(self.library.prefix(limit)) : []) }
+      if holdListings { heldListings.append(answer) } else { answer() }
+    }
 
     func thumbnail(for id: String, side: Double, _ done: @escaping (Data?) -> Void) {
       thumbnailRequests += 1
@@ -123,6 +130,29 @@ final class RecentPhotosTests: XCTestCase {
     XCTAssertEqual(provider.recents.first?.id, "fresh")
     for (id, done) in first { done(Data(id.utf8)) }
     XCTAssertEqual(provider.recents.first?.id, "fresh", "the first load finished late and was ignored")
+    XCTAssertFalse(provider.loading)
+  }
+
+  /// The listing answers later (PhotoKit off the main thread): until then the strip says it is loading (spinners, not "no photos"), and an
+  /// older listing that answers after a newer one is ignored.
+  func testTheListingIsAsynchronousLoadingMeanwhileAndALateOldAnswerIsIgnored() {
+    let source = FakeSource(access: .authorized)
+    source.holdListings = true
+    let provider = RecentPhotosProvider(source: source)
+    provider.prefetch()
+    XCTAssertTrue(provider.loading, "the strip shows it is on its way")
+    XCTAssertTrue(provider.recents.isEmpty)
+    let old = source.heldListings
+    source.heldListings = []
+    source.library.insert("fresh", at: 0)
+    source.onChange?()
+    for answer in source.heldListings { answer() }
+    XCTAssertEqual(provider.recents.first?.id, "fresh")
+    XCTAssertFalse(provider.loading)
+    let loads = provider.loads
+    for answer in old { answer() }
+    XCTAssertEqual(provider.loads, loads, "the stale listing made no load")
+    XCTAssertEqual(provider.recents.first?.id, "fresh")
     XCTAssertFalse(provider.loading)
   }
 

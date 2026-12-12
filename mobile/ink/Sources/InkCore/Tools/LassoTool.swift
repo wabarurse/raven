@@ -166,8 +166,9 @@ public final class LassoTool: Tool {
       controller.flush()
       controller.clear()
     case .secondFinger:
-      // The first finger of a pinch (or of a drag a second finger joins): a loop is dropped, a drag keeps what it moved.
-      finish(committing: false)
+      // The first finger of a pinch (or of a drag a second finger joins): a loop is dropped, a drag of the selection keeps what it moved,
+      // and a picture this touch picked up goes back unselected (the finger drifted past the slop before the second one landed: a pinch).
+      finish(committing: false, pinching: true)
     case .appResigned, .systemCancelled:
       finish(committing: false)
       controller.flush()
@@ -231,11 +232,14 @@ public final class LassoTool: Tool {
 
   /// The touch is over. `committing`: it ended normally (a loop selects, a tap picks); otherwise a loop is dropped and a drag that
   /// moved the selection is committed where it is.
-  private func finish(committing: Bool) {
+  private func finish(committing: Bool, pinching: Bool = false) {
     guard let s = session else { return }
     session = nil
     environment.cursor.hideLoop()
     switch s.mode {
+    case .manipulate(let m) where pinching && m.picked:
+      if m.lifted { controller.cancelDrag() }
+      controller.clear()
     case .manipulate(let m):
       // A touch that began on a picture and never moved: a tap selects the picture (no menu: that is the next tap's).
       if committing, m.pendingImage != nil, !m.lifted { _ = pickImage(m, zoom: s.zoom) }

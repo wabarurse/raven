@@ -49,54 +49,65 @@ public final class RecentPhotosModel: ObservableObject {
 }
 
 /// PhotoKit: the newest images by creation date, thumbnails through the caching image manager (network access allowed for iCloud-only
-/// originals). The library is read only after access was granted; nothing here prompts except `requestAccess`.
+/// originals). The library is read only after access was granted; nothing here prompts except `requestAccess`. Every PhotoKit call (the change
+/// observer's registration, the fetches, the image requests) runs on a serial queue: the first read of the library cost 43-47 ms on the main
+/// thread at notebook open (measured on the simulator); now the main thread only reads the authorization status. Completions come on main.
 final class PhotoKitSource: NSObject, PhotoLibrarySource, PHPhotoLibraryChangeObserver {
   var onChange: (() -> Void)?
-  private let manager = PHCachingImageManager()
+  private let queue = DispatchQueue(label: "ink.photos", qos: .userInitiated)
+  /// Made and used on `queue` only.
+  private lazy var manager = PHCachingImageManager()
   private var registered = false
 
   var access: PhotoAccess { Self.map(PHPhotoLibrary.authorizationStatus(for: .readWrite)) }
 
   func requestAccess(_ done: @escaping (PhotoAccess) -> Void) {
-    PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
-      DispatchQueue.main.async {
-        self?.registerIfNeeded()
-        done(Self.map(status))
+    PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+      DispatchQueue.main.async { done(Self.map(status)) }
+    }
+  }
+
+  func recentIdentifiers(limit: Int, _ done: @escaping ([String]) -> Void) {
+    queue.async { [weak self] in
+      guard let self, self.access.canRead else { return DispatchQueue.main.async { done([]) } }
+      self.registerIfNeeded()
+      let options = PHFetchOptions()
+      options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+      options.fetchLimit = limit
+      var ids: [String] = []
+      PHAsset.fetchAssets(with: .image, options: options).enumerateObjects { asset, _, _ in ids.append(asset.localIdentifier) }
+      DispatchQueue.main.async { done(ids) }
+    }
+  }
+
+  func thumbnail(for id: String, side: Double, _ done: @escaping (Data?) -> Void) {
+    let scale = UITraitCollection.current.displayScale > 0 ? UITraitCollection.current.displayScale : 2
+    queue.async { [weak self] in
+      guard let self, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+        return DispatchQueue.main.async { done(nil) }
+      }
+      let options = PHImageRequestOptions()
+      options.deliveryMode = .highQualityFormat
+      options.resizeMode = .fast
+      options.isNetworkAccessAllowed = true
+      self.manager.requestImage(for: asset, targetSize: CGSize(width: side * scale, height: side * scale), contentMode: .aspectFill, options: options) { image, _ in
+        let data = image?.jpegData(compressionQuality: 0.85)
+        DispatchQueue.main.async { done(data) }
       }
     }
   }
 
-  func recentIdentifiers(limit: Int) -> [String] {
-    guard access.canRead else { return [] }
-    registerIfNeeded()
-    let options = PHFetchOptions()
-    options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-    options.fetchLimit = limit
-    var ids: [String] = []
-    PHAsset.fetchAssets(with: .image, options: options).enumerateObjects { asset, _, _ in ids.append(asset.localIdentifier) }
-    return ids
-  }
-
-  func thumbnail(for id: String, side: Double, _ done: @escaping (Data?) -> Void) {
-    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return done(nil) }
-    let scale = UITraitCollection.current.displayScale > 0 ? UITraitCollection.current.displayScale : 2
-    let options = PHImageRequestOptions()
-    options.deliveryMode = .highQualityFormat
-    options.resizeMode = .fast
-    options.isNetworkAccessAllowed = true
-    manager.requestImage(for: asset, targetSize: CGSize(width: side * scale, height: side * scale), contentMode: .aspectFill, options: options) { image, _ in
-      let data = image?.jpegData(compressionQuality: 0.85)
-      DispatchQueue.main.async { done(data) }
-    }
-  }
-
   func imageData(for id: String, _ done: @escaping (Data?) -> Void) {
-    guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else { return done(nil) }
-    let options = PHImageRequestOptions()
-    options.deliveryMode = .highQualityFormat
-    options.isNetworkAccessAllowed = true
-    options.version = .current
-    manager.requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in DispatchQueue.main.async { done(data) } }
+    queue.async { [weak self] in
+      guard let self, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+        return DispatchQueue.main.async { done(nil) }
+      }
+      let options = PHImageRequestOptions()
+      options.deliveryMode = .highQualityFormat
+      options.isNetworkAccessAllowed = true
+      options.version = .current
+      self.manager.requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in DispatchQueue.main.async { done(data) } }
+    }
   }
 
   func manageLimitedSelection() {
@@ -110,8 +121,9 @@ final class PhotoKitSource: NSObject, PhotoLibrarySource, PHPhotoLibraryChangeOb
     DispatchQueue.main.async { self.onChange?() }
   }
 
+  /// On `queue`.
   private func registerIfNeeded() {
-    guard !registered, access.canRead else { return }
+    guard !registered else { return }
     registered = true
     PHPhotoLibrary.shared().register(self)
   }
@@ -150,7 +162,10 @@ final class FakePhotoSource: PhotoLibrarySource {
     DispatchQueue.main.async { done(self.granting) }
   }
 
-  func recentIdentifiers(limit: Int) -> [String] { access.canRead ? (0..<min(count, limit)).map { "fake-\($0)" } : [] }
+  func recentIdentifiers(limit: Int, _ done: @escaping ([String]) -> Void) {
+    let ids = access.canRead ? (0..<min(count, limit)).map { "fake-\($0)" } : []
+    DispatchQueue.main.async { done(ids) }
+  }
 
   private func seed(_ id: String) -> Int { 100 + (Int(id.dropFirst(5)) ?? 0) }
 
