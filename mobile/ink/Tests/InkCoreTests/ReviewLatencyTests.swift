@@ -87,8 +87,8 @@ final class ReviewLatencyTests: XCTestCase {
     var at: Double?
     let taps: [(Double, Double)] = [(0.0, 0.08), (0.25, 0.33)]
     for (k, (down, up)) in taps.enumerated() {
-      d.began(10 * k + 1, at: Vec2(400, 600), radius: 20, pencilActive: false, time: down)
-      d.began(10 * k + 2, at: Vec2(480, 600), radius: 20, pencilActive: false, time: down + 0.02)
+      d.began(10 * k + 1, at: Vec2(400, 600), radius: 20, pencilDown: false, time: down)
+      d.began(10 * k + 2, at: Vec2(480, 600), radius: 20, pencilDown: false, time: down + 0.02)
       if d.ended(10 * k + 1, time: up) { at = up }
       if d.ended(10 * k + 2, time: up + 0.01) { at = up + 0.01 }
     }
@@ -139,11 +139,11 @@ final class ReviewLatencyTests: XCTestCase {
       let landing = fingers.filter { !down.contains($0.id) && t >= $0.down && t < $0.up }
       let lifting = fingers.filter { down.contains($0.id) && t >= $0.up }
       let staying = fingers.filter { down.contains($0.id) && t < $0.up }
-      for f in staying { filter.moved(f.id, to: f.at(t), majorRadius: 20.8); detector.moved(f.id, to: f.at(t)) }
+      for f in staying { filter.moved(f.id, to: f.at(t), majorRadius: 20.8); detector.moved(f.id, to: f.at(t), radius: 20.8) }
       for f in landing {
         down.insert(f.id)
         filter.began(f.id, at: f.at(t), majorRadius: 20.8, time: t)
-        detector.began(f.id, at: f.at(t), radius: 20.8, pencilActive: false, time: t)
+        detector.began(f.id, at: f.at(t), radius: 20.8, pencilDown: false, time: t)
       }
       if !landing.isEmpty || !staying.isEmpty { filter.commit(at: t) }
       for f in lifting {
