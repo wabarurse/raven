@@ -131,6 +131,21 @@ final class LassoImageToolTests: XCTestCase {
     XCTAssertFalse(rig.tool.isBusy)
   }
 
+  /// The first finger of a pinch drifted past the slop before the second landed (review: 12 points in 0.12 s on the simulator picked the
+  /// picture, moved it and left an undo step): the pinch puts the picture back where it was, unselected, with nothing to undo.
+  func testAPinchWhoseFirstFingerDriftedOnAPictureLeavesItWhereItWasUnselected() throws {
+    let (rig, box) = makeRig()
+    let image = addImage(rig)
+    drag(rig, box, from: Vec2(300, 300), to: Vec2(320, 300), kind: .finger, end: false)
+    XCTAssertEqual(rig.controller.selection?.imageCount, 1, "the drift picked it up")
+    rig.tool.stylusCancelled(.secondFinger)
+    rig.queued.run()
+    XCTAssertNil(rig.controller.selection, "a pinch selects nothing")
+    XCTAssertEqual(images(rig).first?.center, image.center, "and moves nothing")
+    XCTAssertEqual(rig.commands.undoCount, 0)
+    XCTAssertFalse(rig.tool.isBusy)
+  }
+
   func testATouchOnAnotherPictureWhileOneIsSelectedPicksThatOne() throws {
     let (rig, box) = makeRig()
     addImage(rig, x: 200, y: 200)

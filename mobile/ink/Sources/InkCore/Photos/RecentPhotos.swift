@@ -18,8 +18,9 @@ public enum PhotoAccess: Equatable {
 public protocol PhotoLibrarySource: AnyObject {
   var access: PhotoAccess { get }
   func requestAccess(_ done: @escaping (PhotoAccess) -> Void)
-  /// Newest first, at most `limit` identifiers.
-  func recentIdentifiers(limit: Int) -> [String]
+  /// Newest first, at most `limit` identifiers. Asynchronous: the first read of a real library costs tens of milliseconds (measured 43-47 ms on
+  /// the simulator when it ran on the main thread at notebook open), so PhotoKit is read off the main thread.
+  func recentIdentifiers(limit: Int, _ done: @escaping ([String]) -> Void)
   /// A thumbnail whose longer side is `side` points (decoded at the screen's scale by the source).
   func thumbnail(for id: String, side: Double, _ done: @escaping (Data?) -> Void)
   /// The picture itself, as the library has it (HEIC, JPEG, PNG), for the importer.
@@ -55,7 +56,10 @@ public final class RecentPhotosProvider {
 
   public private(set) var access: PhotoAccess
   public private(set) var recents: [RecentPhoto] = []
-  public private(set) var loading = false
+  /// The newest identifiers or their thumbnails are on their way.
+  public var loading: Bool { listingInFlight || thumbnailsInFlight }
+  private var listingInFlight = false
+  private var thumbnailsInFlight = false
   /// Called after any change of `access`, `recents` or `loading`.
   public var onChange: (() -> Void)?
   /// How many times the library was asked for thumbnails (tests: a prefetch plus an open makes one load, not two).
@@ -64,6 +68,8 @@ public final class RecentPhotosProvider {
   private let source: PhotoLibrarySource
   private var loadedIdentifiers: [String] = []
   private var generation = 0
+  /// The latest request for the newest identifiers (only its answer is used).
+  private var listing = 0
 
   public init(source: PhotoLibrarySource) {
     self.source = source
@@ -111,7 +117,7 @@ public final class RecentPhotosProvider {
   private func setRecents(_ list: [RecentPhoto], ids: [String]) {
     recents = list
     loadedIdentifiers = ids
-    loading = false
+    thumbnailsInFlight = false
     onChange?()
   }
 
@@ -121,8 +127,24 @@ public final class RecentPhotosProvider {
       setRecents([], ids: [])
       return
     }
-    let ids = source.recentIdentifiers(limit: Self.count)
-    guard force || ids != loadedIdentifiers || recents.count != ids.count else { return }
+    listing += 1
+    let asked = listing
+    listingInFlight = true
+    source.recentIdentifiers(limit: Self.count) { [weak self] ids in
+      // A newer listing was asked for meanwhile: it answers instead.
+      guard let self, asked == self.listing else { return }
+      self.listingInFlight = false
+      self.load(ids, force: force)
+    }
+    if listingInFlight { onChange?() }
+  }
+
+  /// Makes the thumbnails of `ids` (all of them at once), unless they are what the strip already shows.
+  private func load(_ ids: [String], force: Bool) {
+    guard access.canRead, force || ids != loadedIdentifiers || recents.count != ids.count else {
+      onChange?()   // (the listing is over)
+      return
+    }
     guard !ids.isEmpty else {
       setRecents([], ids: [])
       return
@@ -130,7 +152,7 @@ public final class RecentPhotosProvider {
     generation += 1
     let mine = generation
     loads += 1
-    loading = true
+    thumbnailsInFlight = true
     onChange?()
     // All of them at once: the strip appears together, not one by one.
     var made = [Data?](repeating: nil, count: ids.count)

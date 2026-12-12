@@ -108,7 +108,9 @@ private struct ImageToolPopover: View {
   @ObservedObject var photos: RecentPhotosModel
   let insert: (String) -> Void
   let gallery: () -> Void
-  private var side: CGFloat { RecentPhotosModel.thumbnailSide }
+  /// The thumbnails' side: 72 points, 58 on a phone (five of 72 made the popover 416 points wide, wider than an iPhone 17 Pro's 402: its left
+  /// edge was cut off).
+  let side: CGFloat
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -232,7 +234,8 @@ private struct NotebookHost: View {
           ImageToolPopover(
             photos: photos,
             insert: { id in showImages = false; model.insertRecentPhoto(id) },
-            gallery: { showImages = false; model.insertImage() })
+            gallery: { showImages = false; model.insertImage() },
+            side: sizeClass == .compact ? 58 : RecentPhotosModel.thumbnailSide)
             .presentationCompactAdaptation(.popover)
         }
       }
