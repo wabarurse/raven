@@ -8,9 +8,6 @@ public enum TouchRole: Equatable {
   case stylus
   /// It does nothing: a palm, a finger that landed while the Pencil was busy.
   case ignored
-  /// It is on the selection's menu and alone: the menu's, not the page's. A second finger turns it into a moving one, so a pinch that
-  /// begins with one finger on the menu still zooms.
-  case menu
 }
 
 public protocol TouchArbiterObserver: AnyObject {
@@ -56,8 +53,6 @@ public struct TouchArbiterStatistics: Equatable {
 ///     the pen tool's to commit: the recognizer tells it), and they keep moving it until they lift.
 ///  7. With it on, a lone finger the tool in hand claims (`stylusClaim`: a finger on the lasso's selection) is the
 ///     tool's, not the page's; a second finger landing turns it back into a page mover (rule 2's pinch).
-///  8. A lone finger on the selection's menu (`onMenu`) is the menu's (`.menu`), in either mode, before rule 7; a second
-///     finger turns it into a page mover too, so a pinch that begins on the menu still zooms.
 public final class TouchArbiter {
   public var pencilOnly: Bool
   /// Whether a lone finger at a view point (at a time) belongs to the tool in hand although "pencil only" is on (rule 7).
@@ -129,9 +124,9 @@ public final class TouchArbiter {
     if pencilTouches.isEmpty { lastPencilEnd = time }
   }
 
-  /// A finger landed: its role for now (rules 1-3 may change it while it is down). `onMenu`: it landed on the selection's menu.
+  /// A finger landed: its role for now (rules 1-3 may change it while it is down).
   @discardableResult
-  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval, position: Vec2? = nil, onMenu: Bool = false) -> TouchRole {
+  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval, position: Vec2? = nil) -> TouchRole {
     // Both recognizers see every touch and each reports it: the first report decides, the second reads it back.
     if let known = fingersByID[id] { return known.role }
     if fingersByID.isEmpty { statistics = TouchArbiterStatistics() }
@@ -153,11 +148,7 @@ public final class TouchArbiter {
     }
     if partners.isEmpty {
       var role: TouchRole = pencilOnly ? .movement : .stylus
-      if onMenu {
-        role = .menu
-      } else if pencilOnly, let position, stylusClaim?(position, time) == true {
-        role = .stylus
-      }
+      if pencilOnly, let position, stylusClaim?(position, time) == true { role = .stylus }
       fingersByID[id] = Finger(role: role, radius: majorRadius)
       noteMoving()
       return role

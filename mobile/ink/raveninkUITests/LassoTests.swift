@@ -2,10 +2,13 @@ import XCTest
 import UIKit
 
 /// The lasso, driven by a finger (the simulator has no Pencil; the app starts with "draw with Pencil only" off, so one finger draws the
-/// loop and moves the selection and two move the page). What these prove is the app's side of the lasso: a loop selects part of a
-/// 3 000-stroke page, a drag moves exactly the selection (what is held still while the finger is down is looked at: the box is where the
-/// finger put it, the selected ink is there and not where it was, everything else is unchanged), the drop changes no pixel, a handle
-/// resizes with the ink's widths, the actions and their undo, pan and zoom with a selection up, and the result survives a relaunch.
+/// loop and moves the selection and two move the page). The lasso selects an AREA (what the loop holds, closed by a straight line from
+/// its last point to its first): after the lift the area's outline is drawn dashed with small handles on its bounds, no menu is up, and a
+/// tap inside the area brings the options up. What these prove is the app's side of the lasso: a loop selects part of a
+/// 3 000-stroke page, a drag moves exactly the selection (what is held still while the finger is down is looked at: the area is where the
+/// finger put it, the selected ink is there and not where it was, everything else is unchanged), the drop changes no pixel, a corner
+/// handle resizes with the ink's widths, the tap menu and its actions and their undo, pan and zoom with a selection up, and the result
+/// survives a relaunch.
 /// Frame-exact claims (every frame of a drag, no frame with strokes missing or doubled) are in the engine's render tests, which draw
 /// each frame and read it back; here the screenshots are taken while the finger rests between moves.
 final class LassoTests: InkTestCase {
@@ -47,6 +50,21 @@ final class LassoTests: InkTestCase {
     return try readout(where: { $0.selected > 0 && !$0.selLifted && !$0.loopUp }, "the loop selected something")
   }
 
+  /// A tap inside the selected area (its middle), then waits for the options menu.
+  @discardableResult
+  func openMenu(_ r: Readout) throws -> Readout {
+    let b = try XCTUnwrap(r.selViewBox)
+    tap(CGPoint(x: b.midX, y: min(max(b.midY, belowToolbar(r) + 16), b.maxY - 8)))
+    return try readout(where: { $0.menuUp && $0.selected > 0 }, "a tap inside the area brought the menu up")
+  }
+
+  /// A finger resting on `p` for `seconds` (the hold that offers "paste" is recognized after half a second), then lifted.
+  func hold(_ p: CGPoint, for seconds: TimeInterval = 1.2) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: seconds)
+    MultiTouch.perform([f], settle: 0.6)
+  }
+
   func tap(_ p: CGPoint) {
     var f = MultiTouch.Finger(start: p, lift: 0)
     f.hold(until: 0.08)
@@ -69,7 +87,7 @@ final class LassoTests: InkTestCase {
     // In the page's left margin, clear of the selection's box and its menu (on an iPhone's 261-point page the menu reaches the margin).
     var avoid: [CGRect] = []
     if let box = r.selViewBox { avoid.append(box.insetBy(dx: -12, dy: -12)) }
-    if app.otherElements["lasso-menu"].exists { avoid.append(app.otherElements["lasso-menu"].frame.insetBy(dx: -12, dy: -12)) }
+    if menuFrame != .zero { avoid.append(menuFrame.insetBy(dx: -12, dy: -12)) }
     let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.viewport.height - 60)
     var y = first.y
     while y < bottom {
@@ -143,7 +161,8 @@ final class LassoTests: InkTestCase {
     return count
   }
 
-  /// Where the selection's accent-coloured outline is on a screenshot: its left, right and bottom edges (view points), or nil.
+  /// Where the selection's accent-coloured corner handles are on a screenshot: their left, right and bottom extremes (view points), or nil
+  /// (the handles sit on the area's bounds; the outline itself is white and dashed).
   func outline(_ shot: Pixels, _ r: Readout) -> (left: Double, right: Double, bottom: Double)? {
     let s = scale(shot, r)
     var minX = Int.max, maxX = -1, maxY = -1
@@ -238,24 +257,51 @@ final class LassoTests: InkTestCase {
     let after = try screenshot()
     let before = try XCTUnwrap(held)
     XCTAssertEqual(try XCTUnwrap(heldReadout).selLifted, true)
-    // The menu appears after the drop (a UIKit overlay); everything else must be the same picture.
-    let menu = app.otherElements["lasso-menu"].exists ? app.otherElements["lasso-menu"].frame : .zero
+    // No menu appears after the drop (a UIKit overlay would be a hole): the whole picture must be the same.
+    let menu = menuFrame
     let s = scale(after, r)
     let changed = changedOutside(before, after, scale: s, holes: [menu.insetBy(dx: -4, dy: -4)])
     XCTAssertLessThan(changed, 30, "frame after drop vs frame before it, outside the menu: \(changed) pixels differ")
   }
 
-  func testNothingHappensToThePageBeforeADragStartsAndATapOnEmptyPaperClears() throws {
+  func testNoMenuAfterTheLiftATapInsideTheAreaShowsItAgainHidesItAndATapOutsideClears() throws {
     var (r, _) = try selectOnFilledPage(strokes: 300)
     XCTAssertEqual(r.undo, 0, "selecting is no undo step")
-    XCTAssertTrue(r.menuUp, "the menu is up beside the selection")
-    for name in ["screenshot", "cut", "copy", "duplicate", "delete"] { XCTAssertTrue(app.buttons["lasso-\(name)"].exists, "lasso-\(name) is in the menu") }
-    // A tap on empty paper (the margin of the page) clears it.
+    XCTAssertFalse(r.menuUp, "no menu comes up by itself (\(r.raw))")
+    r = try openMenu(r)
+    XCTAssertTrue(menuEntry("Cut").exists && menuEntry("Copy").exists && menuEntry("Delete").exists, "Apple's own menu: Cut, Copy and Delete are on its bar")
+    let b = try XCTUnwrap(r.selViewBox)
+    XCTAssertTrue(b.insetBy(dx: -300, dy: -300).contains(CGPoint(x: menuFrame.midX, y: menuFrame.midY)), "the menu is next to the area")
+    // Tap again: hidden, the selection stays.
+    tap(CGPoint(x: b.midX, y: min(max(b.midY, belowToolbar(r) + 16), b.maxY - 8)))
+    r = try readout(where: { !$0.menuUp }, "the second tap hid the menu")
+    XCTAssertGreaterThan(r.selected, 0)
+    r = try openMenu(r)
+    // A tap on empty paper (the margin of the page) clears the selection and with it the menu.
     tap(emptyPaper(r))
     r = try readout(where: { $0.selected == 0 }, "the tap cleared the selection")
-    // The menu may stay up as "paste" when the system pasteboard holds ink from an earlier copy (another test's): never as the
-    // selection's menu.
-    XCTAssertTrue(!r.menuUp || r.pasteOffered, "the selection's menu is gone (\(r.raw))")
+    // A tap never offers paste (a hold does), so no menu of any kind is up, whatever the system pasteboard holds from an earlier test.
+    XCTAssertFalse(r.menuUp, "the selection's menu is gone and no paste menu came in its place (\(r.raw))")
+    XCTAssertFalse(r.pasteOffered)
+  }
+
+  func testATapOnAStrokeSelectsNothingAndAnOpenLoopIsClosedByAStraightLine() throws {
+    let r0 = try launch(extra: Self.filled(600))
+    let inPage = clearOfToolbar(CGRect(x: 40, y: 60, width: 300, height: 260), r0)
+    let top = r0.viewPoint(of: CGPoint(x: inPage.minX, y: Self.pageTop + inPage.minY))
+    let rect = CGRect(x: top.x, y: top.y, width: 300 * r0.zoom, height: 260 * r0.zoom)
+    // A tap on the page where there is ink picks nothing (the lasso selects areas).
+    tap(CGPoint(x: rect.midX, y: rect.midY))
+    var r = try atRest("tapped")
+    XCTAssertEqual(r.selected, 0, "a tap does not pick a stroke")
+    // Three sides of the rectangle, lifted before the fourth: the straight line from the last point back to the first closes it.
+    let open = Array(rectangle(rect).prefix(3 * 8 + 1))
+    MultiTouch.perform([path(open, over: 1.4)], settle: 0.8)
+    r = try readout(where: { $0.selected > 0 && !$0.selLifted && !$0.loopUp }, "the open loop selected what its closed shape holds")
+    XCTAssertGreaterThan(r.selected, 20)
+    XCTAssertFalse(r.menuUp)
+    let box = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(Double(box.width), Double(rect.width), accuracy: 12, "the area is the drawn loop's bounds")
   }
 
   // MARK: Resize
@@ -263,24 +309,20 @@ final class LassoTests: InkTestCase {
   func testACornerHandleResizesAndTheInkWidthScalesWithIt() throws {
     let r0 = try launch(extra: Self.flags + Self.penFlags + Self.blankPage)
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
-    // A horizontal line, drawn with the pen (thickness 3 units), then selected with the lasso.
+    // A horizontal line, drawn with the pen (thickness 3 units), then selected with a loop round it.
     app.buttons["pen-button"].tap()
     let c = r.screenCentre
-    let half = min(80, r.viewport.width / 8)   // room on the screen for the box to double (an iPhone is 402 points wide)
+    let half = min(80, r.viewport.width / 8)   // room on the screen for the area to double (an iPhone is 402 points wide)
     let a = CGPoint(x: c.x - half, y: c.y), b = CGPoint(x: c.x + half, y: c.y)
     MultiTouch.perform([path([a, b], over: 0.6)], settle: 0.8)
     app.buttons["lasso-button"].tap()
     r = try atRest("the line")
-    tap(CGPoint(x: c.x, y: c.y))
-    r = try readout(where: { $0.selected == 1 }, "the tap selected the stroke")
-    // The box of a horizontal line is its ink: its height is the line's width (2 r). On the glass the box's outline and handles lie on the
-    // ink's edges, so the thickness is read from the readout here and from the pixels once the selection is cleared.
-    let height0 = try XCTUnwrap(r.selBox).height
-    let width0 = try lineThickness(at: CGPoint(x: c.x, y: c.y), r)   // measured before: the overlay is drawn over the ink's edge
-    _ = width0
+    let thickness0 = try lineThickness(at: CGPoint(x: c.x, y: c.y), r)   // measured before: the overlay is drawn over the ink's edge
+    r = try lasso(CGRect(x: c.x - half - 10, y: c.y - 24, width: 2 * half + 20, height: 48))
+    XCTAssertEqual(r.selected, 1, "the loop selected the line")
     let box = try XCTUnwrap(r.selViewBox)
     let w0 = Double(box.width)
-    // Drag the bottom-right corner out along the diagonal to twice the box.
+    // Drag the bottom-right corner of the area's bounds out along the diagonal to twice the area.
     let corner = CGPoint(x: box.maxX, y: box.maxY)
     var f = MultiTouch.Finger(start: corner, lift: 0)
     f.move(to: CGPoint(x: box.minX + (corner.x - box.minX) * 2, y: box.minY + (corner.y - box.minY) * 2), over: 0.8)
@@ -288,16 +330,14 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([f], settle: 0.8)
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "the resize dropped")
     let factor = Double(try XCTUnwrap(r.selViewBox).width) / w0
-    XCTAssertEqual(factor, 2, accuracy: 0.15, "the box doubled")
-    let height1 = try XCTUnwrap(r.selBox).height
-    XCTAssertEqual(height1 / height0, factor, accuracy: 0.02 * factor, "the stroke is \(height1 / height0) times as thick: widths scale with the ink (the box scaled by \(factor))")
+    XCTAssertEqual(factor, 2, accuracy: 0.15, "the area doubled")
     XCTAssertEqual(r.undo, 2, "the line and the resize")
-    // And on the glass, with the selection cleared (a tap on empty paper well below the line).
+    // The widths scale with the ink: on the glass, with the selection cleared (a tap on empty paper well below the line).
     let after = try XCTUnwrap(r.selViewBox)
     tap(CGPoint(x: after.midX, y: min(after.maxY + 200, r.viewport.height - 100)))
     r = try readout(where: { $0.selected == 0 }, "cleared")
-    let pixels0 = height0 * r.zoom, pixels1 = try lineThickness(at: CGPoint(x: after.midX, y: after.midY), r)
-    XCTAssertEqual(pixels1, pixels0 * factor, accuracy: 1.5, "the line on the glass is \(pixels1) pt thick, \(factor) x \(pixels0)")
+    let thickness1 = try lineThickness(at: CGPoint(x: after.midX, y: after.midY), r)
+    XCTAssertEqual(thickness1, thickness0 * factor, accuracy: 1.5, "the line on the glass is \(thickness1) pt thick, \(factor) x \(thickness0)")
   }
 
   /// The vertical thickness (view points) of the ink column at `p` (the middle of a horizontal line), found around view y `y` (default p.y).
@@ -323,8 +363,8 @@ final class LassoTests: InkTestCase {
     let low = r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 730))
     MultiTouch.perform([path([CGPoint(x: low.x - 50, y: low.y), CGPoint(x: low.x + 50, y: low.y)], over: 0.5)], settle: 0.8)
     app.buttons["lasso-button"].tap()
-    tap(low)
-    r = try readout(where: { $0.selected == 1 }, "selected the line")
+    r = try lasso(CGRect(x: low.x - 70, y: low.y - 18, width: 140, height: 36))
+    XCTAssertEqual(r.selected, 1, "the loop selected the line")
     let box = try XCTUnwrap(r.selBox)
     XCTAssertLessThan(box.maxY, Self.pageTop + 792 + 1, "it is on page 1")
     let b = try XCTUnwrap(r.selViewBox)
@@ -354,7 +394,8 @@ final class LassoTests: InkTestCase {
     let n = r.selected
     func state(_ what: String, _ predicate: @escaping (Readout) -> Bool) throws -> Readout { try readout(where: predicate, what) }
 
-    app.buttons["lasso-delete"].tap()
+    try openMenu(r)
+    tapMenuEntry("Delete")
     r = try state("deleted") { $0.strokes == total - n && $0.selected == 0 }
     XCTAssertEqual(r.undo, 1)
     app.buttons["undo-button"].tap()
@@ -366,21 +407,27 @@ final class LassoTests: InkTestCase {
 
     // Duplicate: the copies are selected, a little off.
     let r1 = try lasso(CGRect(x: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).x, y: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).y, width: 300 * r.zoom, height: 260 * r.zoom))
-    app.buttons["lasso-duplicate"].tap()
+    try openMenu(r1)
+    tapMenuEntry("Duplicate")
     r = try state("duplicated") { $0.strokes == total + r1.selected && $0.selected == r1.selected }
     app.buttons["undo-button"].tap()
     r = try state("duplicate undone") { $0.strokes == total }
 
-    // Copy changes nothing; cut removes; a tap on empty paper offers paste; paste puts them back as the selection.
+    // Copy changes nothing; cut removes; a hold on empty paper offers paste; paste puts them back as the selection.
     let r2 = try lasso(CGRect(x: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).x, y: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).y, width: 300 * r.zoom, height: 260 * r.zoom))
-    app.buttons["lasso-copy"].tap()
-    r = try state("copied") { $0.clipboardHasInk }
+    try openMenu(r2)
+    tapMenuEntry("Copy")
+    r = try state("copied") { $0.clipboardHasInk && !$0.menuUp }
     XCTAssertEqual(r.strokes, total)
-    app.buttons["lasso-cut"].tap()
+    try openMenu(r)
+    tapMenuEntry("Cut")
     r = try state("cut") { $0.strokes == total - r2.selected && $0.selected == 0 }
     tap(emptyPaper(r))
-    r = try state("paste offered") { $0.pasteOffered && $0.menuUp }
-    app.buttons["lasso-paste"].tap()
+    r = try atRest("tapped empty paper")
+    XCTAssertFalse(r.pasteOffered || r.menuUp, "a tap on empty paper does not offer paste, with ink on the clipboard")
+    hold(emptyPaper(r))
+    r = try state("paste offered by the hold") { $0.pasteOffered && $0.menuUp }
+    tapMenuEntry("Paste")
     r = try state("pasted") { $0.strokes == total && $0.selected == r2.selected }
     XCTAssertEqual(r.undo, 2, "the cut and the paste")
     app.buttons["undo-button"].tap()
@@ -391,7 +438,8 @@ final class LassoTests: InkTestCase {
 
   func testTheScreenshotButtonShowsTheSystemShareSheetWithoutAskingForPhotos() throws {
     var (r, _) = try selectOnFilledPage(strokes: 300)
-    app.buttons["lasso-screenshot"].tap()
+    try openMenu(r)
+    tapMenuEntry("Take Screenshot")
     let sheet = app.otherElements["ActivityListView"]
     let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
     XCTAssertTrue(appeared, "the share sheet is up")
@@ -400,15 +448,51 @@ final class LassoTests: InkTestCase {
     XCTAssertTrue(r.raw.contains("shot=") && !r.raw.contains("shot=none"), "a picture was rendered (\(r.raw.split(separator: " ").first { $0.hasPrefix("shot=") } ?? ""))")
   }
 
+  // MARK: Paste is a hold
+
+  func testAHoldOnEmptyPaperOffersPasteAtTheHeldPointAndTravellingTakesItAwayAndAHoldOnTheSelectionDoesNot() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 300)
+    let total = r.strokes
+    let n = r.selected
+    r = try openMenu(r)
+    tapMenuEntry("Copy")
+    r = try readout(where: { $0.clipboardHasInk && !$0.menuUp }, "copied")
+    // A hold inside the selected area is the selection's: no paste, the selection stays.
+    let b = try XCTUnwrap(r.selViewBox)
+    hold(CGPoint(x: b.midX, y: min(max(b.midY, belowToolbar(r) + 16), b.maxY - 8)), for: 1.0)
+    r = try atRest("held on the selection")
+    XCTAssertFalse(r.pasteOffered, "a hold on the selection offers no paste")
+    XCTAssertGreaterThan(r.selected, 0)
+    // On empty paper: the selection goes, paste is offered at the held point, a finger that travels on takes it away.
+    let spot = emptyPaper(r)
+    var f = MultiTouch.Finger(start: spot, lift: 0)
+    f.hold(until: 0.9)
+    f.move(to: CGPoint(x: spot.x, y: spot.y + 40), over: 0.3)
+    f.hold(until: 1.6)
+    var offered: Readout?
+    MultiTouch.perform([f], settle: 0.6, during: [(0.8, { offered = self.currentReadout() })])
+    XCTAssertEqual(offered?.pasteOffered, true, "the hold offered paste after half a second")
+    r = try atRest("the finger travelled")
+    XCTAssertFalse(r.pasteOffered || r.menuUp, "a finger that moved more than 10 points takes the menu away (\(r.raw))")
+    // Held still: the native Paste menu, and Paste lands the ink, undoable.
+    hold(emptyPaper(r))
+    r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered by the hold")
+    tapMenuEntry("Paste")
+    r = try readout(where: { $0.strokes == total + n && $0.selected == n }, "pasted")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.strokes == total }, "paste undone")
+  }
+
   // MARK: Pan and zoom with a selection up
 
   func testTwoFingersStillPanAndZoomWithASelectionUpAndTheBoxStaysWithThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
     let box = try XCTUnwrap(r.selBox)
-    XCTAssertTrue(r.menuUp)
+    r = try openMenu(r)
     MultiTouch.pinch(at: CGPoint(x: r.viewport.width * 0.75, y: r.viewport.height * 0.5), from: 80, to: 200, duration: 0.8, settle: 1.4)
     r = try readout(where: { $0.phase == "idle" && $0.zoom > r.zoom * 1.3 }, "zoomed in")
     XCTAssertEqual(r.selBox, box, "the selection is the same notebook box")
+    XCTAssertFalse(r.menuUp, "the pinch took the menu down, and it does not come back by itself")
     XCTAssertEqual(r.selected, try XCTUnwrap(currentReadout()).selected)
     let shot = try screenshot()
     if let vb = r.selViewBox, vb.minX > 20, vb.maxX < r.viewport.width - 20 {
@@ -418,35 +502,11 @@ final class LassoTests: InkTestCase {
     r = try atRest("panned")
     XCTAssertNotEqual(r.centre, CGPoint(x: 0, y: 0))
     XCTAssertEqual(r.selBox, box)
-    XCTAssertTrue(r.menuUp || r.selViewBox.map { !CGRect(origin: .zero, size: r.viewport).intersects($0) } == true, "the menu is back when the page is still")
-  }
-
-  /// A pinch whose first finger lands on the selection's menu (on "delete") and whose second lands on the page a moment later zooms, through
-  /// the real recognizers: the selection is neither moved nor deleted, and the button does not fire.
-  func testAPinchThatStartsWithAFingerOnTheMenuZooms() throws {
-    var (r, _) = try selectOnFilledPage(strokes: 600)
-    let box = try XCTUnwrap(r.selBox)
-    let selected = r.selected, undo = r.undo
-    XCTAssertTrue(r.menuUp)
-    let delete = app.buttons["lasso-delete"]
-    XCTAssertTrue(delete.waitForExistence(timeout: 5))
-    let onMenu = CGPoint(x: delete.frame.midX, y: delete.frame.midY)
-    // The second finger 260 points below the menu finger, away from the box; the fingers part along that line.
-    let other = CGPoint(x: onMenu.x, y: min(onMenu.y + 260, r.viewport.height - 160))
-    var a = MultiTouch.Finger(start: onMenu, lift: 0)
-    a.hold(until: 0.15)
-    a.move(to: CGPoint(x: onMenu.x, y: onMenu.y - 90), over: 0.7, startingAt: 0.15)
-    a.hold(until: 1.1)
-    var b = MultiTouch.Finger(start: other, lift: 0)
-    b.landing = 0.15
-    b.move(to: CGPoint(x: other.x, y: other.y + 90), over: 0.7, startingAt: 0.15)
-    b.hold(until: 1.1)
-    MultiTouch.perform([a, b], settle: 1.4)
-    r = try readout(where: { $0.phase == "idle" }, "at rest")
-    XCTAssertGreaterThan(r.zoom, r.fit * 1.25, "the pinch zoomed (\(r.raw))")
-    XCTAssertEqual(r.undo, undo, "delete did not fire (nothing was added to undo)")
-    XCTAssertEqual(r.selected, selected, "the selection is still up")
-    XCTAssertEqual(r.selBox, box, "and was not moved")
+    XCTAssertFalse(r.menuUp, "the pan took it down too: it comes back only with the next tap")
+    if let vb = r.selViewBox, CGRect(origin: .zero, size: r.viewport).insetBy(dx: 40, dy: 120).contains(CGPoint(x: vb.midX, y: vb.midY)) {
+      r = try openMenu(r)
+      XCTAssertTrue(r.menuUp)
+    }
   }
 
   func testInPencilOnlyModeAFingerOnTheSelectionMovesItAndElsewhereItStillPansThePage() throws {
@@ -475,6 +535,27 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(r.selViewBox?.minX ?? 0, Double(inside.minX + 90), accuracy: 8)
   }
 
+  /// The capsule this menu replaced dropped every tap made while another touch was on the glass (a thumb holding the iPad, a resting
+  /// palm): the native menu's entries must work then too. Pencil only is on, so the resting finger is the canvas's (a pan that never moves).
+  func testAMenuEntryWorksWhileAnotherFingerRestsOnThePage() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 600)
+    let total = r.strokes, n = r.selected
+    app.buttons["pencil-only-toggle"].tap()
+    r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+    r = try openMenu(r)
+    let entry = revealMenuEntry("Delete")
+    let target = CGPoint(x: entry.frame.midX, y: entry.frame.midY)
+    // The resting finger: on empty paper away from the area and the menu, down first and still down after the tap.
+    let resting = emptyPaper(r)
+    var thumb = MultiTouch.Finger(start: resting, lift: 0)
+    thumb.hold(until: 1.4)
+    var tapFinger = MultiTouch.Finger(start: target, lift: 0, down: 0.6)
+    tapFinger.hold(until: 0.7)
+    MultiTouch.perform([thumb, tapFinger], settle: 0.8)
+    r = try readout(where: { $0.strokes == total - n && $0.selected == 0 }, "Delete worked with a finger resting on the page")
+    XCTAssertEqual(r.undo, 1, "one undo step")
+  }
+
   // MARK: Relaunch
 
   func testTheResultOfAMoveAndADeleteIsSavedAndSurvivesARelaunch() throws {
@@ -494,13 +575,14 @@ final class LassoTests: InkTestCase {
     f.hold(until: 1.1)
     MultiTouch.perform([f], settle: 0.8)
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
-    app.buttons["lasso-delete"].tap()
+    XCTAssertFalse(r.menuUp, "a move hides the menu")
+    r = try openMenu(r)
+    tapMenuEntry("Delete")
     r = try readout(where: { $0.strokes == total - n }, "deleted")
     tap(emptyPaper(r))
     r = try readout(where: { $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
     let saved = try screenshot()
-    // The tap on empty paper offers "paste" when the pasteboard holds ink (an earlier test's copy): that menu is not on the page.
-    let pasteMenu = app.otherElements["lasso-menu"].exists ? app.otherElements["lasso-menu"].frame.insetBy(dx: -4, dy: -4) : .zero
+    let pasteMenu = menuFrame == .zero ? CGRect.zero : menuFrame.insetBy(dx: -4, dy: -4)
     let strokes = r.strokes
     app.terminate()
     r = try launch(extra: extra)

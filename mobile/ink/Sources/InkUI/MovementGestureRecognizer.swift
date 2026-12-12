@@ -25,8 +25,6 @@ final class MovementGestureRecognizer: UIGestureRecognizer, MovementTouchFilterD
   var onSample: ((TouchSample, TimeInterval) -> Void)?
   var onEnded: ((TimeInterval) -> Void)?
   var onCancelled: ((TimeInterval) -> Void)?
-  /// Whether a touch landed on the selection's menu (such a touch is the menu's until a second finger joins it).
-  var isOnMenu: ((UITouch) -> Bool)?
 
   private let filter: MovementTouchFilter
   /// Every finger down (whatever its role), for reading their live positions.
@@ -51,7 +49,7 @@ final class MovementGestureRecognizer: UIGestureRecognizer, MovementTouchFilterD
     for touch in touches {
       let id = StylusGestureRecognizer.id(touch)
       held[id] = touch
-      filter.began(id, at: position(touch), majorRadius: Double(touch.majorRadius), time: event.timestamp, onMenu: isOnMenu?(touch) ?? false)
+      filter.began(id, at: position(touch), majorRadius: Double(touch.majorRadius), time: event.timestamp)
     }
     if state == .possible { state = .began } else { state = .changed }
     filter.commit(at: event.timestamp)

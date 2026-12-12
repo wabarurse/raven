@@ -9,7 +9,7 @@ import ImageIO
 ///
 /// What these prove is the app's side: where a picture lands and how big, that it follows a finger (looked at while the finger rests
 /// between moves: an XCUITest screenshot arrives up to half a second late, so a frame-exact claim is in the engine's render tests, which
-/// read every frame back), resizing about a corner with the aspect kept, turning, undo and redo of each, ink over a picture and under
+/// read every frame back), resizing about a corner with the aspect kept, undo and redo of each, ink over a picture and under
 /// it after the picture moved, the eraser leaving pictures alone, the lasso's actions, a relaunch, and memory with twenty large pictures.
 final class ImageTests: InkTestCase {
   static let flags = ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_TEST_IMAGE", "1200x800"]
@@ -50,6 +50,35 @@ final class ImageTests: InkTestCase {
     var f = MultiTouch.Finger(start: p, lift: 0)
     f.hold(until: 0.08)
     MultiTouch.perform([f], settle: 0.5)
+  }
+
+  /// A finger held on the page: on empty paper, with something on the clipboard, that offers "paste" (as ravenh does; a tap does not).
+  func hold(_ p: CGPoint, for seconds: TimeInterval = 1.2) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: seconds)
+    MultiTouch.perform([f], settle: 0.6)
+  }
+
+  /// A lasso loop round `rect` (view points), then waits for a selection: the lasso selects areas (a tap picks nothing).
+  @discardableResult
+  func loop(around rect: CGRect) throws -> Readout {
+    let corners = [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.maxY)]
+    var points: [CGPoint] = []
+    for i in 0..<4 {
+      let a = corners[i], b = corners[(i + 1) % 4]
+      for k in 0..<8 { let t = CGFloat(k) / 8; points.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
+    }
+    points.append(corners[0])
+    MultiTouch.perform([path(points, over: 1.6)], settle: 0.8)
+    return try readout(where: { $0.selected > 0 && !$0.selLifted && !$0.loopUp }, "the loop selected something")
+  }
+
+  /// A tap inside the selected picture brings the native options menu up.
+  @discardableResult
+  func openMenu(_ r: Readout) throws -> Readout {
+    let b = try XCTUnwrap(r.selViewBox)
+    tap(CGPoint(x: b.midX, y: b.midY))
+    return try readout(where: { $0.menuUp && $0.selected > 0 }, "a tap inside the selection brought the menu up")
   }
 
   func color(_ shot: Pixels, at p: CGPoint, scale s: Double) -> (Int, Int, Int) {
@@ -100,7 +129,7 @@ final class ImageTests: InkTestCase {
     XCTAssertEqual(r.undo, 1, "one undo step: image")
     XCTAssertEqual(r.assetFiles, 1)
     XCTAssertEqual(r.importFailures, 0)
-    XCTAssertTrue(r.menuUp, "the selection's menu is up beside it")
+    XCTAssertFalse(r.menuUp, "no menu comes up by itself (a tap inside the selection brings it)")
     XCTAssertEqual(r.tool, "lasso", "the lasso is in hand so the picture can be moved and resized at once")
     let box = try XCTUnwrap(r.selViewBox)
     XCTAssertEqual(Double(box.midX), r.viewport.width / 2, accuracy: 12, "in the middle of the view")
@@ -182,7 +211,8 @@ final class ImageTests: InkTestCase {
     r = try readout(where: { $0.strokes == 1 }, "one stroke across the picture")
     app.buttons["lasso-button"].tap()
     r = try readout(where: { $0.tool == "lasso" }, "the lasso is in hand")
-    tap(at(box, 0.5, 0.15))   // a tap away from the ink: the picture
+    // A loop round the top 60 % of the picture: more than half of it, none of the line across its bottom quarter.
+    try loop(around: CGRect(x: box.minX - 16, y: box.minY - 16, width: box.width + 32, height: box.height * 0.6 + 16))
     r = try readout(where: { $0.selImages == 1 && $0.selected == 1 }, "the picture alone is selected (the ink is not)")
     let s = scale(try screenshot(), r)
     var f = MultiTouch.Finger(start: at(box, 0.5, 0.3), lift: 0)
@@ -251,33 +281,6 @@ final class ImageTests: InkTestCase {
     XCTAssertEqual(r.undo, 2)
   }
 
-  func testTheRotateHandleTurnsThePictureAndUndoPutsItBack() throws {
-    var r = try startRun()
-    r = try insert()
-    let box = try XCTUnwrap(r.selViewBox)
-    let q = quadrants(1)
-    let handle = CGPoint(x: box.midX, y: box.minY - 36)
-    let toRight = CGPoint(x: box.midX + 120, y: box.midY)   // a quarter turn clockwise
-    var f = MultiTouch.Finger(start: handle, lift: 0)
-    f.move(to: CGPoint(x: box.midX + 90, y: box.midY - 90), over: 0.4)
-    f.move(to: toRight, over: 0.4)
-    f.hold(until: 1.3)
-    MultiTouch.perform([f], settle: 1.0)
-    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.selImages == 1 }, "turned")
-    let after = try XCTUnwrap(r.selViewBox)
-    XCTAssertEqual(Double(after.width), Double(box.height), accuracy: Double(box.height) * 0.05, "a quarter turn swaps the box's sides")
-    XCTAssertEqual(Double(after.height), Double(box.width), accuracy: Double(box.width) * 0.05)
-    try waitForStillScreen()
-    let shot = try screenshot(), s = scale(shot, r)
-    // Clockwise, the top-left quadrant is the top-right one now: the point (0.4, 0.4) of the old picture is (0.6, 0.4) of the new box.
-    assertColor(color(shot, at: at(after, 0.60, 0.40), scale: s), q[0], "the top-left quadrant turned to the top-right")
-    app.buttons["undo-button"].tap()
-    r = try readout(where: { $0.undo == 1 && $0.imagesTotal == 1 }, "the turn undone")
-    try waitForStillScreen()
-    let back = try screenshot()
-    assertColor(color(back, at: at(box, 0.40, 0.40), scale: s), q[0], "back where it was")
-  }
-
   // MARK: Undo and redo
 
   func testUndoAndRedoOfInsertMoveAndResize() throws {
@@ -319,22 +322,25 @@ final class ImageTests: InkTestCase {
     var r = try startRun()
     r = try insert()
     let box = try XCTUnwrap(r.selViewBox)
-    app.buttons["lasso-duplicate"].tap()
+    r = try openMenu(r)
+    tapMenuEntry("Duplicate")
     r = try readout(where: { $0.imagesTotal == 2 && $0.selected == 1 }, "duplicated: the copy is selected")
     XCTAssertEqual(r.assetFiles, 1, "a copy shares the picture's file")
     app.buttons["undo-button"].tap()
     r = try readout(where: { $0.imagesTotal == 1 }, "duplicate undone")
-    tap(CGPoint(x: box.midX, y: box.midY))
-    r = try readout(where: { $0.selImages == 1 }, "selected by a tap on the picture")
-    app.buttons["lasso-cut"].tap()
+    r = try loop(around: box.insetBy(dx: -16, dy: -16))
+    XCTAssertEqual(r.selImages, 1, "the loop round the picture selected it")
+    r = try openMenu(r)
+    tapMenuEntry("Cut")
     r = try readout(where: { $0.imagesTotal == 0 && $0.selected == 0 && $0.clipboardHasInk }, "cut")
-    // Paste where nothing is: a tap on empty paper offers it.
-    tap(CGPoint(x: 40, y: r.viewport.height * 0.55))
+    // Paste where nothing is: a finger held on empty paper offers it.
+    hold(CGPoint(x: 40, y: r.viewport.height * 0.55))
     r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered")
-    app.buttons["lasso-paste"].tap()
+    tapMenuEntry("Paste")
     r = try readout(where: { $0.imagesTotal == 1 && $0.selImages == 1 }, "pasted, selected")
     XCTAssertEqual(r.assetFiles, 1, "still one file")
-    app.buttons["lasso-delete"].tap()
+    r = try openMenu(r)
+    tapMenuEntry("Delete")
     r = try readout(where: { $0.imagesTotal == 0 }, "deleted")
     app.buttons["undo-button"].tap()
     r = try readout(where: { $0.imagesTotal == 1 }, "delete undone")
@@ -343,7 +349,8 @@ final class ImageTests: InkTestCase {
   func testTheScreenshotOfASelectedPictureIsRenderedWithThePictureInIt() throws {
     var r = try startRun()
     r = try insert()
-    app.buttons["lasso-screenshot"].tap()
+    r = try openMenu(r)
+    tapMenuEntry("Take Screenshot")
     let sheet = app.otherElements["ActivityListView"]
     let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
     XCTAssertTrue(appeared, "the share sheet is up")
@@ -376,7 +383,7 @@ final class ImageTests: InkTestCase {
   }
 
   func testAPictureAndItsEditsSurviveARelaunch() throws {
-    UIPasteboard.general.items = []   // else the tap that deselects may offer "paste" (a menu in one screenshot and not the other)
+    UIPasteboard.general.items = []   // an empty clipboard: no "paste" menu in one screenshot and not the other
     let name = "images-\(UUID().uuidString.prefix(8))"
     let extra = ["-RAVENINK_NOTEBOOK", name]
     var r = try startRun(extra: extra + ["-RAVENINK_FRESH", "1"])
@@ -416,7 +423,7 @@ final class ImageTests: InkTestCase {
   }
 
   /// A picture another app copied (PNG, JPEG, HEIC: the system pasteboard is shared with the test runner on the simulator) is offered by a
-  /// tap on empty paper and pasted where the tap was, selected; the system's "allow paste" question is answered when it comes.
+  /// finger held on empty paper and pasted where the tap was, selected; the system's "allow paste" question is answered when it comes.
   func testAPictureOnThePasteboardIsPastedWhereTheTapWas() throws {
     let picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: {
       let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
@@ -432,15 +439,15 @@ final class ImageTests: InkTestCase {
     }
     var kinds: [(String, Data)] = [("public.png", picture.pngData()!), ("public.jpeg", picture.jpegData(compressionQuality: 0.9)!)]
     if let h = heic(picture) { kinds.append(("public.heic", h)) }
-    // The simulator's pasteboard outlives the test: leave it empty (a picture on it makes a tap on empty paper offer "paste" in later tests).
+    // The simulator's pasteboard outlives the test: leave it empty (a picture on it makes a hold on empty paper offer "paste" in later tests).
     defer { UIPasteboard.general.items = [] }
     var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso"])
     for (n, (type, data)) in kinds.enumerated() {
       UIPasteboard.general.setData(data, forPasteboardType: type)
       let spot = CGPoint(x: r.screenCentre.x, y: r.screenCentre.y - 40)
-      tap(spot)
+      hold(spot)
       r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered for \(type)")
-      app.buttons["lasso-paste"].tap()
+      tapMenuEntry("Paste")
       let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]
       if allow.waitForExistence(timeout: 3) { allow.tap() }
       r = try readout(where: { $0.imported == n + 1 && $0.selImages == 1 && $0.imgPending == 0 && $0.imgPlaceholders == 0 }, "\(type) pasted", timeout: 20)
@@ -451,7 +458,8 @@ final class ImageTests: InkTestCase {
       let shot = try screenshot(), s = scale(shot, r)
       assertColor(color(shot, at: at(box, 0.25, 0.5), scale: s), (230, 38, 38), "\(type): its left half")
       assertColor(color(shot, at: at(box, 0.75, 0.5), scale: s), (38, 77, 230), "\(type): its right half")
-      app.buttons["lasso-delete"].tap()   // the next tap lands on empty paper again (the file stays: undo may want it)
+      r = try openMenu(r)
+      tapMenuEntry("Delete")   // the next tap lands on empty paper again (the file stays: undo may want it)
       r = try readout(where: { $0.selected == 0 && $0.imagesTotal == 0 }, "deleted")
     }
     XCTAssertEqual(r.assetFiles, kinds.count)

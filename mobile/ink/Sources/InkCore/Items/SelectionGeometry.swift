@@ -3,87 +3,86 @@ import simd
 
 /// What a touch on a selection grabs.
 public enum SelectionHandle: Equatable {
-  /// A corner, 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left: drag to resize about the opposite corner.
+  /// A corner of the area's bounds, 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left: drag to resize about the opposite corner.
   case corner(Int)
-  /// The handle above the top edge: drag to turn about the middle.
-  case rotate
-  /// Anywhere inside the box: drag to move.
+  /// Anywhere inside the selected area: drag to move, tap for the menu.
   case body
 }
 
-/// Where a selection's box and handles are on the glass, and what a view point grabs. Pure: a box (page units of the selection's
-/// page), the transform it is being given, the page's origin in the notebook and a camera.
+/// Where a selection's outline and corner handles are on the glass, and what a view point grabs. Pure: the area's bounds and outline
+/// (page units of the selection's page), the transform it is being given, the page's origin in the notebook and a camera.
 ///
-/// The handles are a constant size on the glass (they are drawn in view points) and sit at the corners of the box, which is anchored
-/// to the page: the box is computed from page data and the camera of the frame, so it is one with the page in every pan and zoom.
+/// The outline is the selection; the handles are small discs (a constant size on the glass, drawn in view points) at the corners of its
+/// bounds. Everything is computed from page data and the camera of the frame, so it is one with the page in every pan and zoom.
 public struct SelectionGeometry: Equatable {
-  /// A touch this close (view points) to a handle grabs it: finger-sized, over the 6-point disc that is drawn.
+  /// A touch this close (view points) to a handle grabs it: finger-sized, over the small disc that is drawn.
   public static let handleReach = 24.0
-  /// The rotate handle's distance above the top edge (view points).
-  public static let rotateOffset = 36.0
-  /// A touch this far outside the box still moves it (the box is a thin target when a few strokes are selected).
+  /// The Pencil's reach (view points): its tip lands within a point or two of the 4-point disc, and a new loop started just beside a
+  /// handle must still draw a loop (the finger's 24 would take a ring of empty paper round every corner from the Pencil).
+  public static let pencilHandleReach = 12.0
+  /// A touch this far outside the outline still moves the selection (a thin area is a thin target).
   public static let bodySlop = 8.0
 
   public var base: Rect
   public var transform: Similarity2D
   public var pageOrigin: Vec2
-  /// The top strip of the screen (view points) that the app's toolbar covers: a handle that would land in it goes under the box instead.
-  public var topClearance: Double
+  /// The area's closed polygon (page units, before the transform); nil: the rectangle `base`.
+  public var outline: [Vec2]?
 
-  public init(base: Rect, transform: Similarity2D = .identity, pageOrigin: Vec2, topClearance: Double = 0) {
+  public init(base: Rect, transform: Similarity2D = .identity, pageOrigin: Vec2, outline: [Vec2]? = nil) {
     self.base = base
     self.transform = transform
     self.pageOrigin = pageOrigin
-    self.topClearance = topClearance
+    self.outline = outline
   }
 
-  /// The box's corners in the notebook (top-left, top-right, bottom-right, bottom-left of the box as it was before the transform).
+  /// The geometry of `selection`, as it is now (`transform`: what a lifted one is drawn with).
+  public init(selection: Selection, transform: Similarity2D = .identity, pageOrigin: Vec2) {
+    self.init(base: selection.area, transform: transform, pageOrigin: pageOrigin, outline: selection.outline)
+  }
+
+  /// The bounds' corners in the notebook (top-left, top-right, bottom-right, bottom-left of the box as it was before the transform).
   public var notebookCorners: [Vec2] { transform.corners(of: base).map { $0 + pageOrigin } }
 
   public func viewCorners(_ camera: Camera) -> [Vec2] { notebookCorners.map { camera.viewPoint(fromNotebook: $0) } }
 
-  /// The rotate handle and the point of the box's edge its stem starts at: out from the middle of the top edge, away from the box's
-  /// middle. When that lands in the top strip the toolbar covers (the iPhone's, under the Dynamic Island: a selection near the top of the
-  /// screen had a handle nobody could touch), the handle goes out from the middle of the bottom edge instead.
-  public func rotateStem(_ camera: Camera) -> (from: Vec2, to: Vec2) {
-    let c = viewCorners(camera)
-    let topMid = (c[0] + c[1]) / 2, bottomMid = (c[3] + c[2]) / 2
-    let mid = (c[0] + c[2]) / 2
-    var away = topMid - mid
-    let length = simd_length(away)
-    away = length > 1e-6 ? away / length : Vec2(0, -1)
-    let above = topMid + away * Self.rotateOffset
-    if topClearance > 0, above.y < topClearance {
-      let below = bottomMid - away * Self.rotateOffset
-      // Only when the other side is any better (a box that fills the screen has no good side: keep the usual one).
-      if below.y > above.y { return (bottomMid, below) }
-    }
-    return (topMid, above)
+  /// The outline's points on the glass (the bounds' corners when there is no outline).
+  public func viewOutline(_ camera: Camera) -> [Vec2] {
+    (outline ?? LassoOutline.rectangle(base)).map { camera.viewPoint(fromNotebook: transform.apply($0) + pageOrigin) }
   }
 
-  public func rotateHandle(_ camera: Camera) -> Vec2 { rotateStem(camera).to }
-
-  public func hit(_ view: Vec2, camera: Camera) -> SelectionHandle? {
+  /// What `view` grabs. `reach`: how close to a corner handle grabs it (`handleReach` for a finger, `pencilHandleReach` for the Pencil).
+  public func hit(_ view: Vec2, camera: Camera, reach: Double = Self.handleReach) -> SelectionHandle? {
     let c = viewCorners(camera)
     var best: (SelectionHandle, Double)?
-    func consider(_ handle: SelectionHandle, _ p: Vec2, reach: Double = Self.handleReach) {
-      let d = simd_length(view - p)
-      if d <= reach, best == nil || d < best!.1 { best = (handle, d) }
-    }
-    // Inside the box a corner only reaches a quarter of the shorter side: on a small selection (a word at the fit is about 40 x 14
-    // points) the full reach of every corner covers the whole box, and a touch in its middle would resize it instead of moving it.
-    // Outside the box the corners keep their full reach.
-    let inside = contains(view, camera: camera)
+    // Inside the bounds a corner only reaches a quarter of the shorter side: on a small selection (a word at the fit is about 40 x 14
+    // points) the full reach of every corner covers the whole area, and a touch in its middle would resize it instead of moving it.
+    // Outside the bounds the corners keep their full reach.
+    let inside = containsBounds(view, camera: camera)
     let side = min(simd_length(c[1] - c[0]), simd_length(c[3] - c[0]))
-    let cornerReach = inside ? min(Self.handleReach, side / 4) : Self.handleReach
-    for i in 0..<4 { consider(.corner(i), c[i], reach: cornerReach) }
-    consider(.rotate, rotateHandle(camera))
+    let cornerReach = inside ? min(reach, side / 4) : reach
+    for i in 0..<4 {
+      let d = simd_length(view - c[i])
+      if d <= cornerReach, best == nil || d < best!.1 { best = (.corner(i), d) }
+    }
     if let best { return best.0 }
     return contains(view, camera: camera, slop: Self.bodySlop) ? .body : nil
   }
 
-  /// Inside the box (the oriented one), or within `slop` view points of it.
+  /// Inside the selected area (the outline, by the winding rule), or within `slop` view points of its edge.
   public func contains(_ view: Vec2, camera: Camera, slop: Double = 0) -> Bool {
+    guard let outline else { return containsBounds(view, camera: camera, slop: slop) }
+    // In the outline's own units: the touch brought back through the camera, the page's origin and the transform.
+    let notebook = camera.notebookPoint(fromView: view)
+    guard let inverse = transform.inverse else { return false }
+    let local = inverse.apply(notebook - pageOrigin)
+    if LassoOutline.contains(local, in: outline) { return true }
+    guard slop > 0 else { return false }
+    return LassoOutline.distance(from: local, to: outline) * transform.scale * camera.zoom <= slop
+  }
+
+  /// Inside the bounds (the oriented box), or within `slop` view points of it.
+  public func containsBounds(_ view: Vec2, camera: Camera, slop: Double = 0) -> Bool {
     let c = viewCorners(camera)
     // The box is a rectangle: in its own axes the point is inside when its distances along both edges are within the edge lengths.
     let u = c[1] - c[0], v = c[3] - c[0]
@@ -129,7 +128,6 @@ public struct SelectionGesture: Equatable {
     switch handle {
     case .body: self.init(kind: .move, base: base, start: start, smallestScale: smallestScale)
     case .corner(let i): self.init(kind: .resize(corner: i), base: base, start: start, smallestScale: smallestScale)
-    case .rotate: self.init(kind: .rotate, base: base, start: start, smallestScale: smallestScale)
     }
   }
 
