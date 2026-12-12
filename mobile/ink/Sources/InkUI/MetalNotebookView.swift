@@ -34,6 +34,9 @@ final class MetalNotebookView: UIView {
     onLayout?(bounds.size)
   }
 
+  /// No stock edit action (Select All, Paste, ...) is ever offered on the canvas: its only menu is the lasso's own (`SelectionEditMenu`).
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool { false }
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
     updateDrawableSize()
