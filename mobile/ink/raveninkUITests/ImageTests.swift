@@ -351,6 +351,8 @@ final class ImageTests: InkTestCase {
     r = try insert()
     r = try openMenu(r)
     tapMenuEntry("Take Screenshot")
+    XCTAssertTrue(app.buttons["ink-screenshot-share"].waitForExistence(timeout: 5), "the screenshot sheet is up")
+    app.buttons["ink-screenshot-share"].tap()
     let sheet = app.otherElements["ActivityListView"]
     let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
     XCTAssertTrue(appeared, "the share sheet is up")
