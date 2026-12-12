@@ -44,6 +44,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The camera when the paste menu came up: a page that moves from there takes it down.
   private var pasteCamera: (centre: Vec2, zoom: Double)?
   private var lastShot = "none"
+  /// The screenshot flow's milliseconds (render, preview up, encode, write, sheet made, sheet presented): the readout and the numbers a review prints.
+  private var lastShotMs = "none"
+  private var screenshotPreview: ScreenshotPreview?
+  private var screenshotJob: ScreenshotJob?
+  private var screenshotSheet: UIActivityViewController?
+  private var screenshotTimes: [String: Double] = [:]
+  /// The PNG of the last screenshot was put on the pasteboard (Copy).
+  private var screenshotCopied = false
 
   private let metalView = MetalNotebookView()
   private let arbiter: TouchArbiter
@@ -499,6 +507,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "pasteOffer=\(selectionController.state.pasteOffer == nil ? 0 : 1)",
       "menu=\(editMenu.isUp ? 1 : 0)",
       "shot=\(lastShot)",
+      "shotMs=\(lastShotMs)",
+      "shotPreview=\(screenshotPreview == nil ? 0 : 1)",
+      "shotCopied=\(screenshotCopied ? 1 : 0)",
     ].joined(separator: " ")
   }
 
@@ -622,8 +633,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func perform(_ item: SelectionMenuItem) {
     // Not while a drop is waiting for its commit or a touch is moving the selection (the menu is dismissed then; a late pick is stale).
     guard !tools.isBusy, !selectionController.state.isLifted, !selectionController.hasPendingDrop else { return }
-    let area = selectedAreaOnGlass(selectionController.state)
-    if item == .screenshot { shareScreenshot(near: area) }
+    if item == .screenshot { takeScreenshot() }
     selectionController.perform(item)
     updateMenu()
     refreshReadout()
@@ -639,36 +649,110 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// Device pixels to a page unit for a picture of a selection: 3, as much as the iPad's 2.8 at the fit zoom, but never a side over 4096 pixels.
   static func imageScale(for box: Rect) -> Double { min(3.0, 4096 / max(box.width, box.height, 1)) }
 
+  /// `rect` of `page` padded a little and clipped to the page: the part a picture of a selected area shows.
+  private func screenshotBox(page: PageID, rect: Rect) -> Rect {
+    let padded = rect.insetBy(dx: -6, dy: -6)
+    let size = selectionController.frame(of: page)?.rect.size ?? Vec2(padded.maxX, padded.maxY)
+    let lo = Vec2(max(padded.minX, 0), max(padded.minY, 0)), hi = Vec2(min(padded.maxX, size.x), min(padded.maxY, size.y))
+    return Rect(x: lo.x, y: lo.y, width: max(hi.x - lo.x, 0), height: max(hi.y - lo.y, 0))
+  }
+
   /// The GPU part of a picture of `rect` of `page` now (the renderer, the same one the screen uses); the closure encodes the PNG on any queue.
   private func makeImageEncoder(page: PageID, rect: Rect) -> (() -> Data?)? {
     guard let renderer else { return nil }
     // The scale is chosen for the part that is drawn (the box clipped to its page): a selection grown past the page's edge would
     // otherwise get a coarser picture than its visible part needs.
-    let padded = rect.insetBy(dx: -6, dy: -6)
-    let size = selectionController.frame(of: page)?.rect.size ?? Vec2(padded.maxX, padded.maxY)
-    let lo = Vec2(max(padded.minX, 0), max(padded.minY, 0)), hi = Vec2(min(padded.maxX, size.x), min(padded.maxY, size.y))
-    let box = Rect(x: lo.x, y: lo.y, width: max(hi.x - lo.x, 0), height: max(hi.y - lo.y, 0))
+    let box = screenshotBox(page: page, rect: rect)
     guard let image = renderer.renderRegion(scene: session.scene, page: page, rect: box, pixelsPerUnit: Self.imageScale(for: box)) else { return nil }
     lastShot = "\(image.width)x\(image.height)"
     return { PNGEncoder.encode(image) }
   }
 
-  /// The selection's bounding box, paper and ruling included, as a PNG in the system share sheet (save to Photos, copy, AirDrop, ...).
-  /// The sheet saves through the system: this app asks for no Photos permission.
-  private func shareScreenshot(near area: CGRect?) {
-    guard let selection = selectionController.selection, let encode = makeImageEncoder(page: selection.page, rect: selection.area) else { return }
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      guard let png = encode() else { return }
-      let url = FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-selection-\(Int(Date().timeIntervalSince1970)).png")
-      guard (try? png.write(to: url, options: .atomic)) != nil else { return }
-      DispatchQueue.main.async {
-        guard let self else { return }
-        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.popoverPresentationController?.sourceView = self.metalView
-        sheet.popoverPresentationController?.sourceRect = area ?? CGRect(origin: self.metalView.center, size: .zero)
-        self.present(sheet, animated: true)
+  // MARK: The screenshot: preview, then copy or share (the flow of ravenh)
+
+  /// Take Screenshot: the selected area's bounding box, paper and ruling included, drawn at the pixels the screen shows it with (capped:
+  /// `ScreenshotPlan`) and put on a preview card AT ONCE; the PNG is encoded and written off the main thread meanwhile (`ScreenshotJob`).
+  /// Copy puts the PNG on the pasteboard, Share opens the system share sheet from its button, Cancel only takes the card down (the selection
+  /// stays). The sheet saves through the system: this app asks for no Photos permission.
+  private func takeScreenshot() {
+    guard screenshotPreview == nil, let renderer, let selection = selectionController.selection else { return }
+    let host: UIView = view.window ?? view
+    let t0 = CACurrentMediaTime()
+    let box = screenshotBox(page: selection.page, rect: selection.area)
+    let screenScale = Double(view.window?.screen.scale ?? view.traitCollection.displayScale)
+    let ppu = ScreenshotPlan.pixelsPerUnit(areaSize: Vec2(box.width, box.height), zoom: session.movement.camera.zoom, screenScale: screenScale)
+    guard let image = renderer.renderRegion(scene: session.scene, page: selection.page, rect: box, pixelsPerUnit: ppu),
+          let cg = PNGEncoder.cgImage(image) else { return }
+    lastShot = "\(image.width)x\(image.height)"
+    let t1 = CACurrentMediaTime()
+    let picture = UIImage(cgImage: cg)
+    let job = ScreenshotJob(image)
+    let preview = ScreenshotPreview(image: picture, frame: host.bounds)
+    preview.onCancel = { [weak self] in self?.dismissScreenshotPreview() }
+    preview.onCopy = { [weak self] in
+      job.whenReady { data in
+        guard let data else { return }
+        UIPasteboard.general.setItems([["public.png": data]], options: [:])
+        UIAccessibility.post(notification: .announcement, argument: "Image copied")
+        self?.screenshotCopied = true
+        self?.refreshReadout()
       }
+      self?.dismissScreenshotPreview()
     }
+    preview.onShare = { [weak self] button in self?.shareScreenshot(picture, job: job, from: button) }
+    host.addSubview(preview)
+    screenshotPreview = preview
+    screenshotJob = job
+    screenshotSheet = nil
+    screenshotCopied = false
+    screenshotTimes = ["render": (t1 - t0) * 1000, "preview": (CACurrentMediaTime() - t0) * 1000]
+    refreshShotTimes()
+    // The share sheet costs most of a second to make the first time: make it now, a turn after the card has painted, not at the tap.
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.screenshotPreview === preview else { return }
+      let made = CACurrentMediaTime()
+      self.screenshotSheet = self.makeShareSheet(picture, job: job)
+      self.screenshotTimes["sheetInit"] = (CACurrentMediaTime() - made) * 1000
+      self.refreshShotTimes()
+    }
+    job.whenReady { [weak self] _ in
+      self?.screenshotTimes["encode"] = job.encodeMs
+      self?.screenshotTimes["write"] = job.writeMs
+      self?.refreshShotTimes()
+    }
+    refreshReadout()
+  }
+
+  private func makeShareSheet(_ picture: UIImage, job: ScreenshotJob) -> UIActivityViewController {
+    UIActivityViewController(activityItems: [ScreenshotShareItem(job: job, placeholder: picture)], applicationActivities: nil)
+  }
+
+  /// Share: the sheet (made already, or made now) opens from the Share button; the card goes when the sheet is done.
+  private func shareScreenshot(_ picture: UIImage, job: ScreenshotJob, from button: UIView) {
+    let tap = CACurrentMediaTime()
+    let sheet = screenshotSheet ?? makeShareSheet(picture, job: job)
+    screenshotSheet = nil
+    sheet.popoverPresentationController?.sourceView = button
+    sheet.popoverPresentationController?.sourceRect = button.bounds
+    sheet.completionWithItemsHandler = { [weak self] _, _, _, _ in self?.dismissScreenshotPreview() }
+    present(sheet, animated: false) { [weak self] in
+      self?.screenshotTimes["sheet"] = (CACurrentMediaTime() - tap) * 1000
+      self?.refreshShotTimes()
+    }
+  }
+
+  private func dismissScreenshotPreview() {
+    screenshotPreview?.removeFromSuperview()
+    screenshotPreview = nil
+    screenshotJob = nil
+    screenshotSheet = nil
+    refreshReadout()
+  }
+
+  private func refreshShotTimes() {
+    let order = ["render", "preview", "encode", "write", "sheetInit", "sheet"]
+    lastShotMs = order.compactMap { key in screenshotTimes[key].map { "\(key):\(Int($0.rounded()))" } }.joined(separator: ",")
+    refreshReadout()
   }
 
   private func showFailure(_ message: String) {

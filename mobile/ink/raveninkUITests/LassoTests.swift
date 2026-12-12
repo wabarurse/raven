@@ -466,16 +466,65 @@ final class LassoTests: InkTestCase {
     r = try state("cut undone") { $0.strokes == total && $0.undo == 0 }
   }
 
-  func testTheScreenshotButtonShowsTheSystemShareSheetWithoutAskingForPhotos() throws {
+  /// The value of one entry of the readout's `shotMs=render:12,preview:15,...` (milliseconds).
+  func shotMs(_ key: String, _ r: Readout) -> Double? {
+    guard let list = r.raw.split(separator: " ").first(where: { $0.hasPrefix("shotMs=") }) else { return nil }
+    return list.dropFirst(7).split(separator: ",").compactMap { part -> Double? in
+      let kv = part.split(separator: ":")
+      return kv.count == 2 && kv[0] == key ? Double(kv[1]) : nil
+    }.first
+  }
+
+  /// Take Screenshot as ravenh does it: a preview card (dim layer, the picture, Cancel / Copy / Share) first, and from it the share sheet.
+  func testTheScreenshotShowsAPreviewAndShareOpensTheSystemSheetWithoutAskingForPhotos() throws {
     var (r, _) = try selectOnFilledPage(strokes: 300)
     try openMenu(r)
     tapMenuEntry("Take Screenshot")
+    XCTAssertTrue(app.otherElements["ink-screenshot-preview"].waitForExistence(timeout: 3), "the preview card is up")
+    XCTAssertTrue(app.images["ink-screenshot-image"].exists || app.otherElements["ink-screenshot-image"].exists, "with the picture")
+    for id in ["ink-screenshot-cancel", "ink-screenshot-copy", "ink-screenshot-share"] { XCTAssertTrue(app.buttons[id].exists, "\(id) is a native button") }
+    r = try readout(where: { $0.raw.contains("shotPreview=1") }, "the preview is up in the readout")
+    XCTAssertFalse(r.raw.contains("shot=none"), "a picture was rendered")
+    app.buttons["ink-screenshot-share"].tap()
     let sheet = app.otherElements["ActivityListView"]
     let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
     XCTAssertTrue(appeared, "the share sheet is up")
     XCTAssertFalse(app.alerts.count > 0, "no permission alert: the app asks for no Photos access")
-    if let live = currentReadout() { r = live }
-    XCTAssertTrue(r.raw.contains("shot=") && !r.raw.contains("shot=none"), "a picture was rendered (\(r.raw.split(separator: " ").first { $0.hasPrefix("shot=") } ?? ""))")
+  }
+
+  func testCancelKeepsTheSelectionAndCopyPutsThePictureOnThePasteboard() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 300)
+    let selected = r.selected
+    try openMenu(r)
+    tapMenuEntry("Take Screenshot")
+    XCTAssertTrue(app.buttons["ink-screenshot-cancel"].waitForExistence(timeout: 3))
+    app.buttons["ink-screenshot-cancel"].tap()
+    r = try readout(where: { $0.raw.contains("shotPreview=0") }, "cancelled")
+    XCTAssertEqual(r.selected, selected, "Cancel keeps the lasso selection")
+    XCTAssertTrue(r.raw.contains("shotCopied=0"))
+    r = try openMenu(r)
+    tapMenuEntry("Take Screenshot")
+    XCTAssertTrue(app.buttons["ink-screenshot-copy"].waitForExistence(timeout: 3))
+    app.buttons["ink-screenshot-copy"].tap()
+    r = try readout(where: { $0.raw.contains("shotPreview=0") && $0.raw.contains("shotCopied=1") }, "copied: the card is gone and the PNG is on the pasteboard")
+    XCTAssertEqual(r.selected, selected, "Copy keeps the selection too")
+  }
+
+  /// The numbers of a big selection (3 000 strokes, most of a page): the card comes up after one render at the screen's scale, with no
+  /// encoding in front of it; the PNG is made meanwhile; the sheet opens from the Share button.
+  func testTheScreenshotPreviewComesUpFastOnABigSelection() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 3000, relativeTo: CGRect(x: 10, y: 40, width: 590, height: 700))
+    try openMenu(r)
+    let t0 = Date()
+    tapMenuEntry("Take Screenshot")
+    XCTAssertTrue(app.buttons["ink-screenshot-share"].waitForExistence(timeout: 3))
+    let seen = Date().timeIntervalSince(t0)
+    r = try readout(where: { self.shotMs("preview", $0) != nil && self.shotMs("sheetInit", $0) != nil && self.shotMs("write", $0) != nil }, "the timings are in", timeout: 20)
+    app.buttons["ink-screenshot-share"].tap()
+    r = try readout(where: { self.shotMs("sheet", $0) != nil }, "the sheet was presented", timeout: 20)
+    print("SCREENSHOT-TIMINGS shot=\(r.raw.split(separator: " ").first { $0.hasPrefix("shot=") } ?? "") \(r.raw.split(separator: " ").first { $0.hasPrefix("shotMs=") } ?? "") menu-tap-to-card-visible-in-test=\(Int(seen * 1000))")
+    XCTAssertLessThan(try XCTUnwrap(shotMs("preview", r)), 250, "the card is up within a render of the tap")
+    XCTAssertLessThan(try XCTUnwrap(shotMs("sheet", r)), 600, "the sheet opens at once from the Share button")
   }
 
   // MARK: Paste is a hold

@@ -5,14 +5,18 @@ import ImageIO
 /// Bytes of a rendered region to a PNG (what a screenshot shares and a copy puts on the pasteboard for other apps). Opaque: the
 /// renderer clears to the paper's colour, so the alpha channel is skipped.
 public enum PNGEncoder {
+  /// The picture as a `CGImage` over the same bytes (no encoding: what a preview shows at once).
+  public static func cgImage(_ image: NotebookRenderer.RenderedImage) -> CGImage? {
+    guard let provider = CGDataProvider(data: Data(image.bytes) as CFData) else { return nil }
+    return CGImage(
+      width: image.width, height: image.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: image.width * 4,
+      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
+      provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+  }
+
   public static func encode(_ image: NotebookRenderer.RenderedImage) -> Data? {
-    let bytes = Data(image.bytes)
-    guard let provider = CGDataProvider(data: bytes as CFData),
-          let cg = CGImage(
-            width: image.width, height: image.height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: image.width * 4,
-            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+    guard let cg = cgImage(image) else { return nil }
     let out = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
     CGImageDestinationAddImage(destination, cg, nil)
