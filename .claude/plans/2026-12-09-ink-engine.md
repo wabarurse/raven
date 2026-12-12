@@ -1103,6 +1103,16 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
    landing up to 150 ms apart, 22 pt drift, 0.35 s a tap, 0.6 s between taps). `TwoFingerTapReplayTests` replay loose double taps (0-110 ms landing skew, 0-19 pt drift) through the filter, the arbiter, the
    controller, the detector and the camera memory: recognised on the first try, the camera exactly where it was; a pinch still zooms; a rest is no tap; a lone finger pans at once. (While the two taps are
    going, a jittering pair can flinch the page for a moment; it is put back when the undo fires.)
+5b''. **The double tap right after writing, with a palm on the glass** (owner 2026-12-12, real Pencil, on 6d7f3048: "right after I write it doesn't undo instantly, maybe because of my palm"). Two causes in
+   the detector, both found by replaying the write and the tap (`TwoFingerTapReplayTests`): (a) it took `arbiter.isPencilActive`, which includes the arbiter's 0.4 s GRACE after the Pencil lifts (that
+   grace protects a pinch from the writing hand, and is right for the arbiter), as "the Pencil is down" and threw away every tap within 0.4 s of writing; (b) it counted every touch, so the palm that wrote
+   (a 40-70 point contact, resting from before the fingers land, often still down) was a third finger and broke the pair. Now `TwoFingerDoubleTap` ignores any touch that is palm-sized (at landing or
+   later: a finger whose contact grows to a palm leaves the count and breaks that pair), that landed while the Pencil was DOWN (`TouchArbiter.isPencilDown`), or that has rested longer than a tap
+   (a knuckle or thumb of the hand that holds the iPad); an ignored touch can be down when the fingers tap and can lift in between. The Pencil's grace is no wait: 0 ms after the lift a tap counts. The
+   pinch protection is unchanged (fingers landing within the grace still move nothing: tested). The camera snapshot for the restore is now taken at the first finger of each possible tap (the detector's
+   `onGroupBegan`), not at the movement gesture's start (a palm beside the fingers is a pinch partner to the arbiter, so the movement gesture can span both taps). Replayed: a double tap 0 / 50 / 150 / 300 / 450 / 800 ms after the
+   Pencil lifts, with no palm and with a palm of radius 40, 55 and 70 resting since the stroke, a palm lifting between the taps, a palm landing with the fingers and a resting knuckle: all recognised on
+   the first try, camera exactly where it was.
 5c. **Paste after the share sheet's Copy.** The share sheet's Copy puts an image on the pasteboard (the item is the picture for Copy and Save Image, the written file for the rest;
    checked in a UI test: `boardImage=1`, `boardURL=0`), but on step 5 there is no image item to paste: the paste hold offers "paste" only for ravenink ink (`ClipboardArchive.typeIdentifier`),
    so a screenshot copied from the share sheet offered nothing. Step 6 adds the image items and the paste of an image.

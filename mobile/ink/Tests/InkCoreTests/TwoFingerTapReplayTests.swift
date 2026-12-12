@@ -29,7 +29,7 @@ final class TwoFingerTapReplayTests: XCTestCase {
     var cancels = 0
     var ends = 0
     init(_ c: MovementController) { controller = c }
-    func movementTouchFilterDidBegin(_ filter: MovementTouchFilter) { memory.began(camera: controller.camera, at: now) }
+    func movementTouchFilterDidBegin(_ filter: MovementTouchFilter) {}
     var now = 0.0
     func movementTouchFilter(_ filter: MovementTouchFilter, didSample sample: TouchSample, at time: TimeInterval) { samples += 1; controller.touchesChanged(sample, at: time) }
     func movementTouchFilter(_ filter: MovementTouchFilter, didEndAt time: TimeInterval) { ends += 1; controller.touchesEnded(at: time) }
@@ -45,7 +45,7 @@ final class TwoFingerTapReplayTests: XCTestCase {
     var cancels = 0
   }
 
-  func replay(_ fingers: [Finger], pencilOnly: Bool = true) -> Outcome {
+  func replay(_ fingers: [Finger], pencilOnly: Bool = true, pencil: [(down: Double, up: Double)] = []) -> Outcome {
     let c = MovementController(layout: NotebookLayout(pages: (0..<5).map { _ in Page() }), viewport: viewport)
     c.jump(to: Camera(centre: Vec2(306, 2000), zoom: c.limits.fitZoom * 1.5, viewport: viewport))
     let start = c.camera
@@ -54,24 +54,30 @@ final class TwoFingerTapReplayTests: XCTestCase {
     let driver = Driver(c)
     filter.delegate = driver
     let detector = TwoFingerDoubleTap()
+    detector.onGroupBegan = { [unowned c] in driver.memory.began(camera: c.camera, at: driver.now) }
     var clock = 0.0
     filter.now = { clock }
     driver.now = 0
     var down: Set<Int> = []
+    var penDown = false
     var outcome = Outcome(camera: c.camera, start: start)
     let end = fingers.map(\.up).max()! + 0.3
     var frame = 0
     while clock <= end {
       let t = clock
       driver.now = t
+      for p in pencil {
+        if !penDown, t >= p.down, t < p.up { penDown = true; arbiter.pencilBegan(999, at: t) }
+        if penDown, t >= p.up { penDown = false; arbiter.pencilEnded(999, at: t) }
+      }
       let landing = fingers.filter { !down.contains($0.id) && t >= $0.down && t < $0.up }
       let lifting = fingers.filter { down.contains($0.id) && t >= $0.up }
       let staying = fingers.filter { down.contains($0.id) && t < $0.up }
-      for f in staying { filter.moved(f.id, to: f.position(t), majorRadius: f.radius); detector.moved(f.id, to: f.position(t)) }
+      for f in staying { filter.moved(f.id, to: f.position(t), majorRadius: f.radius); detector.moved(f.id, to: f.position(t), radius: f.radius) }
       for f in landing {
         down.insert(f.id)
         filter.began(f.id, at: f.position(t), majorRadius: f.radius, time: t)
-        detector.began(f.id, at: f.position(t), radius: f.radius, pencilActive: false, time: t)
+        detector.began(f.id, at: f.position(t), radius: f.radius, pencilDown: arbiter.isPencilDown, time: t)
       }
       if !landing.isEmpty || !staying.isEmpty { filter.commit(at: t) }
       if !lifting.isEmpty {
@@ -148,5 +154,50 @@ final class TwoFingerTapReplayTests: XCTestCase {
     let b = Finger(id: 2, down: 0.02, up: 1.2, from: Vec2(440, 600), drift: Vec2(100, 0))
     let r = replay([a, b])
     XCTAssertGreaterThan(r.camera.zoom, r.start.zoom * 2)
+  }
+
+  // MARK: Write, then double tap
+
+  /// The owner's report (real Pencil, iPad): "right after I write it doesn't undo instantly, maybe because of my palm". The Pencil writes from 0 to
+  /// 0.6 s with the palm (a large contact, 40-70 points) resting from 0.05 s on and still down while the fingers tap `after` seconds later. The
+  /// first version threw away taps within the arbiter's 0.4 s grace of the Pencil and counted the palm as a third finger.
+  func writeThenDoubleTap(after: Double, palmRadius: Double?, palmLifts: Double? = nil) -> Outcome {
+    var fingers = doubleTap(skew: 0.04, drift: 6, at: 0.6 + after)
+    if let radius = palmRadius { fingers.append(Finger(id: 99, down: 0.05, up: palmLifts ?? 5.0, from: Vec2(560, 700), radius: radius)) }
+    return replay(fingers, pencil: [(0.0, 0.6)])
+  }
+
+  func testADoubleTapRightAfterWritingIsRecognisedAtAnyDelayWithoutAndWithAPalmResting() {
+    for after in [0.0, 0.05, 0.15, 0.3, 0.45, 0.8] {
+      for palm in [nil, 40.0, 55.0, 70.0] as [Double?] {
+        let r = writeThenDoubleTap(after: after, palmRadius: palm)
+        XCTAssertEqual(r.doubleTaps, 1, "\(Int(after * 1000)) ms after the Pencil lifted, palm \(palm.map { String(Int($0)) } ?? "none"): recognised")
+        XCTAssertEqual(r.camera, r.start, "and the camera is where it was")
+      }
+    }
+  }
+
+  func testAPalmThatLiftsBetweenTheTapsOrLandsBesideTheFingersDoesNotBreakIt() {
+    var fingers = doubleTap(skew: 0.03, drift: 5, at: 0.1)
+    fingers.append(Finger(id: 99, down: 0.0, up: 0.25, from: Vec2(560, 700), radius: 62))            // a palm lifting between the taps
+    fingers.append(Finger(id: 98, down: 0.12, up: 3.0, from: Vec2(200, 900), radius: 48))            // a palm landing with the fingers
+    let r = replay(fingers)
+    XCTAssertEqual(r.doubleTaps, 1)
+  }
+
+  func testAKnuckleOfTheHoldingHandRestingLongerThanATapIsNotAThirdFinger() {
+    var fingers = doubleTap(skew: 0.03, drift: 5, at: 1.0)
+    fingers.append(Finger(id: 97, down: 0.0, up: 4.0, from: Vec2(100, 1000), radius: 22))            // a small contact that has been there for a second
+    let r = replay(fingers)
+    XCTAssertEqual(r.doubleTaps, 1)
+  }
+
+  func testTheFingersOfAPinchRightAfterWritingStillDoNotZoomUnderTheArbitersGraceAndAreNotATap() {
+    // The pinch protection is the arbiter's and stays: fingers that land within the grace move nothing (and are not a double tap either).
+    let a = Finger(id: 1, down: 0.7, up: 1.3, from: Vec2(380, 600), drift: Vec2(-120, 0))
+    let b = Finger(id: 2, down: 0.7, up: 1.3, from: Vec2(440, 600), drift: Vec2(120, 0))
+    let r = replay([a, b], pencil: [(0.0, 0.6)])
+    XCTAssertEqual(r.doubleTaps, 0)
+    XCTAssertEqual(r.camera, r.start, "held by the Pencil's grace: no zoom")
   }
 }

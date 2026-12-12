@@ -101,6 +101,9 @@ public final class TouchArbiter {
 
   public func fingers(with role: TouchRole) -> [Int] { fingersByID.filter { $0.value.role == role }.map { $0.key }.sorted() }
 
+  /// The Pencil is on the glass right now (not its grace afterwards).
+  public var isPencilDown: Bool { !pencilTouches.isEmpty }
+
   /// A Pencil is on the glass, or was a moment ago.
   public func isPencilActive(at time: TimeInterval) -> Bool {
     if !pencilTouches.isEmpty { return true }
