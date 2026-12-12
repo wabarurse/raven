@@ -52,6 +52,13 @@ final class ImageTests: InkTestCase {
     MultiTouch.perform([f], settle: 0.5)
   }
 
+  /// A finger held on the page: on empty paper, with something on the clipboard, that offers "paste" (as ravenh does; a tap does not).
+  func hold(_ p: CGPoint, for seconds: TimeInterval = 1.2) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: seconds)
+    MultiTouch.perform([f], settle: 0.6)
+  }
+
   /// A lasso loop round `rect` (view points), then waits for a selection: the lasso selects areas (a tap picks nothing).
   @discardableResult
   func loop(around rect: CGRect) throws -> Readout {
@@ -326,8 +333,8 @@ final class ImageTests: InkTestCase {
     r = try openMenu(r)
     tapMenuEntry("Cut")
     r = try readout(where: { $0.imagesTotal == 0 && $0.selected == 0 && $0.clipboardHasInk }, "cut")
-    // Paste where nothing is: a tap on empty paper offers it.
-    tap(CGPoint(x: 40, y: r.viewport.height * 0.55))
+    // Paste where nothing is: a finger held on empty paper offers it.
+    hold(CGPoint(x: 40, y: r.viewport.height * 0.55))
     r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered")
     tapMenuEntry("Paste")
     r = try readout(where: { $0.imagesTotal == 1 && $0.selImages == 1 }, "pasted, selected")
@@ -376,7 +383,7 @@ final class ImageTests: InkTestCase {
   }
 
   func testAPictureAndItsEditsSurviveARelaunch() throws {
-    UIPasteboard.general.items = []   // else the tap that deselects may offer "paste" (a menu in one screenshot and not the other)
+    UIPasteboard.general.items = []   // an empty clipboard: no "paste" menu in one screenshot and not the other
     let name = "images-\(UUID().uuidString.prefix(8))"
     let extra = ["-RAVENINK_NOTEBOOK", name]
     var r = try startRun(extra: extra + ["-RAVENINK_FRESH", "1"])
@@ -416,7 +423,7 @@ final class ImageTests: InkTestCase {
   }
 
   /// A picture another app copied (PNG, JPEG, HEIC: the system pasteboard is shared with the test runner on the simulator) is offered by a
-  /// tap on empty paper and pasted where the tap was, selected; the system's "allow paste" question is answered when it comes.
+  /// finger held on empty paper and pasted where the tap was, selected; the system's "allow paste" question is answered when it comes.
   func testAPictureOnThePasteboardIsPastedWhereTheTapWas() throws {
     let picture = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400), format: {
       let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f
@@ -432,13 +439,13 @@ final class ImageTests: InkTestCase {
     }
     var kinds: [(String, Data)] = [("public.png", picture.pngData()!), ("public.jpeg", picture.jpegData(compressionQuality: 0.9)!)]
     if let h = heic(picture) { kinds.append(("public.heic", h)) }
-    // The simulator's pasteboard outlives the test: leave it empty (a picture on it makes a tap on empty paper offer "paste" in later tests).
+    // The simulator's pasteboard outlives the test: leave it empty (a picture on it makes a hold on empty paper offer "paste" in later tests).
     defer { UIPasteboard.general.items = [] }
     var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso"])
     for (n, (type, data)) in kinds.enumerated() {
       UIPasteboard.general.setData(data, forPasteboardType: type)
       let spot = CGPoint(x: r.screenCentre.x, y: r.screenCentre.y - 40)
-      tap(spot)
+      hold(spot)
       r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered for \(type)")
       tapMenuEntry("Paste")
       let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Paste"]

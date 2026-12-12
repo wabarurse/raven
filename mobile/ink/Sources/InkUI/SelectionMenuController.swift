@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import UIKit
+import simd
 import InkCore
 import InkRender
 
@@ -7,7 +8,7 @@ import InkRender
 /// its arrow points, what each entry does (`SelectionController.perform`; "take screenshot" is this object's: the picture of the selection
 /// in the system share sheet), and the picture's render. The notebook view controller only wires it to the screen.
 ///
-/// What is up follows the model (`SelectionMenuItem.wanted`: the selection's menu after a tap inside its area, "paste" after a tap on empty
+/// What is up follows the model (`SelectionMenuItem.wanted`: the selection's menu after a tap inside its area, "paste" after a hold on empty
 /// paper with something on the clipboard). It comes up only when everything is still; it goes away, and stays away until the next tap, when
 /// the page moves (pan, pinch, fling), the selection is lifted or a touch is on the tool.
 ///
@@ -42,6 +43,8 @@ final class SelectionMenuController {
   }
   /// The size of the last picture (the readout's `shot`).
   private(set) var lastShot = "none"
+  /// The camera when the paste menu came up: a page that moves from there takes it down.
+  private var pasteCamera: (centre: Vec2, zoom: Double)?
 
   init(selection: SelectionController) {
     self.selection = selection
@@ -53,16 +56,24 @@ final class SelectionMenuController {
 
   // MARK: Showing
 
-  /// Brings the native menu up or takes it down to match what the model wants.
+  /// Brings the native menu up or takes it down to match what the model wants. The paste menu comes up under the finger that holds (the
+  /// page may be "touched" by it) and goes away when the page moves from where it was, when the finger travels or when anything else is tapped.
   func update() {
     guard let host else { return }
     let state = selection.state
+    let camera = host.menuCamera
     let still = host.menuIsStill && !state.isLifted && !selection.hasPendingDrop
     let wanted = SelectionMenuItem.wanted(state, clipboardHasInk: selection.hasClip)
     if let shown = editMenu.mode, shown != wanted { editMenu.dismiss() }   // the model moved on: a tap hid it, the selection changed
+    if wanted != .paste { pasteCamera = nil }
     guard let wanted else { return }
+    var ok = still
+    if wanted == .paste {
+      let moved = pasteCamera.map { simd_distance($0.centre, camera.centre) * camera.zoom > 2 || abs($0.zoom - camera.zoom) > 1e-6 } ?? false
+      ok = !moved && !state.isLifted && !selection.hasPendingDrop
+    }
     if editMenu.mode == wanted {
-      if !still {
+      if !ok {
         editMenu.dismiss()
         forget(wanted)
       } else if !editMenu.isUp, CACurrentMediaTime() - editMenu.dismissedAt > Self.dismissGrace {
@@ -71,7 +82,8 @@ final class SelectionMenuController {
       }
       return
     }
-    guard still, let source = source(for: wanted, host: host) else { return }
+    guard ok, let source = source(for: wanted, host: host) else { return }
+    if wanted == .paste { pasteCamera = (camera.centre, camera.zoom) }
     editMenu.present(wanted, at: source)
   }
 
@@ -84,7 +96,7 @@ final class SelectionMenuController {
   }
 
   /// Where the menu's arrow points, in the container's points: the top centre of the selected area (the menu sits above it; the system
-  /// flips it below when there is no room), or the place of the tap that offered "paste".
+  /// flips it below when there is no room), or the place of the hold that offered "paste".
   private func source(for mode: SelectionMenuMode, host: Host) -> CGPoint? {
     let bounds = host.menuContainer.bounds.insetBy(dx: 8, dy: 8)
     var point: CGPoint

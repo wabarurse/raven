@@ -131,16 +131,43 @@ final class LassoToolTests: XCTestCase {
     XCTAssertEqual(selection.area.maxY, 250, accuracy: 1)
   }
 
-  func testATapWithNothingSelectedDoesNotPickAStrokeAndOffersPasteOnEmptyPaperIfTheClipboardHasInk() {
+  func testATapPicksNoStrokeAndOffersNoPasteEvenWithInkOnTheClipboardOnlyAHoldDoes() {
     let (rig, box) = makeRig()
     let made = fill(rig)
+    rig.clipboard.write(archive: ClipboardArchive.encode([StrokeClip(strokes: [made[0]])]), image: nil)
     drag(rig, box, from: Vec2(120, 105), to: Vec2(120, 105), steps: 1)
     XCTAssertNil(rig.controller.selection, "a tap on a stroke selects nothing: the lasso selects areas")
     drag(rig, box, from: Vec2(550, 700), to: Vec2(550, 700), steps: 1, t0: 30)
-    XCTAssertNil(rig.controller.state.pasteOffer, "the clipboard is empty: no offer")
+    XCTAssertNil(rig.controller.state.pasteOffer, "a tap on empty paper no longer offers paste, though the clipboard has ink")
+  }
+
+  func testAHoldThatOfferedPasteIsNotClearedByItsOwnLiftAndTheNextTapClearsTheOffer() {
+    let (rig, box) = makeRig()
+    let made = fill(rig)
     rig.clipboard.write(archive: ClipboardArchive.encode([StrokeClip(strokes: [made[0]])]), image: nil)
-    drag(rig, box, from: Vec2(550, 700), to: Vec2(550, 700), steps: 1, t0: 40)
-    XCTAssertEqual(rig.controller.state.pasteOffer, rig.first.rect.origin + Vec2(550, 700), accuracy: 0.01)
+    let at = Vec2(550, 700)
+    // A finger rests on empty paper (the lasso's loop session); half a second in, the view controller's recognizer offers paste.
+    rig.tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, at, t: 50)]))
+    rig.tool.stylusMoved(StylusBatch(kind: .finger, samples: [sample(rig, box, at + Vec2(1, 1), t: 50.3)]))
+    XCTAssertTrue(rig.controller.offerPasteHeld(at: rig.first.rect.origin + at))
+    rig.tool.stylusEnded(StylusBatch(kind: .finger, samples: [sample(rig, box, at + Vec2(1, 1), t: 51)]))
+    XCTAssertEqual(rig.controller.state.pasteOffer, rig.first.rect.origin + at, accuracy: 0.01)   // the lift of the holding finger leaves the offer
+    XCTAssertNil(rig.controller.selection, "and selects nothing")
+    // The next touch on the page is the user's next intent: a tap clears the offer.
+    drag(rig, box, from: Vec2(300, 500), to: Vec2(300, 500), steps: 1, t0: 60)
+    XCTAssertNil(rig.controller.state.pasteOffer)
+  }
+
+  func testAHoldOnEmptyPaperTakesTheSelectionDownAndOffersNothingWithoutInk() {
+    let (rig, box) = makeRig()
+    fill(rig)
+    selectFirstRow(rig, box)
+    XCTAssertFalse(rig.controller.offerPasteHeld(at: Vec2(500, 700)), "no ink on the clipboard: nothing offered")
+    XCTAssertNotNil(rig.controller.selection, "and the selection stays")
+    rig.clipboard.write(archive: ClipboardArchive.encode([StrokeClip(strokes: page(rig))]), image: nil)
+    XCTAssertTrue(rig.controller.offerPasteHeld(at: Vec2(500, 700)))
+    XCTAssertNil(rig.controller.selection, "the paste will make its own selection")
+    XCTAssertEqual(rig.controller.state.pasteOffer, Vec2(500, 700), accuracy: 1e-9)
   }
 
   func testATapInsideTheAreaShowsTheMenuAgainHidesItAndATapOutsideClearsTheSelection() {
