@@ -13,6 +13,12 @@ public protocol MovementTouchFilterDelegate: AnyObject {
   func movementTouchFilter(_ filter: MovementTouchFilter, didCancelAt time: TimeInterval)
 }
 
+/// Nothing is held back: every sample of every moving finger goes to the movement controller at once (the first frame after fingers move is the
+/// first frame the page moves, at every speed, for one finger or two). A two-finger double tap (undo) that moved the page a little is undone by
+/// the view controller putting the camera back where the first tap found it (`GestureCameraMemory`), and `suppressUntilIdle` makes the fingers
+/// that are still down move nothing once the double tap is recognised. (A first version held a two-finger touch back for a dead zone so that a
+/// tap's jitter did not flinch the page; it made every pinch start 40-300 ms late and jump at release, and is gone.)
+///
 /// The finger recognizer's bookkeeping without UIKit: every finger down (whatever its role, the roles can change
 /// under them), the arbiter asked which of them move the page, and a `TouchSample` (centroid and spread of the
 /// moving fingers only) whenever they move or the set changes. Pure, so a test replays a real pinch, radii and all.
@@ -27,6 +33,17 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   private var held: [Int] = []
   private var positions: [Int: Vec2] = [:]
   public private(set) var isMoving = false
+  /// The fingers down now are not the page's any more (a double tap was recognised): nothing is reported until they are all up.
+  private var suppressed = false
+
+  /// A two-finger double tap was recognised: the page settles where it is, with no momentum, and the fingers still down move nothing.
+  public func suppressUntilIdle(at time: TimeInterval) {
+    suppressed = !held.isEmpty
+    if isMoving {
+      isMoving = false
+      delegate?.movementTouchFilter(self, didCancelAt: time)
+    }
+  }
 
   public init(arbiter: TouchArbiter) {
     self.arbiter = arbiter
@@ -54,6 +71,7 @@ public final class MovementTouchFilter: TouchArbiterObserver {
 
   public func ended(_ ids: [Int], at time: TimeInterval) {
     held.removeAll { ids.contains($0) }
+    if held.isEmpty { suppressed = false }
     for id in ids { positions.removeValue(forKey: id) }
     for id in ids { arbiter.fingerEnded(id) }
     let remaining = movingFingers()
@@ -62,7 +80,7 @@ public final class MovementTouchFilter: TouchArbiterObserver {
         isMoving = false
         delegate?.movementTouchFilter(self, didEndAt: time)
       }
-    } else {
+    } else if !suppressed {
       report(remaining, at: time)
     }
   }
@@ -91,6 +109,7 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   private func movingFingers() -> [Int] { held.filter { arbiter.role(of: $0) == .movement } }
 
   private func refresh(at time: TimeInterval) {
+    if suppressed { return }
     let list = movingFingers()
     if list.isEmpty {
       if isMoving {

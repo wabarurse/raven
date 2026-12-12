@@ -58,9 +58,9 @@ struct ImageScene {
   let scene: NotebookScene
   static let paper: UInt8 = 0x2B
 
-  init(budget: Int = ImageTextureCache.defaultBudget, pixels: PatternPixelSource = PatternPixelSource(), synchronous: Bool = true, pageCount: Int = 1) throws {
+  init(budget: Int = ImageTextureCache.defaultBudget, pixels: PatternPixelSource = PatternPixelSource(), synchronous: Bool = true, pageCount: Int = 1, unionFetch: Bool? = nil) throws {
     guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("no Metal device") }
-    context = try MetalContext()
+    do { context = try MetalContext(unionFetch: unionFetch) } catch MetalContext.Failure.noFramebufferFetch { throw XCTSkip("no framebuffer fetch on this GPU") }
     pages = (0..<pageCount).map { _ in Page(size: Vec2(200, 200), paper: PaperTemplate.blank.makePaper()) }
     page = pages[0]
     var counter: UInt64 = 0

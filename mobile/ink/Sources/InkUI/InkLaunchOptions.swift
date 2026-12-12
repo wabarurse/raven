@@ -26,6 +26,10 @@ import InkCore
 ///   -RAVENINK_TEST_PDF n     the toolbar's pdf button imports a generated PDF of n pages (Letter, A4 landscape, Letter turned a quarter, a cropped page,
 ///                            repeating) instead of opening the document picker, which a UI test cannot drive; "encrypted" is a PDF that needs a
 ///                            password (refused), "broken" bytes that are no PDF; each press imports again
+///   -RAVENINK_FAKE_PHOTOS m  the image tool's photo strip comes from a generated library instead of the user's: 1 (access granted),
+///                            limited, denied, or ask (never asked: granted when the tool first opens)
+///   -RAVENINK_UNION_FETCH 0  make the ink shaders without framebuffer fetch (every segment composites on its own: what the simulator
+///                            runs) on a device that has it, to tell on the glass whether a drawing difference is the exact union's
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -48,6 +52,10 @@ public struct InkLaunchOptions: Equatable {
   public var tool: String?
   /// The size of the picture the image button inserts instead of opening the picker (a test run), if any.
   public var testImage: String?
+  /// `-RAVENINK_FAKE_PHOTOS`: the generated photo library's mode (see above), nil for the real one.
+  public var fakePhotos: String?
+  /// `-RAVENINK_UNION_FETCH 0`: false makes the ink shaders without framebuffer fetch; nil lets the GPU decide.
+  public var unionFetch: Bool?
   public var template: String?
   /// What the toolbar's pdf button imports instead of opening the picker (a test run): a page count, "encrypted" or "broken".
   public var testPDF: String?
@@ -96,6 +104,8 @@ public struct InkLaunchOptions: Equatable {
     eraserSettings = settings("RAVENINK_ERASER")
     tool = defaults.string(forKey: "RAVENINK_TOOL")
     testImage = defaults.string(forKey: "RAVENINK_TEST_IMAGE")
+    fakePhotos = defaults.string(forKey: "RAVENINK_FAKE_PHOTOS")
+    if defaults.object(forKey: "RAVENINK_UNION_FETCH") != nil, !defaults.bool(forKey: "RAVENINK_UNION_FETCH") { unionFetch = false }
     template = defaults.string(forKey: "RAVENINK_TEMPLATE")
     testPDF = defaults.string(forKey: "RAVENINK_TEST_PDF")
   }

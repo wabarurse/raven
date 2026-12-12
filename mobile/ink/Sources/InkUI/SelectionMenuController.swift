@@ -41,7 +41,15 @@ final class SelectionMenuController {
   private let selection: SelectionController
   /// Set by the screen once it exists (the screen creates this object while it is being built); the menu is installed on its container.
   weak var host: Host? {
-    didSet { if let host { editMenu.install(on: host.menuContainer) } }
+    didSet {
+      guard let host else { return }
+      // The menu is placed by the selected area, which it never covers (it flips to the side that has room).
+      editMenu.targetRect = { [weak self] mode in
+        guard let self, mode == .selection, let host = self.host, let area = self.selectedAreaOnGlass(host) else { return nil }
+        return area.intersection(host.menuContainer.bounds)
+      }
+      editMenu.install(on: host.menuContainer)
+    }
   }
   /// The size of the last picture (the readout's `shot`).
   private(set) var lastShot = "none"

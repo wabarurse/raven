@@ -2,11 +2,11 @@ import XCTest
 import simd
 @testable import InkCore
 
-/// When a held finger offers "paste": one finger the arbiter lets act, any tool that is not busy drawing or erasing, never on the selection,
+/// When a held finger offers "paste": one finger the arbiter lets act, any tool that is not busy drawing or erasing, never while a selection is up,
 /// never from a palm or while the Pencil is down, only with ink on the clipboard.
 final class PasteHoldTests: XCTestCase {
-  func allows(_ arbiter: TouchArbiter, at time: TimeInterval = 10, tool: ToolID = .pen, busy: Bool = false, onSelection: Bool = false, ink: Bool = true) -> Bool {
-    PasteHold.allows(arbiter: arbiter, at: time, tool: tool, toolBusy: busy, onSelection: onSelection, clipboardHasInk: ink)
+  func allows(_ arbiter: TouchArbiter, at time: TimeInterval = 10, tool: ToolID = .pen, busy: Bool = false, selectionUp: Bool = false, ink: Bool = true) -> Bool {
+    PasteHold.allows(arbiter: arbiter, at: time, tool: tool, toolBusy: busy, selectionUp: selectionUp, clipboardHasInk: ink)
   }
 
   func testAFingerHoldOffersPasteInEveryToolWhenNothingIsBeingDrawn() {
@@ -14,7 +14,7 @@ final class PasteHoldTests: XCTestCase {
     arbiter.fingerBegan(1, majorRadius: 12, at: 9.4, position: Vec2(100, 100))
     for tool in [ToolID.pen, .eraser, .lasso] { XCTAssertTrue(allows(arbiter, tool: tool), "\(tool)") }
     XCTAssertFalse(allows(arbiter, ink: false), "nothing to paste")
-    XCTAssertFalse(allows(arbiter, onSelection: true), "a hold on the selection is the selection's")
+    XCTAssertFalse(allows(arbiter, selectionUp: true), "with a selection up a hold (on it, or a thumb resting elsewhere) offers nothing")
   }
 
   func testNoHoldWhileAStrokeOrAnEraseIsInProgressExceptTheLassosLoop() {

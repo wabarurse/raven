@@ -1055,8 +1055,8 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
 3a. **Paste is a hold, not a tap** (owner 2026-12-12: "the paste comes from long holding on the page, did you change that too"; ravenh's `handlePasteLongPress`). A
    `UILongPressGestureRecognizer` on the canvas (finger touches only, 0.5 s, 10 points of travel, `cancelsTouchesInView` off, simultaneous with the page's pan and pinch, so it never
    blocks them) offers "paste" at the held point when `PasteHold.allows` (pure, tested): ink on the clipboard (`contains(pasteboardTypes:)`, which never triggers the iOS paste
-   prompt), exactly one finger the `TouchArbiter` lets act (a palm, a finger held by the Pencil or its grace, and a pinch's fingers are not it), not on the selected area
-   (the selection's tap menu is unchanged), and in every tool that is not busy drawing or erasing (the lasso's busy touch is only a loop that has not gone anywhere:
+   prompt), exactly one finger the `TouchArbiter` lets act (a palm, a finger held by the Pencil or its grace, and a pinch's fingers are not it), no selection up
+   (review: see below), and in every tool that is not busy drawing or erasing (the lasso's busy touch is only a loop that has not gone anywhere:
    `SelectionController.heldOffer` tells it that the lift of the holding finger must not clear what the hold offered; the next touch resets that). The offer takes a selection
    that was up down (the paste makes its own). The native Paste menu (`SelectionEditMenu`, paste mode) comes up under the finger, goes away when the finger travels more than 10
    points, when the page moves from where it was (the camera is compared, not the touching phase: a resting finger is "touching" and must not dismiss it), or when anything else is
@@ -1083,6 +1083,39 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
    (`ScreenshotShareItem`): a placeholder picture at once and the file when an activity asks, on the system's thread, so nothing waits on the main thread at the tap; it is presented without
    the slide animation (317 ms from the tap to the share sheet, against 919 ms animated; the system's own sheet load is most of it). Paper, ruling, images and ink come from the same renderer
    as the screen. The readout carries `shotMs=render:..,present:..,shown:..,encode:..,write:..,share:..` and `shotPreview=`.
+5b. **Two fingers tapping twice = undo** (owner 2026-12-12, "like Goodnotes"), in every tool, no redo gesture. `TwoFingerDoubleTapRecognizer` (a listener beside the pen and movement
+   recognizers: `.direct` touches, never fails, delays or cancels a touch, touches no arbiter state) feeds `TwoFingerDoubleTap` (pure, tested): a TAP is two fingers that land within
+   0.15 s of each other, never more than two, neither palm-sized (the arbiter's palm radius) nor landing while the Pencil is down or in its grace, that move under 12 points and are both
+   up within 0.3 s; the DOUBLE tap is a second tap landing within 0.5 s of the first's end and 120 points of its place. A pinch or pan (it moves), a rest (it stays), a palm, a third
+   finger or the Pencil's hand never complete one, so none can fire on a pinch's start. It leaves no mark and no lasso tap: with "pencil only" off the first finger of the pair starts a
+   stroke or a loop and the second finger's landing drops it as accidental (the existing second-finger rule), so nothing reaches the undo stack before the undo runs; with it on the
+   fingers only move the page. The undo is `NotebookViewController.undo()` (not while a stroke is in progress). No toast: the engine has none.
+5b'. **The double tap is lenient, immediate, leaves no zoom, and the page answers fingers as fast as before** (owner 2026-12-12: "the undo sometime zooms, can you make it more lenient", then on a1b19bf7:
+   "still slow and not responsive"). The first fix held two-finger samples back for up to 0.35 s or 20 points a finger: every pinch and two-finger pan began late and jumped at release. Measured by
+   replay at 120 Hz through the real filter, arbiter and movement controller (`TwoFingerResponseTests`; first frame the camera changed after the fingers began to move): ee87bfb9 8.3 ms (one frame)
+   for pinch, two-finger pan and one-finger pan at every speed; a1b19bf7 308 ms at 60 pt/s, 108 at 200, 42 at 600 (reviewer), 175 / 83 / 42 ms for a pinch at 120 / 250 / 500 pt/s a finger (this
+   author), and an 18-25 point jump at release. **Now no sample is held back at all** (`MovementTouchFilter` is ee87bfb9's plus one method): 8.3 ms at 30-600 pt/s, the camera follows the fingers 1:1 in
+   every frame (largest camera step / finger step 1.00). What the tap's jitter does to the page is put back, not prevented: `GestureCameraMemory` keeps the camera at the start of each movement
+   gesture and when the double tap is recognised `NotebookViewController.undoByDoubleTap` restores the camera of the FIRST tap (if under 2 s old), so no zoom or pan is left behind; and
+   `MovementTouchFilter.suppressUntilIdle` makes the fingers still down move nothing until they are up. **The undo is immediate:** the detector reports the double tap at the FIRST finger's lift of
+   the second tap (both landed, nothing moved far, the touch young), not the second finger's; no recognizer waits for another, nothing delays a touch. Measured on the simulator with 3 000 strokes a page (readout
+   `undoMs`): event to callback 13.8 ms, the undo call 1.9 ms, the next drawn frame starts 2.3 ms after: one stroke's undo is one incremental edit, nothing is re-tessellated. The detector stays lenient (fingers
+   landing up to 150 ms apart, 22 pt drift, 0.35 s a tap, 0.6 s between taps). `TwoFingerTapReplayTests` replay loose double taps (0-110 ms landing skew, 0-19 pt drift) through the filter, the arbiter, the
+   controller, the detector and the camera memory: recognised on the first try, the camera exactly where it was; a pinch still zooms; a rest is no tap; a lone finger pans at once. (While the two taps are
+   going, a jittering pair can flinch the page for a moment; it is put back when the undo fires.)
+5b''. **The double tap right after writing, with a palm on the glass** (owner 2026-12-12, real Pencil, on 6d7f3048: "right after I write it doesn't undo instantly, maybe because of my palm"). Two causes in
+   the detector, both found by replaying the write and the tap (`TwoFingerTapReplayTests`): (a) it took `arbiter.isPencilActive`, which includes the arbiter's 0.4 s GRACE after the Pencil lifts (that
+   grace protects a pinch from the writing hand, and is right for the arbiter), as "the Pencil is down" and threw away every tap within 0.4 s of writing; (b) it counted every touch, so the palm that wrote
+   (a 40-70 point contact, resting from before the fingers land, often still down) was a third finger and broke the pair. Now `TwoFingerDoubleTap` ignores any touch that is palm-sized (at landing or
+   later: a finger whose contact grows to a palm leaves the count and breaks that pair), that landed while the Pencil was DOWN (`TouchArbiter.isPencilDown`), or that has rested longer than a tap
+   (a knuckle or thumb of the hand that holds the iPad); an ignored touch can be down when the fingers tap and can lift in between. The Pencil's grace is no wait: 0 ms after the lift a tap counts. The
+   pinch protection is unchanged (fingers landing within the grace still move nothing: tested). The camera snapshot for the restore is now taken at the first finger of each possible tap (the detector's
+   `onGroupBegan`), not at the movement gesture's start (a palm beside the fingers is a pinch partner to the arbiter, so the movement gesture can span both taps). Replayed: a double tap 0 / 50 / 150 / 300 / 450 / 800 ms after the
+   Pencil lifts, with no palm and with a palm of radius 40, 55 and 70 resting since the stroke, a palm lifting between the taps, a palm landing with the fingers and a resting knuckle: all recognised on
+   the first try, camera exactly where it was.
+5c. **Paste after the share sheet's Copy.** The share sheet's Copy puts an image on the pasteboard (the item is the picture for Copy and Save Image, the written file for the rest;
+   checked in a UI test: `boardImage=1`, `boardURL=0`), but on step 5 there is no image item to paste: the paste hold offers "paste" only for ravenink ink (`ClipboardArchive.typeIdentifier`),
+   so a screenshot copied from the share sheet offered nothing. Step 6 adds the image items and the paste of an image.
 6. **Unchanged:** thousands of strokes carried by one uniform, one undo step per move/resize/cut/paste/delete/duplicate, the clipboard, pinch and pan with a selection up, the
    save.
 
@@ -1093,7 +1126,7 @@ no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's i
 `SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
 `LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each by tapping the native menu's entries by title after a tap inside, resize by a
 corner, the screenshot's form sheet (Cancel / Screenshot / share on its bar, no Copy button, Cancel keeps the selection, Share opens the activity sheet, the timings on 3 000 strokes), the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
-entry's undo), `ScreenshotPlanTests` (the screen's scale, capped), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
+entry's undo), `TwoFingerDoubleTapTests` (what a tap is, the pair, palm / third finger / Pencil / pinch), `ScreenshotPlanTests` (the screen's scale, capped), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
 keeps its offer, the next tap clears it) and the UI `LassoTests` hold test (a tap offers nothing, a hold on empty paper offers Paste, travel takes it away, a hold on the selection does not,
 Paste lands the ink and undoes).
 
@@ -1101,6 +1134,19 @@ Review of §16a (opus, 2026-12-12): one change. A corner handle reached 24 view 
 corner (a ring of empty paper round each, most of it outside a round area) resized the old selection instead. The Pencil's reach is now 12 points
 (`SelectionGeometry.pencilHandleReach`, three times the 4-point disc; the tip lands within a point or two), a finger keeps 24 (`claimsTouch` and finger loops);
 the drawing is unchanged. `LassoToolTests.testAPencilLoopStartedBesideACornerHandleDrawsALoopWhileAFingerThereStillGrabsTheHandle` pins it.
+Review of 3a and the native menu (opus, 2026-12-12). A native entry fires while another finger rests on the page (UI `testAMenuEntryWorksWhileAnotherFingerRestsOnThePage`;
+`MultiTouch.Finger.down` lets a finger land later). Two changes to the hold: (1) **no paste hold while a selection is up** (`PasteHold.allows(selectionUp:)`, replacing "not on
+the selected area"): a thumb resting half a second anywhere on the page took the selection and its open menu away (ravenh keeps the selection there; this engine's model
+gives the selection's menu precedence, so the hold is refused instead); a tap outside clears the selection, then a hold offers paste. (2) A finger loop that paused half a
+second (offering paste) and then went on was thrown away at its lift (`heldOffer` stayed set): travel past 10 points now ends the held offer (`endHeldOffer`), so the loop
+selects (`LassoToolTests.testALoopThatPausedLongEnoughToOfferPasteAndThenWentOnStillSelects`). The 3 000-stroke drag failure (worst frame 65 ms, select 28.7 ms instead of
+0.6) came with a load average of 17 from parallel simulator runs: every figure was slow at once; 10 repeat runs on a quieter machine had a worst drag step of 0.6 ms.
+The two iPhone LassoTests failures. (a) A real bug in the menu's placement: with only a source point (top centre of the area) the system flipped the bar
+BELOW that point when the area's top was near the top of the screen (iPhone, under the tool row): the bar covered the area, and a second tap meant for the area hit an
+entry (the selection went). `SelectionEditMenu` now answers `editMenuInteraction(_:targetRectFor:)` with the area on the glass, so the bar sits above or below the
+area, never over it (the UI test asserts it). (b) Test geometry: the hold test's "empty paper" was 12 points from the area's box, inside a finger's 24-point corner
+reach, so the touch grabbed a handle; `emptyPaper` keeps 28 points clear. With "pencil only" off a resting finger beside the selection is a lasso touch whose lift
+clears (as a tap does); while it rests nothing is offered and the selection stays.
 
 ## 17. Step 5 review (simulators, 2026-12-10)
 
@@ -1410,3 +1456,30 @@ glass's density). The whole pages in view and their neighbours are pinned (tiles
 the PDF's whole pages are asked for two screens ahead in the direction the view moves; a memory warning drops everything the last frame did not draw
 (137 -> 58 MB at the greatest zoom) and pauses the neighbours for 10 s; a PDF file is opened outside the rasteriser's lock. White frames in the trace
 (text / scan / mixed): 5 / 30 / 4 before, 2 / 2 / 2 after, all right after an import (the first page's whole raster), none in flings or pans.
+
+## 22. Step 6 owner feedback (2026-12-12, on e9a207dc): layering, the photo strip, the lasso on pictures, paste of a picture
+
+Owner on the iPad: "inserted images go above strokes, then you can draw over them again"; "you should preload the first 5 images and theres an option to pick from your gallery"; "you can move the images
+around by hand (select the image) if you are on the lasso". His step-6 spec: "images on pages. same behavior as a stroke on a paper, is a property of the page, strokes can exist on top of it".
+
+1. **Layering: a picture is under ALL ink of its page, always.** The page pass is paper, ruling, shadow, THEN the page's pictures (`ImageLayerDecorator`), THEN the ink (`StrokeLayerDecorator` wraps the picture layer: committed
+   ink, the lifted ink, the stroke being drawn): not a number in a list, the order of the layers. I could not reproduce "pictures go above ink" on the simulator in any path: a new picture over existing writing leaves the writing
+   on top (UI test `testExistingInkStaysOverANewlyInsertedPictureAndAfterItMovesAndAnUndo`: ink pixels over the picture's colours after the insert, after a move by hand and after the undo), the render tests already
+   compose ink over a picture whichever was added first, a lifted picture stays under the ink, and the screenshot uses the same pass. (The generated test picture has a WHITE frame and the test ink is white: ink over the frame
+   is faint by construction; a photo does not have that.) The orchestrator's suspect was the exact-union ink shader (framebuffer fetch: it reads `[[color(1)]]`, the union attachment, a separate R32Uint
+   target the pictures never write, so it cannot read a picture's colour or alpha) which a device runs and the simulator does not. Tested on this Mac, whose Apple GPU runs the same fetch variant
+   (`MetalContext(unionFetch:)` now builds either on purpose; `InkOverPictureVariantsTests`, both variants): opaque ink inserted before or after a picture is the ink's colour over it exactly as over paper; translucent ink over a picture
+   is the ink over the picture by its own opacity, once, even where the stroke overlaps itself (fetch); a stroke that starts on a picture and leaves it is as visible on it as off it. All pass, so the union logic is not the
+   cause. The one thing a device does that no test here can: the union attachment is MEMORYLESS (tile memory, cleared at the pass start, never stored) on an iOS device and a private texture elsewhere. To tell on the glass,
+   `-RAVENINK_UNION_FETCH 0` makes the shaders without fetch on a device (the simulator's rendering); if the iPad shows the picture above the ink with fetch and not with `0`, the memoryless union is the place to look.
+2. **The image tool is ravenh's.** `RecentPhotosProvider` (InkCore, pure, tested with a fake library: `RecentPhotosTests`) over a `PhotoLibrarySource`: PhotoKit's newest five images (thumbnails 72 pt, JPEG bytes decoded once by the
+   SwiftUI model) PREFETCHED when the notebook opens if access was granted already, NEVER prompting then; the first open of the tool asks (`NSPhotoLibraryUsageDescription` is in the Info.plist); denied leaves the
+   gallery entry and a line saying why; limited adds "choose photos" (the system's limited-library sheet); a change of the library reloads the strip; a stale load never overwrites a newer one. The toolbar's image button opens a
+   popover with the strip and a "gallery" entry (the system's `PHPickerViewController`, any photo, no access needed; the existing import path). Tapping a thumbnail inserts that photo as today (import off the main thread, one undo
+   step "image"). `-RAVENINK_FAKE_PHOTOS 1|limited|denied|ask` stands in for the library in UI tests (`-RAVENINK_TEST_IMAGE` still makes the button insert a generated picture at once).
+3. **The lasso on pictures** (`LassoTool`, `SelectionController.selectImage`): a touch that lands on a picture that is not under the current selection is the picture's: finger or Pencil, also one finger in pencil-only mode
+   (`claimsTouch`); a drag selects and moves it in ONE gesture (the pick happens at the first movement past the slop, so a pinch whose first finger lands on a picture selects nothing), one undo step per move or resize; a tap
+   only selects it (outline = the picture's own, handles on its bounds; no menu; the next tap inside brings the native menu). **Choice:** a touch-down on a picture is the picture's even where ink is written over it (Goodnotes'
+   tap on an image selects the image); to pick ink over a picture draw a loop that starts on empty paper or off the pictures. A loop round a picture takes the picture and the ink (unchanged).
+4. **Paste of a picture** is the paste hold of step 5 over the pasteboard's picture (PNG, JPEG, HEIC: `contains(pasteboardTypes:)`/`hasImages`, no prompt until the paste): it lands at the held point as a page picture sized as an
+   imported one, selected, one undo step, and ink on the clipboard pastes ink first. A screenshot copied from the share sheet is a picture on the pasteboard, so it pastes here (UI test `testAScreenshotCopiedFromTheShareSheetIsPastedAsAPageImage`).
