@@ -1040,6 +1040,15 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
    `event.allTouches` held more than one touch (a guard added so a pinch finger landing on the menu was not an action). `allTouches` counts every touch on the glass, resting palms and the
    thumb that holds the iPad included, so with a Pencil in hand or a hand on the screen almost every tap was thrown away; the simulator UI tests have one synthetic finger and passed.
    The native menu has no such guard to get wrong.
+3a. **Paste is a hold, not a tap** (owner 2026-12-12: "the paste comes from long holding on the page, did you change that too"; ravenh's `handlePasteLongPress`). A
+   `UILongPressGestureRecognizer` on the canvas (finger touches only, 0.5 s, 10 points of travel, `cancelsTouchesInView` off, simultaneous with the page's pan and pinch, so it never
+   blocks them) offers "paste" at the held point when `PasteHold.allows` (pure, tested): ink on the clipboard (`contains(pasteboardTypes:)`, which never triggers the iOS paste
+   prompt), exactly one finger the `TouchArbiter` lets act (a palm, a finger held by the Pencil or its grace, and a pinch's fingers are not it), not on the selected area
+   (the selection's tap menu is unchanged), and in every tool that is not busy drawing or erasing (the lasso's busy touch is only a loop that has not gone anywhere:
+   `SelectionController.heldOffer` tells it that the lift of the holding finger must not clear what the hold offered; the next touch resets that). The offer takes a selection
+   that was up down (the paste makes its own). The native Paste menu (`SelectionEditMenu`, paste mode) comes up under the finger, goes away when the finger travels more than 10
+   points, when the page moves from where it was (the camera is compared, not the touching phase: a resting finger is "touching" and must not dismiss it), or when anything else is
+   tapped. Paste lands at the held point (`paste(at:)`, `placement`). A tap on empty paper only clears the selection now; `offerPasteIfPossible` is gone.
 4. **Tap-to-pick-one-stroke is gone** (`SelectionController.select(tapAt:)` and the tool's `tapReach` removed; `PageItemHandler.item(at:)` stays, unused by the lasso, for step 6).
 5. **Dragging inside the area moves it** with the Pencil or one finger as before (`claimsTouch`, the palm rules and the "pencil only" claim are unchanged; the body is now the
    outline, so the empty corner of a round selection's box is not the selection's and a touch there starts a new loop). **Resize** is kept: four small quiet corner handles (4 pt
@@ -1057,7 +1066,9 @@ no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's i
 `SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
 `LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each by tapping the native menu's entries by title after a tap inside, resize by a
 corner, the screenshot's share sheet, the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
-entry's undo).
+entry's undo), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
+keeps its offer, the next tap clears it) and the UI `LassoTests` hold test (a tap offers nothing, a hold on empty paper offers Paste, travel takes it away, a hold on the selection does not,
+Paste lands the ink and undoes).
 
 Review of §16a (opus, 2026-12-12): one change. A corner handle reached 24 view points for the Pencil as for a finger, so a new loop the Pencil started just beside a
 corner (a ring of empty paper round each, most of it outside a round area) resized the old selection instead. The Pencil's reach is now 12 points

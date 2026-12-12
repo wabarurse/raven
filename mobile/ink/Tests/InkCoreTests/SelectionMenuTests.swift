@@ -52,10 +52,10 @@ final class SelectionMenuTests: XCTestCase {
     rig.controller.toggleMenu()
     XCTAssertNil(SelectionMenuItem.wanted(state, clipboardHasInk: false), "a second tap hides it")
     rig.controller.clear()
-    rig.controller.offerPasteIfPossible(at: Vec2(10, 10))
+    rig.controller.offerPasteHeld(at: Vec2(10, 10))
     XCTAssertNil(SelectionMenuItem.wanted(state, clipboardHasInk: false), "no ink on the clipboard: no offer")
     rig.clipboard.write(archive: ClipboardArchive.encode([StrokeClip(strokes: rig.store.strokes(on: rig.first.id)!.strokes)]), image: nil)
-    rig.controller.offerPasteIfPossible(at: Vec2(10, 10))
+    rig.controller.offerPasteHeld(at: Vec2(10, 10))
     XCTAssertEqual(SelectionMenuItem.wanted(state, clipboardHasInk: true), .paste)
   }
 
@@ -95,7 +95,7 @@ final class SelectionMenuTests: XCTestCase {
     XCTAssertEqual(count(rig), total - held)
     rig.commands.undo()
 
-    rig.controller.offerPasteIfPossible(at: rig.first.rect.origin + Vec2(300, 500))
+    rig.controller.offerPasteHeld(at: rig.first.rect.origin + Vec2(300, 500))
     XCTAssertTrue(rig.controller.perform(.paste))
     XCTAssertEqual(count(rig), total + held, "the copy from before is pasted")
     XCTAssertEqual(try XCTUnwrap(rig.controller.selection).count, held, "the pasted ink is the selection")

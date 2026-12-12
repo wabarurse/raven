@@ -10,8 +10,8 @@ import simd
 /// the loop; a finger draws it only with "pencil only" off (the arbiter decides what reaches a tool).
 ///
 /// **Tapping.** A touch that hardly moved (under 8 points in under 0.6 s) is a tap. Inside the selected area it shows the options menu
-/// (a second tap hides it). Outside it, or with nothing selected, it clears the selection (and offers "paste" where it landed if the
-/// clipboard has ink). A tap never picks a stroke.
+/// (a second tap hides it). Outside it, or with nothing selected, it clears the selection. A tap never picks a stroke and never offers
+/// "paste": that is a hold on the page, in any tool (`PasteHold`, recognised by the view controller).
 ///
 /// **Manipulating.** A touch that starts inside the area (`SelectionGeometry.hit`) or on a corner handle of its bounds grabs it, with
 /// the Pencil or one finger, also in pencil-only mode (`claimsTouch` tells the arbiter): the body moves it, a corner resizes it
@@ -102,6 +102,7 @@ public final class LassoTool: Tool {
 
   public func stylusBegan(_ batch: StylusBatch) {
     if session != nil { finish(committing: true) }
+    controller.endHeldOffer()
     controller.flush()
     guard let first = batch.samples.first else { return }
     let camera = environment.camera(first.time)
@@ -201,22 +202,19 @@ public final class LassoTool: Tool {
       if m.lifted { if tapped { controller.cancelDrag() } else { controller.endDrag(name: m.gesture.commandName) } }
       if tapped, m.gesture.kind == .move { controller.setMenuVisible(!m.menuWasVisible) }   // a tap inside the area
     case .loop(let loop):
-      guard committing else { return }
+      guard committing, !controller.heldOffer else { return }   // a hold that offered "paste" ends here: its lift clears nothing
       if !isTap(s), let frame = loop.frame, loop.local.count >= 3 {
         controller.select(loop: loop.local, on: frame)
       } else {
-        tapOutside(at: s.startNotebook)
+        tapOutside()
       }
     }
   }
 
   private func isTap(_ s: Session) -> Bool { s.travel < Self.tapTravel && s.lastTime - s.startTime < Self.tapDuration }
 
-  /// A tap outside the selected area, or with nothing selected: the selection goes, and "paste" is offered where it landed.
-  private func tapOutside(at notebook: Vec2) {
-    controller.clear()
-    controller.offerPasteIfPossible(at: notebook)
-  }
+  /// A tap outside the selected area, or with nothing selected: the selection (and a paste offer) goes. "Paste" is offered by a hold, not a tap.
+  private func tapOutside() { controller.clear() }
 
   /// The page a point belongs to: the one it is on, or within a little of (as the pen does).
   private func page(near p: Vec2) -> PageFrame? {

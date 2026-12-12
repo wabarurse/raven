@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 import UIKit
+import simd
 import InkCore
 import InkRender
 
@@ -37,6 +38,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The lasso's selection: its state (drawn by the renderer, followed by the menu and the HUD) and what it does to the notebook.
   public let selectionController: SelectionController
   private let editMenu = SelectionEditMenu()
+  /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
+  private let pasteHold = UILongPressGestureRecognizer()
+  private var pasteHoldOrigin: CGPoint?
+  /// The camera when the paste menu came up: a page that moves from there takes it down.
+  private var pasteCamera: (centre: Vec2, zoom: Double)?
   private var lastShot = "none"
 
   private let metalView = MetalNotebookView()
@@ -167,6 +173,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
+    pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))
+    pasteHold.minimumPressDuration = PasteHold.duration
+    pasteHold.allowableMovement = CGFloat(PasteHold.travel)
+    pasteHold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]   // a finger: a Pencil that rests would be drawing
+    pasteHold.cancelsTouchesInView = false
+    pasteHold.delaysTouchesBegan = false
+    pasteHold.delaysTouchesEnded = false
+    pasteHold.delegate = self
+    metalView.addGestureRecognizer(pasteHold)
     // The hint changes without any frame when a resting finger passes the dwell (the display link sleeps then).
     session.pull.observers.add(self)
 
@@ -507,16 +522,25 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private static let menuDismissGrace = 0.25
 
   /// Brings the native menu up or takes it down to match what is wanted (`SelectionMenuItem.wanted`: the selection's menu after a tap inside
-  /// its area, "paste" after a tap on empty paper with ink on the clipboard). It comes up only when everything is still; it goes away, and
-  /// stays away until the next tap, when the page moves (pan, pinch, fling), the selection is lifted or a touch is on the tool.
+  /// its area, "paste" after a hold on empty paper with ink on the clipboard). The selection's menu comes up only when everything is still;
+  /// it goes away, and stays away until the next tap, when the page moves (pan, pinch, fling), the selection is lifted or a touch is on the
+  /// tool. The paste menu comes up under the finger that holds (the page may be "touched" by it) and goes away when the page moves from
+  /// where it was, when the finger travels (`pasteHoldChanged`) or when anything else is tapped.
   private func updateMenu() {
     let state = selectionController.state
+    let camera = session.movement.camera
     let still = session.movement.phase == .idle && !tools.isBusy && !state.isLifted && !selectionController.hasPendingDrop
     let wanted = SelectionMenuItem.wanted(state, clipboardHasInk: selectionController.clipboard.hasInk)
     if let shown = editMenu.mode, shown != wanted { editMenu.dismiss() }   // the model moved on: a tap hid it, the selection changed
+    if wanted != .paste { pasteCamera = nil }
     guard let wanted else { return }
+    var ok = still
+    if wanted == .paste {
+      let moved = pasteCamera.map { simd_distance($0.centre, camera.centre) * camera.zoom > 2 || abs($0.zoom - camera.zoom) > 1e-6 } ?? false
+      ok = !moved && !state.isLifted && !selectionController.hasPendingDrop
+    }
     if editMenu.mode == wanted {
-      if !still {
+      if !ok {
         editMenu.dismiss()
         forgetMenu(wanted)
       } else if !editMenu.isUp, CACurrentMediaTime() - editMenu.dismissedAt > Self.menuDismissGrace {
@@ -525,8 +549,36 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       }
       return
     }
-    guard still, let source = menuSource(for: wanted) else { return }
+    guard ok, let source = menuSource(for: wanted) else { return }
+    if wanted == .paste { pasteCamera = (camera.centre, camera.zoom) }
     editMenu.present(wanted, at: source)
+  }
+
+  /// The touch at `view` is on the selected area or its handles (the lasso's own `claimsTouch` says no while that very touch is its session).
+  private func isOnSelection(_ view: Vec2) -> Bool {
+    guard let selection = selectionController.selection, let frame = selectionController.frame(of: selection.page) else { return false }
+    return SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).hit(view, camera: session.movement.camera) != nil
+  }
+
+  /// A finger held on the page (`PasteHold`): "paste" is offered at the held point; it goes away when the finger travels on.
+  @objc private func pasteHoldChanged(_ gesture: UILongPressGestureRecognizer) {
+    let point = gesture.location(in: metalView)
+    switch gesture.state {
+    case .began:
+      let here = Vec2(Double(point.x), Double(point.y))
+      let allowed = PasteHold.allows(
+        arbiter: arbiter, at: ProcessInfo.processInfo.systemUptime, tool: tools.active.identifier, toolBusy: tools.isBusy,
+        onSelection: isOnSelection(here), clipboardHasInk: selectionController.clipboard.hasInk)
+      guard allowed else { return }
+      pasteHoldOrigin = point
+      selectionController.offerPasteHeld(at: session.movement.camera.notebookPoint(fromView: here))
+    case .changed:
+      guard let origin = pasteHoldOrigin, PasteHold.hasMoved(from: Vec2(Double(origin.x), Double(origin.y)), to: Vec2(Double(point.x), Double(point.y))) else { return }
+      pasteHoldOrigin = nil
+      if selectionController.state.selection == nil { selectionController.state.offerPaste(at: nil) }
+    default:
+      pasteHoldOrigin = nil
+    }
   }
 
   /// The model says the menu is not wanted any more.
@@ -538,7 +590,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   }
 
   /// Where the menu's arrow points, in the canvas's points: the top centre of the selected area (the menu sits above it; the system flips it
-  /// below when there is no room), or the place of the tap that offered "paste".
+  /// below when there is no room), or the place of the hold that offered "paste".
   private func menuSource(for mode: SelectionMenuMode) -> CGPoint? {
     let state = selectionController.state
     let camera = session.movement.camera

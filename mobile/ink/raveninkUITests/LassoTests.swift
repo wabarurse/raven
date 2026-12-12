@@ -91,6 +91,13 @@ final class LassoTests: InkTestCase {
     return try readout(where: { $0.menuUp && $0.selected > 0 }, "a tap inside the area brought the menu up")
   }
 
+  /// A finger resting on `p` for `seconds` (the hold that offers "paste" is recognized after half a second), then lifted.
+  func hold(_ p: CGPoint, for seconds: TimeInterval = 1.2) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: seconds)
+    MultiTouch.perform([f], settle: 0.6)
+  }
+
   func tap(_ p: CGPoint) {
     var f = MultiTouch.Finger(start: p, lift: 0)
     f.hold(until: 0.08)
@@ -303,9 +310,9 @@ final class LassoTests: InkTestCase {
     // A tap on empty paper (the margin of the page) clears the selection and with it the menu.
     tap(emptyPaper(r))
     r = try readout(where: { $0.selected == 0 }, "the tap cleared the selection")
-    // The menu may stay up as "paste" when the system pasteboard holds ink from an earlier copy (another test's): never as the
-    // selection's menu.
-    XCTAssertTrue(!r.menuUp || r.pasteOffered, "the selection's menu is gone (\(r.raw))")
+    // A tap never offers paste (a hold does), so no menu of any kind is up, whatever the system pasteboard holds from an earlier test.
+    XCTAssertFalse(r.menuUp, "the selection's menu is gone and no paste menu came in its place (\(r.raw))")
+    XCTAssertFalse(r.pasteOffered)
   }
 
   func testATapOnAStrokeSelectsNothingAndAnOpenLoopIsClosedByAStraightLine() throws {
@@ -436,7 +443,7 @@ final class LassoTests: InkTestCase {
     app.buttons["undo-button"].tap()
     r = try state("duplicate undone") { $0.strokes == total }
 
-    // Copy changes nothing; cut removes; a tap on empty paper offers paste; paste puts them back as the selection.
+    // Copy changes nothing; cut removes; a hold on empty paper offers paste; paste puts them back as the selection.
     let r2 = try lasso(CGRect(x: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).x, y: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).y, width: 300 * r.zoom, height: 260 * r.zoom))
     try openMenu(r2)
     tapMenuEntry("Copy")
@@ -446,7 +453,10 @@ final class LassoTests: InkTestCase {
     tapMenuEntry("Cut")
     r = try state("cut") { $0.strokes == total - r2.selected && $0.selected == 0 }
     tap(emptyPaper(r))
-    r = try state("paste offered") { $0.pasteOffered && $0.menuUp }
+    r = try atRest("tapped empty paper")
+    XCTAssertFalse(r.pasteOffered || r.menuUp, "a tap on empty paper does not offer paste, with ink on the clipboard")
+    hold(emptyPaper(r))
+    r = try state("paste offered by the hold") { $0.pasteOffered && $0.menuUp }
     tapMenuEntry("Paste")
     r = try state("pasted") { $0.strokes == total && $0.selected == r2.selected }
     XCTAssertEqual(r.undo, 2, "the cut and the paste")
@@ -466,6 +476,41 @@ final class LassoTests: InkTestCase {
     XCTAssertFalse(app.alerts.count > 0, "no permission alert: the app asks for no Photos access")
     if let live = currentReadout() { r = live }
     XCTAssertTrue(r.raw.contains("shot=") && !r.raw.contains("shot=none"), "a picture was rendered (\(r.raw.split(separator: " ").first { $0.hasPrefix("shot=") } ?? ""))")
+  }
+
+  // MARK: Paste is a hold
+
+  func testAHoldOnEmptyPaperOffersPasteAtTheHeldPointAndTravellingTakesItAwayAndAHoldOnTheSelectionDoesNot() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 300)
+    let total = r.strokes
+    let n = r.selected
+    r = try openMenu(r)
+    tapMenuEntry("Copy")
+    r = try readout(where: { $0.clipboardHasInk && !$0.menuUp }, "copied")
+    // A hold inside the selected area is the selection's: no paste, the selection stays.
+    let b = try XCTUnwrap(r.selViewBox)
+    hold(CGPoint(x: b.midX, y: min(max(b.midY, belowToolbar(r) + 16), b.maxY - 8)), for: 1.0)
+    r = try atRest("held on the selection")
+    XCTAssertFalse(r.pasteOffered, "a hold on the selection offers no paste")
+    XCTAssertGreaterThan(r.selected, 0)
+    // On empty paper: the selection goes, paste is offered at the held point, a finger that travels on takes it away.
+    let spot = emptyPaper(r)
+    var f = MultiTouch.Finger(start: spot, lift: 0)
+    f.hold(until: 0.9)
+    f.move(to: CGPoint(x: spot.x, y: spot.y + 40), over: 0.3)
+    f.hold(until: 1.6)
+    var offered: Readout?
+    MultiTouch.perform([f], settle: 0.6, during: [(0.8, { offered = self.currentReadout() })])
+    XCTAssertEqual(offered?.pasteOffered, true, "the hold offered paste after half a second")
+    r = try atRest("the finger travelled")
+    XCTAssertFalse(r.pasteOffered || r.menuUp, "a finger that moved more than 10 points takes the menu away (\(r.raw))")
+    // Held still: the native Paste menu, and Paste lands the ink, undoable.
+    hold(emptyPaper(r))
+    r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered by the hold")
+    tapMenuEntry("Paste")
+    r = try readout(where: { $0.strokes == total + n && $0.selected == n }, "pasted")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.strokes == total }, "paste undone")
   }
 
   // MARK: Pan and zoom with a selection up
@@ -567,7 +612,6 @@ final class LassoTests: InkTestCase {
     tap(emptyPaper(r))
     r = try readout(where: { $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
     let saved = try screenshot()
-    // The tap on empty paper offers "paste" when the pasteboard holds ink (an earlier test's copy): that menu is not on the page.
     let pasteMenu = menuFrame == .zero ? CGRect.zero : menuFrame.insetBy(dx: -4, dy: -4)
     let strokes = r.strokes
     app.terminate()

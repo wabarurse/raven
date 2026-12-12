@@ -110,10 +110,22 @@ public final class SelectionController: CommandStackObserver {
 
   public func hideMenu() { state.setMenuVisible(false) }
 
-  /// Offers "paste" at a notebook point if the clipboard holds ink.
-  public func offerPasteIfPossible(at point: Vec2) {
-    if clipboard.hasInk { state.offerPaste(at: point) }
+  /// A hold on empty paper (`PasteHold`) offers "paste" at a notebook point, if the clipboard holds ink: a selection that was up goes (the
+  /// paste will make its own). The touch that held is still down; `heldOffer` tells the lasso tool that its lift is not a tap that clears.
+  @discardableResult
+  public func offerPasteHeld(at point: Vec2) -> Bool {
+    flush()
+    guard clipboard.hasInk else { return false }
+    if state.selection != nil { state.select(nil) }
+    state.offerPaste(at: point)
+    heldOffer = true
+    return true
   }
+
+  /// Set from `offerPasteHeld` until the next touch begins on the lasso: the lift of the finger that held must not clear the offer.
+  public private(set) var heldOffer = false
+
+  public func endHeldOffer() { heldOffer = false }
 
   // MARK: Dragging
 
