@@ -299,3 +299,85 @@ final class ImageRenderTests: XCTestCase {
     XCTAssertEqual(picture.rgb(at: p).0, scene.expected(p, images: [image]).0)
   }
 }
+
+/// Ink over pictures with BOTH shader variants: the exact union through framebuffer fetch (every GPU of a device and of an Apple-silicon Mac) and
+/// the per-segment composite (the simulator). The owner saw pictures above the ink on the iPad, where the first one runs and the simulator does not.
+final class InkOverPictureVariantsTests: XCTestCase {
+  /// A stroke from (40, 100) to (160, 100) with a loop back over itself, so that its segments overlap (the union has work to do), white at `alpha`.
+  func stroke(_ scene: ImageScene, alpha: UInt8, y: Double = 100) -> Stroke {
+    var nodes = StrokeChain.line(from: StrokeNode(Vec2(40, y), radius: 4), to: StrokeNode(Vec2(160, y), radius: 4))
+    nodes += StrokeChain.line(from: StrokeNode(Vec2(160, y), radius: 4), to: StrokeNode(Vec2(80, y), radius: 4))
+    return Stroke(id: scene.content.strokes.makeStrokeID(), color: InkColor(r: 255, g: 255, b: 255, a: alpha), nodes: nodes)
+  }
+
+  func variants() -> [Bool] { [true, false] }
+
+  /// Opaque ink over a picture is the ink's colour, exactly as it is over paper, whichever variant draws it.
+  func testOpaqueInkIsOverThePictureInBothVariants() throws {
+    for fetch in variants() {
+      let scene = try ImageScene(unionFetch: fetch)
+      scene.content.strokes.append(stroke(scene, alpha: 255), to: scene.page.id)
+      scene.add()    // the picture is inserted AFTER the ink was written: it must still be under it
+      let picture = try scene.render(ppu: 4)
+      for x in [60.0, 90, 120, 150] {
+        let c = picture.rgb(at: Vec2(x, 100))
+        XCTAssertGreaterThan(Int(c.0), 250, "union fetch \(fetch): ink over the picture at x = \(x)")
+        XCTAssertGreaterThan(Int(c.1), 250)
+        XCTAssertGreaterThan(Int(c.2), 250)
+      }
+      let off = picture.rgb(at: Vec2(45, 100))
+      XCTAssertGreaterThan(Int(off.0), 250, "and over paper")
+    }
+  }
+
+  /// Translucent ink over a picture shows the picture through it by the ink's own opacity, the same share as over paper. With the exact union
+  /// (framebuffer fetch) that holds once even where the stroke overlaps itself; the per-segment variant (the simulator) over-blends overlaps by
+  /// design, so it is held to a stroke that does not overlap itself.
+  func testTranslucentInkOverAPictureIsTheInkOverThePictureOnceInBothVariants() throws {
+    let a = 128.0 / 255
+    for fetch in variants() {
+      let scene = try ImageScene(unionFetch: fetch)
+      scene.add()
+      let single = Stroke(id: scene.content.strokes.makeStrokeID(), color: InkColor(r: 255, g: 255, b: 255, a: 128), nodes: StrokeChain.line(from: StrokeNode(Vec2(40, 100), radius: 4), to: StrokeNode(Vec2(160, 100), radius: 4)))
+      scene.content.strokes.append(fetch ? stroke(scene, alpha: 128) : single, to: scene.page.id)
+      let picture = try scene.render(ppu: 4)
+      // Over the red quadrant (x 50...100, y 75...100) and the green one (x 100...150, y 75...100), just above the line's middle.
+      for (p, under) in [(Vec2(70, 98), (255.0, 0.0, 0.0)), (Vec2(130, 98), (0.0, 255.0, 0.0))] {
+        let got = picture.rgb(at: p)
+        let want = (255 * a + under.0 * (1 - a), 255 * a + under.1 * (1 - a), 255 * a + under.2 * (1 - a))
+        XCTAssertEqual(Double(got.0), want.0, accuracy: 6, "union fetch \(fetch) at \(p): red")
+        XCTAssertEqual(Double(got.1), want.1, accuracy: 6)
+        XCTAssertEqual(Double(got.2), want.2, accuracy: 6)
+      }
+      // Off the picture: the same ink over the paper.
+      let paper = picture.rgb(at: Vec2(45, 100))
+      let wantPaper = 255 * a + Double(ImageScene.paper) * (1 - a)
+      XCTAssertEqual(Double(paper.0), wantPaper, accuracy: 6, "union fetch \(fetch): over paper")
+    }
+  }
+
+  /// A stroke that starts on the picture and leaves it (the owner: "a new stroke only shows where it leaves the picture") is as visible on
+  /// the picture as off it.
+  func testAStrokeLeavingThePictureIsAsVisibleOnItAsOffIt() throws {
+    for fetch in variants() {
+      let scene = try ImageScene(unionFetch: fetch)
+      scene.add()    // 50...150 x 75...125
+      let line = Stroke(id: scene.content.strokes.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.line(from: StrokeNode(Vec2(100, 100), radius: 4), to: StrokeNode(Vec2(180, 100), radius: 4)))
+      scene.content.strokes.append(line, to: scene.page.id)
+      let picture = try scene.render(ppu: 4)
+      for x in [110.0, 130, 145, 165] {
+        let c = picture.rgb(at: Vec2(x, 100))
+        XCTAssertGreaterThan(Int(c.0), 250, "union fetch \(fetch): white ink at x = \(x) (the picture ends at 150)")
+        XCTAssertGreaterThan(Int(c.2), 250)
+      }
+    }
+  }
+
+  /// The fetch variant is really the one that runs on this Mac (so the test above is not two runs of the same shader).
+  func testThisMacRunsTheFetchVariantAndTheSimulatorsIsAvailableToo() throws {
+    let fetching = try ImageScene(unionFetch: true)
+    XCTAssertTrue(fetching.context.exactUnion)
+    let plain = try ImageScene(unionFetch: false)
+    XCTAssertFalse(plain.context.exactUnion)
+  }
+}

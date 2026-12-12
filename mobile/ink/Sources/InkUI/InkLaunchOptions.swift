@@ -25,6 +25,8 @@ import InkCore
 ///                            one each time) instead of opening the photo picker, which a UI test cannot drive; "1" is 1200x800
 ///   -RAVENINK_FAKE_PHOTOS m  the image tool's photo strip comes from a generated library instead of the user's: 1 (access granted),
 ///                            limited, denied, or ask (never asked: granted when the tool first opens)
+///   -RAVENINK_UNION_FETCH 0  make the ink shaders without framebuffer fetch (every segment composites on its own: what the simulator
+///                            runs) on a device that has it, to tell on the glass whether a drawing difference is the exact union's
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -49,6 +51,8 @@ public struct InkLaunchOptions: Equatable {
   public var testImage: String?
   /// `-RAVENINK_FAKE_PHOTOS`: the generated photo library's mode (see above), nil for the real one.
   public var fakePhotos: String?
+  /// `-RAVENINK_UNION_FETCH 0`: false makes the ink shaders without framebuffer fetch; nil lets the GPU decide.
+  public var unionFetch: Bool?
   public var template: String?
 
   public init() {}
@@ -96,6 +100,7 @@ public struct InkLaunchOptions: Equatable {
     tool = defaults.string(forKey: "RAVENINK_TOOL")
     testImage = defaults.string(forKey: "RAVENINK_TEST_IMAGE")
     fakePhotos = defaults.string(forKey: "RAVENINK_FAKE_PHOTOS")
+    if defaults.object(forKey: "RAVENINK_UNION_FETCH") != nil, !defaults.bool(forKey: "RAVENINK_UNION_FETCH") { unionFetch = false }
     template = defaults.string(forKey: "RAVENINK_TEMPLATE")
   }
 

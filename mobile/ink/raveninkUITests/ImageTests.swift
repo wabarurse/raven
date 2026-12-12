@@ -636,7 +636,8 @@ final class ImageTests: InkTestCase {
     UIPasteboard.general.items = []
     var r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_STROKES", "300"])
     let c = r.screenCentre
-    r = try loop(around: CGRect(x: c.x - 150, y: c.y - 120, width: 300, height: 240))
+    let w = min(300, r.viewport.width * 0.45)   // inside an iPhone's page too
+    r = try loop(around: CGRect(x: c.x - w / 2, y: c.y - w * 0.4, width: w, height: w * 0.8))
     r = try openMenu(r)
     tapMenuEntry("Take Screenshot")
     XCTAssertTrue(app.buttons["ink-screenshot-share"].waitForExistence(timeout: 5), "the screenshot sheet is up")

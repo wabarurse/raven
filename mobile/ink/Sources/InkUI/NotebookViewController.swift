@@ -120,7 +120,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.backgroundColor = UIColor(red: 0x22 / 255.0, green: 0x22 / 255.0, blue: 0x24 / 255.0, alpha: 1)
 
     do {
-      let context = try MetalContext()
+      let context = try MetalContext(unionFetch: options.unionFetch)
       context.configure(metalView.metalLayer)
       renderer = try NotebookRenderer.contentRenderer(context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets))
       renderer?.cursor = toolCursor
