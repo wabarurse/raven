@@ -158,6 +158,23 @@ final class LassoToolTests: XCTestCase {
     XCTAssertNil(rig.controller.state.pasteOffer)
   }
 
+  func testALoopThatPausedLongEnoughToOfferPasteAndThenWentOnStillSelects() {
+    let (rig, box) = makeRig()
+    let made = fill(rig)
+    rig.clipboard.write(archive: ClipboardArchive.encode([StrokeClip(strokes: [made[0]])]), image: nil)
+    let corners = [Vec2(50, 50), Vec2(460, 50), Vec2(460, 160), Vec2(50, 160)]
+    rig.tool.stylusBegan(StylusBatch(kind: .finger, samples: [sample(rig, box, corners[0], t: 50)]))
+    XCTAssertTrue(rig.controller.offerPasteHeld(at: rig.first.rect.origin + corners[0]))   // the finger rested half a second
+    rig.controller.endHeldOffer()   // then travelled past 10 points: the view controller's hold is over (`pasteHoldChanged`)
+    var t = 50.6
+    for i in 0..<4 {
+      let a = corners[i], b = corners[(i + 1) % 4]
+      for k in 1...12 { t += 0.01; rig.tool.stylusMoved(StylusBatch(kind: .finger, samples: [sample(rig, box, a + (b - a) * (Double(k) / 12), t: t)])) }
+    }
+    rig.tool.stylusEnded(StylusBatch(kind: .finger, samples: [sample(rig, box, corners[0], t: t + 0.01)]))
+    XCTAssertEqual(rig.controller.selection?.count, 4, "the loop selected the first row")
+  }
+
   func testAHoldOnEmptyPaperTakesTheSelectionDownAndOffersNothingWithoutInk() {
     let (rig, box) = makeRig()
     fill(rig)

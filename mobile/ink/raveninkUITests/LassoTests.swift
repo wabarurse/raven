@@ -610,7 +610,14 @@ final class LassoTests: InkTestCase {
     r = try atRest("held on the selection")
     XCTAssertFalse(r.pasteOffered, "a hold on the selection offers no paste")
     XCTAssertGreaterThan(r.selected, 0)
-    // On empty paper: the selection goes, paste is offered at the held point, a finger that travels on takes it away.
+    // Elsewhere, with the selection still up: nothing either (a thumb holding the iPad must not take the selection away).
+    hold(emptyPaper(r), for: 1.0)
+    r = try atRest("held beside the selection")
+    XCTAssertFalse(r.pasteOffered, "a hold beside a selection offers no paste")
+    XCTAssertGreaterThan(r.selected, 0, "and the selection stays")
+    // A tap clears it; then a hold on empty paper offers paste at the held point, and a finger that travels on takes it away.
+    tap(emptyPaper(r))
+    r = try readout(where: { $0.selected == 0 }, "cleared")
     let spot = emptyPaper(r)
     var f = MultiTouch.Finger(start: spot, lift: 0)
     f.hold(until: 0.9)

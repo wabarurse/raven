@@ -1043,8 +1043,8 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
 3a. **Paste is a hold, not a tap** (owner 2026-12-12: "the paste comes from long holding on the page, did you change that too"; ravenh's `handlePasteLongPress`). A
    `UILongPressGestureRecognizer` on the canvas (finger touches only, 0.5 s, 10 points of travel, `cancelsTouchesInView` off, simultaneous with the page's pan and pinch, so it never
    blocks them) offers "paste" at the held point when `PasteHold.allows` (pure, tested): ink on the clipboard (`contains(pasteboardTypes:)`, which never triggers the iOS paste
-   prompt), exactly one finger the `TouchArbiter` lets act (a palm, a finger held by the Pencil or its grace, and a pinch's fingers are not it), not on the selected area
-   (the selection's tap menu is unchanged), and in every tool that is not busy drawing or erasing (the lasso's busy touch is only a loop that has not gone anywhere:
+   prompt), exactly one finger the `TouchArbiter` lets act (a palm, a finger held by the Pencil or its grace, and a pinch's fingers are not it), no selection up
+   (review: see below), and in every tool that is not busy drawing or erasing (the lasso's busy touch is only a loop that has not gone anywhere:
    `SelectionController.heldOffer` tells it that the lift of the holding finger must not clear what the hold offered; the next touch resets that). The offer takes a selection
    that was up down (the paste makes its own). The native Paste menu (`SelectionEditMenu`, paste mode) comes up under the finger, goes away when the finger travels more than 10
    points, when the page moves from where it was (the camera is compared, not the touching phase: a resting finger is "touching" and must not dismiss it), or when anything else is
@@ -1099,6 +1099,13 @@ Review of §16a (opus, 2026-12-12): one change. A corner handle reached 24 view 
 corner (a ring of empty paper round each, most of it outside a round area) resized the old selection instead. The Pencil's reach is now 12 points
 (`SelectionGeometry.pencilHandleReach`, three times the 4-point disc; the tip lands within a point or two), a finger keeps 24 (`claimsTouch` and finger loops);
 the drawing is unchanged. `LassoToolTests.testAPencilLoopStartedBesideACornerHandleDrawsALoopWhileAFingerThereStillGrabsTheHandle` pins it.
+Review of 3a and the native menu (opus, 2026-12-12). A native entry fires while another finger rests on the page (UI `testAMenuEntryWorksWhileAnotherFingerRestsOnThePage`;
+`MultiTouch.Finger.down` lets a finger land later). Two changes to the hold: (1) **no paste hold while a selection is up** (`PasteHold.allows(selectionUp:)`, replacing "not on
+the selected area"): a thumb resting half a second anywhere on the page took the selection and its open menu away (ravenh keeps the selection there; this engine's model
+gives the selection's menu precedence, so the hold is refused instead); a tap outside clears the selection, then a hold offers paste. (2) A finger loop that paused half a
+second (offering paste) and then went on was thrown away at its lift (`heldOffer` stayed set): travel past 10 points now ends the held offer (`endHeldOffer`), so the loop
+selects (`LassoToolTests.testALoopThatPausedLongEnoughToOfferPasteAndThenWentOnStillSelects`). The 3 000-stroke drag failure (worst frame 65 ms, select 28.7 ms instead of
+0.6) came with a load average of 17 from parallel simulator runs: every figure was slow at once; 10 repeat runs on a quieter machine had a worst drag step of 0.6 ms.
 
 ## 17. Step 5 review (simulators, 2026-12-10)
 

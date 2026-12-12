@@ -570,12 +570,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     editMenu.present(wanted, at: source)
   }
 
-  /// The touch at `view` is on the selected area or its handles (the lasso's own `claimsTouch` says no while that very touch is its session).
-  private func isOnSelection(_ view: Vec2) -> Bool {
-    guard let selection = selectionController.selection, let frame = selectionController.frame(of: selection.page) else { return false }
-    return SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).hit(view, camera: session.movement.camera) != nil
-  }
-
   /// A finger held on the page (`PasteHold`): "paste" is offered at the held point; it goes away when the finger travels on.
   @objc private func pasteHoldChanged(_ gesture: UILongPressGestureRecognizer) {
     let point = gesture.location(in: metalView)
@@ -584,13 +578,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       let here = Vec2(Double(point.x), Double(point.y))
       let allowed = PasteHold.allows(
         arbiter: arbiter, at: ProcessInfo.processInfo.systemUptime, tool: tools.active.identifier, toolBusy: tools.isBusy,
-        onSelection: isOnSelection(here), clipboardHasInk: selectionController.clipboard.hasInk)
+        selectionUp: selectionController.selection != nil, clipboardHasInk: selectionController.clipboard.hasInk)
       guard allowed else { return }
       pasteHoldOrigin = point
       selectionController.offerPasteHeld(at: session.movement.camera.notebookPoint(fromView: here))
     case .changed:
       guard let origin = pasteHoldOrigin, PasteHold.hasMoved(from: Vec2(Double(origin.x), Double(origin.y)), to: Vec2(Double(point.x), Double(point.y))) else { return }
       pasteHoldOrigin = nil
+      // The finger has become a drag: with the lasso it is now a loop, and its lift must select what it went round.
+      selectionController.endHeldOffer()
       if selectionController.state.selection == nil { selectionController.state.offerPaste(at: nil) }
     default:
       pasteHoldOrigin = nil
