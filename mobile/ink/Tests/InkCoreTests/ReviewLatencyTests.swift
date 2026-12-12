@@ -128,8 +128,8 @@ final class ReviewLatencyTests: XCTestCase {
     var clock = 0.0
     filter.now = { clock }
     var memory = GestureCameraMemory()
-    driver.onBegin = { memory.began(camera: c.camera, at: clock) }
     let detector = TwoFingerDoubleTap()
+    detector.onGroupBegan = { memory.began(camera: c.camera, at: clock) }   // as NotebookViewController wires it
     var undos = 0
     var atUndo: Camera?
     var down: Set<Int> = []
@@ -199,5 +199,44 @@ final class ReviewLatencyTests: XCTestCase {
     XCTAssertEqual(r.undos, 0, "a pinch is not the second tap")
     XCTAssertGreaterThan(r.c.camera.zoom, r.start.zoom * 2.5, "the pinch's zoom stays")
     print("[review double tap] tap then pinch: undos \(r.undos), zoom \(r.start.zoom) -> \(r.c.camera.zoom)")
+  }
+
+  /// The owner's case: write, then double tap at once, with the writing palm still resting (it landed while the Pencil was down).
+  func testADoubleTapRightAfterThePencilLiftsWithThePalmStillDownIsRecognisedAtOnce() {
+    let d = TwoFingerDoubleTap()
+    d.began(99, at: Vec2(600, 900), radius: 55, pencilDown: true, time: 0)        // the palm, while writing
+    d.began(98, at: Vec2(560, 860), radius: 14, pencilDown: true, time: 0.2)      // a knuckle, while writing
+    // The Pencil lifts at 1.0; 30 ms later two fingers tap twice; palm and knuckle stay down throughout.
+    var at: Double?
+    for (k, t0) in [1.03, 1.25].enumerated() {
+      d.began(10 * k + 1, at: Vec2(300, 400), radius: 18, pencilDown: false, time: t0)
+      d.began(10 * k + 2, at: Vec2(380, 400), radius: 18, pencilDown: false, time: t0 + 0.03)
+      if d.ended(10 * k + 1, time: t0 + 0.09) { at = t0 + 0.09 }
+      if d.ended(10 * k + 2, time: t0 + 0.1) { at = t0 + 0.1 }
+    }
+    XCTAssertEqual(at ?? 0, 1.34, accuracy: 1e-9, "recognised at the second tap's first lift, 340 ms after the Pencil lifted")
+  }
+
+  func testAFingerThatRestedLongerThanATapDoesNotSpoilTheDoubleTapButAPinchIsStillNotOne() {
+    let d = TwoFingerDoubleTap()
+    d.began(7, at: Vec2(40, 800), radius: 16, pencilDown: false, time: 0)   // a thumb holding the iPad, never lifted
+    var at: Double?
+    for (k, t0) in [1.0, 1.2].enumerated() {
+      d.began(10 * k + 1, at: Vec2(300, 400), radius: 18, pencilDown: false, time: t0)
+      d.began(10 * k + 2, at: Vec2(380, 400), radius: 18, pencilDown: false, time: t0 + 0.02)
+      if d.ended(10 * k + 1, time: t0 + 0.08) { at = t0 + 0.08 }
+      if d.ended(10 * k + 2, time: t0 + 0.09) { at = t0 + 0.09 }
+    }
+    XCTAssertNotNil(at, "a resting thumb is not a third finger")
+    // A pinch right after a Pencil lift (no grace in the detector): its fingers travel, so it is not a tap.
+    let e = TwoFingerDoubleTap()
+    var fired = false
+    for (k, t0) in [0.0, 0.25].enumerated() {
+      e.began(10 * k + 1, at: Vec2(300, 400), radius: 18, pencilDown: false, time: t0)
+      e.began(10 * k + 2, at: Vec2(380, 400), radius: 18, pencilDown: false, time: t0 + 0.02)
+      e.moved(10 * k + 1, to: Vec2(270, 400), radius: 18)
+      if e.ended(10 * k + 1, time: t0 + 0.12) || e.ended(10 * k + 2, time: t0 + 0.13) { fired = true }
+    }
+    XCTAssertFalse(fired, "a pinch is never a tap, however soon after the Pencil")
   }
 }
