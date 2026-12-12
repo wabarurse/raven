@@ -19,6 +19,7 @@ final class PenColorTests: InkTestCase {
 
   func testTheSystemColourPickerCanBeUsedAndTheAppStaysResponsive() throws {
     var r = try launch(extra: Self.blank)
+    try XCTSkipIf(r.viewport.width < 700, "the picker is a popover on an iPad and a sheet on an iPhone: driven on the iPad")
     app.buttons["pen-button"].tap()
     XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5))
     let picker = app.descendants(matching: .any)["pen-color-picker"]
@@ -52,6 +53,7 @@ extension PenColorTests {
   /// After colours were switched (swatches and the system picker) the toolbar and the page still answer.
   func testAfterSwitchingColoursToolbarAndPageStillAnswer() throws {
     var r = try launch(extra: Self.blank)
+    try XCTSkipIf(r.viewport.width < 700, "the picker is a popover on an iPad and a sheet on an iPhone: driven on the iPad")
     for round in 0..<3 {
       app.buttons["pen-button"].tap()
       XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5), "round \(round): the pen popover")
