@@ -504,20 +504,19 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   // MARK: The selection's menu, the clipboard, the screenshot
 
-  /// Shows the menu next to the selection box (above its rotate handle, or below the box when there is no room), or "paste" at the place of
-  /// a tap on empty paper; hidden while the selection is lifted, a stroke is being drawn or the page is moving.
+  /// Shows the menu next to the selected area (above its bounds, or below them when there is no room) while the options are up (a tap
+  /// inside the area), or "paste" at the place of a tap on empty paper; hidden while the selection is lifted, a stroke is being drawn or
+  /// the page is moving.
   private func updateMenu() {
     let state = selectionController.state
     let camera = session.movement.camera
     let still = session.movement.phase == .idle && !tools.isBusy && !state.isLifted && !selectionController.hasPendingDrop
-    if still, let selection = state.selection, let frame = selectionController.frame(of: selection.page) {
-      let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin)
-      let corners = geometry.viewCorners(camera)
-      let handle = geometry.rotateHandle(camera)
+    if still, state.menuVisible, let selection = state.selection, let frame = selectionController.frame(of: selection.page) {
+      let corners = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).viewCorners(camera)
       menu.actions = [.screenshot, .cut, .copy, .duplicate, .delete]
       let left = corners.map { $0.x }.min() ?? 0, right = corners.map { $0.x }.max() ?? 0
-      let bottom = corners.map { $0.y }.max() ?? 0
-      menu.place(above: CGPoint(x: (left + right) / 2, y: min(handle.y, corners.map { $0.y }.min() ?? handle.y) - 12), inside: metalView.bounds, below: CGPoint(x: (left + right) / 2, y: bottom + 14))
+      let top = corners.map { $0.y }.min() ?? 0, bottom = corners.map { $0.y }.max() ?? 0
+      menu.place(above: CGPoint(x: (left + right) / 2, y: top - 4), inside: metalView.bounds, below: CGPoint(x: (left + right) / 2, y: bottom + 4))
       menu.isHidden = false
     } else if still, state.selection == nil, let point = state.pasteOffer, selectionController.clipboard.hasInk {
       let view = camera.viewPoint(fromNotebook: point)
@@ -533,9 +532,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     // Not while a finger is moving the selection or its drop is waiting (the other finger of a two-finger touch that began on the menu).
     guard !tools.isBusy, !selectionController.state.isLifted, !selectionController.hasPendingDrop else { return }
     switch action {
-    case .screenshot: shareScreenshot(from: button)
+    case .screenshot: shareScreenshot(from: button)   // the menu stays up: the share sheet is anchored on its button
     case .cut: selectionController.cut()
-    case .copy: selectionController.copy()
+    case .copy: selectionController.copy(); selectionController.hideMenu()
     case .duplicate: selectionController.duplicate()
     case .delete: selectionController.delete()
     case .paste: if let point = selectionController.state.pasteOffer { selectionController.paste(at: point) }
@@ -571,7 +570,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The selection's bounding box, paper and ruling included, as a PNG in the system share sheet (save to Photos, copy, AirDrop, ...).
   /// The sheet saves through the system: this app asks for no Photos permission.
   private func shareScreenshot(from source: UIView) {
-    guard let selection = selectionController.selection, let encode = makeImageEncoder(page: selection.page, rect: selection.bounds) else { return }
+    guard let selection = selectionController.selection, let encode = makeImageEncoder(page: selection.page, rect: selection.area) else { return }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let png = encode() else { return }
       let url = FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-selection-\(Int(Date().timeIntervalSince1970)).png")

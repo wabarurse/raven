@@ -72,27 +72,19 @@ public final class SelectionController: CommandStackObserver {
 
   // MARK: Selecting
 
-  /// Selects what the loop (points of `frame`'s page, in page units) holds; nothing held clears the selection. True if something is selected.
+  /// The tolerance (page units) the drawn loop is thinned with for the selection's outline: well under a pixel at any zoom the pen draws at.
+  public static let outlineTolerance = 0.5
+
+  /// Selects what the loop (points of `frame`'s page, in page units) holds, as an AREA: the loop closed by a straight line from its last
+  /// point back to its first (`LassoMask` fills exactly that shape); nothing held clears the selection. The selection keeps that closed
+  /// shape as its outline. True if something is selected.
   @discardableResult
   public func select(loop points: [Vec2], on frame: PageFrame) -> Bool {
     flush()
     let started = ProcessInfo.processInfo.systemUptime
     let mask = LassoMask(loop: points, clip: Rect(x: -8, y: -8, width: frame.rect.width + 16, height: frame.rect.height + 16))
     let sets = registry.items(inside: mask, on: frame.id, pageSize: frame.rect.size, store: store)
-    let made = Selection(page: frame.id, sets: sets)
-    statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made?.count ?? 0)
-    state.select(made)
-    return made != nil
-  }
-
-  /// A tap on the page with the lasso: the topmost item under `point` (page units; `reach` of slack) becomes the selection. True if there was one;
-  /// otherwise the selection is cleared.
-  @discardableResult
-  public func select(tapAt point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
-    flush()
-    let started = ProcessInfo.processInfo.systemUptime
-    let set = registry.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, store: store)
-    let made = set.flatMap { Selection(page: frame.id, sets: [$0]) }
+    let made = Selection(page: frame.id, sets: sets, outline: LassoOutline.simplified(points, tolerance: Self.outlineTolerance))
     statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made?.count ?? 0)
     state.select(made)
     return made != nil
@@ -103,6 +95,20 @@ public final class SelectionController: CommandStackObserver {
     flush()
     if state.selection != nil || state.pasteOffer != nil { state.select(nil) }
   }
+
+  /// A tap inside the selected area: the options menu comes up, or goes away when it was up.
+  public func toggleMenu() {
+    flush()
+    guard state.selection != nil else { return }
+    state.setMenuVisible(!state.menuVisible)
+  }
+
+  public func setMenuVisible(_ visible: Bool) {
+    flush()
+    state.setMenuVisible(visible)
+  }
+
+  public func hideMenu() { state.setMenuVisible(false) }
 
   /// Offers "paste" at a notebook point if the clipboard holds ink.
   public func offerPasteIfPossible(at point: Vec2) {
@@ -125,7 +131,7 @@ public final class SelectionController: CommandStackObserver {
     // Only a move changes the page: a resize or a turn stays on the selection's page (a selection near the bottom of a page grown about
     // its top corner would otherwise jump to the next page, all of it, as soon as its middle passed the edge).
     let moves = abs(t.a - 1) < 1e-12 && abs(t.b) < 1e-12
-    let middle = source.rect.origin + t.apply(selection.bounds.mid)
+    let middle = source.rect.origin + t.apply(selection.area.mid)
     let target = moves ? frame(nearest: middle) ?? source : source
     state.move(to: t, target: target.id, offset: source.rect.origin - target.rect.origin)
     pending = nil
@@ -167,7 +173,8 @@ public final class SelectionController: CommandStackObserver {
       command = CompositeCommand(name: drop.name, children: made.map { $0.command })
     }
     perform(command)
-    state.drop(replacing: Selection(page: drop.target, sets: made.map { $0.result }), carrying: moved)
+    // The outline travels with the strokes: the same transform, so the area still holds what it held.
+    state.drop(replacing: Selection(page: drop.target, sets: made.map { $0.result }, outline: selection.outline.map { moved.apply($0) }), carrying: moved)
     statistics.recordDrop(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000)
   }
 
@@ -180,7 +187,7 @@ public final class SelectionController: CommandStackObserver {
     guard let selection = state.selection else { return false }
     let archive = ClipboardArchive.encode(selection.sets.map { $0.clipItem() })
     let change = clipboard.write(archive: archive, image: nil)
-    if let encode = imageProvider?(selection.page, selection.bounds) {
+    if let encode = imageProvider?(selection.page, selection.area) {
       let clipboard = clipboard
       encodeQueue.async {
         guard let png = encode() else { return }

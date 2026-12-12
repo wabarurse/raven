@@ -2,13 +2,20 @@ import Foundation
 
 /// What is selected: sets of page items (strokes today, images later) on ONE page. The lasso loop belongs to the page it started on,
 /// so a selection never spans pages; a move onto another page makes a selection on that one.
+///
+/// The selection IS an area: `outline`, the closed polygon the user drew (its last point joined to the first by a straight line),
+/// in the page's units. A selection that was not drawn (a paste, a duplicate) has the rectangle round its items as its outline.
 public final class Selection {
   public let page: PageID
   public let sets: [PageItemSet]
   /// The box that holds every set, in the page's units.
   public let bounds: Rect
+  /// The selected area's closed polygon, in the page's units.
+  public let outline: [Vec2]
+  /// The outline's bounding box: what the resize handles sit on, what the menu is placed by and what a screenshot captures.
+  public let area: Rect
 
-  public init?(page: PageID, sets: [PageItemSet]) {
+  public init?(page: PageID, sets: [PageItemSet], outline: [Vec2]? = nil) {
     let sets = sets.filter { $0.count > 0 }
     guard !sets.isEmpty else { return nil }
     self.page = page
@@ -16,6 +23,13 @@ public final class Selection {
     var box = sets[0].bounds
     for s in sets.dropFirst() { box = box.union(s.bounds) }
     bounds = box
+    if let outline, outline.count >= 3, let area = LassoOutline.bounds(of: outline), area.width > 0 || area.height > 0 {
+      self.outline = outline
+      self.area = area
+    } else {
+      self.outline = LassoOutline.rectangle(box)
+      self.area = box
+    }
   }
 
   public var count: Int { sets.reduce(0) { $0 + $1.count } }
@@ -31,7 +45,7 @@ public protocol SelectionObserver: AnyObject {
 /// The selection as everyone who shows it sees it: the tool changes it, the renderer draws it, the menu and the HUD follow it. An
 /// observable value holder (the same shape as `ToolCursor`): it holds no rule and does no work.
 ///
-/// A selection is **shown in place** (the strokes stay in the page, a box and handles are drawn round it) until the user starts to move
+/// A selection is **shown in place** (the strokes stay in the page, its outline and corner handles are drawn over them) until the user starts to move
 /// it; from then it is **lifted**: its strokes are hidden from their page's draw list and drawn by the selection layer with `transform`,
 /// on the page under its middle (`targetPage`, shifted by `targetOffset`, the source page's origin minus the target's). Nothing is
 /// committed while it is lifted; the drop commits it (`SelectionController`) and hands the state a new, shown-in-place selection.
@@ -42,6 +56,8 @@ public final class SelectionState {
   public private(set) var transform = Similarity2D.identity
   public private(set) var targetPage: PageID?
   public private(set) var targetOffset = Vec2.zero
+  /// The options menu is up (a tap inside the selected area shows it, a second tap, a tap outside or any change of the selection hides it).
+  public private(set) var menuVisible = false
   /// A place on the notebook where "paste" is on offer (a tap on empty paper while the clipboard has ink).
   public private(set) var pasteOffer: Vec2?
   /// Counts selections made (any change of what is selected).
@@ -79,6 +95,7 @@ public final class SelectionState {
     targetPage = nil
     targetOffset = .zero
     pasteOffer = nil
+    menuVisible = false
     revision += 1
     layerRevision += 1
     layerBase = .identity
@@ -116,6 +133,14 @@ public final class SelectionState {
       layerRevision = keep
       layerBase = base
     }
+  }
+
+  /// Shows or hides the options menu (only a selection has one).
+  public func setMenuVisible(_ visible: Bool) {
+    let new = visible && selection != nil
+    guard menuVisible != new else { return }
+    menuVisible = new
+    notify()
   }
 
   public func offerPaste(at point: Vec2?) {
@@ -193,7 +218,7 @@ public final class SelectionStatistics {
   public func snapshot(of state: SelectionState, layout: NotebookLayout) -> SelectionSnapshot {
     let origin = state.selection.flatMap { s in layout.frames.first { $0.id == s.page }?.rect.origin } ?? .zero
     return SelectionSnapshot(
-      selected: state.selection?.count ?? 0, layerInstances: state.isLifted ? state.selection?.segmentCount ?? 0 : 0, box: state.selection?.bounds, boxOrigin: origin,
+      selected: state.selection?.count ?? 0, layerInstances: state.isLifted ? state.selection?.segmentCount ?? 0 : 0, box: state.selection?.area, boxOrigin: origin,
       lifted: state.isLifted, selectMs: selectMs, liftMs: liftMs, dropMs: dropMs, dragMs: dragMs, dragWorstMs: dragWorstMs, drops: drops, candidates: candidates)
   }
 }

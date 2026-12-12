@@ -26,8 +26,8 @@ struct OverlayPrimitive {
   var pad1: Float = 0
 }
 
-/// Draws the lasso's marks over the pages, in the same pass, through the same camera: the loop being drawn (dashed, closed), the
-/// selection's box and its handles. Positions are computed from page data and the frame's camera, so they are one with the page in every
+/// Draws the lasso's marks over the pages, in the same pass, through the same camera: the loop being drawn (dashed, closed by a straight
+/// line), the selected area's outline and the handles on its bounds. Positions are computed from page data and the frame's camera, so they are one with the page in every
 /// pan and zoom; sizes (line widths, handle discs, dashes) are in view points, so they are the same on the glass at every zoom.
 public final class OverlayRenderer {
   private let pipeline: MTLRenderPipelineState
@@ -71,9 +71,9 @@ public final class OverlayRenderer {
       out.append(p)
     }
 
-    // The loop: closed, dashed, a dark halo under a light line.
-    if let loop = cursor?.loop?.points, loop.count >= 2 {
-      let view = loop.map { camera.viewPoint(fromNotebook: $0) }
+    // A closed shape: dashed, a dark halo under a light line, the last point joined to the first (a loop's own closing line is the straight
+    // one the selection will use). The same look while the loop is drawn and, after the lift, on the selected area's outline.
+    func closedDashed(_ view: [Vec2]) {
       let dash = (on: min(max(6 * camera.zoom, 5), 12), off: min(max(4 * camera.zoom, 4), 8))
       var s = 0.0
       for i in 0..<view.count {
@@ -85,20 +85,16 @@ public final class OverlayRenderer {
       }
     }
 
-    // The selection's box and its handles.
+    if let loop = cursor?.loop?.points, loop.count >= 2 {
+      closedDashed(loop.map { camera.viewPoint(fromNotebook: $0) })
+    }
+
+    // The selected area: its outline (it moves, turns and scales with the selection) and small quiet handles on the corners of its bounds.
+    // The ink itself is drawn as it is: no tint, no box.
     if let state = selection, let selected = state.selection, let frame = layout.frames.first(where: { $0.id == selected.page }) {
-      let geometry = SelectionGeometry(base: selected.bounds, transform: state.isLifted ? state.transform : .identity, pageOrigin: frame.rect.origin)
-      let c = geometry.viewCorners(camera)
-      for i in 0..<4 {
-        line(c[i], c[(i + 1) % 4], width: 3.6, color: halo)
-        line(c[i], c[(i + 1) % 4], width: 1.6, color: accent)
-      }
-      let rotate = geometry.rotateHandle(camera)
-      let topMid = (c[0] + c[1]) / 2
-      line(topMid, rotate, width: 3.6, color: halo)
-      line(topMid, rotate, width: 1.4, color: accent)
-      for i in 0..<4 { disc(c[i], radius: 6, fill: SIMD4<Float>(1, 1, 1, 1), outline: accent, width: 2) }
-      disc(rotate, radius: 6, fill: SIMD4<Float>(1, 1, 1, 1), outline: accent, width: 2)
+      let geometry = SelectionGeometry(selection: selected, transform: state.isLifted ? state.transform : .identity, pageOrigin: frame.rect.origin)
+      closedDashed(geometry.viewOutline(camera))
+      for c in geometry.viewCorners(camera) { disc(c, radius: 4, fill: SIMD4<Float>(1, 1, 1, 0.9), outline: accent, width: 1.5) }
     }
     return out
   }

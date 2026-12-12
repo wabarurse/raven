@@ -1,20 +1,24 @@
 import Foundation
 import simd
 
-/// The lasso: select with a loop or a tap, then move, resize and rotate the selection with a touch that starts on it.
+/// The lasso: select an AREA with a loop, then move or resize it with a touch that starts on it, and tap it for its menu.
 ///
-/// **Selecting.** A touch that starts outside the selection box (or with no selection) draws a loop on the page under its first
-/// sample, in page units, drawn by the renderer dashed and closed through the camera. At lift the loop picks the items it holds
-/// (`StrokeSelector`: a stroke is picked when at least half of its length is inside). A touch that hardly moved (under 8 points in
-/// under 0.6 s) is a tap: it picks the topmost item under it, or, on empty paper, clears the selection (and offers "paste" where it
-/// landed if the clipboard has ink). The Pencil draws the loop; a finger draws it only with "pencil only" off (the arbiter decides
-/// what reaches a tool).
+/// **Selecting.** A touch that starts outside the selected area (or with no selection) draws a loop on the page under its first
+/// sample, in page units. The loop is closed by a straight line from its last point back to its first when it is not complete; the
+/// renderer shows that closed shape dashed, live, and at lift exactly that shape is the area (`LassoMask`; a stroke or other item is
+/// selected when at least half of its length is inside: `StrokeSelector`), which then stays as the selection's outline. The Pencil draws
+/// the loop; a finger draws it only with "pencil only" off (the arbiter decides what reaches a tool).
 ///
-/// **Manipulating.** A touch that starts on the selection's box or a handle (`SelectionGeometry.hit`) grabs it, with the Pencil or one
-/// finger, also in pencil-only mode (`claimsTouch` tells the arbiter): the body moves it, a corner resizes it uniformly about the opposite
-/// corner, the handle above the box turns it. Nothing happens for the first 3 points of travel (a finger that turns into a pinch has
-/// done nothing and is let go); then the selection is lifted into the selection layer and follows the touch with a transform; at
-/// lift the drop is committed as one command (`SelectionController`).
+/// **Tapping.** A touch that hardly moved (under 8 points in under 0.6 s) is a tap. Inside the selected area it shows the options menu
+/// (a second tap hides it). Outside it, or with nothing selected, it clears the selection (and offers "paste" where it landed if the
+/// clipboard has ink). A tap never picks a stroke.
+///
+/// **Manipulating.** A touch that starts inside the area (`SelectionGeometry.hit`) or on a corner handle of its bounds grabs it, with
+/// the Pencil or one finger, also in pencil-only mode (`claimsTouch` tells the arbiter): the body moves it, a corner resizes it
+/// uniformly about the opposite corner. Nothing happens for the first 3 points of travel (a finger that turns into a pinch has done
+/// nothing and is let go); then the selection is lifted into the selection layer and follows the touch with a transform; at lift the
+/// drop is committed as one command (`SelectionController`). (The transform machinery also turns a selection, `SelectionGesture.rotate`,
+/// but no touch asks for it: the rotate handle is gone from the default look.)
 ///
 /// Two fingers always move the page; one that is already dragging the selection when the second lands lets go where it is (it keeps what
 /// it moved). Switching tool drops the selection.
@@ -29,8 +33,6 @@ public final class LassoTool: Tool {
   public static let dragSlop = PenTool.accidentalTravel
   /// Loop points closer than this to the last (view points) are dropped.
   public static let loopSpacing = 2.0
-  /// How far from a stroke (view points) a tap still picks it.
-  public static let tapReach = 10.0
 
   private final class Loop {
     let frame: PageFrame?
@@ -44,10 +46,13 @@ public final class LassoTool: Tool {
     let frame: PageFrame
     var lifted = false
     var latest: Vec2
-    init(gesture: SelectionGesture, frame: PageFrame, start: Vec2) {
+    /// The menu was up when the touch began: a tap inside the area flips that.
+    let menuWasVisible: Bool
+    init(gesture: SelectionGesture, frame: PageFrame, start: Vec2, menuWasVisible: Bool) {
       self.gesture = gesture
       self.frame = frame
       latest = start
+      self.menuWasVisible = menuWasVisible
     }
   }
 
@@ -89,7 +94,7 @@ public final class LassoTool: Tool {
     guard session == nil else { return false }
     controller.flush()   // a drop waiting for its commit: the box is where the drop left it
     guard let selection = controller.selection, let frame = controller.frame(of: selection.page) else { return false }
-    let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin)
+    let geometry = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin)
     return geometry.hit(view, camera: environment.camera(time)) != nil
   }
 
@@ -103,10 +108,10 @@ public final class LassoTool: Tool {
     let notebook = camera.notebookPoint(fromView: first.position)
     var mode: Mode?
     if let selection = controller.selection, let frame = controller.frame(of: selection.page) {
-      let geometry = SelectionGeometry(base: selection.bounds, pageOrigin: frame.rect.origin)
+      let geometry = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin)
       if let handle = geometry.hit(first.position, camera: camera),
-         let gesture = SelectionGesture(handle: handle, base: selection.bounds, start: notebook - frame.rect.origin) {
-        mode = .manipulate(Manipulation(gesture: gesture, frame: frame, start: notebook))
+         let gesture = SelectionGesture(handle: handle, base: selection.area, start: notebook - frame.rect.origin) {
+        mode = .manipulate(Manipulation(gesture: gesture, frame: frame, start: notebook, menuWasVisible: controller.state.menuVisible))
       }
     }
     let resolved = mode ?? .loop(Loop(frame: page(near: notebook)))
@@ -190,20 +195,24 @@ public final class LassoTool: Tool {
     environment.cursor.hideLoop()
     switch s.mode {
     case .manipulate(let m):
-      if m.lifted { controller.endDrag(name: m.gesture.commandName) }
+      let tapped = committing && isTap(s)
+      // A finger's tap jitters a few points, past the slop that lifts a selection: a touch that is a tap as a whole moved nothing.
+      if m.lifted { if tapped { controller.cancelDrag() } else { controller.endDrag(name: m.gesture.commandName) } }
+      if tapped, m.gesture.kind == .move { controller.setMenuVisible(!m.menuWasVisible) }   // a tap inside the area
     case .loop(let loop):
       guard committing else { return }
-      let isTap = s.travel < Self.tapTravel && s.lastTime - s.startTime < Self.tapDuration
-      if !isTap, let frame = loop.frame, loop.local.count >= 3 {
+      if !isTap(s), let frame = loop.frame, loop.local.count >= 3 {
         controller.select(loop: loop.local, on: frame)
       } else {
-        tap(at: s.startNotebook, zoom: s.zoom)
+        tapOutside(at: s.startNotebook)
       }
     }
   }
 
-  private func tap(at notebook: Vec2, zoom: Double) {
-    if let frame = page(near: notebook), controller.select(tapAt: notebook - frame.rect.origin, reach: Self.tapReach / zoom, on: frame) { return }
+  private func isTap(_ s: Session) -> Bool { s.travel < Self.tapTravel && s.lastTime - s.startTime < Self.tapDuration }
+
+  /// A tap outside the selected area, or with nothing selected: the selection goes, and "paste" is offered where it landed.
+  private func tapOutside(at notebook: Vec2) {
     controller.clear()
     controller.offerPasteIfPossible(at: notebook)
   }
