@@ -36,11 +36,11 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   /// Every finger down, moving the page or not.
   public var heldCount: Int { held.count }
 
-  public func began(_ id: Int, at position: Vec2, majorRadius: Double, time: TimeInterval, onMenu: Bool = false) {
+  public func began(_ id: Int, at position: Vec2, majorRadius: Double, time: TimeInterval) {
     positions[id] = position
     if !held.contains(id) {
       held.append(id)
-      arbiter.fingerBegan(id, majorRadius: majorRadius, at: time, position: position, onMenu: onMenu)
+      arbiter.fingerBegan(id, majorRadius: majorRadius, at: time, position: position)
     }
   }
 

@@ -674,10 +674,13 @@ number below is a design value or a claim for the reviewer to measure.
 
 ### Pressure, sharpness, thickness (how each slider maps)
 
-- **thickness** (0.4-16 page units, default 2.2): the line's diameter at neutral force. Page units, never times the zoom (tested at 3 zooms).
-- **pressure sensitivity** s (0-1, default 0.5): width factor = 2^(s x 2.4 x (x - 0.4)), x = (force / 0.55)^0.8 clamped to 0..1 (the force
-  is a fraction of the Pencil's maximum; normal writing is 0.1-0.4, so the curve spends its range there). s = 0 is constant width; s = 1 is
-  0.51x at no force, 1 at x = 0.4 (neutral) and 2.7x at x = 1; s = 0.5 is 0.71-1.65x. Decorators: `ClampedPressureCurve` (0.3-3) and, for
+- **thickness** (0.1-5 page units, default 2.2; owner 2026-12-11, was 0.4-16; a saved value is clamped into the range, so 8 becomes 5): the line's diameter at neutral force. Page units, never times the zoom (tested at 3 zooms). The slider is linear and prints one decimal. A 0.1 line is radius 0.05 (0.026 at the lightest force): the shader's one-pixel ramp gives its centre line at least 0.5 coverage at any zoom, so it is faint but never gaps or vanishes (tested at 1 and 4 px/unit). The fit tolerance is also capped at half the thickness (0.05 at 0.1; no change from 0.24 up), so the fit error is never wider than the line.
+- **pressure sensitivity** s (0-1, default 0.5): width factor = 2^(s x e(x)), x = (force / 0.55)^0.8 clamped to 0..1 (the force
+  is a fraction of the Pencil's maximum; normal writing is 0.1-0.4, so the curve spends its range there). e is the smooth quadratic
+  through e(0) = -0.96, e(0.4) = 0 and e(1) = log2 3.4, measured from neutral: e = 2.62 (x - 0.4) + 0.54 (x - 0.4)^2 (slope 2.2 at no
+  force, 3.4 at firm force, never reverses). s = 0 is constant width; s = 1 is 0.51x at no force, 1 at x = 0.4 (neutral) and **3.4x** at
+  x = 1 (owner 2026-12-11: "a bit higher"; it was 2.7x from a straight exponent 2^(2.4 s (x - 0.4)), light end unchanged); s = 0.5 is
+  0.71-1.84x (was 1.65x). Decorators: `ClampedPressureCurve` (0.3-4, the top was 3) and, for
   input with no force (a finger), `SpeedThinningCurve`: 1 at rest down to 1 - 0.45 s at 900 units/s. A factory stacks them.
 - **tip sharpness** k (0-1, default 0.35): both ends taper over 2.5 x thickness x k from 1 - 0.92 k of the full radius (smoothstep): 0 is a
   round blunt end, 1 a fine point.
@@ -774,8 +777,7 @@ Measured (head after review):
 Open (for the author): stop a coasting page when the Pencil lands, and stamp recorded cameras with the frame's
 presentation time (a sample is mapped with a camera about a frame newer than the one on the glass); fit the radius as
 well as the position (pressure is quadratic over a span of up to 24 units on a straight line); a page going from 0 to N
-strokes is lost if the app dies between its page file and the manifest; the thickness slider is linear 0.4-16 (most use
-is 1-3); `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
+strokes is lost if the app dies between its page file and the manifest; the thickness slider is linear 0.1-5; `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
 step 2 head too (simulator screenshot timing).
 
 ## 14. Step 4 as built (the eraser), and what is unverified
@@ -796,7 +798,7 @@ type-checks. No test was run. Every number below is a design value or a claim fo
 - **Storage.** `NotebookStorage` lists `pages/` when it opens: a page is read if the manifest count OR a file says it has strokes (a page that went from
   none to some and died before the manifest keeps its strokes); a file removed before the manifest reads as empty. `Autosaver` never writes a page the store
   could not read (`unreadablePages`): its edits stay in memory, `heldBackPages` and `held=` in the readout say so, the damaged file is left for the owner.
-- **Thickness slider** is logarithmic (`SliderScale`, 1-3 units take 30 % of the travel); the eraser's size uses the same scale. **Launch flags** (fill,
+- **Thickness slider** goes through `SliderScale`: logarithmic on the old 0.4...16 (1-3 units took 30 % of the travel), linear since step 3 trimmed the range to 0.1...5 (1-3 units have 41 % of a linear slider, 28 % of a logarithmic one; the same slider the owner approved on step 3). The eraser's size (3...150) keeps the logarithmic scale. **Launch flags** (fill,
   calibration) apply only when the run created the notebook (`NotebookStorage.wasCreated`).
 - **F3.** See "Edits" below.
 
@@ -899,6 +901,9 @@ where this section corrects it (undo, the rotation flake).
 - **Open for the author / the iPad.** See the review notebook page; the A12X figures are estimates (about three times the Mac).
 
 ## 16. Step 5 as built (the lasso), and what is unverified
+
+> **Owner feedback of 2026-12-12 changed the lasso's behaviour (§16a):** the selection is an area (the loop closed by a straight line), shown as its dashed outline; no
+> automatic menu (a tap inside the area brings it); a tap never picks a stroke; no rotate handle. Where this section says box, tap-to-pick, rotate handle or automatic menu, §16a wins.
 
 Written without building or running anything: the author ran `swiftc -emit-module` / `-typecheck` on InkCore, InkRender, the three test targets (InkCore, InkRender, the
 UI tests) and InkUI and the app against the iOS simulator SDK, and every file type-checks. No test was run; no shader was compiled (the MSL is compiled at launch and by
@@ -1018,6 +1023,84 @@ in the menu; the share sheet's accessibility ids in the UI test (`ActivityListVi
 a frame; that `frame(nearest:)` by y alone picks the right page for a selection dragged sideways beyond the page (pages are stacked vertically and centred, so it does); the cost of the first selection's grid on a page whose
 grid is not built (the idle task builds it); the two-finger behaviour when the second finger lands exactly as a lift begins; `Rect`/`Similarity2D` precision at 10 000 strokes carried through many drops (the layer's carried base is composed in Double
 and rounded to Float once per frame).
+
+## 16a. Step 5 owner feedback (2026-12-12): "the lasso not highlight text, it selects an area (what the hnotes app does), and tapping on the selected area pops up the options"
+
+The owner tested #154 on the iPad (box + handles + rotate handle, the menu up as soon as something was selected, a tap picking one stroke) and asked for ravenh's PencilKit
+lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a straight line". Built on `ink-engine-5-lasso`:
+
+1. **The selection is an AREA.** The loop the user draws, closed by a straight line from its last point back to its first (`LassoMask` always closed it; it is now also drawn
+   so). The renderer shows the closing segment live (dashed, same halo look as the rest of the loop: `OverlayRenderer.closedDashed`), and at lift exactly that closed shape
+   selects: strokes by the existing **half-length rule** (a stroke is in when at least half of its centre line is inside the area). Kept on purpose: with a hand-drawn loop
+   a stroke that is more than half inside looks inside, and one that is less is cut by the line; the half rule only misses a long stroke that crosses the whole area edge to edge,
+   which is what Goodnotes also leaves out. (Items of other kinds, images in step 6, join through `PageItemHandler.items(inside:)`: nothing changes there.)
+2. **The selection is its outline.** `Selection.outline` is the closed polygon (`LassoOutline.simplified`: the drawn points thinned to 0.5 page units, so a few hundred segments at
+   most) in the page's units; `Selection.area` is its bounding box. A selection that was not drawn (paste, duplicate) has the rectangle round its items. After the lift the
+   outline is drawn dashed (halo + white dashes, the loop's look) and nothing else: no box, the ink is not tinted or highlighted. The outline moves with a lifted selection (the
+   renderer applies the drag's transform to the outline's points), and at the drop the controller transforms the outline with the strokes (`SelectionController.flush`), so the area
+   still holds what it held after a move or a resize; it stays one with the page at every zoom because it is page data through the frame's camera, like the box was.
+3. **No automatic menu; a tap inside the area brings it, as Apple's native edit menu** (owner 2026-12-12: "the action buttons dont work, they should be apple native buttons, look at how
+   the hnotes does it"). `SelectionEditMenu` wraps a `UIEditMenuInteraction` on the canvas, as ravenh's `HnotePageView` does: `presentEditMenu` at the top centre of the area's bounds,
+   `editMenuInteraction(_:menuFor:)` returns one `UIMenu(options: .displayInline)` of `UIAction`s (the horizontal black bar with the automatic "›" overflow): Cut, Copy, Delete
+   (destructive), Duplicate, Take Screenshot, Deselect; on empty paper with ink on the clipboard a separate Paste menu. The entries and the rules are the pure `SelectionMenuItem`
+   (`items(for:)`, `wanted(_:clipboardHasInk:)`, `SelectionController.perform(_:)`: each entry one undo step where it changes the notebook), tested without UIKit. `SelectionState.menuVisible`
+   (off for every new selection, a drop, a clear) is what the tool's tap toggles (a tap that began inside the area flips what it found; under 8 points and 0.6 s, a finger's jitter past the
+   drag slop included); `NotebookViewController.updateMenu` presents the menu when it is wanted and everything is still, and takes it down, and forgets it, when the page moves (pan, pinch,
+   fling), the selection is lifted, a touch is on the tool, or the system dismissed it (a tap elsewhere, after a 0.25 s grace so the tool's own read of that tap is not raced): it comes back
+   only with the next tap. The canvas answers `canPerformAction` false (no stock text action), and the menu's touches are the system's: no recognizer of the canvas sees them.
+   **Why the first build's buttons were dead on the iPad (found by reading, not reproduced: the simulator has no palm):** `SelectionMenuView` ignored a button's tap when
+   `event.allTouches` held more than one touch (a guard added so a pinch finger landing on the menu was not an action). `allTouches` counts every touch on the glass, resting palms and the
+   thumb that holds the iPad included, so with a Pencil in hand or a hand on the screen almost every tap was thrown away; the simulator UI tests have one synthetic finger and passed.
+   The native menu has no such guard to get wrong.
+3a. **Paste is a hold, not a tap** (owner 2026-12-12: "the paste comes from long holding on the page, did you change that too"; ravenh's `handlePasteLongPress`). A
+   `UILongPressGestureRecognizer` on the canvas (finger touches only, 0.5 s, 10 points of travel, `cancelsTouchesInView` off, simultaneous with the page's pan and pinch, so it never
+   blocks them) offers "paste" at the held point when `PasteHold.allows` (pure, tested): ink on the clipboard (`contains(pasteboardTypes:)`, which never triggers the iOS paste
+   prompt), exactly one finger the `TouchArbiter` lets act (a palm, a finger held by the Pencil or its grace, and a pinch's fingers are not it), not on the selected area
+   (the selection's tap menu is unchanged), and in every tool that is not busy drawing or erasing (the lasso's busy touch is only a loop that has not gone anywhere:
+   `SelectionController.heldOffer` tells it that the lift of the holding finger must not clear what the hold offered; the next touch resets that). The offer takes a selection
+   that was up down (the paste makes its own). The native Paste menu (`SelectionEditMenu`, paste mode) comes up under the finger, goes away when the finger travels more than 10
+   points, when the page moves from where it was (the camera is compared, not the touching phase: a resting finger is "touching" and must not dismiss it), or when anything else is
+   tapped. Paste lands at the held point (`paste(at:)`, `placement`). A tap on empty paper only clears the selection now; `offerPasteIfPossible` is gone.
+4. **Tap-to-pick-one-stroke is gone** (`SelectionController.select(tapAt:)` and the tool's `tapReach` removed; `PageItemHandler.item(at:)` stays, unused by the lasso, for step 6).
+5. **Dragging inside the area moves it** with the Pencil or one finger as before (`claimsTouch`, the palm rules and the "pencil only" claim are unchanged; the body is now the
+   outline, so the empty corner of a round selection's box is not the selection's and a touch there starts a new loop). **Resize** is kept: four small quiet corner handles (4 pt
+   discs, a white fill and a thin accent ring) on the area's bounds, uniform about the opposite corner, one undo step "resize". **Rotate handle removed** from the default look and from
+   the hit test (an invisible handle above the area would eat the touches that start a loop there): `SelectionGesture.rotate` and the transform maths stay and are tested at the
+   controller (`SelectionTests`), no touch asks for it yet. The old tool-level "rotate by the handle" test is gone with the handle. **Screenshot** captures the area's bounding box
+   (`selection.area`, clipped to its page as before); copy's PNG uses the same box.
+5a. **Take Screenshot is Goodnotes' native form sheet: Cancel, "Screenshot", Share** (owner 2026-12-12: "i popped up but i need a preview + share. the share was super super slow", then, with a
+   Goodnotes screenshot as the reference, "the copy share ui is not right"; ravenh's dim-and-card was tried first and replaced). `ScreenshotViewController` in a `UINavigationController`
+   presented `.formSheet` (the system makes it a page sheet on an iPhone and dims and rounds it): a navigation bar with a plain **Cancel** on the left, the bold title **Screenshot**, a
+   share bar button (`square.and.arrow.up`) on the right (an opaque dark grey bar with a white title and the system blue tint, so the title reads on newer systems whose bar is clear over
+   the body), and a light grey body (#EFEFEF) with the picture aspect-fit and centred, 20 pt margins, no border. **No Copy button**: the share sheet has Copy, Save Image, AirDrop... itself.
+   Cancel (or a swipe down) takes the sheet down and keeps the lasso selection. Share opens the system `UIActivityViewController` anchored to the bar button (a popover on an iPad) with the
+   PNG's file; a share that completes takes the screenshot sheet down, one that is cancelled leaves it (a new activity controller is made for the next tap). **Where the time went**
+   (simulator, 3 000 strokes, an area of 590 x 700 units; the first build drew 3 px a unit, 1 807 x 2 135 px): render 12 ms (GPU, main thread), PNG encode 93 ms, file write 1 ms, then
+   `UIActivityViewController` make + present 860 ms, all before anything was shown: 970 ms from the tap to a sheet that was the only feedback. **Now:** the area is drawn at the pixels the
+   screen shows it with (`ScreenshotPlan`: zoom x display scale, at most 3 px a unit and 2 560 px a side: 1 320 x 1 560 px here), the sheet holds the rendered `CGImage` (no encoder in front
+   of it: render 13 ms, `present` called 17 ms after the tap, the system's slide-in done at about 570 ms), the PNG is encoded and written by `ScreenshotJob` on a utility queue meanwhile
+   (55 ms + 1), the share sheet is made while the screenshot sheet loads (1-2 ms: creating it is cheap, presenting is the cost) with a `UIActivityItemProvider`
+   (`ScreenshotShareItem`): a placeholder picture at once and the file when an activity asks, on the system's thread, so nothing waits on the main thread at the tap; it is presented without
+   the slide animation (317 ms from the tap to the share sheet, against 919 ms animated; the system's own sheet load is most of it). Paper, ruling, images and ink come from the same renderer
+   as the screen. The readout carries `shotMs=render:..,present:..,shown:..,encode:..,write:..,share:..` and `shotPreview=`.
+6. **Unchanged:** thousands of strokes carried by one uniform, one undo step per move/resize/cut/paste/delete/duplicate, the clipboard, pinch and pan with a selection up, the
+   save.
+
+Tests. InkCore: `LassoTests` (an open loop closes in mask and outline alike, a figure of eight's outline holds both lobes and thinning keeps the shape, the body is the outline and the
+handles are on its bounds, through a transform), `LassoToolTests` (an open loop selects its closed shape, a tap on a stroke picks nothing, a tap inside shows and hides the menu and
+a tap outside clears, a drag moves the outline with the strokes and hides the menu, a point in the area beside the ink grabs, resize about the opposite corner of the area's bounds,
+no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's is its bounds, the menu belongs to the selection, a rotated and scaled selection carries its outline),
+`SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
+`LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each by tapping the native menu's entries by title after a tap inside, resize by a
+corner, the screenshot's form sheet (Cancel / Screenshot / share on its bar, no Copy button, Cancel keeps the selection, Share opens the activity sheet, the timings on 3 000 strokes), the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
+entry's undo), `ScreenshotPlanTests` (the screen's scale, capped), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
+keeps its offer, the next tap clears it) and the UI `LassoTests` hold test (a tap offers nothing, a hold on empty paper offers Paste, travel takes it away, a hold on the selection does not,
+Paste lands the ink and undoes).
+
+Review of §16a (opus, 2026-12-12): one change. A corner handle reached 24 view points for the Pencil as for a finger, so a new loop the Pencil started just beside a
+corner (a ring of empty paper round each, most of it outside a round area) resized the old selection instead. The Pencil's reach is now 12 points
+(`SelectionGeometry.pencilHandleReach`, three times the 4-point disc; the tip lands within a point or two), a finger keeps 24 (`claimsTouch` and finger loops);
+the drawing is unchanged. `LassoToolTests.testAPencilLoopStartedBesideACornerHandleDrawsALoopWhileAFingerThereStillGrabsTheHandle` pins it.
 
 ## 17. Step 5 review (simulators, 2026-12-10)
 

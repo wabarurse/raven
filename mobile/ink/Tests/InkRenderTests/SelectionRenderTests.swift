@@ -188,33 +188,55 @@ final class SelectionRenderTests: XCTestCase {
     }
     XCTAssertLessThan(worst, 0.012, "the picture is the paper with the ink on it, through the same renderer (worst \(worst))")
     XCTAssertNil(renderer.renderRegion(scene: scene, page: page.id, rect: Rect(x: 200, y: 200, width: 10, height: 10), pixelsPerUnit: 4), "a region off the page has no picture")
+    let cg = try XCTUnwrap(PNGEncoder.cgImage(image), "the preview's picture needs no encoder")
+    XCTAssertEqual(cg.width, image.width)
+    XCTAssertEqual(cg.height, image.height)
     let png = try XCTUnwrap(PNGEncoder.encode(image))
     XCTAssertEqual(PNGEncoder.size(ofPNG: png)?.width, 240)
     XCTAssertEqual(PNGEncoder.size(ofPNG: png)?.height, 200)
   }
 
-  func testTheOverlayDrawsTheLoopDashedAndTheBoxWithItsHandlesInViewPoints() throws {
+  func testTheOverlayDrawsTheLoopClosedByAStraightLineAndTheSelectedAreaAsItsDashedOutlineWithQuietCornerHandles() throws {
     let layout = NotebookLayout(pages: [page])
     let camera = Camera(centre: Vec2(50, 70), zoom: 2, viewport: Vec2(300, 300))
     let cursor = ToolCursor()
     cursor.showLoop([Vec2(10, 30), Vec2(60, 30), Vec2(60, 80)])
+    let loopOnly = OverlayRenderer.primitives(cursor: cursor, selection: nil, layout: layout, camera: camera)
+    XCTAssertEqual(loopOnly.filter { $0.kind == 0 && $0.dashOn > 0 }.count, 3, "the loop is closed: three points, three dashed sides, the last one the straight closing line")
+    let closing = try XCTUnwrap(loopOnly.filter { $0.kind == 0 && $0.dashOn > 0 }.last)
+    let last = camera.viewPoint(fromNotebook: Vec2(60, 80)), first = camera.viewPoint(fromNotebook: Vec2(10, 30))
+    XCTAssertEqual(Double(closing.p0.x), last.x, accuracy: 1e-3)
+    XCTAssertEqual(Double(closing.p1.y), first.y, accuracy: 1e-3, "it joins the last point back to the first")
+
     let state = SelectionState()
     let store = StrokeStore()
     let (_, selected) = content(store)
-    select(state, selected)
-    let list = OverlayRenderer.primitives(cursor: cursor, selection: state, layout: layout, camera: camera)
+    let triangle = [Vec2(10, 25), Vec2(70, 25), Vec2(40, 70)]
+    state.select(Selection(page: page.id, sets: [StrokeSet(page: page.id, strokes: selected)], outline: triangle))
+    let list = OverlayRenderer.primitives(cursor: nil, selection: state, layout: layout, camera: camera)
     let discs = list.filter { $0.kind == 1 }
-    XCTAssertEqual(discs.count, 5, "four corners and the rotate handle")
-    let dashed = list.filter { $0.kind == 0 && $0.dashOn > 0 }
-    XCTAssertEqual(dashed.count, 3, "the loop is closed: three points, three dashed sides")
+    XCTAssertEqual(discs.count, 4, "four small corner handles on the outline's bounds, no rotate handle")
+    XCTAssertEqual(list.filter { $0.kind == 0 && $0.dashOn > 0 }.count, 3, "the outline is the drawn shape, dashed: no box")
+    XCTAssertEqual(list.filter { $0.kind == 0 }.count, 6, "each side is a halo line and a dashed line, nothing else")
+    XCTAssertLessThanOrEqual(discs[0].radius, 4)
     // Handle size is in view points: the same disc radius at another zoom.
     let far = OverlayRenderer.primitives(cursor: nil, selection: state, layout: layout, camera: Camera(centre: Vec2(50, 70), zoom: 6, viewport: Vec2(300, 300)))
     XCTAssertEqual(far.filter { $0.kind == 1 }.map { $0.radius }, discs.map { $0.radius }, "constant size on the glass at every zoom")
-    // The corners follow the page: the selection's top-left in the view at zoom 2.
-    let box = state.selection!.bounds
+    // The corners follow the page: the area's top-left in the view at zoom 2; the outline's first point is where the page puts it.
+    let box = state.selection!.area
+    XCTAssertEqual(box, Rect(x: 10, y: 25, width: 60, height: 45))
     let topLeft = camera.viewPoint(fromNotebook: layout.frames[0].rect.origin + Vec2(box.minX, box.minY))
     XCTAssertEqual(Double(discs[0].p0.x), topLeft.x, accuracy: 1e-3)
     XCTAssertEqual(Double(discs[0].p0.y), topLeft.y, accuracy: 1e-3)
+    let firstSide = try XCTUnwrap(list.first { $0.kind == 0 })
+    let p0 = camera.viewPoint(fromNotebook: layout.frames[0].rect.origin + triangle[0])
+    XCTAssertEqual(Double(firstSide.p0.x), p0.x, accuracy: 1e-3)
+    // A lifted selection's outline is drawn with its transform: moved 10 right, 5 down.
+    state.lift()
+    state.move(to: .translation(Vec2(10, 5)), target: page.id, offset: .zero)
+    let moved = OverlayRenderer.primitives(cursor: nil, selection: state, layout: layout, camera: camera)
+    let movedFirst = try XCTUnwrap(moved.first { $0.kind == 0 })
+    XCTAssertEqual(Double(movedFirst.p0.x), camera.viewPoint(fromNotebook: layout.frames[0].rect.origin + triangle[0] + Vec2(10, 5)).x, accuracy: 1e-3)
     XCTAssertEqual(MemoryLayout<OverlayPrimitive>.stride, 80)
     XCTAssertEqual(MemoryLayout<PageUniforms>.stride, 112)
   }

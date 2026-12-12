@@ -50,8 +50,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// PDFs into the notebook as pages (the document picker, "open in", a test's generated PDF).
   private var pdfImport: PDFImportController?
   private var pendingPDFURLs: [URL] = []
-  /// The top strip the toolbar covers, shared with the lasso tool (which is built before the view exists).
-  private let reservedTop = ReservedTop()
+  /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
+  private let pasteHold = UILongPressGestureRecognizer()
+  private var pasteHoldOrigin: CGPoint?
 
   private let metalView = MetalNotebookView()
   private let arbiter: TouchArbiter
@@ -105,8 +106,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       store: context.strokes, commands: context.commands, configuration: context.configuration,
       layout: { session.layout }, camera: { time in recorder.camera(at: time) },
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics, selection: selection)
-    let reserved = reservedTop
-    environment.topClearance = { reserved.points }
     tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool.map { ToolID($0) } ?? .pen)
     super.init(nibName: nil, bundle: nil)
   }
@@ -186,12 +185,20 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
-    gesture.isOnMenu = { [weak self] touch in self?.menuController.owns(touch) ?? false }
     gesture.delegate = self
     stylusGesture.delegate = self
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
     metalView.addGestureRecognizer(gesture)
     metalView.addGestureRecognizer(stylusGesture)
+    pasteHold.addTarget(self, action: #selector(pasteHoldChanged(_:)))
+    pasteHold.minimumPressDuration = PasteHold.duration
+    pasteHold.allowableMovement = CGFloat(PasteHold.travel)
+    pasteHold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]   // a finger: a Pencil that rests would be drawing
+    pasteHold.cancelsTouchesInView = false
+    pasteHold.delaysTouchesBegan = false
+    pasteHold.delaysTouchesEnded = false
+    pasteHold.delegate = self
+    metalView.addGestureRecognizer(pasteHold)
     // The hint changes without any frame when a resting finger passes the dwell (the display link sleeps then).
     session.pull.observers.add(self)
 
@@ -200,7 +207,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     refreshPicker()
 
     metalView.addSubview(affordance)
-    metalView.addSubview(menuController.view)
     metalView.addSubview(hud)
     hud.frame.origin = CGPoint(x: 12, y: 44)
     setHUDVisible(options.hud)
@@ -222,13 +228,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The finger recognizer and the Pencil recognizer run side by side: the arbiter decides who owns which touch.
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-  /// A touch on the selection's menu is the menu's: the canvas's recognizers (on the menu's superview) would otherwise see the tap on a
-  /// button as a lasso tap on the page under it (deleting a selection then selected the stroke under the delete button).
-  /// The finger recognizer still sees it (as the menu's finger: `TouchRole.menu`) so that a second finger turns the pair into a pinch.
-  /// The template picker's touch is the picker's: not the pen's, and not the movement's.
+  /// A touch on the template picker is not the movement's or the pen's. (The selection's menu is the system's: its touches never reach
+  /// the canvas.)
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    if touch.view?.isDescendant(of: picker) ?? false { return false }
-    return gestureRecognizer === gesture || !menuController.owns(touch)
+    guard let view = touch.view else { return true }
+    return !view.isDescendant(of: picker)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {
@@ -249,18 +253,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     refreshReadout()
   }
 
-  /// The strip at the top of the screen the app's toolbar covers (view points): the iPhone's sits under the Dynamic Island, 54 points
-  /// down, and is about 36 tall; the iPad's starts 14 points down. The rotate handle stays out of it.
-  private var toolbarClearance: Double { embedded ? 0 : (traitCollection.horizontalSizeClass == .compact ? 96 : 56) }
-
   /// The tool in hand, by identifier (the toolbar's buttons).
   public func selectTool(_ identifier: ToolID) { tools.select(identifier) }
   public var activeToolIdentifier: ToolID { tools.active.identifier }
 
   public override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    reservedTop.points = toolbarClearance
-    renderer?.topClearance = toolbarClearance
     // Bottom left: the pen toolbar owns the top left and the debug controls the right.
     let insets = view.safeAreaInsets
     picker.isHidden = embedded
@@ -607,6 +605,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "pdfPagesImported=\(pdfImport?.pagesImported ?? 0)",
       "pdfImportMs=\(f(pdfImport?.lastImportMs ?? 0))",
       "pdfImportFailures=\(pdfImport?.failures ?? 0)",
+      "shotMs=\(menuController.lastShotMs)",
+      "shotPreview=\(menuController.isPreviewUp ? 1 : 0)",
     ].joined(separator: " ")
   }
 
@@ -639,6 +639,33 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// A picture on the system pasteboard, at the middle of the view.
   public func pasteImageAtViewCentre() { insertion?.pasteFromPasteboard() }
 
+  /// The touch at `view` is on the selected area or its handles (the lasso's own `claimsTouch` says no while that very touch is its session).
+  private func isOnSelection(_ view: Vec2) -> Bool {
+    guard let selection = selectionController.selection, let frame = selectionController.frame(of: selection.page) else { return false }
+    return SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).hit(view, camera: session.movement.camera) != nil
+  }
+
+  /// A finger held on the page (`PasteHold`): "paste" is offered at the held point; it goes away when the finger travels on.
+  @objc private func pasteHoldChanged(_ gesture: UILongPressGestureRecognizer) {
+    let point = gesture.location(in: metalView)
+    switch gesture.state {
+    case .began:
+      let here = Vec2(Double(point.x), Double(point.y))
+      let allowed = PasteHold.allows(
+        arbiter: arbiter, at: ProcessInfo.processInfo.systemUptime, tool: tools.active.identifier, toolBusy: tools.isBusy,
+        onSelection: isOnSelection(here), clipboardHasInk: selectionController.hasClip)
+      guard allowed else { return }
+      pasteHoldOrigin = point
+      selectionController.offerPasteHeld(at: session.movement.camera.notebookPoint(fromView: here))
+    case .changed:
+      guard let origin = pasteHoldOrigin, PasteHold.hasMoved(from: Vec2(Double(origin.x), Double(origin.y)), to: Vec2(Double(point.x), Double(point.y))) else { return }
+      pasteHoldOrigin = nil
+      if selectionController.state.selection == nil { selectionController.state.offerPaste(at: nil) }
+    default:
+      pasteHoldOrigin = nil
+    }
+  }
+
   /// Pastes the clipboard at the middle of the view, on the page under it (the Debug menu's, and a keyboard shortcut's, entry).
   public func pasteAtViewCentre() { menuController.pasteAtViewCentre() }
 
@@ -663,7 +690,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 extension NotebookViewController: SelectionMenuController.Host {
   var menuContainer: UIView { metalView }
   var menuCamera: Camera { session.movement.camera }
-  var menuTopClearance: Double { toolbarClearance }
   var menuToolIsBusy: Bool { tools.isBusy }
   var menuIsStill: Bool { session.movement.phase == .idle && !tools.isBusy }
 
@@ -671,14 +697,11 @@ extension NotebookViewController: SelectionMenuController.Host {
     renderer?.submitRegion(scene: session.scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)
   }
 
-  func menuPresent(_ controller: UIViewController) { present(controller, animated: true) }
+  var menuScreenScale: Double { Double(view.window?.screen.scale ?? view.traitCollection.displayScale) }
+
+  func menuPresent(_ controller: UIViewController, animated: Bool, completion: (() -> Void)?) { present(controller, animated: animated, completion: completion) }
 
   func menuDidAct() { refreshReadout() }
-}
-
-/// A number the lasso tool reads and the view controller sets (the tool is built before the view controller is).
-final class ReservedTop {
-  var points = 0.0
 }
 
 // MARK: The image insertion's host
