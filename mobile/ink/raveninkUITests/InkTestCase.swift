@@ -161,6 +161,15 @@ class InkTestCase: XCTestCase {
     /// The eraser's ring is up (a finger or Pencil is erasing).
     var ringUp: Bool { raw.contains("ring=1") }
     var menuUp: Bool { raw.contains("menu=1") }
+    var cropping: Bool { raw.contains("cropping=1") }
+    var shared: Bool { raw.contains("shared=1") }
+    /// The crop window of the selected picture (fractions of the whole picture): x0, y0, x1, y1.
+    var crop: [Double]? {
+      raw.split(separator: " ").first { $0.hasPrefix("crop=") }.flatMap { token in
+        let v = token.dropFirst(5).split(separator: ":").compactMap { Double($0) }
+        return v.count == 4 ? v : nil
+      }
+    }
     var clipboardHasInk: Bool { raw.contains("clip=1") }
     var pasteOffered: Bool { raw.contains("pasteOffer=1") }
     var loopUp: Bool { raw.contains("loop=1") }

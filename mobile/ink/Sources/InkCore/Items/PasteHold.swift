@@ -25,6 +25,13 @@ public enum PasteHold {
     return !toolBusy || tool == .lasso
   }
 
+  /// Whether a hold that has just been recognized may select the picture under it and open its menu: the lasso in hand, ONE finger the arbiter
+  /// lets act, no Pencil at work. (Unlike paste, a selection being up does not stop it: the hold may be on a picture beside it.)
+  public static func allowsPictureHold(arbiter: TouchArbiter, at time: TimeInterval, tool: ToolID) -> Bool {
+    guard tool == .lasso, !arbiter.isPencilActive(at: time) else { return false }
+    return arbiter.fingers(with: .movement).count + arbiter.fingers(with: .stylus).count == 1
+  }
+
   /// A held finger that has gone this far from where it was recognized has become a drag: the menu goes away.
   public static func hasMoved(from origin: Vec2, to point: Vec2) -> Bool { simd_distance(origin, point) > travel }
 }

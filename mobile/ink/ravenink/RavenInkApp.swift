@@ -49,6 +49,9 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
     context.eraser.observers.add(self)
     context.commands.observers.add(self)
     context.preferences.observers.add(self)
+    // A test's stand-in for a saturated pick in the system colour picker on a wide-gamut screen (Display P3 green: extended sRGB -0.51, 1.02, -0.31):
+    // the same conversion the picker's binding runs.
+    if UserDefaults.standard.bool(forKey: "RAVENINK_TEST_P3_PICK") { setColor(Color(.displayP3, red: 0, green: 1, blue: 0).inkColor) }
   }
 
   func penConfigurationDidChange(_ store: PenConfigurationStore) { configuration = store.configuration }
@@ -416,7 +419,8 @@ private extension Color {
   var inkColor: InkColor {
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
     UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
-    return InkColor(r: UInt8((r * 255).rounded()), g: UInt8((g * 255).rounded()), b: UInt8((b * 255).rounded()))
+    // The system picker hands over extended sRGB: a saturated pick on a P3 screen has components below 0 and above 1, which `UInt8(_:)` traps on.
+    return InkColor(extendedRed: Double(r), green: Double(g), blue: Double(b))
   }
 }
 

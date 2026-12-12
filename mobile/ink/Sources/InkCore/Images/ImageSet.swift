@@ -74,10 +74,11 @@ public final class ImageSet: PageItemSet {
 /// Images off the page: what a copy keeps. They refer to the notebook's files by name, so a paste costs no bytes (and a clip pasted into
 /// another notebook has nothing to show: a clip is for the notebook it was copied from).
 ///
-/// Archive (version 1, little-endian): u8 version, varint count, then per image: 32 bytes of asset, varint pixel width, varint pixel
-/// height, f64 centre x, f64 centre y, f64 width, f64 angle. Ids are not kept: a paste makes new ones.
+/// Archive (little-endian): u8 version, varint count, then per image: 32 bytes of asset, varint pixel width, varint pixel
+/// height, f64 centre x, f64 centre y, f64 width, f64 angle, and from version 2 f64 x0, y0, x1, y1 of the crop (version 1: the whole picture).
+/// Ids are not kept: a paste makes new ones.
 public struct ImageClip: ClipItem {
-  public static let currentVersion: UInt8 = 1
+  public static let currentVersion: UInt8 = 2
   public let kind = PageItemKind.images
   public let images: [ImageItem]
   public let bounds: Rect
@@ -99,6 +100,10 @@ public struct ImageClip: ClipItem {
       w.f64(image.center.y)
       w.f64(image.width)
       w.f64(image.angle)
+      w.f64(image.crop.x0)
+      w.f64(image.crop.y0)
+      w.f64(image.crop.x1)
+      w.f64(image.crop.y1)
     }
     return w.data
   }
@@ -115,7 +120,12 @@ public struct ImageClip: ClipItem {
       let pw = Int(try r.varint()), ph = Int(try r.varint())
       let cx = try r.f64(), cy = try r.f64(), width = try r.f64(), angle = try r.f64()
       guard pw > 0, ph > 0, pw < 1 << 20, ph < 1 << 20, width.isFinite, width > 0, cx.isFinite, cy.isFinite, angle.isFinite else { throw ClipboardArchive.Failure.corrupt("image geometry") }
-      images.append(ImageItem(id: ImageID(UInt64(i + 1)), asset: asset, pixelWidth: pw, pixelHeight: ph, center: Vec2(cx, cy), width: width, angle: angle))
+      var crop = CropRect.full
+      if version >= 2 {
+        crop = CropRect(x0: try r.f64(), y0: try r.f64(), x1: try r.f64(), y1: try r.f64())
+        guard crop.isValid else { throw ClipboardArchive.Failure.corrupt("image crop") }
+      }
+      images.append(ImageItem(id: ImageID(UInt64(i + 1)), asset: asset, pixelWidth: pw, pixelHeight: ph, center: Vec2(cx, cy), width: width, angle: angle, crop: crop))
     }
     return ImageClip(images: images)
   }

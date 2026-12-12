@@ -12,7 +12,7 @@ public enum SelectionMenuMode: Equatable {
 /// builds a `UIAction` for each, the controller does the work (`SelectionController.perform`), and "take screenshot" is the app's
 /// (it needs a view to present the share sheet from).
 public enum SelectionMenuItem: String, CaseIterable, Equatable {
-  case cut, copy, delete, duplicate, screenshot, deselect, paste
+  case cut, copy, delete, duplicate, screenshot, deselect, paste, crop, share
 
   public var title: String {
     switch self {
@@ -23,15 +23,19 @@ public enum SelectionMenuItem: String, CaseIterable, Equatable {
     case .screenshot: return "Take Screenshot"
     case .deselect: return "Deselect"
     case .paste: return "Paste"
+    case .crop: return "Crop"
+    case .share: return "Share"
     }
   }
 
   public var isDestructive: Bool { self == .delete }
 
-  /// The entries of a menu, in the order they are shown.
-  public static func items(for mode: SelectionMenuMode) -> [SelectionMenuItem] {
+  /// The entries of a menu, in the order they are shown. A selection that is exactly one picture has no "Take Screenshot" (it is an image
+  /// already): "Share" opens the system share sheet with the picture itself, and "Crop" comes last.
+  public static func items(for mode: SelectionMenuMode, singlePicture: Bool = false) -> [SelectionMenuItem] {
     switch mode {
-    case .selection: return [.cut, .copy, .delete, .duplicate, .screenshot, .deselect]
+    case .selection:
+      return singlePicture ? [.cut, .copy, .delete, .duplicate, .share, .deselect, .crop] : [.cut, .copy, .delete, .duplicate, .screenshot, .deselect]
     case .paste: return [.paste]
     }
   }
@@ -39,6 +43,7 @@ public enum SelectionMenuItem: String, CaseIterable, Equatable {
   /// Which menu the state asks for, if any: the selection's while it has the menu up (a tap inside its area), else "paste" where a tap on empty
   /// paper offered it and the clipboard still holds ink. Nothing otherwise; nothing brings a menu up by itself.
   public static func wanted(_ state: SelectionState, clipboardHasInk: Bool) -> SelectionMenuMode? {
+    if state.cropSession != nil { return nil }
     if state.selection != nil { return state.menuVisible ? .selection : nil }
     return state.pasteOffer != nil && clipboardHasInk ? .paste : nil
   }
@@ -59,7 +64,8 @@ extension SelectionController {
     case .paste:
       guard let point = state.pasteOffer else { return false }
       return paste(at: point)
-    case .screenshot: return false
+    case .screenshot, .share: return false   // the app's: a picture rendered or shared needs a view to present from
+    case .crop: return beginCrop()
     }
   }
 }

@@ -43,6 +43,10 @@ public struct AssetID: Hashable, CustomStringConvertible {
 ///
 /// The pixels live in a file of the notebook (`asset`); the item holds only their size. A copy of an item is another item with the same
 /// asset.
+///
+/// **Crop.** `crop` is the part of the picture that shows (`CropRect`, fractions of the whole picture; the whole by default). `width` and
+/// `height`, the corners, the bounds, hit-tests and every transform are those of the SHOWN part, so a cropped picture is selected, moved,
+/// resized and drawn as the rectangle it looks like; the pixels of `pixelWidth` x `pixelHeight` are the whole picture's.
 public struct ImageItem: Equatable {
   public let id: ImageID
   public let asset: AssetID
@@ -54,8 +58,10 @@ public struct ImageItem: Equatable {
   public var width: Double
   /// Radians, y down: positive turns clockwise on the screen.
   public var angle: Double
+  /// The part of the picture that shows.
+  public var crop: CropRect
 
-  public init(id: ImageID, asset: AssetID, pixelWidth: Int, pixelHeight: Int, center: Vec2, width: Double, angle: Double = 0) {
+  public init(id: ImageID, asset: AssetID, pixelWidth: Int, pixelHeight: Int, center: Vec2, width: Double, angle: Double = 0, crop: CropRect = .full) {
     self.id = id
     self.asset = asset
     self.pixelWidth = max(pixelWidth, 1)
@@ -63,9 +69,11 @@ public struct ImageItem: Equatable {
     self.center = center
     self.width = width
     self.angle = angle
+    self.crop = crop
   }
 
-  public var aspect: Double { Double(pixelHeight) / Double(pixelWidth) }
+  /// Height over width of the part that shows.
+  public var aspect: Double { Double(pixelHeight) * crop.height / (Double(pixelWidth) * crop.width) }
   public var height: Double { width * aspect }
   public var size: Vec2 { Vec2(width, height) }
 
@@ -111,6 +119,27 @@ public struct ImageItem: Equatable {
 
   /// The same picture as another item (new id), moved by `offset`.
   public func copy(id: ImageID, offset: Vec2) -> ImageItem {
-    ImageItem(id: id, asset: asset, pixelWidth: pixelWidth, pixelHeight: pixelHeight, center: center + offset, width: width, angle: angle)
+    ImageItem(id: id, asset: asset, pixelWidth: pixelWidth, pixelHeight: pixelHeight, center: center + offset, width: width, angle: angle, crop: crop)
   }
+
+  /// The WHOLE picture's width in page units at this item's scale (the shown part's width over the share of it that shows).
+  public var fullWidth: Double { width / crop.width }
+
+  /// This picture showing `newCrop` instead, with the picture itself staying exactly where it is on the page: the part that keeps showing does
+  /// not move or change size (cropping in cuts the edges off, widening again brings them back where they were). Same id and asset.
+  public func cropped(to newCrop: CropRect) -> ImageItem {
+    let r = newCrop.clamped()
+    let (u, v) = axes
+    let fullHeight = fullWidth * Double(pixelHeight) / Double(pixelWidth)
+    // The whole picture's middle, and the new window's middle, in the picture's own axes (x along its width, y along its height).
+    let wholeMiddle = center - u * (((crop.x0 + crop.x1) / 2 - 0.5) * fullWidth) - v * (((crop.y0 + crop.y1) / 2 - 0.5) * fullHeight)
+    var out = self
+    out.crop = r
+    out.center = wholeMiddle + u * (((r.x0 + r.x1) / 2 - 0.5) * fullWidth) + v * (((r.y0 + r.y1) / 2 - 0.5) * fullHeight)
+    out.width = fullWidth * r.width
+    return out
+  }
+
+  /// The whole picture, as it lies on the page now (what the crop mode shows dimmed).
+  public var whole: ImageItem { cropped(to: .full) }
 }
