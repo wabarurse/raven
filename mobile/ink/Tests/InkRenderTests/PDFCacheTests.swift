@@ -175,6 +175,19 @@ final class PDFCacheTests: XCTestCase {
                    "what is on the glass stays (dropping it only had it rastered again at once); the other page's whole raster goes")
   }
 
+  func testANotebookLeavingTheScreenDropsEveryTextureTheOnesOnTheGlassToo() throws {
+    let cache = try makeCache(budget: PDFTextureCache.defaultBudget, source: FormulaPDFRasterizer(), synchronous: true)
+    cache.beginFrame()
+    cache.want(wholeJob(), tile: nil, priority: 0)
+    cache.want(tileJob(key(2, 0)), tile: key(2, 0), priority: 1)
+    _ = cache.texture(.whole(page), frame: 5)
+    cache.endFrame(5)
+    XCTAssertEqual(cache.statistics.textures, 2)
+    cache.removeAll()
+    XCTAssertEqual(cache.statistics.textures, 0)
+    XCTAssertEqual(cache.statistics.bytes, 0, "a tab switched away from keeps none of its PDF rasters (SwiftUI may hold its screen until the next switch)")
+  }
+
   // MARK: Scheduling
 
   func testRastersRunInPriorityOrderAndWhatTheFrameNoLongerWantsIsDropped() throws {

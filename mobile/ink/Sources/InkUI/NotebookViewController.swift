@@ -77,6 +77,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var coordinator: RenderCoordinator?
   private var hudTimer: Timer?
   private var lastReadout: TimeInterval = 0
+  /// When the app began bringing this notebook to the front (a tab tapped: the notebook that was in front saved first), `CACurrentMediaTime`.
+  /// The readout's `openMs` runs from then to this notebook's first drawn frame; `closeMs` is the part the previous notebook's save took.
+  public var openStartedAt: CFTimeInterval?
+  public var previousCloseMs: Double = 0
+  private var firstFrameMs: Double?
   private var placedStart = false
   private var idleWork: IdleWork?
   private var pencilAdapter: PencilInteractionAdapter?
@@ -115,7 +120,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics, selection: selection)
     tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool.map { ToolID($0) } ?? .pen)
     super.init(nibName: nil, bundle: nil)
+    Self.alive += 1
   }
+
+  /// Notebook screens alive in the process (main thread): the app keeps only the front tab's, so the PDF cache's budget and the strokes in
+  /// memory are one notebook's. The readout's `controllers`.
+  public private(set) static var alive = 0
 
   public required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -322,6 +332,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public override var prefersHomeIndicatorAutoHidden: Bool { true }
 
   deinit {
+    Self.alive -= 1
     hudTimer?.invalidate()
     coordinator?.invalidate()
     NotificationCenter.default.removeObserver(self)
@@ -412,6 +423,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     tools.stylusCancelled(.appResigned)
     selectionController.flush()
     saveNow()
+  }
+
+  /// Another notebook comes to the front and this one is dropped (saved first: `prepareToClose`). SwiftUI keeps the screen it took down
+  /// until the next switch (measured: two notebook screens alive after every switch, never more), so what this one holds of the GPU goes now:
+  /// its PDF rasters (up to the cache's 160 MB) and picture textures. The ink's buffers go with the controller.
+  public func releaseForClose() {
+    renderer?.imageResources?.textureCache.purge()
+    renderer?.pdfResources?.releaseAll()
   }
 
   // MARK: Content (sample strokes, calibration, files)
@@ -576,6 +595,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
+    if drew, firstFrameMs == nil, let started = openStartedAt {
+      firstFrameMs = (CACurrentMediaTime() - started) * 1000
+      refreshReadout()
+    }
     if let t = undoTimes, t.drawn == nil, drew {
       undoTimes?.drawn = frameStart
       refreshReadout()
@@ -651,6 +674,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
       "undoMs=\(undoTimesText)",
       "boardURL=\(UIPasteboard.general.hasURLs ? 1 : 0)",
+      "openMs=\(firstFrameMs.map { String(format: "%.1f", $0) } ?? "none")",
+      "closeMs=\(String(format: "%.1f", previousCloseMs))",
+      "memMB=\(ProcessMemory.footprintBytes() / 1_048_576)",
+      "controllers=\(Self.alive)",
     ].joined(separator: " ")
   }
 

@@ -186,12 +186,17 @@ private struct TabRow: View {
             .buttonStyle(FlatButtonStyle())
             .accessibilityIdentifier("tab-close-\(tab.title)")
             .accessibilityLabel("close \(tab.title)")
-            Text(tab.title).font(Mono.body(13)).lineLimit(1).foregroundStyle(selected ? Mono.fg : Mono.muted)
-            Spacer(minLength: 0)
+            // The title and the room after it are their own tap target: with the tap on the whole tab, a touch on the title of a narrow tab
+            // (four on a phone: 100 points each) was given to the x beside it (the nearest small target), and the tab closed instead of opening.
+            HStack(spacing: 0) {
+              Text(tab.title).font(Mono.body(13)).lineLimit(1).foregroundStyle(selected ? Mono.fg : Mono.muted)
+              Spacer(minLength: 0)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture { if !selected { app.open(tab.id) } }
           }
           .padding(.leading, 6).padding(.trailing, 8)
-          .contentShape(Rectangle())
-          .onTapGesture { if !selected { app.open(tab.id) } }
           Rectangle().fill(selected ? Mono.fg : Color.clear).frame(height: 2)
         }
         .frame(maxWidth: .infinity)

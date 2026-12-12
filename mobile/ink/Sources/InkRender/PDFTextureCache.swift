@@ -263,6 +263,15 @@ public final class PDFTextureCache {
     updateTotals()
   }
 
+  /// The notebook left the screen (another tab came to the front): every texture goes, the ones on the glass too. A raster still running
+  /// lands into an empty cache (and goes with the cache).
+  public func removeAll() {
+    entries.removeAll()
+    pinnedWhole.removeAll()
+    waiting.removeAll()
+    updateTotals()
+  }
+
   private func updateTotals() {
     statistics.textures = entries.count
     statistics.tiles = entries.keys.filter { $0.tile != nil }.count

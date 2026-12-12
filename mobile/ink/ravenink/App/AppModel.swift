@@ -87,10 +87,12 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   private func reconcile() {
     let wanted = tabs.active
     guard wanted != active?.id else { return }
+    let started = CACurrentMediaTime()
     if let old = active {
-      old.close()
+      old.retire()
       showPages = false
     }
+    let closeMs = (CACurrentMediaTime() - started) * 1000
     active = nil
     busy.set([])
     guard let wanted else { return }
@@ -107,6 +109,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
       guard let library, library.record(wanted) != nil else { return }
       library.noteSaved(wanted, summary: NotebookSummary(pages: document.pages))
     }
+    model.controller.openStartedAt = started
+    model.controller.previousCloseMs = closeMs
     busy.set([wanted])
     active = model
   }

@@ -112,6 +112,9 @@ public final class PDFRenderResources: PageContentResources {
     prefetchPausedUntil = ProcessInfo.processInfo.systemUptime + Self.prefetchPause
   }
 
+  /// The notebook left the screen: every texture goes (they are rastered again if it comes back).
+  public func releaseAll() { cache.removeAll() }
+
   // MARK: Drawing
 
   /// One PDF page: its whole raster, then its tiles. Nothing for a page that is not a PDF page.

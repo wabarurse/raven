@@ -54,6 +54,12 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   /// Saves the notebook now (a stroke in progress is committed first): before the tab changes, the app goes to the background or the pages are drawn.
   func close() { controller.prepareToClose() }
 
+  /// Another tab comes to the front: saved, then what it holds of the GPU (PDF rasters, picture textures) is let go at once.
+  func retire() {
+    controller.prepareToClose()
+    controller.releaseForClose()
+  }
+
   // MARK: Observers
 
   func penConfigurationDidChange(_ store: PenConfigurationStore) { configuration = store.configuration }
