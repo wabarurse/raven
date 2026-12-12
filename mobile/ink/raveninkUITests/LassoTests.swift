@@ -601,6 +601,28 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(Double(r.centre.y), Double(centre.y), accuracy: 3, "and the page is where it was")
   }
 
+  /// Undo by two taps must be immediate on a full page: from the event of the first finger's lift of the second tap to the callback, the undo
+  /// call, and the first frame drawn after it (the readout's `undoMs`). 3 000 strokes on the page; the stroke that is undone is one more.
+  func testTheDoubleTapUndoIsImmediateOnA3000StrokePage() throws {
+    let r0 = try launch(extra: Self.filled(3000) + Self.penFlags)
+    var r = r0
+    app.buttons["pen-button"].tap()
+    let c = r.screenCentre
+    MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y + 4)], over: 0.6)], settle: 0.8)
+    r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
+    let strokes = r.strokes
+    app.buttons["pencil-only-toggle"].tap()
+    r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+    twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 250), times: [0, 0.25], drift: 6, hold: 0.1)
+    r = try readout(where: { $0.undo == 0 && $0.raw.contains("undoMs=lift") && !$0.raw.contains("frame:wait") }, "undone and drawn", timeout: 10)
+    XCTAssertEqual(r.strokes, strokes - 1)
+    let times = r.raw.split(separator: " ").first { $0.hasPrefix("undoMs=") } ?? ""
+    print("UNDO-TIMINGS \(times) strokes=\(strokes)")
+    func value(_ key: String) -> Double { times.dropFirst(7).split(separator: ",").compactMap { p -> Double? in let kv = p.split(separator: ":"); return kv.count == 2 && kv[0] == key ? Double(kv[1]) : nil }.first ?? .infinity }
+    XCTAssertLessThan(value("undo"), 20, "the undo call itself on 3 000 strokes: \(times)")
+    XCTAssertLessThan(value("frame"), 60, "the frame that draws the removal starts within a few frames of the recognition: \(times)")
+  }
+
   // MARK: The share sheet's Copy
 
   /// The share sheet's own Copy puts an IMAGE on the pasteboard (the first build put the PNG's file address there, which nothing can paste).

@@ -13,12 +13,11 @@ public protocol MovementTouchFilterDelegate: AnyObject {
   func movementTouchFilter(_ filter: MovementTouchFilter, didCancelAt time: TimeInterval)
 }
 
-/// **A two-finger tap is not a pinch.** While two fingers could still be a TAP (a short touch, each finger within `holdOffTravel` of where
-/// it landed) their samples are held back: the page does not zoom or pan under a two-finger double tap (the gesture for undo), however much the
-/// fingers jitter apart or land a few milliseconds from each other. The first sample that shows a real pinch or pan (a finger past
-/// `holdOffTravel`, or the touch older than `holdOffTime`) releases the gesture: the first held sample is delivered first and then the
-/// current one, so the pinch is exactly the one it would have been, with the threshold's travel applied in one step; lifting the fingers while still held back settles the page where it is, with no
-/// momentum. One finger is never held back: a one-finger pan has no lag.
+/// Nothing is held back: every sample of every moving finger goes to the movement controller at once (the first frame after fingers move is the
+/// first frame the page moves, at every speed, for one finger or two). A two-finger double tap (undo) that moved the page a little is undone by
+/// the view controller putting the camera back where the first tap found it (`GestureCameraMemory`), and `suppressUntilIdle` makes the fingers
+/// that are still down move nothing once the double tap is recognised. (A first version held a two-finger touch back for a dead zone so that a
+/// tap's jitter did not flinch the page; it made every pinch start 40-300 ms late and jump at release, and is gone.)
 ///
 /// The finger recognizer's bookkeeping without UIKit: every finger down (whatever its role, the roles can change
 /// under them), the arbiter asked which of them move the page, and a `TouchSample` (centroid and spread of the
@@ -34,17 +33,17 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   private var held: [Int] = []
   private var positions: [Int: Vec2] = [:]
   public private(set) var isMoving = false
-  /// How long (seconds) and how far (view points, per finger) two fingers can be a tap, so that nothing moves.
-  public static let holdOffTime = 0.35
-  public static let holdOffTravel = 20.0
-  private var starts: [Int: Vec2] = [:]
-  private var groupStart: TimeInterval = 0
-  /// The gesture has shown itself a pinch or a pan (or a one-finger one): its samples go through.
-  private var released = false
-  /// Samples of this gesture have been held back.
-  private var withheld = false
-  /// The first sample held back, delivered at release so that no travel is lost.
-  private var firstHeld: (sample: TouchSample, time: TimeInterval)?
+  /// The fingers down now are not the page's any more (a double tap was recognised): nothing is reported until they are all up.
+  private var suppressed = false
+
+  /// A two-finger double tap was recognised: the page settles where it is, with no momentum, and the fingers still down move nothing.
+  public func suppressUntilIdle(at time: TimeInterval) {
+    suppressed = !held.isEmpty
+    if isMoving {
+      isMoving = false
+      delegate?.movementTouchFilter(self, didCancelAt: time)
+    }
+  }
 
   public init(arbiter: TouchArbiter) {
     self.arbiter = arbiter
@@ -57,7 +56,6 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   public func began(_ id: Int, at position: Vec2, majorRadius: Double, time: TimeInterval) {
     positions[id] = position
     if !held.contains(id) {
-      starts[id] = position
       held.append(id)
       arbiter.fingerBegan(id, majorRadius: majorRadius, at: time, position: position)
     }
@@ -73,16 +71,16 @@ public final class MovementTouchFilter: TouchArbiterObserver {
 
   public func ended(_ ids: [Int], at time: TimeInterval) {
     held.removeAll { ids.contains($0) }
-    for id in ids { positions.removeValue(forKey: id); starts.removeValue(forKey: id) }
+    if held.isEmpty { suppressed = false }
+    for id in ids { positions.removeValue(forKey: id) }
     for id in ids { arbiter.fingerEnded(id) }
     let remaining = movingFingers()
     if remaining.isEmpty {
       if isMoving {
         isMoving = false
-        // Fingers that never moved the page (a tap) leave it where it is.
-        if withheld && !released { delegate?.movementTouchFilter(self, didCancelAt: time) } else { delegate?.movementTouchFilter(self, didEndAt: time) }
+        delegate?.movementTouchFilter(self, didEndAt: time)
       }
-    } else {
+    } else if !suppressed {
       report(remaining, at: time)
     }
   }
@@ -91,7 +89,6 @@ public final class MovementTouchFilter: TouchArbiterObserver {
     for id in held { arbiter.fingerEnded(id) }
     held.removeAll()
     positions.removeAll()
-    starts.removeAll()
     if isMoving {
       isMoving = false
       delegate?.movementTouchFilter(self, didCancelAt: time)
@@ -102,7 +99,6 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   public func reset() {
     held.removeAll()
     positions.removeAll()
-    starts.removeAll()
     isMoving = false
   }
 
@@ -113,6 +109,7 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   private func movingFingers() -> [Int] { held.filter { arbiter.role(of: $0) == .movement } }
 
   private func refresh(at time: TimeInterval) {
+    if suppressed { return }
     let list = movingFingers()
     if list.isEmpty {
       if isMoving {
@@ -123,10 +120,6 @@ public final class MovementTouchFilter: TouchArbiterObserver {
     }
     if !isMoving {
       isMoving = true
-      groupStart = time
-      released = false
-      withheld = false
-      firstHeld = nil
       delegate?.movementTouchFilterDidBegin(self)
     }
     report(list, at: time)
@@ -135,22 +128,6 @@ public final class MovementTouchFilter: TouchArbiterObserver {
   private func report(_ list: [Int], at time: TimeInterval) {
     let points = list.compactMap { id in locate?(id) ?? positions[id] }
     guard !points.isEmpty else { return }
-    if !released && (list.count >= 2 || withheld) {
-      let stillATap = time - groupStart <= Self.holdOffTime && list.allSatisfy { id in
-        guard let start = starts[id], let now = locate?(id) ?? positions[id] else { return true }
-        return simd_distance(start, now) <= Self.holdOffTravel
-      }
-      if stillATap {
-        withheld = true
-        if firstHeld == nil { firstHeld = (Self.sample(points), time) }
-        return
-      }
-      released = true
-      if let held = firstHeld {
-        firstHeld = nil
-        delegate?.movementTouchFilter(self, didSample: held.sample, at: held.time)
-      }
-    }
     delegate?.movementTouchFilter(self, didSample: Self.sample(points), at: time)
   }
 

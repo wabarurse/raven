@@ -7,8 +7,8 @@ import InkCore
 /// arbiter (the pen, the movement and this run side by side), and the rule of what a tap is lives in `TwoFingerDoubleTap`. The Pencil is not
 /// its (`.direct` touches only), but a Pencil that is down or just was makes a finger's tap not count.
 final class TwoFingerDoubleTapRecognizer: UIGestureRecognizer {
-  /// The second tap of the pair is over.
-  var onDoubleTap: (() -> Void)?
+  /// The second tap of the pair is over; the argument is the touch event's own timestamp (the latency readout measures from it).
+  var onDoubleTap: ((TimeInterval) -> Void)?
   private let detector: TwoFingerDoubleTap
   private let arbiter: TouchArbiter
 
@@ -40,7 +40,7 @@ final class TwoFingerDoubleTapRecognizer: UIGestureRecognizer {
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
     var done = false
     for touch in touches { if detector.ended(StylusGestureRecognizer.id(touch), time: event.timestamp) { done = true } }
-    if done { onDoubleTap?() }
+    if done { onDoubleTap?(event.timestamp) }
   }
 
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { detector.cancelled() }

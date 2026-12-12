@@ -28,6 +28,8 @@ public final class TwoFingerDoubleTap {
   private var landed = 0
   private var valid = true
   private var starts: [Vec2] = []
+  /// The double tap of this group has been reported already (at the first finger's lift of the second tap).
+  private var fired = false
   private var first: (end: TimeInterval, centre: Vec2)?
   public let palmRadius: Double
 
@@ -39,6 +41,7 @@ public final class TwoFingerDoubleTap {
       groupStart = time
       landed = 0
       valid = true
+      fired = false
       starts = []
     }
     landed += 1
@@ -52,22 +55,28 @@ public final class TwoFingerDoubleTap {
     if simd_distance(finger.start, point) > Self.travel { valid = false }
   }
 
-  /// A finger lifted: true when this ends the second tap of a pair.
+  /// A finger lifted: true when this completes the second tap of a pair. The double tap is reported at the FIRST lift of the second tap (both
+  /// fingers landed, none moved far, the touch is young): waiting for the second finger to come up would add the gap between two lifts to the
+  /// time to the undo. The group's last lift then reports nothing more.
   @discardableResult
   public func ended(_ id: Int, time: TimeInterval) -> Bool {
     guard down.removeValue(forKey: id) != nil else { return false }
+    if down.count == 1, !fired, valid, landed == 2, time - groupStart <= Self.tapDuration, let previous = first {
+      let centre = (starts[0] + starts[1]) / 2
+      if groupStart - previous.end <= Self.gap, simd_distance(previous.centre, centre) <= Self.nearness {
+        first = nil
+        fired = true
+        return true
+      }
+    }
     guard down.isEmpty else { return false }
     // The group is over.
+    if fired { return false }
     guard valid, landed == 2, time - groupStart <= Self.tapDuration else {
       first = nil
       return false
     }
-    let centre = (starts[0] + starts[1]) / 2
-    if let previous = first, groupStart - previous.end <= Self.gap, simd_distance(previous.centre, centre) <= Self.nearness {
-      first = nil
-      return true
-    }
-    first = (time, centre)
+    first = (time, (starts[0] + starts[1]) / 2)
     return false
   }
 
