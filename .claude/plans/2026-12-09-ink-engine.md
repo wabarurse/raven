@@ -1682,3 +1682,16 @@ Owner: "when an image is selected, there should be an x button to remove it from
 **Root cause (measured):** the pen popover's system `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (`Color.inkColor`, `RavenInkApp.swift`, since step 3, 6cfa42c9). The picker hands over **extended sRGB** (`kCGColorSpaceExtendedSRGB`, logged from the binding on the simulator), and a saturated pick on a wide-gamut screen has components outside 0...1: Display P3 green is (-0.512, 1.018, -0.311), red (1.093, -0.227, -0.150), measured with `UIColor(Color(.displayP3, ...)).getRed`. `UInt8(-130)` is a fatal error ("Double value cannot be converted to UInt8 because the result would be less than UInt8.min", reproduced: exit 133, SIGTRAP), so the app stops dead, and under Xcode it stays frozen on that line: "unresponsive". Swatches (hex, in range) never hit it; the simulator's sRGB screen gave only in-range values, so the picker alone never reproduced it there. Every build since step 3 has it (#152 on); it is not a regression of the lasso, images or crop work. No deadlock, loop or stuck arbiter was found: 8 swatches x 4 rounds, the picker's spectrum and sliders, and tool changes and drawing after it all stayed responsive (UI `PenColorTests`).
 
 **Fix:** `InkColor(extendedRed:green:blue:)` (InkCore) clamps to 0...1 and maps non-finite to 0; the binding uses it. **Tests:** swift `InkColorTests` (the measured P3 values); UI `PenColorTests.testAWideGamutPickDoesNotCrashTheApp` (launch flag `-RAVENINK_TEST_P3_PICK 1` runs the same conversion on Display P3 green; before the fix the app crashed at launch there), plus the swatch hammer, the picker, and "toolbar and page answer after switching colours".
+
+### Review round 3 (2026-12-12): step 7's picture work merged into PR 8, and the scanning reviewed
+
+- Merged 7 (e22517e5): the picture's X, the 0.5 s hold menu (Cut/Copy/Delete/Duplicate/Share/Deselect/Crop), the non-destructive crop
+  (page files: item tag 3; files without it load with whole pictures; an older reader stops at the tag) and the wide-gamut colour fix. The
+  app's own colour conversion (the pen popover's well and the tool row's "+", `Color.inkColor` in NotebookScreenModel.swift) still had the
+  trapping `UInt8(_:)`; it goes through `InkColor(extendedRed:)` now. No other Double→UInt8 colour conversion in the app, the library or the sync.
+- Real-server test carries a crop to the second device; `ScanPictureTests`: a picture on a scanned page held, cropped, shared, and after a
+  round trip through another tab still cropped and removed by its X.
+- Scanning: the document camera's delegate encoded every page on the main thread (VisionKit calls it there): now a queue of its own, one
+  page at a time. Pool deletion never touches notebooks (a page holds its own PDF asset in the notebook's package). The generated PDF syncs as
+  a content-named asset like any PDF; conflicts are the notebook's (last writer wins + conflict copy). An undone scan import leaves its PDF
+  asset in the package (synced once; no GC, as for PDFs and pictures).

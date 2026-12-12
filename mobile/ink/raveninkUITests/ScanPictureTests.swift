@@ -76,7 +76,10 @@ final class ScanPictureTests: InkTestCase {
     XCTAssertTrue(up, "the share sheet is up")
     if let live = Readout(app.staticTexts["ink-readout"].label) { XCTAssertTrue(live.shared) }
     // Close the sheet (its close button, or a swipe down on a phone).
-    if app.buttons["Close"].exists { app.buttons["Close"].tap() } else { app.swipeDown(velocity: .fast) }
+    // (A sheet on a phone, a popover on an iPad: its close button, else a tap outside it on the left edge of the screen.)
+    if app.buttons["Close"].exists { app.buttons["Close"].tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.97)).tap() }
+    let sheetGone = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.otherElements["ActivityListView"])], timeout: 6)
+    if sheetGone != .completed { app.swipeDown(velocity: .fast) }
     Thread.sleep(forTimeInterval: 1)
 
     // Another tab, then back: the notebook was saved and opened again; the crop is the same, the X removes the picture as one undo step.
