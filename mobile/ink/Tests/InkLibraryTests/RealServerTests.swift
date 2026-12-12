@@ -126,6 +126,21 @@ final class RealServerTests: XCTestCase {
     seen = try NotebookStorage.readAll(at: b.library.packageURL(made.id)).images.values.flatMap { $0 }
     XCTAssertEqual(seen.first.map { $0.center - placed }, Vec2(40, 30))
 
+    // A crop (the hold menu's Crop, Done): the page file carries it (item tag 3) and the other device shows the same part of the picture.
+    XCTAssertTrue(editor.selection.beginCrop())
+    editor.selection.updateCrop(CropRect(x0: 0.1, y0: 0.2, x1: 0.7, y1: 0.9))
+    XCTAssertTrue(editor.selection.commitCrop())
+    clock.tick()
+    try await editor.save()
+    XCTAssertEqual(a.library.record(made.id)?.sync.dirty, true, "a crop marks the notebook for the sync")
+    _ = try await a.sync()
+    _ = try await b.sync()
+    seen = try NotebookStorage.readAll(at: b.library.packageURL(made.id)).images.values.flatMap { $0 }
+    let crop = try XCTUnwrap(seen.first?.crop)
+    XCTAssertEqual(crop.x0, 0.1, accuracy: 1e-9)
+    XCTAssertEqual(crop.y1, 0.9, accuracy: 1e-9)
+    editor.commands.undo()   // the crop
+
     // Two fingers tap twice: undo, twice (the move, then the paste). The other device ends with no picture.
     editor.commands.undo()
     editor.commands.undo()

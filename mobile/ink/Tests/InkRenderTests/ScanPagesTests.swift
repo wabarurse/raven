@@ -31,6 +31,26 @@ final class ScanPagesTests: XCTestCase {
     XCTAssertEqual(try scan(2200, 1000).width, 2200, "a scan exactly at the cap is kept")
   }
 
+  /// What one camera-size page costs to bring to the stored size (VisionKit hands over about 3024 x 4032): the reason the document camera's
+  /// delegate does it off the main thread (20 pages one after another would hold the main thread for seconds).
+  func testACameraSizePageEncodesInMeasuredTimeAndAPDFOfTwentyStaysNearTheJPEGsSize() throws {
+    let camera = try image(3024, 4032, left: (240, 240, 235), right: (30, 30, 40))
+    var times: [Double] = []
+    var pages: [ScannedPage] = []
+    for _ in 0..<3 {
+      let t = ProcessInfo.processInfo.systemUptime
+      pages.append(try ScanImageEncoder.encode(camera))
+      times.append((ProcessInfo.processInfo.systemUptime - t) * 1000)
+    }
+    // Twenty different pages (identical images would be shared by the PDF writer).
+    let twenty = try (0..<20).map { try ScanImageEncoder.encode(try image(1650, 2200, left: (240, 240, 235), right: (UInt8(10 * $0), 30, 40))) }
+    let t = ProcessInfo.processInfo.systemUptime
+    let pdf = try ScanPDFBuilder.makePDF(twenty)
+    let pdfMs = (ProcessInfo.processInfo.systemUptime - t) * 1000
+    print("[scan cost] encode 3024x4032 -> \(pages[0].width)x\(pages[0].height): \(times.map { String(format: "%.0f", $0) }.joined(separator: ", ")) ms; JPEG \(pages[0].jpeg.count / 1024) KB; PDF of 20: \(pdf.count / 1024) KB in \(String(format: "%.0f", pdfMs)) ms")
+    XCTAssertLessThan(pdf.count, twenty.reduce(0) { $0 + $1.jpeg.count } + 200_000, "twenty JPEGs passed through, not decoded bitmaps")
+  }
+
   func testThePDFHasOnePagePerScanSizedByItsProportion() throws {
     let pages = [try scan(850, 1100), try scan(1100, 850), try scan(600, 600)]
     let data = try ScanPDFBuilder.makePDF(pages)

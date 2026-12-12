@@ -34,21 +34,29 @@ public final class DocumentCameraSource: NSObject, ScanSource, VNDocumentCameraV
     }
   }
 
+  /// VisionKit calls this on the main thread. Each page is a camera-size image (about 3024 x 4032, 48 MB decoded) to decode, scale and encode: done on a
+  /// queue of its own, one page at a time, so a 20-page session does not hold the main thread (the app froze under the scanner's "Save" for the whole
+  /// batch) and never holds more than one full-size page.
   nonisolated public func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
-    var pages: [ScannedPage] = []
-    var failure: Error?
-    for index in 0..<scan.pageCount {
-      autoreleasepool {
-        do {
-          guard let image = scan.imageOfPage(at: index).cgImage else { throw ScanError("A scanned page could not be read.") }
-          pages.append(try ScanImageEncoder.encode(image))
-        } catch { failure = error }
+    let box = ScanBox(scan)
+    Self.encodeQueue.async {
+      var pages: [ScannedPage] = []
+      var failure: Error?
+      for index in 0..<box.scan.pageCount {
+        autoreleasepool {
+          do {
+            guard let image = box.scan.imageOfPage(at: index).cgImage else { throw ScanError("A scanned page could not be read.") }
+            pages.append(try ScanImageEncoder.encode(image))
+          } catch { failure = error }
+        }
+        if failure != nil { break }
       }
-      if failure != nil { break }
+      let result: Result<[ScannedPage], Error> = failure.map { .failure($0) } ?? .success(pages)
+      Task { @MainActor in self.finish(controller, result) }
     }
-    let result: Result<[ScannedPage], Error> = failure.map { .failure($0) } ?? .success(pages)
-    Task { @MainActor in self.finish(controller, result) }
   }
+
+  private static let encodeQueue = DispatchQueue(label: "ink.scan-encode", qos: .userInitiated)
 
   nonisolated public func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
     Task { @MainActor in self.finish(controller, .success([])) }
@@ -71,6 +79,12 @@ public final class DocumentCameraSource: NSObject, ScanSource, VNDocumentCameraV
     while let presented = top.presentedViewController { top = presented }
     return top
   }
+}
+
+/// VisionKit's scan, handed to the encode queue (it is only read there, page by page, after VisionKit is done with it).
+private final class ScanBox: @unchecked Sendable {
+  let scan: VNDocumentCameraScan
+  init(_ scan: VNDocumentCameraScan) { self.scan = scan }
 }
 
 /// The UI tests' stand-in (`-RAVENINK_FAKE_SCANS 1|unsupported|denied`): every scan returns generated paper pages, numbered by session and page;
