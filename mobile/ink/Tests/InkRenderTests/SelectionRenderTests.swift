@@ -188,6 +188,9 @@ final class SelectionRenderTests: XCTestCase {
     }
     XCTAssertLessThan(worst, 0.012, "the picture is the paper with the ink on it, through the same renderer (worst \(worst))")
     XCTAssertNil(renderer.renderRegion(scene: scene, page: page.id, rect: Rect(x: 200, y: 200, width: 10, height: 10), pixelsPerUnit: 4), "a region off the page has no picture")
+    let cg = try XCTUnwrap(PNGEncoder.cgImage(image), "the preview's picture needs no encoder")
+    XCTAssertEqual(cg.width, image.width)
+    XCTAssertEqual(cg.height, image.height)
     let png = try XCTUnwrap(PNGEncoder.encode(image))
     XCTAssertEqual(PNGEncoder.size(ofPNG: png)?.width, 240)
     XCTAssertEqual(PNGEncoder.size(ofPNG: png)?.height, 200)
