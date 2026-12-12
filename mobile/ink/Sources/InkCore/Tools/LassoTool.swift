@@ -109,7 +109,8 @@ public final class LassoTool: Tool {
     var mode: Mode?
     if let selection = controller.selection, let frame = controller.frame(of: selection.page) {
       let geometry = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin)
-      if let handle = geometry.hit(first.position, camera: camera),
+      let reach = batch.kind == .pencil ? SelectionGeometry.pencilHandleReach : SelectionGeometry.handleReach
+      if let handle = geometry.hit(first.position, camera: camera, reach: reach),
          let gesture = SelectionGesture(handle: handle, base: selection.area, start: notebook - frame.rect.origin, smallestScale: selection.smallestScale) {
         mode = .manipulate(Manipulation(gesture: gesture, frame: frame, start: notebook, menuWasVisible: controller.state.menuVisible))
       }

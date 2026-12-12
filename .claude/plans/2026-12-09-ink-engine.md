@@ -1039,10 +1039,19 @@ lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a 
    outline is drawn dashed (halo + white dashes, the loop's look) and nothing else: no box, the ink is not tinted or highlighted. The outline moves with a lifted selection (the
    renderer applies the drag's transform to the outline's points), and at the drop the controller transforms the outline with the strokes (`SelectionController.flush`), so the area
    still holds what it held after a move or a resize; it stays one with the page at every zoom because it is page data through the frame's camera, like the box was.
-3. **No automatic menu; a tap inside the area brings it.** `SelectionState.menuVisible` (off for every new selection, a drop, a clear): a tap (under 8 points, under 0.6 s) that began
-   inside the area (the outline by the winding rule, or within 8 view points of its edge: `SelectionGeometry.contains`) toggles it; the menu is placed above the area's bounds (below
-   when there is no room) by `NotebookViewController.updateMenu`. A tap outside the area clears the selection (and, with no selection or after clearing, offers "paste" on empty
-   paper if the clipboard has ink, as before). copy hides the menu; screenshot keeps it (the share sheet is anchored on its button); cut, delete, duplicate end or replace the selection.
+3. **No automatic menu; a tap inside the area brings it, as Apple's native edit menu** (owner 2026-12-12: "the action buttons dont work, they should be apple native buttons, look at how
+   the hnotes does it"). `SelectionEditMenu` wraps a `UIEditMenuInteraction` on the canvas, as ravenh's `HnotePageView` does: `presentEditMenu` at the top centre of the area's bounds,
+   `editMenuInteraction(_:menuFor:)` returns one `UIMenu(options: .displayInline)` of `UIAction`s (the horizontal black bar with the automatic "›" overflow): Cut, Copy, Delete
+   (destructive), Duplicate, Take Screenshot, Deselect; on empty paper with ink on the clipboard a separate Paste menu. The entries and the rules are the pure `SelectionMenuItem`
+   (`items(for:)`, `wanted(_:clipboardHasInk:)`, `SelectionController.perform(_:)`: each entry one undo step where it changes the notebook), tested without UIKit. `SelectionState.menuVisible`
+   (off for every new selection, a drop, a clear) is what the tool's tap toggles (a tap that began inside the area flips what it found; under 8 points and 0.6 s, a finger's jitter past the
+   drag slop included); `NotebookViewController.updateMenu` presents the menu when it is wanted and everything is still, and takes it down, and forgets it, when the page moves (pan, pinch,
+   fling), the selection is lifted, a touch is on the tool, or the system dismissed it (a tap elsewhere, after a 0.25 s grace so the tool's own read of that tap is not raced): it comes back
+   only with the next tap. The canvas answers `canPerformAction` false (no stock text action), and the menu's touches are the system's: no recognizer of the canvas sees them.
+   **Why the first build's buttons were dead on the iPad (found by reading, not reproduced: the simulator has no palm):** `SelectionMenuView` ignored a button's tap when
+   `event.allTouches` held more than one touch (a guard added so a pinch finger landing on the menu was not an action). `allTouches` counts every touch on the glass, resting palms and the
+   thumb that holds the iPad included, so with a Pencil in hand or a hand on the screen almost every tap was thrown away; the simulator UI tests have one synthetic finger and passed.
+   The native menu has no such guard to get wrong.
 4. **Tap-to-pick-one-stroke is gone** (`SelectionController.select(tapAt:)` and the tool's `tapReach` removed; `PageItemHandler.item(at:)` stays, unused by the lasso, for step 6).
 5. **Dragging inside the area moves it** with the Pencil or one finger as before (`claimsTouch`, the palm rules and the "pencil only" claim are unchanged; the body is now the
    outline, so the empty corner of a round selection's box is not the selection's and a touch there starts a new loop). **Resize** is kept: four small quiet corner handles (4 pt
@@ -1058,8 +1067,14 @@ handles are on its bounds, through a transform), `LassoToolTests` (an open loop 
 a tap outside clears, a drag moves the outline with the strokes and hides the menu, a point in the area beside the ink grabs, resize about the opposite corner of the area's bounds,
 no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's is its bounds, the menu belongs to the selection, a rotated and scaled selection carries its outline),
 `SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
-`LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each after a tap inside, resize by a
-corner, the screenshot, pan and zoom, pencil-only, relaunch).
+`LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each by tapping the native menu's entries by title after a tap inside, resize by a
+corner, the screenshot's share sheet, the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
+entry's undo).
+
+Review of §16a (opus, 2026-12-12): one change. A corner handle reached 24 view points for the Pencil as for a finger, so a new loop the Pencil started just beside a
+corner (a ring of empty paper round each, most of it outside a round area) resized the old selection instead. The Pencil's reach is now 12 points
+(`SelectionGeometry.pencilHandleReach`, three times the 4-point disc; the tip lands within a point or two), a finger keeps 24 (`claimsTouch` and finger loops);
+the drawing is unchanged. `LassoToolTests.testAPencilLoopStartedBesideACornerHandleDrawsALoopWhileAFingerThereStillGrabsTheHandle` pins it.
 
 ## 17. Step 5 review (simulators, 2026-12-10)
 

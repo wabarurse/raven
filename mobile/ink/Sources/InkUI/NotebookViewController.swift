@@ -169,7 +169,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
-    gesture.isOnMenu = { [weak self] touch in self?.menuController.owns(touch) ?? false }
     gesture.delegate = self
     stylusGesture.delegate = self
     stylusGesture.onPencilDown = { [weak self] _ in self?.session.movement.stopMomentum() }
@@ -183,7 +182,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     refreshPicker()
 
     metalView.addSubview(affordance)
-    metalView.addSubview(menuController.view)
     metalView.addSubview(hud)
     hud.frame.origin = CGPoint(x: 12, y: 44)
     setHUDVisible(options.hud)
@@ -205,13 +203,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The finger recognizer and the Pencil recognizer run side by side: the arbiter decides who owns which touch.
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
-  /// A touch on the selection's menu is the menu's: the canvas's recognizers (on the menu's superview) would otherwise see the tap on a
-  /// button as a lasso tap on the page under it (deleting a selection then selected the stroke under the delete button).
-  /// The finger recognizer still sees it (as the menu's finger: `TouchRole.menu`) so that a second finger turns the pair into a pinch.
-  /// The template picker's touch is the picker's: not the pen's, and not the movement's.
+  /// A touch on the template picker is not the movement's or the pen's. (The selection's menu is the system's: its touches never reach
+  /// the canvas.)
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    if touch.view?.isDescendant(of: picker) ?? false { return false }
-    return gestureRecognizer === gesture || !menuController.owns(touch)
+    guard let view = touch.view else { return true }
+    return !view.isDescendant(of: picker)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {

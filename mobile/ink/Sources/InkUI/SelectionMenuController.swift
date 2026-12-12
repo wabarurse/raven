@@ -3,16 +3,20 @@ import UIKit
 import InkCore
 import InkRender
 
-/// Everything about the selection's menu that is not the lasso itself: where the menu sits, which buttons it shows, what each button
-/// does (cut, copy, duplicate, delete, paste, the picture of the selection in the system share sheet), and the picture's render. The
-/// notebook view controller only wires it to the screen; it asks this object whether a touch is the menu's and when to place it.
+/// Everything about the selection's menu that is not the lasso itself: when Apple's native edit menu (`SelectionEditMenu`) is up and where
+/// its arrow points, what each entry does (`SelectionController.perform`; "take screenshot" is this object's: the picture of the selection
+/// in the system share sheet), and the picture's render. The notebook view controller only wires it to the screen.
+///
+/// What is up follows the model (`SelectionMenuItem.wanted`: the selection's menu after a tap inside its area, "paste" after a tap on empty
+/// paper with something on the clipboard). It comes up only when everything is still; it goes away, and stays away until the next tap, when
+/// the page moves (pan, pinch, fling), the selection is lifted or a touch is on the tool.
 ///
 /// It depends on what it needs of the screen through `Host` (the camera, whether anything is moving, the renderer's picture, a place to
 /// present the share sheet), never on the view controller, so it can be driven by a test host.
 final class SelectionMenuController {
   /// What the menu needs of the notebook screen.
   protocol Host: AnyObject {
-    /// The view the menu sits in (its bounds keep the menu on screen).
+    /// The view the menu is installed on and points into (its bounds keep the arrow on screen).
     var menuContainer: UIView { get }
     var menuCamera: Camera { get }
     /// Nothing is moving the page and no tool is working: the only time the menu is shown.
@@ -26,65 +30,95 @@ final class SelectionMenuController {
     func menuDidAct()
   }
 
-  let view = SelectionMenuView()
+  /// A system dismissal (a tap elsewhere) is taken as the user's "away" after this long: the lasso tool reads the same tap and decides for
+  /// itself (inside the area it hides the menu, outside it clears the selection), and the model must not be changed under it.
+  static let dismissGrace = 0.25
+
+  private let editMenu = SelectionEditMenu()
   private let selection: SelectionController
-  /// Set by the screen once it exists (the screen creates this object while it is being built).
-  weak var host: Host?
+  /// Set by the screen once it exists (the screen creates this object while it is being built); the menu is installed on its container.
+  weak var host: Host? {
+    didSet { if let host { editMenu.install(on: host.menuContainer) } }
+  }
   /// The size of the last picture (the readout's `shot`).
   private(set) var lastShot = "none"
 
   init(selection: SelectionController) {
     self.selection = selection
-    view.onAction = { [weak self] action, button in self?.perform(action, from: button) }
+    editMenu.onPick = { [weak self] item in self?.perform(item) }
     selection.imageProvider = { [weak self] page, rect in self?.makePictureEncoder(page: page, rect: rect) }
   }
 
-  var isVisible: Bool { !view.isHidden }
+  var isVisible: Bool { editMenu.isUp }
 
-  /// Whether a touch is on the menu (the canvas's recognizers leave such a touch to the menu).
-  func owns(_ touch: UITouch) -> Bool { touch.view?.isDescendant(of: view) ?? false }
+  // MARK: Showing
 
-  // MARK: Placing
-
-  /// Shows the menu next to the selected area (above its bounds, or below them when there is no room) while the options are up (a tap
-  /// inside the area), or "paste" at the place of a tap on empty paper; hidden while the selection is lifted, a stroke is being drawn or
-  /// the page is moving.
+  /// Brings the native menu up or takes it down to match what the model wants.
   func update() {
     guard let host else { return }
     let state = selection.state
-    let camera = host.menuCamera
-    let container = host.menuContainer.bounds
     let still = host.menuIsStill && !state.isLifted && !selection.hasPendingDrop
-    if still, state.menuVisible, let current = state.selection, let frame = selection.frame(of: current.page) {
-      let corners = SelectionGeometry(selection: current, pageOrigin: frame.rect.origin).viewCorners(camera)
-      view.actions = [.screenshot, .cut, .copy, .duplicate, .delete]
-      let left = corners.map { $0.x }.min() ?? 0, right = corners.map { $0.x }.max() ?? 0
-      let top = corners.map { $0.y }.min() ?? 0, bottom = corners.map { $0.y }.max() ?? 0
-      view.place(above: CGPoint(x: (left + right) / 2, y: top - 4), inside: container, below: CGPoint(x: (left + right) / 2, y: bottom + 4))
-      view.isHidden = false
-    } else if still, state.selection == nil, let point = state.pasteOffer, selection.hasClip {
-      let at = camera.viewPoint(fromNotebook: point)
-      view.actions = [.paste]
-      view.place(above: CGPoint(x: at.x, y: at.y), inside: container, below: CGPoint(x: at.x, y: at.y))
-      view.isHidden = false
-    } else {
-      view.isHidden = true
+    let wanted = SelectionMenuItem.wanted(state, clipboardHasInk: selection.hasClip)
+    if let shown = editMenu.mode, shown != wanted { editMenu.dismiss() }   // the model moved on: a tap hid it, the selection changed
+    guard let wanted else { return }
+    if editMenu.mode == wanted {
+      if !still {
+        editMenu.dismiss()
+        forget(wanted)
+      } else if !editMenu.isUp, CACurrentMediaTime() - editMenu.dismissedAt > Self.dismissGrace {
+        editMenu.dismiss()   // the system took it down (a tap on a toolbar button, ...): it does not come back by itself
+        forget(wanted)
+      }
+      return
     }
+    guard still, let source = source(for: wanted, host: host) else { return }
+    editMenu.present(wanted, at: source)
+  }
+
+  /// The model says the menu is not wanted any more.
+  private func forget(_ mode: SelectionMenuMode) {
+    switch mode {
+    case .selection: selection.hideMenu()
+    case .paste: selection.state.offerPaste(at: nil)
+    }
+  }
+
+  /// Where the menu's arrow points, in the container's points: the top centre of the selected area (the menu sits above it; the system
+  /// flips it below when there is no room), or the place of the tap that offered "paste".
+  private func source(for mode: SelectionMenuMode, host: Host) -> CGPoint? {
+    let bounds = host.menuContainer.bounds.insetBy(dx: 8, dy: 8)
+    var point: CGPoint
+    switch mode {
+    case .selection:
+      guard let rect = selectedAreaOnGlass(host) else { return nil }
+      point = CGPoint(x: rect.midX, y: rect.minY)
+    case .paste:
+      guard let offer = selection.state.pasteOffer else { return nil }
+      let view = host.menuCamera.viewPoint(fromNotebook: offer)
+      point = CGPoint(x: view.x, y: view.y)
+    }
+    point.x = min(max(point.x, bounds.minX), bounds.maxX)
+    point.y = min(max(point.y, bounds.minY), bounds.maxY)
+    return point
+  }
+
+  /// The selected area's bounds on the glass.
+  private func selectedAreaOnGlass(_ host: Host) -> CGRect? {
+    guard let current = selection.selection, let frame = selection.frame(of: current.page) else { return nil }
+    let corners = SelectionGeometry(selection: current, pageOrigin: frame.rect.origin).viewCorners(host.menuCamera)
+    guard let minX = corners.map({ $0.x }).min(), let maxX = corners.map({ $0.x }).max(), let minY = corners.map({ $0.y }).min(),
+          let maxY = corners.map({ $0.y }).max() else { return nil }
+    return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
   }
 
   // MARK: Acting
 
-  private func perform(_ action: SelectionAction, from button: UIView) {
-    // Not while a finger is moving the selection or its drop is waiting (the other finger of a two-finger touch that began on the menu).
+  /// What the user picked in the menu.
+  private func perform(_ item: SelectionMenuItem) {
+    // Not while a drop is waiting for its commit or a touch is moving the selection (the menu is dismissed then; a late pick is stale).
     guard let host, !host.menuToolIsBusy, !selection.state.isLifted, !selection.hasPendingDrop else { return }
-    switch action {
-    case .screenshot: shareScreenshot(from: button)   // the menu stays up: the share sheet is anchored on its button
-    case .cut: selection.cut()
-    case .copy: selection.copy(); selection.hideMenu()
-    case .duplicate: selection.duplicate()
-    case .delete: selection.delete()
-    case .paste: if let point = selection.state.pasteOffer { selection.paste(at: point) }
-    }
+    if item == .screenshot { shareScreenshot(near: selectedAreaOnGlass(host)) }
+    selection.perform(item)
     update()
     host.menuDidAct()
   }
@@ -116,9 +150,9 @@ final class SelectionMenuController {
     return { PNGEncoder.encode(pending.finish()) }
   }
 
-  /// The selection's bounding box, paper and ruling included, as a PNG in the system share sheet (save to Photos, copy, AirDrop, ...).
-  /// The sheet saves through the system: this app asks for no Photos permission.
-  private func shareScreenshot(from source: UIView) {
+  /// The selected area's bounds, paper and ruling included, as a PNG in the system share sheet (save to Photos, copy, AirDrop, ...),
+  /// anchored on the area. The sheet saves through the system: this app asks for no Photos permission.
+  private func shareScreenshot(near area: CGRect?) {
     guard let current = selection.selection, let encode = makePictureEncoder(page: current.page, rect: current.area) else { return }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       guard let png = encode() else { return }
@@ -126,9 +160,10 @@ final class SelectionMenuController {
       guard (try? png.write(to: url, options: .atomic)) != nil else { return }
       DispatchQueue.main.async {
         guard let self, let host = self.host else { return }
+        let container = host.menuContainer
         let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.popoverPresentationController?.sourceView = source
-        sheet.popoverPresentationController?.sourceRect = source.bounds
+        sheet.popoverPresentationController?.sourceView = container
+        sheet.popoverPresentationController?.sourceRect = area ?? CGRect(origin: container.center, size: .zero)
         host.menuPresent(sheet)
       }
     }

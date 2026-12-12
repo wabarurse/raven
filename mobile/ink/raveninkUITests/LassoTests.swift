@@ -80,7 +80,7 @@ final class LassoTests: InkTestCase {
     // In the page's left margin, clear of the selection's box and its menu (on an iPhone's 261-point page the menu reaches the margin).
     var avoid: [CGRect] = []
     if let box = r.selViewBox { avoid.append(box.insetBy(dx: -12, dy: -12)) }
-    if app.otherElements["lasso-menu"].exists { avoid.append(app.otherElements["lasso-menu"].frame.insetBy(dx: -12, dy: -12)) }
+    if menuFrame != .zero { avoid.append(menuFrame.insetBy(dx: -12, dy: -12)) }
     let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.viewport.height - 60)
     var y = first.y
     while y < bottom {
@@ -251,7 +251,7 @@ final class LassoTests: InkTestCase {
     let before = try XCTUnwrap(held)
     XCTAssertEqual(try XCTUnwrap(heldReadout).selLifted, true)
     // No menu appears after the drop (a UIKit overlay would be a hole): the whole picture must be the same.
-    let menu = app.otherElements["lasso-menu"].exists ? app.otherElements["lasso-menu"].frame : .zero
+    let menu = menuFrame
     let s = scale(after, r)
     let changed = changedOutside(before, after, scale: s, holes: [menu.insetBy(dx: -4, dy: -4)])
     XCTAssertLessThan(changed, 30, "frame after drop vs frame before it, outside the menu: \(changed) pixels differ")
@@ -262,9 +262,9 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(r.undo, 0, "selecting is no undo step")
     XCTAssertFalse(r.menuUp, "no menu comes up by itself (\(r.raw))")
     r = try openMenu(r)
-    for name in ["screenshot", "cut", "copy", "duplicate", "delete"] { XCTAssertTrue(app.buttons["lasso-\(name)"].exists, "lasso-\(name) is in the menu") }
+    XCTAssertTrue(menuEntry("Cut").exists && menuEntry("Copy").exists && menuEntry("Delete").exists, "Apple's own menu: Cut, Copy and Delete are on its bar")
     let b = try XCTUnwrap(r.selViewBox)
-    XCTAssertTrue(b.insetBy(dx: -300, dy: -300).contains(CGPoint(x: app.otherElements["lasso-menu"].frame.midX, y: app.otherElements["lasso-menu"].frame.midY)), "the menu is next to the area")
+    XCTAssertTrue(b.insetBy(dx: -300, dy: -300).contains(CGPoint(x: menuFrame.midX, y: menuFrame.midY)), "the menu is next to the area")
     // Tap again: hidden, the selection stays.
     tap(CGPoint(x: b.midX, y: min(max(b.midY, belowToolbar(r) + 16), b.maxY - 8)))
     r = try readout(where: { !$0.menuUp }, "the second tap hid the menu")
@@ -388,7 +388,7 @@ final class LassoTests: InkTestCase {
     func state(_ what: String, _ predicate: @escaping (Readout) -> Bool) throws -> Readout { try readout(where: predicate, what) }
 
     try openMenu(r)
-    app.buttons["lasso-delete"].tap()
+    tapMenuEntry("Delete")
     r = try state("deleted") { $0.strokes == total - n && $0.selected == 0 }
     XCTAssertEqual(r.undo, 1)
     app.buttons["undo-button"].tap()
@@ -401,7 +401,7 @@ final class LassoTests: InkTestCase {
     // Duplicate: the copies are selected, a little off.
     let r1 = try lasso(CGRect(x: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).x, y: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).y, width: 300 * r.zoom, height: 260 * r.zoom))
     try openMenu(r1)
-    app.buttons["lasso-duplicate"].tap()
+    tapMenuEntry("Duplicate")
     r = try state("duplicated") { $0.strokes == total + r1.selected && $0.selected == r1.selected }
     app.buttons["undo-button"].tap()
     r = try state("duplicate undone") { $0.strokes == total }
@@ -409,15 +409,15 @@ final class LassoTests: InkTestCase {
     // Copy changes nothing; cut removes; a tap on empty paper offers paste; paste puts them back as the selection.
     let r2 = try lasso(CGRect(x: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).x, y: r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 60)).y, width: 300 * r.zoom, height: 260 * r.zoom))
     try openMenu(r2)
-    app.buttons["lasso-copy"].tap()
+    tapMenuEntry("Copy")
     r = try state("copied") { $0.clipboardHasInk && !$0.menuUp }
     XCTAssertEqual(r.strokes, total)
     try openMenu(r)
-    app.buttons["lasso-cut"].tap()
+    tapMenuEntry("Cut")
     r = try state("cut") { $0.strokes == total - r2.selected && $0.selected == 0 }
     tap(emptyPaper(r))
     r = try state("paste offered") { $0.pasteOffered && $0.menuUp }
-    app.buttons["lasso-paste"].tap()
+    tapMenuEntry("Paste")
     r = try state("pasted") { $0.strokes == total && $0.selected == r2.selected }
     XCTAssertEqual(r.undo, 2, "the cut and the paste")
     app.buttons["undo-button"].tap()
@@ -429,7 +429,7 @@ final class LassoTests: InkTestCase {
   func testTheScreenshotButtonShowsTheSystemShareSheetWithoutAskingForPhotos() throws {
     var (r, _) = try selectOnFilledPage(strokes: 300)
     try openMenu(r)
-    app.buttons["lasso-screenshot"].tap()
+    tapMenuEntry("Take Screenshot")
     let sheet = app.otherElements["ActivityListView"]
     let appeared = sheet.waitForExistence(timeout: 8) || app.navigationBars["UIActivityContentView"].waitForExistence(timeout: 2) || app.buttons["Copy"].waitForExistence(timeout: 2)
     XCTAssertTrue(appeared, "the share sheet is up")
@@ -447,6 +447,7 @@ final class LassoTests: InkTestCase {
     MultiTouch.pinch(at: CGPoint(x: r.viewport.width * 0.75, y: r.viewport.height * 0.5), from: 80, to: 200, duration: 0.8, settle: 1.4)
     r = try readout(where: { $0.phase == "idle" && $0.zoom > r.zoom * 1.3 }, "zoomed in")
     XCTAssertEqual(r.selBox, box, "the selection is the same notebook box")
+    XCTAssertFalse(r.menuUp, "the pinch took the menu down, and it does not come back by itself")
     XCTAssertEqual(r.selected, try XCTUnwrap(currentReadout()).selected)
     let shot = try screenshot()
     if let vb = r.selViewBox, vb.minX > 20, vb.maxX < r.viewport.width - 20 {
@@ -456,35 +457,11 @@ final class LassoTests: InkTestCase {
     r = try atRest("panned")
     XCTAssertNotEqual(r.centre, CGPoint(x: 0, y: 0))
     XCTAssertEqual(r.selBox, box)
-    XCTAssertTrue(r.menuUp || r.selViewBox.map { !CGRect(origin: .zero, size: r.viewport).intersects($0) } == true, "the menu is back when the page is still")
-  }
-
-  /// A pinch whose first finger lands on the selection's menu (on "delete") and whose second lands on the page a moment later zooms, through
-  /// the real recognizers: the selection is neither moved nor deleted, and the button does not fire.
-  func testAPinchThatStartsWithAFingerOnTheMenuZooms() throws {
-    var (r, _) = try selectOnFilledPage(strokes: 600)
-    let box = try XCTUnwrap(r.selBox)
-    let selected = r.selected, undo = r.undo
-    XCTAssertTrue(r.menuUp)
-    let delete = app.buttons["lasso-delete"]
-    XCTAssertTrue(delete.waitForExistence(timeout: 5))
-    let onMenu = CGPoint(x: delete.frame.midX, y: delete.frame.midY)
-    // The second finger 260 points below the menu finger, away from the box; the fingers part along that line.
-    let other = CGPoint(x: onMenu.x, y: min(onMenu.y + 260, r.viewport.height - 160))
-    var a = MultiTouch.Finger(start: onMenu, lift: 0)
-    a.hold(until: 0.15)
-    a.move(to: CGPoint(x: onMenu.x, y: onMenu.y - 90), over: 0.7, startingAt: 0.15)
-    a.hold(until: 1.1)
-    var b = MultiTouch.Finger(start: other, lift: 0)
-    b.landing = 0.15
-    b.move(to: CGPoint(x: other.x, y: other.y + 90), over: 0.7, startingAt: 0.15)
-    b.hold(until: 1.1)
-    MultiTouch.perform([a, b], settle: 1.4)
-    r = try readout(where: { $0.phase == "idle" }, "at rest")
-    XCTAssertGreaterThan(r.zoom, r.fit * 1.25, "the pinch zoomed (\(r.raw))")
-    XCTAssertEqual(r.undo, undo, "delete did not fire (nothing was added to undo)")
-    XCTAssertEqual(r.selected, selected, "the selection is still up")
-    XCTAssertEqual(r.selBox, box, "and was not moved")
+    XCTAssertFalse(r.menuUp, "the pan took it down too: it comes back only with the next tap")
+    if let vb = r.selViewBox, CGRect(origin: .zero, size: r.viewport).insetBy(dx: 40, dy: 120).contains(CGPoint(x: vb.midX, y: vb.midY)) {
+      r = try openMenu(r)
+      XCTAssertTrue(r.menuUp)
+    }
   }
 
   func testInPencilOnlyModeAFingerOnTheSelectionMovesItAndElsewhereItStillPansThePage() throws {
@@ -513,6 +490,27 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(r.selViewBox?.minX ?? 0, Double(inside.minX + 90), accuracy: 8)
   }
 
+  /// The capsule this menu replaced dropped every tap made while another touch was on the glass (a thumb holding the iPad, a resting
+  /// palm): the native menu's entries must work then too. Pencil only is on, so the resting finger is the canvas's (a pan that never moves).
+  func testAMenuEntryWorksWhileAnotherFingerRestsOnThePage() throws {
+    var (r, _) = try selectOnFilledPage(strokes: 600)
+    let total = r.strokes, n = r.selected
+    app.buttons["pencil-only-toggle"].tap()
+    r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+    r = try openMenu(r)
+    let entry = revealMenuEntry("Delete")
+    let target = CGPoint(x: entry.frame.midX, y: entry.frame.midY)
+    // The resting finger: on empty paper away from the area and the menu, down first and still down after the tap.
+    let resting = emptyPaper(r)
+    var thumb = MultiTouch.Finger(start: resting, lift: 0)
+    thumb.hold(until: 1.4)
+    var tapFinger = MultiTouch.Finger(start: target, lift: 0, down: 0.6)
+    tapFinger.hold(until: 0.7)
+    MultiTouch.perform([thumb, tapFinger], settle: 0.8)
+    r = try readout(where: { $0.strokes == total - n && $0.selected == 0 }, "Delete worked with a finger resting on the page")
+    XCTAssertEqual(r.undo, 1, "one undo step")
+  }
+
   // MARK: Relaunch
 
   func testTheResultOfAMoveAndADeleteIsSavedAndSurvivesARelaunch() throws {
@@ -534,13 +532,13 @@ final class LassoTests: InkTestCase {
     r = try readout(where: { $0.drops == 1 && !$0.selLifted }, "moved")
     XCTAssertFalse(r.menuUp, "a move hides the menu")
     r = try openMenu(r)
-    app.buttons["lasso-delete"].tap()
+    tapMenuEntry("Delete")
     r = try readout(where: { $0.strokes == total - n }, "deleted")
     tap(emptyPaper(r))
     r = try readout(where: { $0.raw.contains("unsaved=0") && $0.saves >= 1 }, "saved", timeout: 15)
     let saved = try screenshot()
     // The tap on empty paper offers "paste" when the pasteboard holds ink (an earlier test's copy): that menu is not on the page.
-    let pasteMenu = app.otherElements["lasso-menu"].exists ? app.otherElements["lasso-menu"].frame.insetBy(dx: -4, dy: -4) : .zero
+    let pasteMenu = menuFrame == .zero ? CGRect.zero : menuFrame.insetBy(dx: -4, dy: -4)
     let strokes = r.strokes
     app.terminate()
     r = try launch(extra: extra)
