@@ -1483,3 +1483,24 @@ around by hand (select the image) if you are on the lasso". His step-6 spec: "im
    tap on an image selects the image); to pick ink over a picture draw a loop that starts on empty paper or off the pictures. A loop round a picture takes the picture and the ink (unchanged).
 4. **Paste of a picture** is the paste hold of step 5 over the pasteboard's picture (PNG, JPEG, HEIC: `contains(pasteboardTypes:)`/`hasImages`, no prompt until the paste): it lands at the held point as a page picture sized as an
    imported one, selected, one undo step, and ink on the clipboard pastes ink first. A screenshot copied from the share sheet is a picture on the pasteboard, so it pastes here (UI test `testAScreenshotCopiedFromTheShareSheetIsPastedAsAPageImage`).
+
+## 23. Step 7 after the merge of step 6's owner feedback (2026-12-12): the PDF cache's budget
+
+Step 6's photo strip, the lasso touch on a picture, paste of a picture, the native menu and the union flag were merged into step 7 (conflicts only in the launch-option doc,
+the view controller's wiring, the app's toolbar and this plan: both sides kept; the toolbar's image popover comes before the pdf button). On a PDF page the new things
+need nothing of their own (a PDF is a background, not an item); `PDFTests` now proves two-finger undo on a PDF page (the stroke, then the import), a picture over a PDF page
+and one lasso touch selecting and moving it, a PNG pasted onto a PDF page, and ink over the PDF (already there).
+
+**The budget bug.** The cache evicted only at the end of a frame, and a PDF's whole-page raster was 2048 px on its longer side whatever the glass showed: an iPhone shows a Letter
+page at the fit with 740 px, so each page held 17 MB where 4 would do, and the ten pages of look-ahead filled and passed the 160 MB (201 MB in the 50-page UI test, a peak of 224-235 MB
+in the scroll test, nothing evictable because everything was pinned or drawn).
+1. **Room first.** A raster that lands evicts before it goes in (least recently drawn first, finer first, whole pages last; never what the last frame drew, a pinned whole page or what
+   the last frame asked for). If that leaves no room, a raster the last frame did not ask for is dropped (counted as an eviction); a wanted one is kept (the visible set may exceed the budget,
+   and a visible tile is never given up); an upgrade of a whole page replaces what is on the glass and is kept. The end-of-frame eviction stays. A memory warning is as before (all the last frame did not draw goes).
+2. **The whole page at the size the glass can use.** `PDFTileScheme.wholePageLongSides = [1024, 2048]`: 1024 while the glass shows at most 1.15x that (an iPhone at the fit: 0.93 px a unit), else 2048
+   (the iPad Pro 11's fit is 2.8: unchanged). A raster of a different size for the same page replaces the smaller one when it lands, the smaller drawn until then; nothing smaller is made over a larger.
+   Tiles still start where the 2048 raster ends.
+3. Counters in the readout and the cache: `pdfWhite` (frames that drew a PDF page with no raster at all), `pdfRasters`, `pdfEvictions`, `pdfPeakBytes` (the most the cache held at any moment).
+
+**Measured** (iPhone 17 Pro simulator, the 50-page PDF, 12 steady drags = 27 pages, `testASteadyScrollThroughAPDF...`): before: peak 223.8 MB (a second run 234.6), white frames 5, rasters 31, evictions 31, the 50-page test 201.5 MB at rest
+against 167.8 MB allowed; after: peak 156.4 MB, white frames 0, rasters 31, evictions 4, 39 textures resident, the 50-page test passes. Rasters per page that comes in are unchanged (31 for 27 pages and the look-ahead).
