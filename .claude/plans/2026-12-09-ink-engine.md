@@ -767,3 +767,7 @@ presentation time (a sample is mapped with a camera about a frame newer than the
 well as the position (pressure is quadratic over a span of up to 24 units on a straight line); a page going from 0 to N
 strokes is lost if the app dies between its page file and the manifest; the thickness slider is linear 0.1-5; `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
 step 2 head too (simulator screenshot timing).
+
+## 14. Owner bug found at step 6 (2026-12-12): a saturated pick in the system colour picker trapped (fix ported to step 3)
+
+The pen popover's `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (`Color.inkColor`, `RavenInkApp.swift`, since 6cfa42c9). The picker hands over extended sRGB; a saturated pick on a wide-gamut (Display P3) screen has components outside 0...1 (P3 green is -0.512, 1.018, -0.311), and `UInt8(-130)` is a fatal error: the app stops dead ("completely unresponsive" on the owner's iPad under Xcode). Fix (the same as step 6's fb09b194): `InkColor(extendedRed:green:blue:)` clamps to 0...1 and maps non-finite to 0; the binding uses it. Tests: swift `InkColorTests`, UI `PenColorTests` (`-RAVENINK_TEST_P3_PICK 1` runs the same conversion on Display P3 green at launch).
