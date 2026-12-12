@@ -3,7 +3,7 @@
 // Needs Docker, Go and Swift. Starts Postgres and MinIO from docker-compose.dev.yml under a project of its own
 // (ephemeral loopback ports), builds and runs backend/cmd/api on a free loopback port with a bearer token (the
 // ink notebooks' tables come from migration 0020), runs InkLibraryTests/RealServerTests (two devices, push, pull,
-// conflict, delete, a wrong token, big blobs: `swift test` on the Mac, no simulator) against it, and removes the
+// conflict, delete, a wrong token, big blobs, a pasted picture moved and undone through the engine: `swift test` on the Mac, no simulator) against it, and removes the
 // stack whatever happens. Never a server that is not on loopback; the database must be empty when the run starts.
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -123,7 +123,7 @@ async function main() {
   console.log(shown.join('\n'))
   const executed = [...result.matchAll(/Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?/g)].map((m) => ({ ran: Number(m[1]), skipped: Number(m[2] ?? 0), failed: Number(m[3]) }))
   const total = executed.find((e) => e.ran > 0)
-  if (!total || total.ran < 3 || total.skipped > 0 || total.failed > 0) throw new Error(`RealServerTests did not pass (${JSON.stringify(total ?? null)}); a skip is not a pass`)
+  if (!total || total.ran < 4 || total.skipped > 0 || total.failed > 0) throw new Error(`RealServerTests did not pass (${JSON.stringify(total ?? null)}); a skip is not a pass`)
 
   await new Promise((r) => setTimeout(r, 600))   // the log streams are flushed
   const lines = existsSync(apiLog) ? readFileSync(apiLog, 'utf8').split('\n') : []

@@ -80,4 +80,111 @@ final class RealServerTests: XCTestCase {
     let copy = DirectoryAssetStore(notebook: b.library.packageURL(made.id))
     XCTAssertEqual(try copy.data(for: id), bytes)
   }
+
+  /// The edits the app makes outside the pen (a picture pasted from another app, the lasso moving it, the two-finger double tap's undo) go
+  /// through the engine's CommandStack, so the autosave writes them and the app's onSaved (`AppModel`: `library.noteSaved`) marks the
+  /// notebook for the sync. Here the engine's objects run headless over a library package, wired as `InkNotebookContext` and
+  /// `ImageInsertionController` wire them, and the other device must see each state: the picture and its bytes, then it moved, then gone.
+  @MainActor
+  func testAPastedPictureItsMoveAndAnUndoReachTheOtherDeviceThroughTheRealServer() async throws {
+    let clock = TestClock()
+    clock.time = Date()
+    let a = try device(clock: clock), b = try device(clock: clock)
+    let made = try a.library.create(title: "Picture edits", template: .gridDark)
+    _ = try await a.sync()
+    XCTAssertEqual(a.library.record(made.id)?.sync.dirty, false)
+
+    let editor = try HeadlessEditor(package: a.library.packageURL(made.id))
+    editor.onSaved = { a.library.noteSaved(made.id, summary: NotebookSummary(pages: editor.document.pages)) }
+    let picture = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 7 &+ 3) })
+    let frame = try XCTUnwrap(editor.layout.frames.first)
+
+    // Paste: a picture another app copied (the app's "paste" with no ink of its own on the clipboard).
+    editor.clipboard.foregroundImage(picture)
+    XCTAssertTrue(editor.selection.paste(at: frame.rect.origin + Vec2(200, 200)))
+    clock.tick()
+    try await editor.save()
+    XCTAssertEqual(a.library.record(made.id)?.sync.dirty, true, "a pasted picture marks the notebook for the sync")
+    _ = try await a.sync()
+    _ = try await b.sync()
+    var seen = try NotebookStorage.readAll(at: b.library.packageURL(made.id)).images.values.flatMap { $0 }
+    XCTAssertEqual(seen.count, 1)
+    let asset = try XCTUnwrap(seen.first?.asset)
+    XCTAssertEqual(try DirectoryAssetStore(notebook: b.library.packageURL(made.id)).data(for: asset), picture, "the picture's bytes arrive")
+    let placed = try XCTUnwrap(seen.first?.center)
+
+    // The lasso moves it (one command), the sync carries the new place.
+    editor.selection.beginDrag()
+    editor.selection.updateDrag(.translation(Vec2(40, 30)))
+    editor.selection.endDrag(name: "move")
+    editor.selection.flush()
+    clock.tick()
+    try await editor.save()
+    XCTAssertEqual(a.library.record(made.id)?.sync.dirty, true)
+    _ = try await a.sync()
+    _ = try await b.sync()
+    seen = try NotebookStorage.readAll(at: b.library.packageURL(made.id)).images.values.flatMap { $0 }
+    XCTAssertEqual(seen.first.map { $0.center - placed }, Vec2(40, 30))
+
+    // Two fingers tap twice: undo, twice (the move, then the paste). The other device ends with no picture.
+    editor.commands.undo()
+    editor.commands.undo()
+    clock.tick()
+    try await editor.save()
+    XCTAssertEqual(a.library.record(made.id)?.sync.dirty, true, "an undo marks the notebook for the sync")
+    let sent = try await a.sync()
+    XCTAssertEqual(sent.pushed, 1)
+    _ = try await b.sync()
+    seen = try NotebookStorage.readAll(at: b.library.packageURL(made.id)).images.values.flatMap { $0 }
+    XCTAssertTrue(seen.isEmpty, "the undone picture is gone on the other device too")
+    XCTAssertEqual(a.library.record(made.id)?.sync.dirty, false)
+  }
+}
+
+/// The engine's objects over one library package, wired as the app wires them (`InkNotebookContext.open`, `ImageInsertionController`'s
+/// `pasteImage`), with no screen: what a two-finger undo, a paste and a lasso move reach.
+private final class HeadlessEditor {
+  let document: Document
+  let strokes = StrokeStore()
+  let images = ImageStore()
+  let content: NotebookContent
+  let commands: CommandStack
+  let layout: NotebookLayout
+  let selection: SelectionController
+  let clipboard = MemoryClipboard()
+  let assets: DirectoryAssetStore
+  private let saver: Autosaver
+  var onSaved: (() -> Void)? { didSet { saver.onSaved = onSaved } }
+
+  init(package: URL) throws {
+    let opened = try NotebookStorage.open(at: package, makePages: { [] })
+    document = Document(pages: opened.pages)
+    strokes.attach(source: opened.storage)
+    images.attach(source: opened.storage)
+    content = NotebookContent(strokes: strokes, images: images)
+    commands = CommandStack(content: content)
+    let layout = NotebookLayout(document: document)
+    self.layout = layout
+    selection = SelectionController(content: content, commands: commands, layout: { layout }, clipboard: clipboard)
+    selection.schedule = { $0() }
+    assets = DirectoryAssetStore(notebook: package)
+    saver = Autosaver(storage: opened.storage, document: document, store: strokes, images: images)
+    selection.pasteImage = { [unowned self] data, point in
+      guard let id = try? self.assets.put(data) else { return }
+      self.selection.insertImage(asset: id, pixelWidth: 800, pixelHeight: 600, centredAt: point)
+    }
+  }
+
+  /// What the autosave's timer (or the tab switch) does: write now; returns once the write's completion (onSaved, on the main queue) ran.
+  func save() async throws {
+    let before = saver.saves
+    saver.flush()
+    saver.waitUntilWritten()
+    for _ in 0..<200 where saver.saves == before { try await Task.sleep(nanoseconds: 10_000_000) }
+    XCTAssertGreaterThan(saver.saves, before, "the autosave wrote")
+  }
+}
+
+private extension MemoryClipboard {
+  func foregroundImage(_ data: Data) { foreignImage = data }
 }
