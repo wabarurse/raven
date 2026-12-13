@@ -55,4 +55,21 @@ final class ImagePageUITests: InkTestCase {
     let r = try readout(where: { $0.imagesTotal == 1 && $0.pages == 1 }, "a picture object on the page", timeout: 25)
     XCTAssertEqual(r.pages, 1, "no new page")
   }
+
+  /// Page mode and picture mode never get mixed up: the menu's Image opens the strip in page mode; another tool closes it; the image button then opens it in
+  /// picture mode, and a photo tapped there is a picture ON the page (an object), not a page.
+  func testAfterThePageModeAnotherToolAndTheImageButtonGivePictureMode() throws {
+    _ = try launch(pages: 2, extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_FAKE_PHOTOS", "1"])
+    app.newPageChoice("Image")
+    XCTAssertTrue(app.descendants(matching: .any)["photo-strip-page-mode"].waitForExistence(timeout: 5))
+    app.buttons["lasso-button"].tap()
+    XCTAssertFalse(app.buttons["recent-photo"].firstMatch.waitForExistence(timeout: 1.5), "another tool closes the strip")
+    app.buttons["image-button"].tap()
+    XCTAssertTrue(app.buttons["recent-photo"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertFalse(app.descendants(matching: .any)["photo-strip-page-mode"].exists, "the image button opens picture mode")
+    app.buttons["recent-photo"].firstMatch.tap()
+    let r = try readout(where: { $0.imagesTotal == 1 && $0.imgPending == 0 }, "a picture on the page", timeout: 20)
+    XCTAssertEqual(r.pages, 2, "no page was made")
+  }
 }
+
