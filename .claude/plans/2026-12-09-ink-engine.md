@@ -1695,3 +1695,35 @@ Owner: "when an image is selected, there should be an x button to remove it from
   page at a time. Pool deletion never touches notebooks (a page holds its own PDF asset in the notebook's package). The generated PDF syncs as
   a content-named asset like any PDF; conflicts are the notebook's (last writer wins + conflict copy). An undone scan import leaves its PDF
   asset in the package (synced once; no GC, as for PDFs and pictures).
+
+## 26. PR 8: the owner's feedback after the first iPad run (2026-12-13, on 766086a8)
+
+Owner's words, in short: sizes configurable and only two; a better page overview with export; no "..." button; tools that do not move and no hand icon; the photo strip must not cover the page; scanning
+in the library with a choice of notebook; template, scan and PDF move to the new-page button (tool row: pen, eraser, lasso, image); library tabs Notebooks and Bookmarked only; a filled bookmark; a larger
+bolder title, lower; a cleaned-up HUD with a header toggle. Done as follows (every item has a UI test on iPad and iPhone, `FeedbackUITests` and the updated `AppUITests` / `ScanUITests`).
+
+1. **Sizes.** Two presets each for the pen (1.0, 2.2) and the eraser (8, 18). A tap on an unselected one selects it; a tap on the selected one opens a popover with a slider that edits THAT preset
+   (pen 0.1-5 page units, linear, as the pen popover's thickness; eraser 3-150, logarithmic) and the tool follows it; saved per tool (`ToolPresets`, `ravenink.sizes.v1`). `SizePresets` (InkLibrary, tested) turns
+   an earlier build's three stored sizes into two: the one in hand and the nearest other. The colours keep the swatch pattern (up to 8).
+2. **Page overview** (header grid button, a full-screen cover): Close / Pages / Select; 4 columns (2 on a phone) of thumbnails drawn by the engine, the page number under each, the current page ringed in white
+   (design G: white, not Goodnotes' blue), a chevron menu per page (Copy, Duplicate, Export PDF/Images, Delete), a dashed "+" tile (tap = quick new page, long press = the new-page choices), drag to reorder, tap a
+   thumbnail to go to it. Select mode: Select All / "n selected" / Done, check badges, an action bar: Copy (the pages as pictures on the pasteboard), Duplicate (a copy right after each, ink and pictures
+   included, new ids), Export (PDF or images), Move (to the start or the end; drag in the grid for anything else), Trash (asks first). Rotate is not built (a page's size would change under its ink). Favourites,
+   Outlines and Mark as Seen are skipped. Every change is one undo step (`DuplicatePagesCommand`, `MovePagesCommand`, `DeletePagesCommand`, `MovePageCommand`).
+   **Export** (`PageExporter`, InkRender): each page drawn by the engine's renderer from the saved package at 2.5 px a page unit, as one PNG per page or all pages in one PDF, through the system share sheet, for the
+   chosen pages or (header share button, shown when the notebook is in the library) the whole notebook. The ink is raster in the PDF, not vector (vector ink would need the stroke outlines as paths: not built);
+   PDF and scanned pages are drawn into the picture with their ink, so they are raster too.
+3. **"..." removed.** What it held moved to the notebook's menu: the title in the header (on a phone, the front tab's title) opens Rename, "Draw with finger" (the finger/Pencil switch, which also left the tool
+   row, with the hand icon), Settings, Sync now and (Debug builds only) the engine's Debug menus. The library keeps Settings in its header.
+4. **Tool row.** Pen, eraser, lasso, image in four fixed slots; the sizes and the colours live in areas of fixed width that fade in and out, so nothing shifts (a test compares the frames).
+5. **Photo strip.** The image button opens a row of the chrome under the tool row (5 thumbnails, Gallery, close): it pushes the pages down and covers none of them.
+6. **Scanning.** The tool-row scan button is gone (the new-page menu has Scan). The library header has a scan button: the scanner, then a sheet asks which notebook (an open or any notebook, or a new one) the pages
+   are added to. The "Scanned pages" library section is gone. **The pool survives as an inbox**: every scan is kept in the scan inbox (the same `ScanStore`, JPEG 0.85, 2200 px) until it is added to a notebook (then its file
+   goes: the notebook holds its own copy) or discarded (asks first), so nothing scanned is lost on the way. The library's scan button shows a dot and a "Scans waiting" entry while there are any.
+7. **New page.** The header's new-page button: a tap = a page after the one in view with that page's paper (a PDF or scanned page gives the notebook's default template); a long press = Blank page like this one /
+   Template (the four) / Image (a page, then the photo picker, the picture on it) / PDF / Scan, each making page(s) after the current one, one undo step. A chosen template also becomes the default for pages added
+   next (pull to add keeps using the notebook's default, not a copy of the last page).
+8. **Library tabs:** Notebooks and Bookmarked. **9. Bookmark:** `bookmark` outline, filled when set (header). **10. Title:** 17 pt bold, in a 64 pt row that starts 10 pt down. **11. HUD:** fps and the worst frame, the
+   pen's touch-to-glass latency while there is any, memory; 11 pt, 45 % black, bottom right, never touchable; the header's gauge button shows and hides it, remembered, off at first.
+
+**Tests.** `swift test` 552 (new: duplicate/move-together/new-page-paper commands, `PageExporter` PNG and PDF, `SizePresets`), UI on iPad and iPhone (see the PR).

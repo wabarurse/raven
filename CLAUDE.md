@@ -367,7 +367,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   link, needs-render flag, frame statistics), `NotebookViewController` (wiring only: `IdleWork` + its `IdleTask`s, `PencilInteractionAdapter`), `SelectionMenuController` (the menu, the share sheet, the picture of a selection) + `SelectionMenuView`, `ImageInsertionController`, `SystemClipboard`, the Metal-backed view,
   the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
   readout. `mobile/ink/ravenink` = the app (PR 8, plan §24; design G "Mono", black and white): `App/` (`AppEnvironment`, `AppModel` = observer of the library, the tabs and the sync,
-  `NotebookScreenModel`, `PreviewService` = covers and thumbnails), `Screens/` (Library, Notebook = nav row + tab row + tool row + the engine's view + page panel, Settings), `Theme/`;
+  `NotebookScreenModel`, `PreviewService` = covers and thumbnails), `Screens/` (Library + the scan inbox, Notebook = header + tab row + tool row + the engine's view, the page overview, Settings; plan §26), `Theme/`;
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
   `InkLibrary` (pure Swift, `swift test`): `NotebookLibrary` (index.json + one `NotebookPackage` per notebook under `Documents/ink-library`), `LegacyMigration` (the old single notebook moves in once),
   `OpenTabs`, `SyncSettings` (+ Keychain `TokenStore`), `InkApi` (the ONLY code that knows a URL; bearer token on every call), `SyncEngine` (pull, then push; notebook-level last-writer-wins,
