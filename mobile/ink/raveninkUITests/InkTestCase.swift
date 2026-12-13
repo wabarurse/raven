@@ -413,9 +413,12 @@ extension XCUIApplication {
       if f.minX >= left && f.maxX <= window.maxX - 4 { break }
       let y = f.midY
       let start = windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-      // (Both drags start right of the tools, which stay put outside the row's scroll view.)
-      let (from, to): (CGFloat, CGFloat) = f.maxX > window.maxX ? (window.width * 0.85, window.width * 0.3) : (window.width * 0.6, window.width * 0.98)
-      start.withOffset(CGVector(dx: from, dy: y)).press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: to, dy: y)))
+      // Drag by what is missing (plus a margin), starting right of the tools, which stay put outside the row's scroll view; a fixed long drag overshot
+      // the narrow scrolling part on a phone back and forth.
+      let shift = f.maxX > window.maxX - 4 ? -(f.maxX - (window.maxX - 16)) : (left + 12 - f.minX)
+      let from = shift < 0 ? window.width * 0.9 : max(left + 8, window.width * 0.55)
+      let to = min(max(from + shift, left + 4), window.width - 2)
+      start.withOffset(CGVector(dx: from, dy: y)).press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: to, dy: y)), withVelocity: 200, thenHoldForDuration: 0.3)
       Thread.sleep(forTimeInterval: 0.5)
     }
     return element

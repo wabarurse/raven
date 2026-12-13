@@ -122,7 +122,11 @@ final class PDFImportController: NSObject, UIDocumentPickerDelegate {
         Page(size: info.size, background: .pdf(PDFPageRef(asset: asset, index: index)))
       }
       let ms = (ProcessInfo.processInfo.systemUptime - started) * 1000
-      DispatchQueue.main.async { [weak self] in done?(self?.insert(pages, importMs: ms) ?? false) }
+      DispatchQueue.main.async { [weak self] in
+        // (Inserted first, then told: `done?(insert(...))` would skip the insert when there is no `done`.)
+        let inserted = self?.insert(pages, importMs: ms) ?? false
+        done?(inserted)
+      }
     } catch let failure as PDFFailure {
       DispatchQueue.main.async { [weak self] in self?.fail("\(failure)"); done?(false) }
     } catch {
