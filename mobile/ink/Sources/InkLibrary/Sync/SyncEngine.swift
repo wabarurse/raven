@@ -74,7 +74,9 @@ public final class SyncEngine {
     var report = SyncReport()
     try? FileManager.default.removeItem(at: staging)
     let pull = try await api.pull(since: library.syncCursor)
-    for remote in pull.notebooks { try await receive(remote, &report) }
+    for remote in pull.notebooks {
+      do { try await receive(remote, &report) } catch is ChangedMeanwhile { report.deferred += 1 }
+    }
     for tombstone in pull.deleted { receive(deletion: tombstone, &report) }
     // A notebook that was deferred is pulled again next time: the cursor stays behind it.
     if report.deferred == 0 { library.syncCursor = max(library.syncCursor, pull.revision) }
@@ -163,6 +165,9 @@ public final class SyncEngine {
   ///
   /// `asCopy`: the files go into a NEW notebook ("<title> (conflict copy)", a local change to push) instead of the notebook itself: another
   /// device's version that this device's later edit replaces on the server is kept, not thrown away. Returns the copy's id.
+  /// A notebook changed locally while its download ran; the download is dropped (`sync` counts it deferred).
+  struct ChangedMeanwhile: Error {}
+
   @discardableResult
   private func download(_ remote: WireNotebook, over local: NotebookRecord?, asCopy: Bool = false) async throws -> UUID? {
     guard let remoteID = UUID(uuidString: remote.id) else { return nil }
@@ -204,6 +209,11 @@ public final class SyncEngine {
     guard !opened.pages.isEmpty else { throw ApiFailure.badResponse("the notebook has no pages") }
     let summary = NotebookSummary(pages: opened.pages)
 
+    // The notebook was written on this device while its download ran (pages moved into it from another notebook, a save): replacing it now would drop
+    // that write. It is taken on a later sync, as a conflict if both sides changed.
+    if !asCopy, let local, let current = library.record(id), current.editedAt != local.editedAt || current.sync.dirty != local.sync.dirty || isBusy(id) {
+      throw ChangedMeanwhile()
+    }
     try library.replacePackage(id, withDirectoryAt: directory)
     if asCopy {
       var copy = NotebookRecord(id: id, title: remote.title + " (conflict copy)", now: now())

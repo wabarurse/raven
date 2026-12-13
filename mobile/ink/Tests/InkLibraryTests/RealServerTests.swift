@@ -167,6 +167,71 @@ final class RealServerTests: XCTestCase {
   }
 }
 
+extension RealServerTests {
+  /// The page overview's "Move": a page with a cropped picture and a PDF page go from one notebook to another on device A (the engine's command over the
+  /// library's destination, as the app runs it); both notebooks sync, and device B has the pages in the target, with their assets and crop, and not in
+  /// the source. Then the move is undone on A and B follows.
+  @MainActor
+  func testPagesMovedToAnotherNotebookReachTheOtherDeviceWithAssetsAndCrop() async throws {
+    let clock = TestClock()
+    clock.time = Date()
+    let a = try device(clock: clock), b = try device(clock: clock)
+    let source = try a.library.create(title: "Move source", template: .gridDark)
+    let target = try a.library.create(title: "Move target", template: .gridDark)
+    let editor = try HeadlessEditor(package: a.library.packageURL(source.id))
+    editor.onSaved = { a.library.noteSaved(source.id, summary: NotebookSummary(pages: editor.document.pages)) }
+    let photo = Data((0..<50_000).map { UInt8(truncatingIfNeeded: $0 &* 13) })
+    let pdfBytes = Data((0..<20_000).map { UInt8(truncatingIfNeeded: $0 &* 5) })
+    let pdf = try editor.assets.put(pdfBytes)
+    // A second page that is a PDF page, then a picture with a crop on page 1.
+    editor.commands.perform(AddPageCommand(document: editor.document, page: Page(size: Vec2(300, 400), background: .pdf(PDFPageRef(asset: pdf, index: 0))), at: 1))
+    editor.clipboard.foregroundImage(photo)
+    let frame = try XCTUnwrap(editor.layout.frames.first)
+    XCTAssertTrue(editor.selection.paste(at: frame.rect.origin + Vec2(200, 200)))
+    XCTAssertTrue(editor.selection.beginCrop())
+    editor.selection.updateCrop(CropRect(x0: 0.2, y0: 0.1, x1: 0.9, y1: 0.7))
+    XCTAssertTrue(editor.selection.commitCrop())
+    editor.document.addPage()   // a page that stays
+    clock.tick()
+    try await editor.save()
+    _ = try await a.sync()
+    _ = try await b.sync()
+    let moving = Set(editor.document.pages.prefix(2).map { $0.id })
+
+    // Move: the transfer first (the target's files), then the command (this notebook), then the save, as NotebookViewController.movePages does.
+    let destination = NotebookPageDestination(library: a.library, target: .existing(target.id))
+    let command = try XCTUnwrap(MovePagesToNotebookCommand(document: editor.document, ids: moving, content: editor.content, assets: editor.assets, destination: destination))
+    clock.tick()
+    try command.transfer()
+    editor.commands.perform(command)
+    try await editor.save()
+    XCTAssertEqual(a.library.record(source.id)?.sync.dirty, true)
+    XCTAssertEqual(a.library.record(target.id)?.sync.dirty, true)
+    let sent = try await a.sync()
+    XCTAssertEqual(sent.pushed, 2, "both notebooks go up")
+    _ = try await b.sync()
+    let gotTarget = try NotebookStorage.readAll(at: b.library.packageURL(target.id))
+    let gotSource = try NotebookStorage.readAll(at: b.library.packageURL(source.id))
+    XCTAssertTrue(moving.isSubset(of: Set(gotTarget.pages.map { $0.id })), "the pages are in the target on B")
+    XCTAssertTrue(moving.isDisjoint(with: Set(gotSource.pages.map { $0.id })), "and gone from the source on B")
+    XCTAssertEqual(gotSource.pages.count, 1)
+    let image = try XCTUnwrap(gotTarget.images.values.flatMap { $0 }.first)
+    XCTAssertEqual(image.crop.x0, 0.2, accuracy: 1e-9)
+    let targetAssets = DirectoryAssetStore(notebook: b.library.packageURL(target.id))
+    XCTAssertEqual(try targetAssets.data(for: image.asset), photo, "the picture's bytes travelled with the page")
+    XCTAssertEqual(try targetAssets.data(for: pdf), pdfBytes, "and the PDF's")
+
+    // Undo on A: back in the source, out of the target; B follows.
+    editor.commands.undo()
+    clock.tick()
+    try await editor.save()
+    _ = try await a.sync()
+    _ = try await b.sync()
+    XCTAssertTrue(moving.isSubset(of: Set(try NotebookStorage.readAll(at: b.library.packageURL(source.id)).pages.map { $0.id })))
+    XCTAssertTrue(moving.isDisjoint(with: Set(try NotebookStorage.readAll(at: b.library.packageURL(target.id)).pages.map { $0.id })))
+  }
+}
+
 /// The engine's objects over one library package, wired as the app wires them (`InkNotebookContext.open`, `ImageInsertionController`'s
 /// `pasteImage`), with no screen: what a two-finger undo, a paste and a lasso move reach.
 private final class HeadlessEditor {

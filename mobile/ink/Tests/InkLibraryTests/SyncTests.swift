@@ -46,6 +46,37 @@ final class SyncTests: XCTestCase {
     XCTAssertEqual(server.puts.count, putsBefore)
   }
 
+  /// Pages moved into a notebook on B (its package written, the library told) while B was downloading the other device's newer version: the download must
+  /// not replace the package under them. Before the fix the moved pages were gone from B (and the notebook they left had already dropped them).
+  func testAWriteDuringADownloadIsNeverReplacedByIt() async throws {
+    let made = try await publish()
+    try await b.sync()
+    // A edits (a new version on the server); B downloads it, and in the middle of the download a page arrives on B's copy.
+    a.clock.tick()
+    try writeStroke(into: a.library.packageURL(made.id), seed: 2)
+    a.library.noteSaved(made.id, summary: NotebookSummary(pages: try NotebookStorage.readAll(at: a.library.packageURL(made.id)).pages))
+    try await a.sync()
+    var wrote = false
+    server.onBlobGet = { [b] _ in
+      guard !wrote, let b else { return }
+      wrote = true
+      b.clock.tick(5)
+      try? writeStroke(into: b.library.packageURL(made.id), seed: 9)
+      b.library.noteSaved(made.id, summary: NotebookSummary(pageCount: 1, coverTone: .dark, hasPDF: false))
+    }
+    let first = try await b.sync()
+    server.onBlobGet = nil
+    XCTAssertTrue(wrote, "a blob was downloaded")
+    XCTAssertGreaterThanOrEqual(first.deferred, 1, "the download was dropped, not applied")
+    XCTAssertTrue(try NotebookStorage.readAll(at: b.library.packageURL(made.id)).strokes.values.joined().contains { $0.color == InkColor(hex: UInt32(0x102030 + 9)) },
+                  "B's own write is still there")
+    // The next syncs settle it: B's later edit wins, A's version is kept as a copy; nothing is lost.
+    try await b.sync()
+    try await a.sync()
+    try await b.sync()
+    XCTAssertTrue(try NotebookStorage.readAll(at: b.library.packageURL(made.id)).strokes.values.joined().contains { $0.color == InkColor(hex: UInt32(0x102030 + 9)) })
+  }
+
   func testEveryRequestCarriesTheBearerToken() async throws {
     _ = try await publish()
     XCTAssertFalse(server.requests.isEmpty)

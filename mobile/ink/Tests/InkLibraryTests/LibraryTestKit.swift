@@ -45,6 +45,8 @@ final class FakeInkServer: ApiTransport {
   var offline = false
   /// The next pull answers as if nothing had changed (another device pushed between this device's pull and its push).
   var hidePullOnce = false
+  /// Called when a blob is downloaded (a test changes the device's notebook in the middle of a download).
+  var onBlobGet: ((String) -> Void)?
   var puts: [String] { requests.filter { $0.httpMethod == "PUT" }.map { $0.url!.path } }
 
   private func answer(_ status: Int, _ body: Data = Data(), for request: URLRequest) -> (Data, HTTPURLResponse) {
@@ -88,7 +90,7 @@ final class FakeInkServer: ApiTransport {
         blobs[key] = request.httpBody
         return answer(200, data(["key": key]), for: request)
       }
-      if let blob = blobs[key] { return answer(200, blob, for: request) }
+      if let blob = blobs[key] { onBlobGet?(key); return answer(200, blob, for: request) }
       return answer(404, Data(#"{"code":"NOT_FOUND","message":"blob not found"}"#.utf8), for: request)
     }
   }
