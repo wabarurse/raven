@@ -119,7 +119,10 @@ final class EraserTests: InkTestCase {
     let g = try XCTUnwrap(gap(in: shot, row: Int((Double(c.y) * scale).rounded()), around: Int((Double(c.x) * scale).rounded()), scale: scale, zoom: r.zoom), "\(what): the line has a gap under the tap")
     // The centre line is cut 10 + 1.5 either side of the tap, so the round caps of the two pieces (radius 1.5) end exactly at the
     // ring's edge: the visible gap is the ring's diameter, 20 page units, whatever the zoom.
-    XCTAssertEqual(g.width, Self.size, accuracy: 1.6, "\(what): the erased band is \(Self.size) page units at zoom \(r.zoom)")
+    // (1.6 units, or three device pixels where a pixel is wider than that: at the fit on a phone a pixel is 0.8 units and the two edges each land on whichever
+    // pixel the view's sub-pixel position puts them.)
+    let tolerance = max(1.6, 3.2 / (scale * r.zoom))
+    XCTAssertEqual(g.width, Self.size, accuracy: tolerance, "\(what): the erased band is \(Self.size) page units at zoom \(r.zoom)")
     XCTAssertEqual(Double(g.left + g.right) / 2 / scale, Double(c.x), accuracy: 2.0, "\(what): centred on the finger")
   }
 
