@@ -114,3 +114,58 @@ final class PagePreviewTests: XCTestCase {
     XCTAssertNil(renderer.previewPNG(notebook: directory, pageIndex: 9, width: 100))
   }
 }
+
+/// Pages exported as files: the PNG per page and the one PDF, drawn from the saved notebook.
+final class PageExporterTests: XCTestCase {
+  var directory: URL!
+  var out: URL!
+
+  override func setUpWithError() throws {
+    guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("no Metal device on this machine") }
+    directory = FileManager.default.temporaryDirectory.appendingPathComponent("ink-export-\(UUID().uuidString).inkbook")
+    out = FileManager.default.temporaryDirectory.appendingPathComponent("ink-export-out-\(UUID().uuidString)")
+  }
+
+  override func tearDownWithError() throws {
+    try? FileManager.default.removeItem(at: directory)
+    try? FileManager.default.removeItem(at: out)
+  }
+
+  func makeNotebook() throws -> [Page] {
+    let pages = [Page(background: .template(.blankDark)), Page(background: .template(.blankLight)), Page(background: .template(.gridDark))]
+    let opened = try NotebookStorage.open(at: directory, makePages: { pages })
+    let store = StrokeStore()
+    let stroke = Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0xFF0000), nodes: StrokeChain.line(from: StrokeNode(Vec2(100, 400), radius: 6), to: StrokeNode(Vec2(500, 400), radius: 6)))
+    try opened.storage.write(pages: pages, strokes: [pages[0].id: [stroke]])
+    return pages
+  }
+
+  func testPNGsAreOnePerPageInOrderAndShowTheInk() throws {
+    let pages = try makeNotebook()
+    let files = try PageExporter().export(notebook: directory, pageIDs: [pages[1].id, pages[0].id], format: .png, name: "Maths", into: out, pixelsPerUnit: 1)
+    XCTAssertEqual(files.map { $0.lastPathComponent }, ["Maths-1.png", "Maths-2.png"])
+    let first = try XCTUnwrap(CGImageSourceCreateWithURL(files[0] as CFURL, nil))
+    let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(first, 0, nil))
+    XCTAssertEqual(image.width, 612)
+    XCTAssertEqual(image.height, 792)
+    let second = try XCTUnwrap(CGImageSourceCreateWithURL(files[1] as CFURL, nil))
+    XCTAssertEqual(try XCTUnwrap(CGImageSourceCreateImageAtIndex(second, 0, nil)).width, 612)
+    XCTAssertGreaterThan(try Data(contentsOf: files[1]).count, 0)
+  }
+
+  func testThePDFHasEveryPageAtItsOwnSize() throws {
+    let pages = try makeNotebook()
+    let files = try PageExporter().export(notebook: directory, format: .pdf, name: "Book", into: out, pixelsPerUnit: 1)
+    XCTAssertEqual(files.map { $0.lastPathComponent }, ["Book.pdf"])
+    let document = try XCTUnwrap(CGPDFDocument(files[0] as CFURL))
+    XCTAssertEqual(document.numberOfPages, pages.count)
+    let box = try XCTUnwrap(document.page(at: 1)).getBoxRect(.mediaBox)
+    XCTAssertEqual(Double(box.width), pages[0].size.x, accuracy: 0.5)
+    XCTAssertEqual(Double(box.height), pages[0].size.y, accuracy: 0.5)
+  }
+
+  func testNothingToExportIsAnError() throws {
+    _ = try makeNotebook()
+    XCTAssertThrowsError(try PageExporter().export(notebook: directory, pageIDs: [PageID()], format: .pdf, name: "x", into: out))
+  }
+}

@@ -361,6 +361,45 @@ class InkTestCase: XCTestCase {
 }
 
 extension XCUIApplication {
+  /// An element of a menu or a sheet by its label (what a SwiftUI menu entry is called is up to the system: button, menu item).
+  func entry(_ label: String) -> XCUIElement {
+    descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR identifier == %@", label, label)).firstMatch
+  }
+
+  /// The notebook's menu: the title in the header (on a phone, the front tab's title). Rename, Draw with finger, Settings, Sync now, Debug.
+  func openNotebookMenu() {
+    let title = descendants(matching: .any)["title-button"].firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 8), "the notebook's menu button")
+    title.tap()
+  }
+
+  /// Flips "Draw with finger" in the notebook's menu.
+  func toggleFingerDraws() {
+    openNotebookMenu()
+    let item = entry("Draw with finger")
+    XCTAssertTrue(item.waitForExistence(timeout: 5), "the finger switch is in the notebook's menu")
+    item.tap()
+  }
+
+  /// A long press on the header's new-page button opens its choices; this taps one ("Template" opens a second menu: `then` taps its entry).
+  func newPageChoice(_ label: String, then second: String? = nil) {
+    let button = buttons["add-page-button"]
+    XCTAssertTrue(button.waitForExistence(timeout: 8), "the new-page button")
+    button.press(forDuration: 1.0)
+    // (Case sensitive: the tool row's "image" button is not the menu's "Image".)
+    let item = descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
+    XCTAssertTrue(item.waitForExistence(timeout: 5), "the new-page menu offers \(label)")
+    item.tap()
+    if let second {
+      let next = descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", second, second)).firstMatch
+      XCTAssertTrue(next.waitForExistence(timeout: 5), "and then \(second)")
+      next.tap()
+    }
+  }
+
+  func importPDFViaMenu() { newPageChoice("PDF") }
+  func scanViaMenu() { newPageChoice("Scan") }
+
   /// Scrolls the tool row (it scrolls sideways on a phone) until `element` is on the screen, then returns it. A no-op where it already is.
   @discardableResult
   func revealInToolRow(_ element: XCUIElement) -> XCUIElement {

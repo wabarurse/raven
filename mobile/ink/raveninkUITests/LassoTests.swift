@@ -567,7 +567,7 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y)], over: 0.6)], settle: 0.8)
     r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
     // "Pencil only" on, as with a Pencil in the hand: fingers move the page, they never draw.
-    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     let zoom = r.zoom, centre = r.centre
     twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 200), times: [0, 0.3], drift: 14, hold: 0.12)
@@ -588,7 +588,7 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y + 4)], over: 0.6)], settle: 0.8)
     r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
     let strokes = r.strokes
-    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 250), times: [0, 0.25], drift: 6, hold: 0.1)
     r = try readout(where: { $0.undo == 0 && $0.raw.contains("undoMs=lift") && !$0.raw.contains("frame:wait") }, "undone and drawn", timeout: 10)
@@ -693,7 +693,7 @@ final class LassoTests: InkTestCase {
 
   func testInPencilOnlyModeAFingerOnTheSelectionMovesItAndElsewhereItStillPansThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
-    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     let b = try XCTUnwrap(r.selViewBox)
     // A finger outside the selection pans (the page moves under it).
@@ -722,7 +722,7 @@ final class LassoTests: InkTestCase {
   func testAMenuEntryWorksWhileAnotherFingerRestsOnThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
     let total = r.strokes, n = r.selected
-    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     r = try openMenu(r)
     let entry = revealMenuEntry("Delete")

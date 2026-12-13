@@ -27,6 +27,9 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let previews: PreviewService
   let presets: ToolPresets
   let scans: ScansModel
+  let export: PageExportModel
+  private let defaults: UserDefaults
+  private static let hudKey = "ravenink.hud"
   /// A test run without a library: one scratch notebook, nothing kept (the engine's UI tests).
   let scratch: Bool
   private let busy = BusyNotebooks()
@@ -39,6 +42,10 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   @Published private(set) var notices: [SyncNotice] = []
   @Published var showSettings = false
   @Published var showPages = false
+  /// The scan inbox sheet (scans waiting for a notebook).
+  @Published var showScanInbox = false
+  /// The performance HUD in the notebook (the header's gauge button; remembered between launches, off at first).
+  @Published private(set) var hud: Bool
 
   init(environment env: AppEnvironment) {
     options = env.options
@@ -48,6 +55,9 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     previews = env.previews
     presets = env.presets
     scans = env.scans
+    export = env.export
+    defaults = env.defaults
+    hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)
     scratch = env.scratch
     let busy = self.busy
     sync = SyncCoordinator(
@@ -149,20 +159,27 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     case new
   }
 
-  /// The tool row's scan button: the scanner, then the pages it returns become pages after the one in view (and are kept in the scanned-pages pool).
+  /// The header's "new page > Scan": the scanner, then the pages it returns become pages after the one in view (and leave the scan inbox).
   @MainActor func scanIntoFrontNotebook() {
     guard let model = active else { return }
     Task { @MainActor in
-      let pages = await scans.scan()
-      guard !pages.isEmpty, active?.id == model.id else { return }
-      model.controller.importScannedPages(pages)
+      let result = await scans.scan()
+      guard !result.pages.isEmpty else { return }
+      guard active?.id == model.id else { showScanInbox = true; return }   // the notebook changed under the camera: the scans wait in the inbox
+      model.controller.importScannedPages(result.pages)
+      scans.appended(result.items)
     }
   }
 
-  /// The library's "scan" button: into the pool only.
-  @MainActor func scanIntoPool() { Task { @MainActor in _ = await scans.scan() } }
+  /// The library's scan button: the scanner, then a sheet asks which notebook the pages go to (or a new one). They stay in the inbox until they are added.
+  @MainActor func scanFromLibrary() {
+    Task { @MainActor in
+      let result = await scans.scan()
+      if !result.items.isEmpty { showScanInbox = true }
+    }
+  }
 
-  /// "Add to notebook": kept scans become pages of a notebook that is open (it comes to the front) or of a new one.
+  /// "Add to notebook": scans become pages of a notebook (opened if it is not, and brought to the front) or of a new one, then leave the inbox.
   @MainActor func addScans(_ chosen: [ScanItem], to target: ScanTarget) {
     let pages = scans.pages(for: chosen)
     guard !pages.isEmpty else { scans.notice = "These scans could not be read."; return }
@@ -171,6 +188,12 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     case .new: guard newNotebook() != nil else { return }
     }
     active?.controller.importScannedPages(pages)
+    scans.appended(chosen)
+  }
+
+  func toggleHUD() {
+    hud.toggle()
+    defaults.set(hud, forKey: Self.hudKey)
   }
 
   // MARK: Sync

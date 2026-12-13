@@ -57,7 +57,7 @@ final class TabCostTests: XCTestCase {
 
   /// More → Debug → ink → "fill with 3000 strokes each".
   private func fillEveryPage() {
-    any("more-menu").tap()
+    app.openNotebookMenu()
     // (SwiftUI formats the number for the locale: "3,000".)
     for title in ["Debug", "ink", "fill with 3?000 strokes each"] {
       let item = app.buttons.matching(NSPredicate(format: "label LIKE %@", title)).firstMatch
@@ -105,7 +105,7 @@ final class TabCostTests: XCTestCase {
     // A fourth of 50 PDF pages (the pdf button imports the generated PDF in a test run).
     app.buttons["back-button"].tap()
     newNotebook()
-    app.revealInToolRow(app.buttons["pdf-button"]).tap()
+    app.importPDFViaMenu()
     let pdfEnd = Date().addingTimeInterval(30)
     while Date() < pdfEnd, readout()["pdfPagesImported"] != "50" { Thread.sleep(forTimeInterval: 0.2) }
     XCTAssertEqual(readout()["pdfPagesImported"], "50")
@@ -124,7 +124,7 @@ final class TabCostTests: XCTestCase {
     let window = app.windows.firstMatch.frame
     for round in 0..<2 {
       for index in 0..<4 {
-        if readout()["pencilOnly"] == "1" { app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap() }
+        if readout()["pencilOnly"] == "1" { app.toggleFingerDraws() }
         let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.width * 0.35, dy: window.height * 0.6))
         from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 80, dy: 30)), withVelocity: 300, thenHoldForDuration: 0.1)
         Thread.sleep(forTimeInterval: 0.3)

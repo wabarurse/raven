@@ -3,47 +3,91 @@ import InkCore
 import InkLibrary
 import InkUI
 
-/// A notebook: the navigation row, the tab row, the tool row, and the pages under them (the engine's view, full width), with the "n of m" pill over its
-/// bottom-left corner and the page panel sliding in from the right. The structure of the owner's Goodnotes reference, in design G's black and white.
+/// A notebook: the navigation row, the tab row, the tool row (and, while the image tool is open, the photo strip), and the pages under them (the engine's
+/// view, full width), with the "n of m" pill over its bottom-left corner. The page overview is a sheet. Design G's black and white.
 struct NotebookScreen: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
+  @ObservedObject var export: PageExportModel
+  @State private var renaming = false
+  @State private var draft = ""
+  @State private var showPhotos = false
+
+  init(app: AppModel, model: NotebookScreenModel) {
+    self.app = app
+    self.model = model
+    export = app.export
+  }
+
+  private func startRename() {
+    draft = app.title(of: model.id)
+    renaming = true
+  }
 
   var body: some View {
     VStack(spacing: 0) {
-      NavigationRow(app: app, model: model)
+      NavigationRow(app: app, model: model, export: export, startRename: startRename)
       Divider().overlay(Mono.line)
-      TabRow(app: app, model: model)
+      TabRow(app: app, model: model, startRename: startRename)
       Divider().overlay(Mono.line)
-      ToolRow(app: app, model: model)
+      ToolRow(app: app, model: model, showPhotos: $showPhotos)
       Divider().overlay(Mono.line)
-      ZStack(alignment: .bottomLeading) {
-        NotebookCanvas(model: model)
-        PagePill(index: model.pageIndex, count: model.pageCount).padding(16).allowsHitTesting(false)
+      // The photo strip is a row of the chrome: it pushes the pages down instead of covering them.
+      if showPhotos, let photos = model.recentPhotos {
+        PhotoStrip(
+          photos: photos, close: { showPhotos = false },
+          insert: { id in showPhotos = false; model.insertRecentPhoto(id) },
+          gallery: { showPhotos = false; model.insertImage() })
+        Divider().overlay(Mono.line)
       }
-      .overlay(alignment: .trailing) {
-        if app.showPages {
-          PagePanel(app: app, model: model)
-            .transition(.move(edge: .trailing).combined(with: .opacity))
-        }
+      ZStack(alignment: .bottomLeading) {
+        NotebookCanvas(model: model, hud: app.hud)
+        PagePill(index: model.pageIndex, count: model.pageCount).padding(16).allowsHitTesting(false)
       }
       .clipped()
     }
     .background(Mono.bg)
     // The pages run under the home indicator; the rows keep to the top.
     .ignoresSafeArea(.container, edges: .bottom)
-    .animation(Mono.smooth, value: app.showPages)
+    .animation(Mono.smooth, value: showPhotos)
+    .overlay { if export.preparing { PreparingOverlay() } }
+    .alert("Rename notebook", isPresented: $renaming) {
+      TextField("Title", text: $draft)
+      Button("Cancel", role: .cancel) {}
+      Button("Rename") { app.rename(model.id, to: draft) }
+    }
+    .sheet(isPresented: $app.showPages) { PageOverviewSheet(app: app, model: model, export: export) }
+    .shareSheet(items: Binding(get: { app.showPages ? nil : export.items }, set: { export.items = $0 }))
+    .alert("Export", isPresented: Binding(get: { export.notice != nil }, set: { if !$0 { export.notice = nil } })) {
+      Button("OK", role: .cancel) {}
+    } message: { Text(export.notice ?? "") }
   }
 }
 
-/// The engine's view controller, hosted. Its visibility rules (HUD, latency) follow the model.
+/// The engine's view controller, hosted. The performance HUD follows the header's gauge button.
 struct NotebookCanvas: UIViewControllerRepresentable {
   let model: NotebookScreenModel
+  let hud: Bool
 
   func makeUIViewController(context: Context) -> NotebookViewController { model.controller }
 
   func updateUIViewController(_ controller: NotebookViewController, context: Context) {
-    if controller.isHUDVisible != model.hud { controller.setHUDVisible(model.hud) }
+    if controller.isHUDVisible != hud { controller.setHUDVisible(hud) }
+  }
+}
+
+/// A picture of the work in progress ("Preparing…") over the screen while pages are drawn for export.
+private struct PreparingOverlay: View {
+  var body: some View {
+    ZStack {
+      Color.black.opacity(0.4).ignoresSafeArea()
+      VStack(spacing: 12) {
+        ProgressView().tint(.white)
+        Text("Preparing pages…").font(Mono.body(14)).foregroundStyle(Mono.fg)
+      }
+      .padding(24).background(Mono.p2, in: RoundedRectangle(cornerRadius: 14))
+    }
+    .accessibilityIdentifier("export-preparing")
   }
 }
 
@@ -73,8 +117,8 @@ struct PagePill: View {
 private struct NavigationRow: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
-  @State private var renaming = false
-  @State private var draft = ""
+  @ObservedObject var export: PageExportModel
+  let startRename: () -> Void
   @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
@@ -82,55 +126,119 @@ private struct NavigationRow: View {
       HStack(spacing: 0) {
         IconButton(icon: "back", identifier: "back-button", label: "library") { app.showLibrary() }
         IconButton(icon: "grid", color: app.showPages ? Mono.fg : Mono.navIcon, identifier: "pages-button", label: "pages") { app.showPages.toggle() }
+        if !app.scratch { exportMenu }
         Spacer()
         IconButton(icon: "undo", enabled: model.canUndo, identifier: "undo-button", label: "undo") { model.undo() }
         IconButton(icon: "redo", enabled: model.canRedo, identifier: "redo-button", label: "redo") { model.redo() }
         if !app.scratch {
-          IconButton(icon: "bm", color: app.library.record(model.id)?.bookmarked == true ? Mono.fg : Mono.navIcon, identifier: "bookmark-button", label: "bookmark") { app.toggleBookmark(model.id) }
+          let marked = app.library.record(model.id)?.bookmarked == true
+          Button { app.toggleBookmark(model.id) } label: {
+            InkIcon(name: "bm", size: 21, filled: marked).foregroundStyle(marked ? Mono.fg : Mono.navIcon).frame(width: 44, height: 44).contentShape(Rectangle())
+          }
+          .buttonStyle(FlatButtonStyle())
+          .accessibilityIdentifier("bookmark-button").accessibilityLabel("bookmark").accessibilityValue(marked ? "bookmarked" : "")
         }
-        IconButton(icon: "pdf", identifier: "add-page-button", label: "add page") { model.addPage() }
-        MoreMenu(app: app, model: model, rename: { draft = app.title(of: model.id); renaming = true })
+        NewPageMenu(app: app, model: model)
+        IconButton(icon: "gauge", color: app.hud ? Mono.fg : Mono.navIcon, identifier: "hud-button", label: "performance") { app.toggleHUD() }
       }
-      // On a phone the buttons take the whole row: the title is in the tab below, and "Rename" is in the more menu.
+      // On a phone the buttons take the whole row: the title is in the tab below (its menu has Rename).
       if sizeClass != .compact {
-      Button {
-        draft = app.title(of: model.id)
-        renaming = true
-      } label: {
-        HStack(spacing: 6) {
-          Text(app.title(of: model.id)).font(Mono.body(14)).foregroundStyle(Mono.fg).lineLimit(1)
-          InkIcon(name: "chev", size: 14).foregroundStyle(Mono.muted)
+        NotebookMenu(app: app, model: model, startRename: startRename) {
+          HStack(spacing: 6) {
+            Text(app.title(of: model.id)).font(.system(size: 17, weight: .bold)).foregroundStyle(Mono.fg).lineLimit(1)
+            InkIcon(name: "chev", size: 14, strokeWidth: 2).foregroundStyle(Mono.muted)
+          }
+          .frame(maxWidth: 360).frame(height: 44).contentShape(Rectangle())
         }
-        .frame(maxWidth: 360)
-      }
-      .buttonStyle(FlatButtonStyle())
-      .accessibilityIdentifier("title-button")
-      .accessibilityLabel("rename notebook")
-      .disabled(app.scratch)
+        .accessibilityIdentifier("title-button")
+        .accessibilityLabel("notebook menu")
       }
     }
-    .padding(.horizontal, 10)
-    .frame(height: 56)
+    .padding(.horizontal, 10).padding(.top, 10)
+    .frame(height: 64)
     .background(Mono.p1)
-    .alert("Rename notebook", isPresented: $renaming) {
-      TextField("Title", text: $draft)
-      Button("Cancel", role: .cancel) {}
-      Button("Rename") { app.rename(model.id, to: draft) }
+  }
+
+  /// Share: the whole notebook as a PDF or as pictures (the page overview exports chosen pages).
+  private var exportMenu: some View {
+    Menu {
+      Button { export.export(model, title: app.title(of: model.id), as: .pdf) } label: { Label("Export notebook as PDF", systemImage: "doc") }
+        .accessibilityIdentifier("export-notebook-pdf")
+      Button { export.export(model, title: app.title(of: model.id), as: .images) } label: { Label("Export notebook as images", systemImage: "photo.on.rectangle") }
+        .accessibilityIdentifier("export-notebook-images")
+    } label: {
+      InkIcon(name: "share", size: 21).foregroundStyle(Mono.navIcon).frame(width: 44, height: 44).contentShape(Rectangle())
     }
+    .accessibilityIdentifier("share-button")
+    .accessibilityLabel("export")
   }
 }
 
-/// "More": settings and sync, the finger-or-Pencil choice, and (Debug builds only) the engine's debug menus: sample content, latency, the HUD.
-private struct MoreMenu: View {
+/// The header's "new page": a tap adds a page after the one in view with the same paper; a long press opens the choices: a template, an image, a PDF, a scan
+/// (each makes page(s) after the current one, one undo step).
+struct NewPageMenu: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
-  let rename: () -> Void
+  /// Run before an action that opens a picker over the screen (the page overview closes first).
+  var beforePicker: (() -> Void)?
 
   var body: some View {
     Menu {
-      if !app.scratch { Button(action: rename) { Label("Rename", systemImage: "pencil") } }
-      Button { app.showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-      Button { app.syncNow() } label: { Label("Sync now", systemImage: "arrow.triangle.2.circlepath") }
+      newPageChoices(app: app, model: model, beforePicker: beforePicker)
+    } label: {
+      InkIcon(name: "newpage", size: 21).foregroundStyle(Mono.navIcon).frame(width: 44, height: 44).contentShape(Rectangle())
+    } primaryAction: {
+      model.quickNewPage()
+    }
+    .accessibilityIdentifier("add-page-button")
+    .accessibilityLabel("new page")
+  }
+}
+
+/// The choices of a new page, shared by the header button and the page overview's "+" tile.
+@MainActor @ViewBuilder
+func newPageChoices(app: AppModel, model: NotebookScreenModel, beforePicker: (() -> Void)? = nil) -> some View {
+  Button { model.quickNewPage() } label: { Label("Blank page like this one", systemImage: "plus") }
+    .accessibilityIdentifier("new-page-quick")
+  Menu {
+    ForEach(PageTemplate.picker, id: \.string) { option in
+      Button { model.newPage(template: option) } label: { Text(option.label.capitalized) }
+        .accessibilityIdentifier("new-page-template-\(option.string)")
+    }
+  } label: { Label("Template", systemImage: "square.grid.3x3") }
+  Button { run(beforePicker) { model.newPageWithImage() } } label: { Label("Image", systemImage: "photo") }
+    .accessibilityIdentifier("new-page-image")
+  Button { run(beforePicker) { model.importPDF() } } label: { Label("PDF", systemImage: "doc.richtext") }
+    .accessibilityIdentifier("new-page-pdf")
+  if app.scans.isSupported {
+    Button { run(beforePicker) { app.scanIntoFrontNotebook() } } label: { Label("Scan", systemImage: "doc.viewfinder") }
+      .accessibilityIdentifier("new-page-scan")
+  }
+}
+
+/// Runs `action` at once, or (when something must close first) a moment after it.
+private func run(_ before: (() -> Void)?, _ action: @escaping () -> Void) {
+  guard let before else { action(); return }
+  before()
+  DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: action)
+}
+
+/// The notebook's menu (the title; on a phone the front tab's title): rename, the finger-or-Pencil switch, settings, sync, and (Debug builds only) the
+/// engine's debug menus: sample content and latency.
+struct NotebookMenu<Label: View>: View {
+  @ObservedObject var app: AppModel
+  @ObservedObject var model: NotebookScreenModel
+  let startRename: () -> Void
+  @ViewBuilder let label: () -> Label
+
+  var body: some View {
+    Menu {
+      if !app.scratch { Button(action: startRename) { SwiftUI.Label("Rename", systemImage: "pencil") }.accessibilityIdentifier("menu-rename") }
+      // A finger draws only when this is on; the Apple Pencil always draws, and two fingers move the page either way.
+      Toggle(isOn: Binding(get: { !model.pencilOnly }, set: { model.setPencilOnly(!$0) })) { SwiftUI.Label("Draw with finger", systemImage: "hand.draw") }
+        .accessibilityIdentifier("pencil-only-toggle")
+      Button { app.showSettings = true } label: { SwiftUI.Label("Settings", systemImage: "gearshape") }
+      Button { app.syncNow() } label: { SwiftUI.Label("Sync now", systemImage: "arrow.triangle.2.circlepath") }
         .disabled(!app.settings.isSyncAvailable)
       #if DEBUG
       Menu("Debug") {
@@ -157,14 +265,9 @@ private struct MoreMenu: View {
           Toggle("consume samples at frame start", isOn: Binding(get: { model.latency.consumeAtFrameStart }, set: { var p = model.latency; p.consumeAtFrameStart = $0; model.setLatency(p) }))
           Toggle("two drawables", isOn: Binding(get: { model.latency.maximumDrawableCount == 2 }, set: { var p = model.latency; p.maximumDrawableCount = $0 ? 2 : 3; model.setLatency(p) }))
         }
-        Toggle("hud", isOn: Binding(get: { model.hud }, set: { model.setHUD($0) }))
       }
       #endif
-    } label: {
-      InkIcon(name: "more", size: 21).foregroundStyle(Mono.navIcon).frame(width: 44, height: 44).contentShape(Rectangle())
-    }
-    .accessibilityIdentifier("more-menu")
-    .accessibilityLabel("more")
+    } label: { label() }
   }
 }
 
@@ -173,6 +276,8 @@ private struct MoreMenu: View {
 private struct TabRow: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
+  let startRename: () -> Void
+  @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
     HStack(spacing: 0) {
@@ -188,13 +293,25 @@ private struct TabRow: View {
             .accessibilityLabel("close \(tab.title)")
             // The title and the room after it are their own tap target: with the tap on the whole tab, a touch on the title of a narrow tab
             // (four on a phone: 100 points each) was given to the x beside it (the nearest small target), and the tab closed instead of opening.
-            HStack(spacing: 0) {
-              Text(tab.title).font(Mono.body(13)).lineLimit(1).foregroundStyle(selected ? Mono.fg : Mono.muted)
-              Spacer(minLength: 0)
+            if selected && sizeClass == .compact {
+              // On a phone the notebook's menu is the front tab's title (the header has no room for a title).
+              NotebookMenu(app: app, model: model, startRename: startRename) {
+                HStack(spacing: 0) {
+                  Text(tab.title).font(Mono.body(13).weight(.semibold)).lineLimit(1).foregroundStyle(Mono.fg)
+                  Spacer(minLength: 0)
+                }
+                .frame(maxHeight: .infinity).contentShape(Rectangle())
+              }
+              .accessibilityIdentifier("title-button")
+            } else {
+              HStack(spacing: 0) {
+                Text(tab.title).font(Mono.body(13)).lineLimit(1).foregroundStyle(selected ? Mono.fg : Mono.muted)
+                Spacer(minLength: 0)
+              }
+              .frame(maxHeight: .infinity)
+              .contentShape(Rectangle())
+              .onTapGesture { if !selected { app.open(tab.id) } }
             }
-            .frame(maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .onTapGesture { if !selected { app.open(tab.id) } }
           }
           .padding(.leading, 6).padding(.trailing, 8)
           Rectangle().fill(selected ? Mono.fg : Color.clear).frame(height: 2)
@@ -213,34 +330,39 @@ private struct TabRow: View {
 
 // MARK: The tool row
 
+/// Pen, eraser, lasso, image (each in a slot that never moves), then the tool's two sizes and, for the pen, its colours, each in an area of fixed width: what
+/// appears or goes when the tool changes only fades in its own place, so nothing shifts. Tap a tool to take it; tap the one in hand again for its settings
+/// (pen and eraser) or, for a size, its slider.
 private struct ToolRow: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
   @ObservedObject var presets: ToolPresets
+  @Binding var showPhotos: Bool
   @State private var showPen = false
   @State private var showEraser = false
-  @State private var showImages = false
-  @Environment(\.horizontalSizeClass) private var sizeClass
+  @State private var editingSize: Int?
   @State private var addingColour = false
 
-  init(app: AppModel, model: NotebookScreenModel) {
+  init(app: AppModel, model: NotebookScreenModel, showPhotos: Binding<Bool>) {
     self.app = app
     self.model = model
     presets = app.presets
+    _showPhotos = showPhotos
   }
+
+  private static let slot: CGFloat = 46
+  private static let sizeSlot: CGFloat = 44
+  private static let swatchSlot: CGFloat = 38
 
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 6) {
         tools
         separator
-        switch model.activeTool {
-        case .pen: widths(ToolPresets.penWidths, current: model.configuration.thickness, id: "pen-width") { model.setThickness($0) }; separator; colours
-        case .eraser: widths(ToolPresets.eraserSizes, current: model.eraser.size, id: "eraser-width", round: true) { model.setEraserSize($0) }
-        default: EmptyView()
-        }
+        sizes.frame(width: CGFloat(ToolPresets.sizeCount) * (Self.sizeSlot + 6))
         separator
-        pencilToggle
+        colours.frame(width: CGFloat(ToolPresets.maximumColours + 1) * Self.swatchSlot, alignment: .leading)
+          .opacity(model.activeTool == .pen ? 1 : 0).allowsHitTesting(model.activeTool == .pen).accessibilityHidden(model.activeTool != .pen)
       }
       .padding(.horizontal, 12)
       .frame(minWidth: UIScreen.main.bounds.width)
@@ -265,31 +387,20 @@ private struct ToolRow: View {
       }
       .popover(isPresented: $showEraser, attachmentAnchor: .rect(.bounds), arrowEdge: .top) { EraserSettings(model: model).presentationCompactAdaptation(.popover) }
       tool("lasso", icon: "las", id: "lasso-button") { model.selectTool(.lasso) }
-      // Actions, not tools: the photo picker (a generated picture in a test run) and the document picker for a PDF.
-      action(icon: "img", id: "image-button", label: "image") {
-        if model.imageButtonOpensTool { showImages.toggle() } else { model.insertImage() }
-      }
-      // The photo strip, anchored to this button: the newest photos (prefetched when the notebook opened), "gallery" for any photo; 58 pt thumbnails on a phone.
-      .popover(isPresented: $showImages, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
-        if let photos = model.recentPhotos {
-          ImageToolPopover(
-            photos: photos,
-            insert: { id in showImages = false; model.insertRecentPhoto(id) },
-            gallery: { showImages = false; model.insertImage() },
-            side: sizeClass == .compact ? 58 : RecentPhotosModel.thumbnailSide)
-            .presentationCompactAdaptation(.popover)
+      // The image button opens the photo strip (a row under this one: it covers none of the page); the strip's "gallery" is the system's picker. Where there is
+      // no strip (a test's generated picture) it goes straight to the picker.
+      Button {
+        if model.imageButtonOpensTool { showPhotos.toggle() } else { model.insertImage() }
+      } label: {
+        ZStack(alignment: .bottom) {
+          InkIcon(name: "img", size: 23).foregroundStyle(showPhotos ? Mono.fg : Mono.toolIcon).frame(width: Self.slot, height: 50)
+          Rectangle().fill(showPhotos ? Mono.fg : Color.clear).frame(width: 28, height: 2)
         }
+        .frame(width: Self.slot, height: 54).contentShape(Rectangle())
       }
-      action(icon: "doc", id: "pdf-button", label: "pdf") { model.importPDF() }
-      // Only where there is a camera (or a test's generated scanner): the pages scanned become pages after the one in view.
-      if app.scans.isSupported {
-        Button { app.scanIntoFrontNotebook() } label: {
-          Image(systemName: "doc.viewfinder").font(.system(size: 21, weight: .regular)).foregroundStyle(Mono.toolIcon).frame(width: 46, height: 54).contentShape(Rectangle())
-        }
-        .buttonStyle(FlatButtonStyle())
-        .accessibilityIdentifier("scan-button").accessibilityLabel("scan")
-      }
-      templateMenu
+      .buttonStyle(FlatButtonStyle())
+      .accessibilityIdentifier("image-button").accessibilityLabel("image")
+      .accessibilityValue(showPhotos ? "selected" : "")
     }
   }
 
@@ -297,10 +408,10 @@ private struct ToolRow: View {
     let selected = model.activeTool.rawValue == name
     return Button(action: action) {
       ZStack(alignment: .bottom) {
-        InkIcon(name: icon, size: 23).foregroundStyle(selected ? Mono.fg : Mono.toolIcon).frame(width: 46, height: 50)
+        InkIcon(name: icon, size: 23).foregroundStyle(selected ? Mono.fg : Mono.toolIcon).frame(width: Self.slot, height: 50)
         Rectangle().fill(selected ? Mono.fg : Color.clear).frame(width: 28, height: 2)
       }
-      .frame(width: 46, height: 54).contentShape(Rectangle())
+      .frame(width: Self.slot, height: 54).contentShape(Rectangle())
     }
     .buttonStyle(FlatButtonStyle())
     .animation(Mono.quick, value: selected)
@@ -308,64 +419,52 @@ private struct ToolRow: View {
     .accessibilityValue(selected ? "selected" : "")
   }
 
-  private func action(icon: String, id: String, label: String, run: @escaping () -> Void) -> some View {
-    Button(action: run) {
-      InkIcon(name: icon, size: 23).foregroundStyle(Mono.toolIcon).frame(width: 46, height: 54).contentShape(Rectangle())
-    }
-    .buttonStyle(FlatButtonStyle())
-    .accessibilityIdentifier(id).accessibilityLabel(label)
-  }
+  // MARK: The two sizes (pen and eraser)
 
-  /// The page template of the page in view and of the pages added next.
-  private var templateMenu: some View {
-    Menu {
-      ForEach(PageTemplate.picker, id: \.string) { option in
-        Button { model.apply(template: option) } label: {
-          if option == model.template { Label(option.label, systemImage: "checkmark") } else { Text(option.label) }
-        }
-        .accessibilityIdentifier(option.label)
-      }
-    } label: {
-      InkIcon(name: "tpl", size: 23).foregroundStyle(Mono.toolIcon).frame(width: 46, height: 54).contentShape(Rectangle())
-    }
-    .accessibilityIdentifier("template-picker")
-    .accessibilityLabel("page template")
-  }
-
-  // MARK: Widths and colours (they change with the tool)
-
-  private func widths(_ values: [Double], current: Double, id: String, round: Bool = false, set: @escaping (Double) -> Void) -> some View {
+  @ViewBuilder
+  private var sizes: some View {
+    let pen = model.activeTool == .pen, eraser = model.activeTool == .eraser
     HStack(spacing: 6) {
-      ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-        let selected = abs(current - value) < 0.05
-        Button { set(value) } label: {
+      ForEach(0..<ToolPresets.sizeCount, id: \.self) { index in
+        let value = pen ? presets.penSizes[index] : presets.eraserSizes[index]
+        let current = pen ? model.configuration.thickness : model.eraser.size
+        let selected = SizePresets.isSelected(value, current: current)
+        Button {
+          if selected { editingSize = index } else if pen { model.setThickness(value) } else { model.setEraserSize(value) }
+        } label: {
           ZStack {
             RoundedRectangle(cornerRadius: 6).stroke(selected ? Mono.fg : Color.clear, lineWidth: 1.5)
-            if round {
-              Circle().fill(Mono.fg).frame(width: 6 + CGFloat(index) * 5, height: 6 + CGFloat(index) * 5)
+            if pen {
+              Capsule().fill(Mono.fg).frame(width: 22, height: max(1.2, min(value, 5) * 1.5))
             } else {
-              Capsule().fill(Mono.fg).frame(width: 22, height: 1.5 + CGFloat(index) * 2.2)
+              Circle().fill(Mono.fg).frame(width: 5 + min(value, 60) * 0.35, height: 5 + min(value, 60) * 0.35)
             }
           }
-          .frame(width: 42, height: 34).contentShape(Rectangle())
+          .frame(width: Self.sizeSlot, height: 34).contentShape(Rectangle())
         }
         .buttonStyle(FlatButtonStyle())
-        .accessibilityIdentifier("\(id)-\(index)").accessibilityLabel(["thin", "medium", "thick"][index])
+        .accessibilityIdentifier("\(pen ? "pen" : "eraser")-width-\(index)").accessibilityLabel("size \(index + 1)")
         .accessibilityValue(selected ? "selected" : "")
+        .popover(isPresented: Binding(get: { editingSize == index && (pen || eraser) }, set: { if !$0 && editingSize == index { editingSize = nil } }), attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+          SizeSlider(model: model, presets: presets, index: index, pen: pen).presentationCompactAdaptation(.popover)
+        }
       }
     }
-    .animation(Mono.quick, value: current)
+    .opacity(pen || eraser ? 1 : 0).allowsHitTesting(pen || eraser).accessibilityHidden(!(pen || eraser))
+    .animation(Mono.quick, value: model.activeTool)
   }
 
+  // MARK: Colours (the pen's)
+
   private var colours: some View {
-    HStack(spacing: 8) {
+    HStack(spacing: 0) {
       ForEach(presets.colours, id: \.self) { hex in
         let selected = model.configuration.color == InkColor(hex: hex)
         Button { model.setColour(InkColor(hex: hex)) } label: {
           Circle().fill(Color(hex: hex)).frame(width: 24, height: 24)
             .padding(3)
             .overlay(Circle().stroke(selected ? Mono.fg : Color.white.opacity(0.18), lineWidth: selected ? 2 : 1))
-            .frame(width: 36, height: 36).contentShape(Circle())
+            .frame(width: Self.swatchSlot, height: 36).contentShape(Circle())
         }
         .buttonStyle(FlatButtonStyle())
         .contextMenu { Button("Remove colour", role: .destructive) { presets.remove(hex) } }
@@ -375,38 +474,115 @@ private struct ToolRow: View {
       }
       // "+": the system colour picker; the colour picked joins the row ONCE, when the picker closes (the picker reports every colour on the
       // way while a finger drags across its spectrum or slider: adding each of those filled the row with stray swatches).
-      Button { addingColour = true } label: {
-        ZStack {
-          RoundedRectangle(cornerRadius: 9).stroke(Mono.dim, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 28, height: 28)
-          InkIcon(name: "plus", size: 14).foregroundStyle(Mono.muted)
+      if presets.colours.count < ToolPresets.maximumColours {
+        Button { addingColour = true } label: {
+          ZStack {
+            RoundedRectangle(cornerRadius: 9).stroke(Mono.dim, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(width: 28, height: 28)
+            InkIcon(name: "plus", size: 14).foregroundStyle(Mono.muted)
+          }
+          .frame(width: Self.swatchSlot, height: 36).contentShape(Rectangle())
         }
-        .frame(width: 36, height: 36).contentShape(Rectangle())
-      }
-      .buttonStyle(FlatButtonStyle())
-      .accessibilityIdentifier("add-colour")
-      .accessibilityLabel("add ink colour")
-      .popover(isPresented: $addingColour) {
-        ColourPickerSheet(initial: UIColor(Color(ink: model.configuration.color))) { picked in
-          let ink = Color(uiColor: picked).inkColor
-          presets.add(ink.hexValue)
-          model.setColour(ink)
+        .buttonStyle(FlatButtonStyle())
+        .accessibilityIdentifier("add-colour")
+        .accessibilityLabel("add ink colour")
+        .popover(isPresented: $addingColour) {
+          ColourPickerSheet(initial: UIColor(Color(ink: model.configuration.color))) { picked in
+            let ink = Color(uiColor: picked).inkColor
+            presets.add(ink.hexValue)
+            model.setColour(ink)
+          }
+          .frame(minWidth: 320, minHeight: 480)
         }
-        .frame(minWidth: 320, minHeight: 480)
       }
     }
   }
+}
 
-  /// Finger or Pencil: a switch of the input, not a tool (the tests, and the owner, flip it often). Lit when a finger draws.
-  private var pencilToggle: some View {
-    Button { model.setPencilOnly(!model.pencilOnly) } label: {
-      InkIcon(name: "hand", size: 22).foregroundStyle(model.pencilOnly ? Mono.dim : Mono.fg).frame(width: 46, height: 46)
-        .overlay(alignment: .bottom) { Rectangle().fill(model.pencilOnly ? Color.clear : Mono.fg).frame(width: 24, height: 2) }
-        .contentShape(Rectangle())
+/// A size preset's slider (a tap on the size in hand): the preset's value, which is also the tool's size while it is edited. Pen: 0.1 to 5 page units;
+/// eraser: its own range, on the logarithmic scale of its popover.
+private struct SizeSlider: View {
+  @ObservedObject var model: NotebookScreenModel
+  @ObservedObject var presets: ToolPresets
+  let index: Int
+  let pen: Bool
+
+  var body: some View {
+    let value = pen ? presets.penSizes[index] : presets.eraserSizes[index]
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text(pen ? "Pen size" : "Eraser size").font(Mono.title(14))
+        Spacer()
+        Text(String(format: "%.1f", value)).font(Mono.body(13).monospacedDigit()).foregroundStyle(Mono.muted)
+      }
+      Slider(
+        value: Binding(
+          get: { pen ? PenConfiguration.thicknessScale.position(of: value) : EraserConfiguration.sizeScale.position(of: value) },
+          set: { position in
+            if pen {
+              let v = PenConfiguration.thicknessScale.value(at: position)
+              presets.setPenSize(at: index, to: v)
+              model.setThickness(presets.penSizes[index])
+            } else {
+              let v = EraserConfiguration.sizeScale.value(at: position)
+              presets.setEraserSize(at: index, to: v)
+              model.setEraserSize(presets.eraserSizes[index])
+            }
+          }),
+        in: 0...1)
+        .tint(Mono.fg)
+        .accessibilityIdentifier(pen ? "pen-size-slider" : "eraser-size-slider")
     }
-    .buttonStyle(FlatButtonStyle())
-    .accessibilityIdentifier("pencil-only-toggle")
-    .accessibilityLabel(model.pencilOnly ? "pencil only" : "finger draws")
-    .accessibilityValue(model.pencilOnly ? "on" : "off")
+    .padding(18).frame(width: 300)
+    .foregroundStyle(Mono.fg)
+    .background(Color(hex: 0x101010))
+    .preferredColorScheme(.dark)
+  }
+}
+
+/// The recent photos as a row of the chrome (prefetched when the notebook opened): tap one to put it on the page; "Gallery" is the system's photo picker
+/// for any photo (it needs no access). Denied access leaves the gallery only, limited access adds "Choose photos". Pushes the pages down; covers none of them.
+private struct PhotoStrip: View {
+  @ObservedObject var photos: RecentPhotosModel
+  let close: () -> Void
+  let insert: (String) -> Void
+  let gallery: () -> Void
+
+  var body: some View {
+    HStack(spacing: 8) {
+      if photos.access.canRead || photos.access == .notDetermined {
+        ForEach(photos.items) { item in
+          Button { insert(item.id) } label: {
+            Image(uiImage: item.thumbnail).resizable().scaledToFill()
+              .frame(width: 52, height: 52)
+              .clipShape(RoundedRectangle(cornerRadius: 8))
+              .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+          }
+          .buttonStyle(FlatButtonStyle())
+          .accessibilityIdentifier("recent-photo").accessibilityLabel("insert recent photo")
+        }
+        ForEach(photos.items.count..<RecentPhotosModel.count, id: \.self) { _ in
+          RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)).frame(width: 52, height: 52)
+            .overlay { if photos.loading { ProgressView() } }
+            .accessibilityHidden(true)
+        }
+      } else {
+        Text("Photos access is off: pick from the gallery, or allow access in Settings.").font(Mono.caption(11)).foregroundStyle(Mono.muted).lineLimit(2)
+          .accessibilityIdentifier("photos-denied")
+      }
+      Button(action: gallery) { Label("Gallery", systemImage: "photo.on.rectangle").font(Mono.body(13)).frame(minHeight: 44) }
+        .accessibilityIdentifier("photo-gallery-button")
+      if photos.access == .limited { Button("Choose photos") { photos.manageLimitedSelection() }.font(Mono.body(13)).accessibilityIdentifier("photos-manage-limited") }
+      Spacer(minLength: 0)
+      Button(action: close) { InkIcon(name: "x", size: 17).foregroundStyle(Mono.muted).frame(width: 40, height: 44).contentShape(Rectangle()) }
+        .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("photo-strip-close").accessibilityLabel("close photos")
+    }
+    .padding(.horizontal, 14).frame(height: 66)
+    .foregroundStyle(Mono.fg)
+    .background(Mono.p1)
+    .onAppear { photos.prepareForPicker() }
+    .transition(.opacity)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("photo-strip")
   }
 }
 

@@ -33,26 +33,34 @@ final class ScansModel: ObservableObject, ScanStoreObserver {
   /// A device without a camera has no scan button (the simulator, unless a test gives it a generated scanner).
   var isSupported: Bool { source.isSupported }
 
-  /// Opens the scanner and keeps every page it returns (the pool holds every scan). Returns the pages in order; empty on cancel, and then, on a failure,
-  /// `notice` says why.
-  func scan() async -> [ScannedPage] {
-    guard !busy else { return [] }
+  /// Opens the scanner and keeps every page it returns in the inbox (so a scan is never lost on its way to a notebook: it stays until it is added to one or
+  /// discarded). Returns the kept items with their pages, in order; empty on cancel, and then, on a failure, `notice` says why.
+  func scan() async -> (items: [ScanItem], pages: [ScannedPage]) {
+    guard !busy else { return ([], []) }
     notice = nil
-    guard source.isSupported else { notice = ScanError.noCamera.message; return [] }
+    guard source.isSupported else { notice = ScanError.noCamera.message; return ([], []) }
     busy = true
     defer { busy = false }
     do {
       let pages = try await source.scan()
-      if !pages.isEmpty { try store.add(pages) }
-      return pages
+      guard !pages.isEmpty else { return ([], []) }
+      return (try store.add(pages), pages)
     } catch let error as ScanError {
       notice = error.message
-      return []
+      return ([], [])
     } catch {
       notice = "The scan failed: \(error.localizedDescription)"
-      return []
+      return ([], [])
     }
   }
+
+  /// The pages of these scans went into a notebook: they leave the inbox.
+  func appended(_ chosen: [ScanItem]) {
+    do { try store.markAppended(chosen.map { $0.id }) } catch { notice = "Could not update the scan inbox." }
+  }
+
+  /// Scans waiting to be added to a notebook, newest session first.
+  var pending: [ScanItem] { items }
 
   func delete(_ item: ScanItem) {
     do { try store.delete(item.id) } catch { notice = "Could not delete this scan." }

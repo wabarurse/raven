@@ -36,9 +36,7 @@ struct LibraryScreen: View {
       header
       sections
       ScrollView {
-        if section == .scans {
-          ScannedPagesSection(app: app, scans: app.scans, compact: compact)
-        } else if shown.isEmpty {
+        if shown.isEmpty {
           empty
         } else {
           LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 140 : 170, maximum: 230), spacing: compact ? 16 : 26, alignment: .top)], alignment: .leading, spacing: compact ? 22 : 30) {
@@ -47,7 +45,7 @@ struct LibraryScreen: View {
                 .buttonStyle(FlatButtonStyle())
                 .contextMenu {
                   Button { draft = record.title; renaming = record } label: { Label("Rename", systemImage: "pencil") }
-                  Button { app.toggleBookmark(record.id) } label: { Label(record.bookmarked ? "Remove bookmark" : "Bookmark", systemImage: record.bookmarked ? "bookmark.slash" : "bookmark") }
+                  Button { app.toggleBookmark(record.id) } label: { Label(record.bookmarked ? "Remove bookmark" : "Bookmark", systemImage: record.bookmarked ? "bookmark.slash.fill" : "bookmark") }
                   Button(role: .destructive) { deleting = record } label: { Label("Delete", systemImage: "trash") }
                 }
                 .accessibilityIdentifier("notebook-\(record.title)")
@@ -111,9 +109,31 @@ struct LibraryScreen: View {
 
   private var buttons: some View {
     HStack(spacing: 12) {
+      scanButton
       roundButton("sliders", id: "settings-button", label: "settings") { app.showSettings = true }
       roundButton("plus", id: "new-notebook-button", label: "new notebook") { app.newNotebook() }
     }
+  }
+
+  /// Scan pages into a notebook: the scanner, then a sheet asks which notebook (or a new one). Scans not yet added wait in the inbox, one tap away.
+  @ViewBuilder
+  private var scanButton: some View {
+    let waiting = scans.pending.count
+    if scans.isSupported && waiting == 0 {
+      Button { app.scanFromLibrary() } label: { scanIcon }
+        .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("library-scan-button").accessibilityLabel("scan pages")
+    } else if scans.isSupported || waiting > 0 {
+      Menu {
+        if scans.isSupported { Button { app.scanFromLibrary() } label: { Label("Scan pages", systemImage: "doc.viewfinder") }.accessibilityIdentifier("library-scan-new") }
+        Button { app.showScanInbox = true } label: { Label("Scans waiting (\(waiting))", systemImage: "tray") }.accessibilityIdentifier("library-scan-inbox")
+      } label: { scanIcon.overlay(alignment: .topTrailing) { Circle().fill(Color.white).frame(width: 9, height: 9).offset(x: 1, y: -1) } }
+        .accessibilityIdentifier("library-scan-button").accessibilityLabel("scan pages, \(waiting) waiting")
+    }
+  }
+
+  private var scanIcon: some View {
+    Image(systemName: "doc.viewfinder").font(.system(size: 18, weight: .regular)).foregroundStyle(Mono.fg).frame(width: 40, height: 40)
+      .overlay(Circle().stroke(Color(hex: 0x3A3A3A), lineWidth: 1)).contentShape(Circle())
   }
 
   private func roundButton(_ icon: String, id: String, label: String, action: @escaping () -> Void) -> some View {
@@ -151,8 +171,8 @@ struct LibraryScreen: View {
   }
 
   private var sectionButtons: some View {
-    ForEach(LibrarySection.allCases, id: \.self) { s in
-      let count = s == .scans ? scans.items.count : app.library.records(in: s).count
+    ForEach(LibrarySection.tabs, id: \.self) { s in
+      let count = app.library.records(in: s).count
       Button { withAnimation(Mono.quick) { section = s } } label: {
         HStack(spacing: 6) {
           Text(s.title).lineLimit(1)

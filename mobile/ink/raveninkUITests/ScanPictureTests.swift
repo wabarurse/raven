@@ -43,7 +43,7 @@ final class ScanPictureTests: InkTestCase {
     try launchApp()
     newNotebook()
     // Scan: two pages after page 1; the view goes to the first scanned page so the picture lands on it.
-    app.revealInToolRow(app.buttons["scan-button"]).tap()
+    app.scanViaMenu()
     var r = try readout(where: { $0.pages == 3 && $0.raw.contains("pdfTotal=2") }, "two scanned pages in", timeout: 20)
     r = try align(CGPoint(x: 300, y: 792 + 18 + 400), to: r.screenCentre)
     XCTAssertTrue(app.otherElements["page-pill"].label.hasPrefix("page 2"), "the first scanned page is in the middle: \(app.otherElements["page-pill"].label)")

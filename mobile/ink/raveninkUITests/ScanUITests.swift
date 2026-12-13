@@ -35,19 +35,13 @@ final class ScanUITests: XCTestCase {
     XCTAssertEqual(result, .completed, "the pill ends '\(text)', it reads '\(app.otherElements["page-pill"].label)'", file: file, line: line)
   }
 
-  func revealScanButton() -> XCUIElement {
-    let button = app.buttons["scan-button"]
-    exists(button, "the scan button")
-    return app.revealInToolRow(button)
-  }
+  func scanCovers() -> XCUIElementQuery { app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'scan-cover-'")) }
 
-  func scanCovers() -> XCUIElementQuery { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'scan-'")) }
-
-  func testTheScanButtonMakesPagesAfterTheCurrentOneWithOneUndo() throws {
+  func testScanFromTheNewPageMenuMakesPagesAfterTheCurrentOneWithOneUndo() throws {
     launch()
     openNewNotebook()
     pill(endsWith: "of 1")
-    revealScanButton().tap()
+    app.scanViaMenu()
     pill(endsWith: "of 3")     // the generated scanner returns two pages
     XCTAssertTrue(app.buttons["undo-button"].isEnabled)
     app.buttons["undo-button"].tap()
@@ -56,81 +50,71 @@ final class ScanUITests: XCTestCase {
     pill(endsWith: "of 3")
   }
 
-  func testEveryScanIsKeptInTheLibrarysScannedPagesSection() throws {
+  func testTheLibraryScansThenAsksWhichNotebookAndAScanIsKeptUntilItIsAdded() throws {
     launch()
     openNewNotebook()
-    revealScanButton().tap()
-    pill(endsWith: "of 3")
     app.buttons["back-button"].tap()
-    exists(app.buttons["section-scans"], "the scanned pages section")
-    app.revealInToolRow(app.buttons["section-scans"]).tap()
-    exists(scanCovers().firstMatch, "the scans are covers")
-    XCTAssertEqual(scanCovers().count, 2, "both pages of the session")
-    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ravenink-shots/scans-section-\(UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "phone").png"))
+    exists(app.buttons["library-scan-button"], "the library's scan button")
+    app.buttons["library-scan-button"].tap()
+    exists(any("scan-cover-2"), "the scans are in the inbox sheet, both picked")
+    XCTAssertEqual(scanCovers().count, 2)
+    try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/ravenink-shots/scan-inbox-\(UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "phone").png"))
+    // Closing the sheet keeps the scans: the button now has a "waiting" entry.
+    app.buttons["scan-inbox-close"].tap()
+    exists(app.buttons["library-scan-button"], "back in the library")
+    app.buttons["library-scan-button"].tap()
+    let waiting = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Scans waiting'")).firstMatch
+    exists(waiting, "the scans are still waiting")
+    waiting.tap()
+    exists(any("scan-cover-1"), "the inbox again, with them")
+    // Add both to the existing notebook.
+    app.buttons["scan-add-to-notebook"].tap()
+    exists(app.buttons["Untitled"], "the notebook is listed")
+    app.buttons["Untitled"].tap()
+    pill(endsWith: "of 3")      // its page and the two scanned ones
+    // They left the inbox.
+    app.buttons["back-button"].tap()
+    app.buttons["library-scan-button"].tap()    // no waiting entry any more: a plain scan button starts the camera at once
+    exists(any("scan-cover-1"), "a new scan session's sheet")
+    XCTAssertEqual(scanCovers().count, 2, "only the new two, not the earlier ones")
   }
 
-  func testAKeptScanIsAddedToANewNotebookAndDeletedAfterAsking() throws {
+  func testScansAddedToANewNotebookAndDiscardedAfterAsking() throws {
     launch()
-    openNewNotebook()
-    revealScanButton().tap()
-    pill(endsWith: "of 3")
-    app.buttons["back-button"].tap()
-    app.revealInToolRow(app.buttons["section-scans"]).tap()
-    exists(scanCovers().firstMatch, "a scan")
-    scanCovers().firstMatch.tap()
-    exists(app.buttons["scan-add-to-notebook"], "the scan opens in a sheet")
+    exists(app.buttons["library-scan-button"], "the library's scan button")
+    app.buttons["library-scan-button"].tap()
+    exists(any("scan-cover-1"), "the inbox sheet")
     app.buttons["scan-add-to-notebook"].tap()
-    exists(app.buttons["New notebook"], "add to a new notebook")
+    exists(app.buttons["New notebook"], "a new notebook is offered")
     app.buttons["New notebook"].tap()
     exists(app.otherElements["page-pill"], "the new notebook opens")
-    pill(endsWith: "of 2")      // its blank page and the scanned one
+    pill(endsWith: "of 3")      // its blank page and the two scanned ones
 
-    // Back to the library: delete the other scan (asks first).
     app.buttons["back-button"].tap()
-    app.revealInToolRow(app.buttons["section-scans"]).tap()
-    exists(scanCovers().firstMatch, "the scans")
-    scanCovers().firstMatch.tap()
-    exists(app.buttons["scan-delete"], "delete")
-    app.buttons["scan-delete"].tap()
-    exists(app.buttons["Delete scan"], "it asks first")
+    app.buttons["library-scan-button"].tap()
+    exists(any("scan-cover-1"), "another scan session")
+    app.buttons["scan-discard"].tap()
+    exists(app.buttons["Discard"], "it asks first")
     if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() } else { app.otherElements["PopoverDismissRegion"].firstMatch.tap() }
-    XCTAssertTrue(app.buttons["scan-delete"].exists, "cancel keeps it")
-    app.buttons["scan-delete"].tap()
-    app.buttons["Delete scan"].tap()
-    let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 1"), object: scanCovers())
-    XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed, "one scan left")
+    XCTAssertTrue(any("scan-cover-1").exists, "cancel keeps them")
+    app.buttons["scan-discard"].tap()
+    app.buttons["Discard"].tap()
+    exists(any("scan-inbox-empty"), "discarded")
   }
 
-  func testAScanToAnOpenNotebookFromTheSheet() throws {
-    launch()
-    openNewNotebook()
-    revealScanButton().tap()
-    pill(endsWith: "of 3")
-    app.buttons["back-button"].tap()
-    app.revealInToolRow(app.buttons["section-scans"]).tap()
-    scanCovers().firstMatch.tap()
-    exists(app.buttons["scan-add-to-notebook"], "sheet")
-    app.buttons["scan-add-to-notebook"].tap()
-    exists(app.buttons["Untitled"], "the open notebook is listed")
-    app.buttons["Untitled"].tap()
-    pill(endsWith: "of 4")      // 3 + the scan
-  }
-
-  func testNoCameraMeansNoScanButton() throws {
+  func testNoCameraMeansNoScanEntriesAnywhere() throws {
     launch(fake: "unsupported")
+    XCTAssertFalse(app.buttons["library-scan-button"].exists, "no scan button in the library")
     openNewNotebook()
-    XCTAssertTrue(app.buttons["pdf-button"].exists, "the tool row is there")
-    XCTAssertFalse(app.buttons["scan-button"].exists, "but no scan button without a camera")
-    app.buttons["back-button"].tap()
-    app.revealInToolRow(app.buttons["section-scans"]).tap()
-    exists(any("scans-empty"), "the section says so")
-    XCTAssertFalse(app.buttons["library-scan-button"].exists)
+    app.buttons["add-page-button"].press(forDuration: 1.0)
+    exists(app.entry("PDF"), "the new-page menu is there")
+    XCTAssertFalse(app.entry("Scan").exists, "but no Scan in it")
   }
 
   func testARefusedCameraSaysHowToAllowIt() throws {
     launch(fake: "denied")
     openNewNotebook()
-    revealScanButton().tap()
+    app.scanViaMenu()
     let alert = app.alerts["Scanning"]
     exists(alert, "the notice")
     XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Camera access is off'")).count > 0, alert.debugDescription)

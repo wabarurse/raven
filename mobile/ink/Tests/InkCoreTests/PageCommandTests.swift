@@ -175,4 +175,61 @@ final class PageCommandTests: XCTestCase {
     save(saver)
     XCTAssertEqual(try NotebookStorage.readAll(at: directory).strokes[target]?.count, 1)
   }
+
+  // MARK: New page template, duplicate, move together
+
+  func testANewPageCopiesTheTemplateOfThePageAboveAndAPDFPageGivesTheDefault() {
+    let document = Document(pages: [Page(background: .template(.blankLight)), Page(background: .template(.gridDark))])
+    document.newPageTemplate = .linedLight
+    XCTAssertEqual(document.makeNewPage(after: 0).background.template, .blankLight, "a copy of the page above")
+    XCTAssertEqual(document.makeNewPage(after: 1).background.template, .gridDark)
+    XCTAssertEqual(document.makeNewPage(after: 0, template: .gridLight).background.template, .gridLight, "a chosen one wins")
+    let pdf = Page(size: Vec2(400, 500), background: .pdf(PDFPageRef(asset: AssetID(bytes: [UInt8](repeating: 1, count: 32))!, index: 0)))
+    let withPDF = Document(pages: [pdf])
+    withPDF.newPageTemplate = .blankDark
+    let made = withPDF.makeNewPage(after: 0)
+    XCTAssertEqual(made.background.template, .blankDark, "after a PDF page: the notebook's default")
+    XCTAssertEqual(made.size, PageSize.standard)
+  }
+
+  func testDuplicateCopiesPaperInkAndPicturesRightAfterTheOriginalsAndUndoTakesThemOut() throws {
+    let r = rig(pages: 3)
+    let ids0 = ids(r.document)
+    let ink = line(r.store, 1)
+    r.store.append(ink, to: ids0[1])
+    let picture = ImageItem(id: r.images.makeImageID(), asset: AssetID(bytes: [UInt8](repeating: 7, count: 32))!, pixelWidth: 100, pixelHeight: 50, center: Vec2(200, 300), width: 120)
+    _ = r.images.append([picture], to: ids0[1])
+    let command = try XCTUnwrap(DuplicatePagesCommand(document: r.document, ids: [ids0[0], ids0[1]], content: NotebookContent(strokes: r.store, images: r.images)))
+    r.commands.perform(command)
+    XCTAssertEqual(r.document.pages.count, 5)
+    XCTAssertEqual(r.document.pages[0].id, ids0[0])
+    XCTAssertEqual(r.document.pages[2].id, ids0[1], "page 2 is the copy of page 1's neighbour: copies sit after their originals")
+    let copyOfSecond = r.document.pages[3].id
+    XCTAssertNotEqual(copyOfSecond, ids0[1])
+    XCTAssertEqual(r.store.strokeCount(on: copyOfSecond), 1)
+    XCTAssertNotEqual(r.store.strokes(on: copyOfSecond)?.strokes[0].id, ink.id, "new stroke ids")
+    XCTAssertEqual(r.store.strokes(on: copyOfSecond)?.strokes[0].nodes, ink.nodes)
+    XCTAssertEqual(r.images.images(on: copyOfSecond).count, 1)
+    XCTAssertNotEqual(r.images.images(on: copyOfSecond)[0].id, picture.id)
+    XCTAssertEqual(r.store.strokeCount(on: ids0[1]), 1, "the original keeps its own")
+    r.commands.undo()
+    XCTAssertEqual(ids(r.document), ids0)
+    XCTAssertEqual(r.store.strokeCount(on: copyOfSecond), 0)
+    r.commands.redo()
+    XCTAssertEqual(r.document.pages[3].id, copyOfSecond, "redo brings the same copy back, with its ink")
+    XCTAssertEqual(r.store.strokeCount(on: copyOfSecond), 1)
+  }
+
+  func testMovePagesTogetherToTheStartOrTheEndAndUndo() throws {
+    let r = rig(pages: 5)
+    let all = ids(r.document)
+    r.commands.perform(try XCTUnwrap(MovePagesCommand(document: r.document, ids: [all[1], all[3]], toStart: true)))
+    XCTAssertEqual(ids(r.document), [all[1], all[3], all[0], all[2], all[4]])
+    r.commands.undo()
+    XCTAssertEqual(ids(r.document), all)
+    r.commands.perform(try XCTUnwrap(MovePagesCommand(document: r.document, ids: [all[0], all[2]], toStart: false)))
+    XCTAssertEqual(ids(r.document), [all[1], all[3], all[4], all[0], all[2]])
+    XCTAssertNil(MovePagesCommand(document: r.document, ids: [all[1]], toStart: true), "already there")
+    XCTAssertNil(MovePagesCommand(document: r.document, ids: Set(all), toStart: true))
+  }
 }

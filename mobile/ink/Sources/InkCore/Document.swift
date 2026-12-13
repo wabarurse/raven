@@ -143,13 +143,21 @@ public final class Document {
     observers.notify { $0.document(self, didChange: .pagesReplaced) }
   }
 
-  /// A new page of `newPageTemplate`, not in the notebook yet (the toolbar's "add page" puts it in through a command, so it can be undone).
-  /// The size follows the page before `index` (the last page when nil) unless that is a PDF page: a page added after a PDF page is an
-  /// ordinary page (Letter), not another page of the PDF's size.
-  public func makeNewPage(after index: Int? = nil) -> Page {
+  /// A new page, not in the notebook yet (the header's "new page" puts it in through a command, so it can be undone). Its paper is `template` when
+  /// given, else the template of the page before `index` (the last page when nil: a quick new page is a copy of the page above), else, when that page
+  /// has none (a PDF or scanned page), `newPageTemplate`. The size follows the page before unless that is a PDF page: a page added after a PDF page is
+  /// an ordinary page (Letter), not another page of the PDF's size.
+  public func makeNewPage(after index: Int? = nil, template: PageTemplate? = nil) -> Page {
     let before = index.flatMap { pages.indices.contains($0) ? pages[$0] : nil } ?? pages.last
     let size = before.flatMap { $0.background.isPDF ? nil : $0.size } ?? PageSize.standard
-    return Page(size: size, background: .template(newPageTemplate))
+    return Page(size: size, background: .template(template ?? before?.background.template ?? newPageTemplate))
+  }
+
+  /// Makes `template` the one pages added next get (pull to add, a PDF page's successor), and tells the observers so a save keeps it.
+  public func setNewPageTemplate(_ template: PageTemplate) {
+    guard newPageTemplate != template else { return }
+    newPageTemplate = template
+    observers.notify { $0.document(self, didChange: .newPageTemplateChanged) }
   }
 
   /// Appends a page of `newPageTemplate` and tells the observers.
@@ -203,6 +211,14 @@ public final class Document {
       observers.notify { $0.document(self, didChange: .pagesRemoved(index: run.index, count: run.count)) }
     }
     return (first, doomed.count)
+  }
+
+  /// Puts the pages in this order (the ids of exactly the notebook's pages), one move at a time, each told to the observers.
+  public func applyOrder(_ order: [PageID]) {
+    guard order.count == pages.count, Set(order) == Set(pages.map { $0.id }) else { return }
+    for (target, id) in order.enumerated() where pages[target].id != id {
+      if let from = pages.firstIndex(where: { $0.id == id }) { movePage(from: from, to: target) }
+    }
   }
 
   /// Moves the page at `from` so it sits at `to` (both clamped to the notebook); false when nothing moved.

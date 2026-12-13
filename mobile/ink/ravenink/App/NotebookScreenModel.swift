@@ -23,7 +23,6 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   @Published private(set) var pagesRevision = 0
   @Published private(set) var template: PageTemplate?
   @Published var latency = LatencyPolicy.lowLatency
-  @Published var hud: Bool
   // (PDFs handed over before the screen exists are kept by the controller and imported once its view loads.)
   private var lastPage = -1
 
@@ -36,7 +35,6 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
     activeTool = context.options.tool.map { ToolID($0) } ?? .pen
     pencilOnly = context.preferences.drawWithPencilOnly
     pageCount = context.document.pages.count
-    hud = context.options.hud
     template = context.document.pages.first?.background.template
     context.configuration.observers.add(self)
     context.eraser.observers.add(self)
@@ -104,13 +102,19 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   func importPDF() { controller.presentPDFPicker() }
   func undo() { controller.undo() }
   func redo() { controller.redo() }
-  func addPage() { controller.addPageAfterCurrent() }
-  func apply(template: PageTemplate) { controller.applyTemplate(template) }
+  /// The header's "new page" (a tap): a page after the one in view with the same paper.
+  func quickNewPage() { controller.addPageAfterCurrent() }
+  /// "New page > Template": a page after the one in view with this paper (which becomes the default for pages added next).
+  func newPage(template: PageTemplate) { controller.addPageAfterCurrent(template: template) }
+  /// "New page > Image": a page, then the photo picker, the picture on the new page.
+  func newPageWithImage() { controller.addPageWithImage() }
   func jump(to page: Int) { controller.scroll(toPage: page) }
   @discardableResult func deletePages(_ ids: Set<PageID>) -> Bool { controller.deletePages(ids: ids) }
   @discardableResult func movePage(from: Int, to: Int) -> Bool { controller.movePage(from: from, to: to) }
 
-  func setHUD(_ on: Bool) { hud = on; controller.setHUDVisible(on) }
+  @discardableResult func duplicatePages(_ ids: Set<PageID>) -> Bool { controller.duplicatePages(ids: ids) }
+  @discardableResult func movePages(_ ids: Set<PageID>, toStart: Bool) -> Bool { controller.movePages(ids: ids, toStart: toStart) }
+
   func setLatency(_ policy: LatencyPolicy) { latency = policy; controller.latencyPolicy = policy }
 }
 

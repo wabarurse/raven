@@ -37,7 +37,7 @@ final class PDFTests: InkTestCase {
   /// The pdf button, then until the pages are in, the view has settled on the first of them and its raster has landed.
   @discardableResult
   func importPDF(pages n: Int, timeout: TimeInterval = 40) throws -> Readout {
-    app.buttons["pdf-button"].tap()
+    app.importPDFViaMenu()
     return try readout(
       where: { (self.field($0, "pdfPagesImported") ?? 0) >= Double(n) && self.quiet($0) && (self.field($0, "pdfTextures") ?? 0) >= 1 && (self.field($0, "pdfPages") ?? 0) >= 1 },
       "\(n) pages are in and drawn", timeout: timeout)
@@ -78,7 +78,7 @@ final class PDFTests: InkTestCase {
 
   func testTheToolbarHasAPDFButtonAndTheImportPutsThePagesAfterThePageInView() throws {
     var r = try launch(pages: 3, extra: ["-RAVENINK_TEST_PDF", "3"])
-    XCTAssertTrue(app.buttons["pdf-button"].exists, "the toolbar has a pdf button")
+    XCTAssertTrue(app.buttons["add-page-button"].exists, "the header has the new-page button (its menu has PDF)")
     XCTAssertEqual(r.pages, 3)
     // The page in the middle of the view (three Letter pages, 18 apart, from 20): the first on an iPad at the fit, the second on an iPhone
     // (the whole notebook is in view there).
@@ -145,7 +145,7 @@ final class PDFTests: InkTestCase {
 
   func testAPasswordProtectedPDFIsRefusedWithAMessageAndNothingChanges() throws {
     var r = try launch(pages: 2, extra: ["-RAVENINK_TEST_PDF", "encrypted"])
-    app.buttons["pdf-button"].tap()
+    app.importPDFViaMenu()
     let alert = app.alerts.firstMatch
     XCTAssertTrue(alert.waitForExistence(timeout: 15), "a message says what is wrong")
     XCTAssertTrue(alert.staticTexts.allElementsBoundByIndex.contains { $0.label.lowercased().contains("password") }, "and why: \(alert.debugDescription)")
@@ -159,7 +159,7 @@ final class PDFTests: InkTestCase {
 
   func testBytesThatAreNoPDFAreRefusedToo() throws {
     var r = try launch(pages: 2, extra: ["-RAVENINK_TEST_PDF", "broken"])
-    app.buttons["pdf-button"].tap()
+    app.importPDFViaMenu()
     XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 15))
     app.alerts.firstMatch.buttons.firstMatch.tap()
     r = try readout(where: { self.field($0, "pdfImportFailures") == 1 }, "counted")

@@ -240,7 +240,7 @@ final class ImageTests: InkTestCase {
     // The same with "pencil only" on: a finger on a picture is the lasso's, elsewhere it pans.
     tap(emptyPaperBelow(moved, r))
     r = try readout(where: { $0.selected == 0 }, "cleared again")
-    app.revealInToolRow(app.buttons["pencil-only-toggle"]).tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     var g = MultiTouch.Finger(start: CGPoint(x: moved.midX, y: moved.midY), lift: 0)
     g.move(to: CGPoint(x: moved.midX - 40, y: moved.midY + 30), over: 0.5)

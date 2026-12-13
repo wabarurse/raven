@@ -68,3 +68,71 @@ public struct MovePageCommand: Command {
   public func apply(in context: CommandContext) { document.movePage(from: from, to: to) }
   public func revert(in context: CommandContext) { document.movePage(from: to, to: from) }
 }
+
+/// Pages were duplicated (the page overview's "Duplicate"): each copy goes right after its original, with the original's paper (or PDF page), its
+/// strokes and its pictures (new ids), and undo takes the copies out again. The copies keep their ink in the stores while they are out, as a deleted
+/// page does, so redo puts the same pages (same ids, same ink) back.
+public struct DuplicatePagesCommand: Command {
+  public let document: Document
+  /// Each copy, the index of its original and its ink and pictures (already new ids).
+  public let copies: [(after: Int, page: Page, strokes: [Stroke], images: [ImageItem])]
+  public var name: String { copies.count == 1 ? "duplicate page" : "duplicate pages" }
+
+  /// nil when there is nothing to copy. Reads the originals' content first (a page never opened has its ink only in its file).
+  public init?(document: Document, ids: Set<PageID>, content: PageContent) {
+    var made: [(Int, Page, [Stroke], [ImageItem])] = []
+    for (index, original) in document.pages.enumerated() where ids.contains(original.id) {
+      content.strokes.ensureLoaded(original.id)
+      content.images.ensureLoaded(original.id)
+      let copy = Page(size: original.size, background: original.background)
+      let strokes = (content.strokes.strokes(on: original.id)?.strokes ?? []).map { Stroke(id: content.strokes.makeStrokeID(), color: $0.color, nodes: $0.nodes) }
+      let images = content.images.images(on: original.id).map {
+        ImageItem(id: content.images.makeImageID(), asset: $0.asset, pixelWidth: $0.pixelWidth, pixelHeight: $0.pixelHeight, center: $0.center, width: $0.width, angle: $0.angle, crop: $0.crop)
+      }
+      made.append((index, copy, strokes, images))
+    }
+    guard !made.isEmpty else { return nil }
+    self.document = document
+    copies = made
+  }
+
+  public func apply(in context: CommandContext) {
+    // Ascending originals: every copy lands after its original, the pages after it moving down (a copy's index counts the copies before it).
+    for (offset, entry) in copies.enumerated() {
+      document.insertPages([entry.page], at: entry.after + 1 + offset)
+      if !entry.strokes.isEmpty { _ = context.store.append(contentsOf: entry.strokes, to: entry.page.id) }
+      if !entry.images.isEmpty { _ = context.content.images.append(entry.images, to: entry.page.id) }
+    }
+  }
+
+  public func revert(in context: CommandContext) {
+    for entry in copies {
+      context.store.removeAll(on: entry.page.id)
+      context.content.images.removeAll(on: entry.page.id)
+    }
+    _ = document.removePages(ids: Set(copies.map { $0.page.id }))
+  }
+}
+
+/// Selected pages moved together to the start or the end of the notebook (the page overview's "Move"), in their own order; undo restores the old order.
+public struct MovePagesCommand: Command {
+  public let document: Document
+  public let before: [PageID]
+  public let after: [PageID]
+  public var name: String { "move pages" }
+
+  /// nil when the order would not change.
+  public init?(document: Document, ids: Set<PageID>, toStart: Bool) {
+    let all = document.pages.map { $0.id }
+    let chosen = all.filter { ids.contains($0) }, rest = all.filter { !ids.contains($0) }
+    guard !chosen.isEmpty, !rest.isEmpty else { return nil }
+    let order = toStart ? chosen + rest : rest + chosen
+    guard order != all else { return nil }
+    self.document = document
+    before = all
+    after = order
+  }
+
+  public func apply(in context: CommandContext) { document.applyOrder(after) }
+  public func revert(in context: CommandContext) { document.applyOrder(before) }
+}

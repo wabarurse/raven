@@ -278,9 +278,12 @@ public enum LibrarySection: String, CaseIterable, Equatable {
   /// The pool of scanned pages (not notebooks: the section shows `ScanStore`'s items; `records(in:)` has none for it).
   case scans
 
+  /// The tabs the library shows: every notebook, and the bookmarked ones (the other sections are kept for the model's tests; notebooks with PDFs or scans are in "Notebooks").
+  public static let tabs: [LibrarySection] = [.all, .bookmarked]
+
   public var title: String {
     switch self {
-    case .all: return "All notebooks"
+    case .all: return "Notebooks"
     case .bookmarked: return "Bookmarked"
     case .recent: return "Recent"
     case .pdfs: return "PDFs"

@@ -252,7 +252,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.addSubview(pictureChrome)
     metalView.addSubview(affordance)
     metalView.addSubview(hud)
-    hud.frame.origin = CGPoint(x: 12, y: 44)
     setHUDVisible(options.hud)
 
     readout.font = .systemFont(ofSize: 6)
@@ -324,6 +323,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     // Bottom left: the pen toolbar owns the top left and the debug controls the right.
     let insets = view.safeAreaInsets
     picker.isHidden = embedded
+    // The HUD (a few numbers, bottom right, never over the tool rows): its corner follows the view.
+    hud.anchor(in: view.bounds, insets: insets)
     picker.frame = CGRect(x: 12 + insets.left, y: view.bounds.height - insets.bottom - 34 - 12, width: 40, height: 34)
   }
 
@@ -396,15 +397,48 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The page in the middle of the screen, 0-based.
   public var currentPageIndex: Int { min(session.currentPageIndex, max(session.document.pages.count - 1, 0)) }
 
-  /// Adds a page of the new-page template after the page in the middle and brings it to the top of the screen; one undo step.
-  public func addPageAfterCurrent() {
-    guard !tools.isBusy else { return }
+  /// Adds a page after the page in the middle and brings it to the top of the screen; one undo step. Its paper is `template`, or (nil) a copy of the page in the
+  /// middle's (a PDF or scanned page's successor gets the notebook's default). A chosen template also becomes the default for pages added next.
+  @discardableResult
+  public func addPageAfterCurrent(template: PageTemplate? = nil) -> Page? {
+    guard !tools.isBusy else { return nil }
     selectionController.flush()
     let document = session.document
     let at = currentPageIndex + 1
-    let page = document.makeNewPage(after: currentPageIndex)
+    let page = document.makeNewPage(after: currentPageIndex, template: template)
     commands.perform(AddPageCommand(document: document, page: page, at: at))
+    if let template { document.setNewPageTemplate(template) }
     scroll(toPage: at)
+    return page
+  }
+
+  /// A new page (a copy of the one in the middle's paper) and then the photo picker: the picture lands on the new page (the picker takes longer than
+  /// the glide to it; a test's generated picture waits for it).
+  public func addPageWithImage() {
+    guard addPageAfterCurrent() != nil else { return }
+    let wait = options.testImageSize == nil ? 0.05 : 0.9
+    DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.presentImagePicker() }
+  }
+
+  /// The ids of the notebook's pages, in order.
+  public var pageIDs: [PageID] { session.document.pages.map { $0.id } }
+
+  /// Copies of these pages right after their originals, with their ink and pictures; one undo step.
+  @discardableResult
+  public func duplicatePages(ids: Set<PageID>) -> Bool {
+    guard !tools.isBusy, let command = DuplicatePagesCommand(document: session.document, ids: ids, content: content) else { return false }
+    selectionController.flush()
+    commands.perform(command)
+    return true
+  }
+
+  /// These pages together to the start or the end of the notebook; one undo step.
+  @discardableResult
+  public func movePages(ids: Set<PageID>, toStart: Bool) -> Bool {
+    guard !tools.isBusy, let command = MovePagesCommand(document: session.document, ids: ids, toStart: toStart) else { return false }
+    selectionController.flush()
+    commands.perform(command)
+    return true
   }
 
   /// Deletes pages (one undo step; at least one page always stays). The selection is put down first, so nothing stays selected on a page that went.

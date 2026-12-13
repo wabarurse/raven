@@ -93,8 +93,7 @@ final class AppUITests: XCTestCase {
     app.buttons["Bookmark"].tap()
     app.buttons["section-bookmarked"].tap()
     exists(app.buttons["notebook-Maths"], "bookmarked notebooks section")
-    app.buttons["section-pdfs"].tap()
-    XCTAssertTrue(any("library-empty").waitForExistence(timeout: 4), "no PDFs here")
+    XCTAssertFalse(app.buttons["section-pdfs"].exists || app.buttons["section-recent"].exists || app.buttons["section-scans"].exists, "the library has two tabs: Notebooks and Bookmarked")
     app.buttons["section-all"].tap()
 
     app.buttons["notebook-Maths"].press(forDuration: 1.0)
@@ -126,8 +125,9 @@ final class AppUITests: XCTestCase {
   func testTheNotebookSurvivesARelaunch() {
     launch()
     newNotebook()
-    // The title in the navigation row renames; a phone has no room for it there and renames from "more".
-    if app.buttons["title-button"].exists { app.buttons["title-button"].tap() } else { any("more-menu").tap(); app.buttons["Rename"].tap() }
+    // The title (on a phone the front tab's title) opens the notebook's menu: Rename.
+    app.openNotebookMenu()
+    app.entry("Rename").tap()
     let field = app.alerts.textFields.firstMatch
     exists(field, "rename alert")
     replaceText(field, with: "Kept")
@@ -157,33 +157,44 @@ final class AppUITests: XCTestCase {
 
   // MARK: Pages
 
-  func testAddDeleteAndReorderPagesWithUndo() {
+  func testTheOverviewAddsSelectsDeletesAndMovesPagesWithUndo() {
     launch()
     newNotebook()
     app.buttons["add-page-button"].tap()
     app.buttons["add-page-button"].tap()
-    XCTAssertTrue(app.otherElements["page-pill"].waitForExistence(timeout: 3))
     expect(pill: "page 3 of 3")
     app.buttons["pages-button"].tap()
-    exists(any("page-panel"), "the page panel")
-    exists(any("page-row-3"), "three rows")
-    snap("page-panel")
-    // Select page 2 and delete it (asks first); undo brings it back.
-    app.buttons["page-select-2"].tap()
-    snap("page-selected")
-    XCTAssertTrue(app.buttons["panel-delete"].waitForExistence(timeout: 3), app.debugDescription)
-    app.buttons["panel-delete"].tap()
+    exists(any("page-overview"), "the page overview")
+    exists(any("overview-page-3"), "three pages")
+    exists(any("overview-add-tile"), "and the dashed + tile")
+    snap("overview")
+    // Select mode: pick page 2, trash it (asks first); undo brings it back.
+    app.buttons["overview-select"].tap()
+    app.buttons["overview-page-2"].tap()
+    snap("overview-select")
+    exists(app.buttons["overview-trash"], "the action bar")
+    app.buttons["overview-trash"].tap()
     exists(app.buttons["Delete"], "it asks")
     app.buttons["Delete"].tap()
+    app.buttons["overview-done"].tap()
+    app.buttons["overview-close"].tap()
     expect(pill: "page 2 of 2")
     app.buttons["undo-button"].tap()
     expect(pillEnding: "of 3")
-    // Reorder: drag page 3's row above page 1; undo restores.
-    let third = any("page-row-3"), first = any("page-row-1")
-    third.press(forDuration: 0.6, thenDragTo: first)
-    Thread.sleep(forTimeInterval: 0.8)
+    // Duplicate page 1 from its menu; select page 3 and move it to the start.
+    app.buttons["pages-button"].tap()
+    exists(any("page-menu-1"), "the page's menu")
+    any("page-menu-1").tap()
+    app.entry("Duplicate").tap()
+    exists(any("overview-page-4"), "a fourth page")
+    app.buttons["overview-select"].tap()
+    app.buttons["overview-page-4"].tap()
+    app.buttons["overview-move"].tap()
+    app.entry("To the start").tap()
+    app.buttons["overview-done"].tap()
+    app.buttons["overview-close"].tap()
+    expect(pillEnding: "of 4")
     XCTAssertTrue(app.buttons["undo-button"].isEnabled)
-    app.buttons["panel-close"].tap()
   }
 
   func expect(pillEnding text: String, timeout: TimeInterval = 6, file: StaticString = #filePath, line: UInt = #line) {
@@ -204,13 +215,15 @@ final class AppUITests: XCTestCase {
     launch()
     newNotebook()
     XCTAssertTrue(app.buttons["toolbar-swatch-F3F3F3"].exists, "the pen shows its ink colours")
-    XCTAssertTrue(app.buttons["pen-width-1"].exists, "and three widths")
+    XCTAssertTrue(app.buttons["pen-width-0"].exists && app.buttons["pen-width-1"].exists, "and two sizes")
+    XCTAssertFalse(app.buttons["pen-width-2"].exists, "not three")
     app.buttons["eraser-button"].tap()
     XCTAssertEqual(app.buttons["eraser-button"].value as? String, "selected")
     XCTAssertFalse(app.buttons["toolbar-swatch-F3F3F3"].exists, "the eraser has sizes, not colours")
     XCTAssertTrue(app.buttons["eraser-width-0"].exists)
     app.buttons["lasso-button"].tap()
     XCTAssertFalse(app.buttons["eraser-width-0"].exists || app.buttons["pen-width-0"].exists, "the lasso has none")
+    XCTAssertFalse(app.buttons["pencil-only-toggle"].exists || app.buttons["template-picker"].exists || app.buttons["pdf-button"].exists || app.buttons["scan-button"].exists, "the tool row has the tools only")
     app.buttons["pen-button"].tap()
     app.revealInToolRow(app.buttons["toolbar-swatch-FF6B5E"]).tap()
     XCTAssertEqual(app.buttons["toolbar-swatch-FF6B5E"].value as? String, "selected")

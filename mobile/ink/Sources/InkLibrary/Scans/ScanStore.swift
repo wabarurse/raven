@@ -27,7 +27,7 @@ public protocol ScanStoreObserver: AnyObject {
   func scanStoreDidChange(_ store: ScanStore)
 }
 
-/// Every scan kept: JPEGs under `<root>/scans/<id>.jpg` and a small index (`index.json`) saying which are scans and in what order. Local to this device
+/// Every scan not yet added to a notebook (the scan inbox): JPEGs under `<root>/scans/<id>.jpg` and a small index (`index.json`) saying which are scans and in what order. Local to this device
 /// on purpose: a scan reaches the server only as a page of a notebook (the PDF asset that page is drawn from syncs with the notebook, as any PDF's does),
 /// and this pool stays out of the notebooks' sync. Deleting a scan never touches pages already made from it (they hold their own copy).
 ///
@@ -83,6 +83,12 @@ public final class ScanStore {
     }
     notify()
     return added
+  }
+
+  /// These scans became pages of a notebook (which holds its own copy): they leave the inbox and their files go. A scan stays here until that happens
+  /// or someone discards it, so nothing scanned is lost on the way to a notebook.
+  public func markAppended(_ ids: [UUID]) throws {
+    for id in ids { try delete(id) }
   }
 
   /// Removes a scan and its file. Pages already made from it keep their own copy.
