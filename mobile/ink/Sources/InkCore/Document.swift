@@ -163,7 +163,8 @@ public final class Document {
   /// Appends a page of `newPageTemplate` and tells the observers.
   @discardableResult
   public func addPage() -> Page {
-    let page = makeNewPage()
+    // (Pull to add: the notebook's default template, not a copy of the last page's paper.)
+    let page = makeNewPage(template: newPageTemplate)
     pages.append(page)
     let index = pages.count - 1
     observers.notify { $0.document(self, didChange: .pageAdded(index: index)) }
