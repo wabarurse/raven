@@ -27,7 +27,7 @@ final class AppUITests: XCTestCase {
     add(attachment)
     let directory = URL(fileURLWithPath: "/tmp/ravenink-shots")
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    try? shot.pngRepresentation.write(to: directory.appendingPathComponent(name + ".png"))
+    try? shot.pngRepresentation.write(to: directory.appendingPathComponent(name + (UIDevice.current.userInterfaceIdiom == .pad ? "-ipad" : "-phone") + ".png"))
   }
 
   func exists(_ element: XCUIElement, _ what: String, timeout: TimeInterval = 8, file: StaticString = #filePath, line: UInt = #line) {

@@ -35,6 +35,9 @@ final class ScanUITests: XCTestCase {
     XCTAssertEqual(result, .completed, "the pill ends '\(text)', it reads '\(app.otherElements["page-pill"].label)'", file: file, line: line)
   }
 
+  /// The confirmation's "Discard" (the sheet's own button has the same label and the id scan-discard).
+  var confirmDiscard: XCUIElement { app.buttons.matching(NSPredicate(format: "label == 'Discard' AND identifier != 'scan-discard'")).firstMatch }
+
   func scanCovers() -> XCUIElementQuery { app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'scan-cover-'")) }
 
   func testScanFromTheNewPageMenuMakesPagesAfterTheCurrentOneWithOneUndo() throws {
@@ -94,11 +97,11 @@ final class ScanUITests: XCTestCase {
     app.buttons["library-scan-button"].tap()
     exists(any("scan-cover-1"), "another scan session")
     app.buttons["scan-discard"].tap()
-    exists(app.buttons["Discard"], "it asks first")
+    exists(confirmDiscard, "it asks first")
     if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() } else { app.otherElements["PopoverDismissRegion"].firstMatch.tap() }
     XCTAssertTrue(any("scan-cover-1").exists, "cancel keeps them")
     app.buttons["scan-discard"].tap()
-    app.buttons["Discard"].tap()
+    confirmDiscard.tap()
     exists(any("scan-inbox-empty"), "discarded")
   }
 

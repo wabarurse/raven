@@ -56,7 +56,7 @@ struct NotebookScreen: View {
       Button("Cancel", role: .cancel) {}
       Button("Rename") { app.rename(model.id, to: draft) }
     }
-    .sheet(isPresented: $app.showPages) { PageOverviewSheet(app: app, model: model, export: export) }
+    .fullScreenCover(isPresented: $app.showPages) { PageOverviewSheet(app: app, model: model, export: export) }
     .shareSheet(items: Binding(get: { app.showPages ? nil : export.items }, set: { export.items = $0 }))
     .alert("Export", isPresented: Binding(get: { export.notice != nil }, set: { if !$0 { export.notice = nil } })) {
       Button("OK", role: .cancel) {}
