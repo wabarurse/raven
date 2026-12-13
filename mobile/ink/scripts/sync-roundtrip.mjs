@@ -123,7 +123,7 @@ async function main() {
   console.log(shown.join('\n'))
   const executed = [...result.matchAll(/Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?/g)].map((m) => ({ ran: Number(m[1]), skipped: Number(m[2] ?? 0), failed: Number(m[3]) }))
   const total = executed.find((e) => e.ran > 0)
-  if (!total || total.ran < 6 || total.skipped > 0 || total.failed > 0) throw new Error(`RealServerTests did not pass (${JSON.stringify(total ?? null)}); a skip is not a pass`)
+  if (!total || total.ran < 7 || total.skipped > 0 || total.failed > 0) throw new Error(`RealServerTests did not pass (${JSON.stringify(total ?? null)}); a skip is not a pass`)
 
   await new Promise((r) => setTimeout(r, 600))   // the log streams are flushed
   const lines = existsSync(apiLog) ? readFileSync(apiLog, 'utf8').split('\n') : []

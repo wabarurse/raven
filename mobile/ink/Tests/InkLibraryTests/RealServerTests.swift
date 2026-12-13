@@ -1,4 +1,7 @@
 import XCTest
+import InkRender
+import ImageIO
+import CoreGraphics
 import InkCore
 @testable import InkLibrary
 
@@ -229,6 +232,44 @@ extension RealServerTests {
     _ = try await b.sync()
     XCTAssertTrue(moving.isSubset(of: Set(try NotebookStorage.readAll(at: b.library.packageURL(source.id)).pages.map { $0.id })))
     XCTAssertTrue(moving.isDisjoint(with: Set(try NotebookStorage.readAll(at: b.library.packageURL(target.id)).pages.map { $0.id })))
+  }
+}
+
+extension RealServerTests {
+  /// "New page > Image": the picture is the page (a one-page PDF of it, the page in the picture's proportion). Two image pages of the same photo are one
+  /// asset; device B gets the page, its size and the asset's bytes, and draws the picture from it.
+  func testAnImagePageTravelsToTheOtherDeviceAsOneAsset() async throws {
+    let a = try device(), b = try device()
+    let record = try a.library.create(title: "Image page", template: .gridDark)
+    let c = try XCTUnwrap(CGContext(data: nil, width: 1200, height: 800, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    c.setFillColor(CGColor(red: 0.1, green: 0.7, blue: 0.3, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 1200, height: 800))
+    let png = NSMutableData()
+    let d = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+    CGImageDestinationAddImage(d, try XCTUnwrap(c.makeImage()), nil)
+    XCTAssertTrue(CGImageDestinationFinalize(d))
+    let package = a.library.packageURL(record.id)
+    try FileManager.default.createDirectory(at: package.appendingPathComponent("assets"), withIntermediateDirectories: true)
+    let store = DirectoryAssetStore(notebook: package)
+    let pdf = try ImagePagePDF.makePDF(imageData: png as Data)
+    let first = try store.put(pdf), second = try store.put(try ImagePagePDF.makePDF(imageData: png as Data))
+    XCTAssertEqual(first, second, "the same photo twice is one asset")
+    let prepared = try PDFImporter.prepare(pdf)
+    let opened = try NotebookStorage.open(at: package, makePages: { [] })
+    var pages = opened.pages
+    pages.append(Page(size: prepared.pages[0].size, background: .pdf(PDFPageRef(asset: first, index: 0))))
+    pages.append(Page(size: prepared.pages[0].size, background: .pdf(PDFPageRef(asset: first, index: 0))))
+    try opened.storage.write(pages: pages, strokes: [:])
+    a.clock.tick()
+    a.library.noteSaved(record.id, summary: NotebookSummary(pages: pages))
+    let sent = try await a.sync()
+    XCTAssertEqual(sent.pushed, 1)
+    _ = try await b.sync()
+    let read = try NotebookStorage.readAll(at: b.library.packageURL(record.id))
+    XCTAssertEqual(read.pages.count, 3)
+    XCTAssertEqual(read.pages[1].size, Vec2(612, 408), "the page in the picture's proportion")
+    XCTAssertEqual(read.pages[2].background.pdfPage?.asset, first)
+    XCTAssertEqual(try DirectoryAssetStore(notebook: b.library.packageURL(record.id)).data(for: first), pdf)
+    XCTAssertEqual(PackageFiles.scan(b.library.packageURL(record.id)).filter { if case .asset = $0.kind { return true } else { return false } }.count, 1)
   }
 }
 

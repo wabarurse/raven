@@ -69,7 +69,8 @@ public enum ImagePagePDF {
     let a = aspect.isFinite && aspect > 0 ? aspect : PageSize.standard.x / PageSize.standard.y
     let height = width / a
     if height > 3200 { return CGSize(width: (3200 * a).rounded(), height: 3200) }
-    if height < 100 { return CGSize(width: width, height: 100) }
+    // (Wider than tall past 612 x 100: the height stays 100 and the page widens with the picture, so it is never squashed.)
+    if height < 100 { return CGSize(width: (100 * a).rounded(), height: 100) }
     return CGSize(width: width, height: height.rounded())
   }
 
