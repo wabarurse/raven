@@ -83,6 +83,32 @@ final class PagePreviewTests: XCTestCase {
     XCTAssertTrue(middle.g > 150 && middle.r < 80 && middle.b < 80, "the PDF's green fill: \(middle)")
   }
 
+  /// An image page (the new-page menu's Image: a picture as the page's background): the overview's thumbnail and the PNG export show the picture, filling the page.
+  func testAnImagePageShowsItsPictureInTheThumbnailAndTheExport() throws {
+    try FileManager.default.createDirectory(at: directory.appendingPathComponent("assets"), withIntermediateDirectories: true)
+    let assets = DirectoryAssetStore(notebook: directory)
+    let prepared = try PDFImporter.prepare(try ImagePagePDF.makePDF(imageData: TestImageFiles.make(width: 400, height: 300)))
+    let asset = try assets.put(prepared.data)
+    let pages = [Page(background: .template(.blankDark)), Page(size: prepared.pages[0].size, background: .pdf(PDFPageRef(asset: asset, index: 0)))]
+    _ = try NotebookStorage.open(at: directory, makePages: { pages })
+    XCTAssertEqual(prepared.pages[0].size.x, 612, accuracy: 0.5)
+    XCTAssertEqual(prepared.pages[0].size.y, 459, accuracy: 1, "a 4:3 picture on a 612 wide page")
+    let thumbnail = try decode(try XCTUnwrap(PagePreviewRenderer().previewPNG(notebook: directory, pageIndex: 1, width: 306)))
+    XCTAssertEqual(thumbnail.height, 230, accuracy: 2, "the page's own proportion")
+    // (The test picture's quadrants: red top left, green top right, blue bottom left, yellow bottom right.)
+    let red = thumbnail.pixel(60, 40), green = thumbnail.pixel(250, 40)
+    XCTAssertTrue(red.r > 180 && red.g < 90, "the picture's red quadrant fills the page: \(red)")
+    XCTAssertTrue(green.g > 150 && green.r < 90, "and the green one: \(green)")
+    let out = FileManager.default.temporaryDirectory.appendingPathComponent("ink-imgpage-export-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: out) }
+    let files = try PageExporter().export(notebook: directory, pageIDs: [pages[1].id], format: .png, name: "Pic", into: out, pixelsPerUnit: 1)
+    let image = try decode(try Data(contentsOf: files[0]))
+    XCTAssertEqual(image.width, 612)
+    XCTAssertEqual(image.height, 459, accuracy: 1)
+    let exported = image.pixel(120, 80)
+    XCTAssertTrue(exported.r > 180 && exported.g < 90, "the export shows the picture too: \(exported)")
+  }
+
   /// A one-page Letter PDF filled green.
   static func greenPDF() -> Data {
     let data = NSMutableData()

@@ -1751,3 +1751,24 @@ Owner's words: "images load on the side not under"; "the move in the page select
 dirty for the sync; twice does not double; discard; a new notebook holds exactly the pages and undo deletes it; a vanished target refuses), UI on iPad and iPhone: `FeedbackUITests` (photos in the row: page and tools
 unmoved, square thumbnails at the row's height, one underline, another tool closes them; a thumbnail inserts; Gallery opens the system picker), `PlacementTests` (every thumbnail and Gallery reachable),
 `AppUITests` (Move to another notebook with counts in both, undo and redo; to a new notebook; undoing that one removes it. A notebook's undo stack ends when another notebook comes to the front, so redo after a visit to the library is not a UI test: the unit tests cover it).
+
+## 28. PR 8: owner feedback round 3 (2026-12-13, on 3aec8c87): "+page image means the image is the page"
+
+Owner's words: "+page image, means the image is the page not an image on top of a page".
+
+The new-page menu's **Image** now makes a page whose BACKGROUND is the picked picture; the old "blank page, then a movable picture on it" is gone (the image TOOL still puts a picture object on a page).
+- **Road:** the PDF/scan page path, no format change (package version 5 stays). `ImagePagePDF` (InkRender): the picture is decoded straight to the scans' cap (ImageIO thumbnail, 2200 px long side, orientation applied, never the full
+  bitmap), JPEG 0.85 opaque (`ScanImageEncoder`), and made the one page of a PDF WRITTEN BY HAND (catalog, pages, page, DCT image stream), not by CoreGraphics: CoreGraphics stamps a date and a random id, so the same
+  picture would be a new asset every time; by hand the bytes depend on the picture alone, so the asset (named by the SHA-256 of the PDF, like every PDF and scan) is stored and synced once however many pages show it. Imported by
+  `PDFImportController.importData`: a `.pdf` background page after the page in view, one undo step (`InsertPagesCommand`), the camera glides to it. All off the main thread.
+- **Page size:** as wide as a notebook page (612) and as tall as the picture's proportion (a landscape picture is 612 x 408, not wider); the height is capped at 3200 and floored at 100 (a taller or flatter picture keeps its
+  proportion at another width instead of being cut or stretched). The picture fills the page edge to edge.
+- **Behaviour:** like a PDF or scanned page, the picture is nothing the tools can reach (no selection, move, crop; the lasso and the eraser never touch it); ink goes over it; the overview thumbnail, the library cover and
+  the PNG/PDF export draw it (`PagePreviewRenderer`, `PageExporter` already draw PDF backgrounds). Old notebooks are unaffected (no page kind was added).
+- **Sources:** the menu's Image opens the tool row's photo strip in a "page mode" (a word "New page from" at its start; the same 5 recent photos and Gallery, `NotebookScreenModel.photoStrip = .page`); a thumbnail or the
+  Gallery (the system picker) then makes the page instead of putting the photo on the page. Without a strip (a test run with `-RAVENINK_TEST_IMAGE`) the generated picture is made a page at once.
+- **Not done:** a picture is stored as a JPEG (a PNG with transparency is flattened on white, as scans are); no per-page "replace the picture".
+
+**Tests.** `ImagePageTests` (InkRender: page 612 wide, proportions, tall/flat caps, a 4400 px picture shrunk and a JPEG stream, the same picture = the same asset and two pages share one file, background page with no picture
+object and one undo, drawn in the picture's colours to the corner), `ImagePageSyncTests` (InkLibrary: the asset is one content-named file the sync lists), `PagePreviewTests` (thumbnail and PNG export show it),
+UI on iPad and iPhone `ImagePageUITests` (a recent photo through the strip's page mode: a page, no picture object, no selection, one undo; the generated-picture path and the page's size; the image tool still puts an object).

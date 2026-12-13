@@ -6,6 +6,8 @@ import InkUI
 /// The open notebook as the screen sees it: the pen, the eraser, the tool in hand, undo and redo, the page in view, the pages. It watches the
 /// objects the engine's view controller uses (they are built once, in `InkNotebookContext`) and publishes what the chrome shows; the chrome's
 /// buttons call back through it. One per open notebook; the app drops it (after saving) when another tab comes to the front.
+enum PhotoStripMode { case picture, page }
+
 final class NotebookScreenModel: ObservableObject, Identifiable, PenConfigurationObserver, EraserConfigurationObserver, CommandStackObserver, InkPreferencesObserver, ToolControllerObserver, DocumentObserver, CameraObserver {
   let id: UUID
   let context: InkNotebookContext
@@ -22,6 +24,8 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   /// Bumped when the pages change (added, deleted, moved, a template switched): the page overview redraws.
   @Published private(set) var pagesRevision = 0
   @Published private(set) var template: PageTemplate?
+  /// The image tool's photos in the tool row: nil while they are hidden; `.picture` puts the photo ON the page, `.page` makes it a page of its own.
+  @Published var photoStrip: PhotoStripMode?
   @Published var latency = LatencyPolicy.lowLatency
   // (PDFs handed over before the screen exists are kept by the controller and imported once its view loads.)
   private var lastPage = -1
@@ -106,8 +110,13 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   func quickNewPage() { controller.addPageAfterCurrent() }
   /// "New page > Template": a page after the one in view with this paper (which becomes the default for pages added next).
   func newPage(template: PageTemplate) { controller.addPageAfterCurrent(template: template) }
-  /// "New page > Image": a page, then the photo picker, the picture on the new page.
-  func newPageWithImage() { controller.addPageWithImage() }
+  /// "New page > Image": a page whose BACKGROUND is a picture (not a picture on a page). With the photo strip (the real app) the strip opens in its page mode
+  /// (the recent photos and the gallery); without one (a test's generated picture) the picture is made a page at once.
+  func newPageWithImage() {
+    if controller.imageButtonOpensTool && controller.recentPhotos != nil { photoStrip = .page } else { controller.presentImagePickerForPage() }
+  }
+  func insertRecentPhotoAsPage(_ id: String) { controller.insertRecentPhotoAsPage(id: id) }
+  func insertImageAsPage() { controller.presentImagePickerForPage() }
   func jump(to page: Int) { controller.scroll(toPage: page) }
   @discardableResult func deletePages(_ ids: Set<PageID>) -> Bool { controller.deletePages(ids: ids) }
   @discardableResult func movePage(from: Int, to: Int) -> Bool { controller.movePage(from: from, to: to) }

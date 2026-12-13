@@ -143,7 +143,7 @@ final class FeedbackUITests: XCTestCase {
     // One undo takes the PDF's pages out.
     app.buttons["undo-button"].tap()
     pill(endsWith: "of 3")
-    // The image choice makes a page and then the picture goes on it.
+    // The image choice makes a page of the picture (its background), at once with a test's generated picture.
     app.newPageChoice("Image")
     pill(endsWith: "of 4")
   }

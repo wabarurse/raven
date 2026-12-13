@@ -327,7 +327,6 @@ private struct ToolRow: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
   @ObservedObject var presets: ToolPresets
-  @State private var showPhotos = false
   @State private var showPen = false
   @State private var showEraser = false
   @State private var editingSize: Int?
@@ -361,8 +360,17 @@ private struct ToolRow: View {
           if photosShown, let photos = model.recentPhotos {
             PhotoStrip(
               photos: photos,
-              insert: { id in showPhotos = false; model.insertRecentPhoto(id) },
-              gallery: { showPhotos = false; model.insertImage() })
+              pageMode: model.photoStrip == .page,
+              insert: { id in
+                let asPage = model.photoStrip == .page
+                model.photoStrip = nil
+                if asPage { model.insertRecentPhotoAsPage(id) } else { model.insertRecentPhoto(id) }
+              },
+              gallery: {
+                let asPage = model.photoStrip == .page
+                model.photoStrip = nil
+                if asPage { model.insertImageAsPage() } else { model.insertImage() }
+              })
               .transition(.opacity)
           }
         }
@@ -372,14 +380,14 @@ private struct ToolRow: View {
       }
     }
     // Any other tool in hand closes the photos.
-    .onChange(of: model.activeTool) { _ in showPhotos = false }
+    .onChange(of: model.activeTool) { _ in model.photoStrip = nil }
     .frame(maxWidth: .infinity, alignment: .leading)
     .frame(height: 58)
     .background(Mono.p1)
   }
 
   /// The image button is a tool of the row, not of the engine: while its photos are shown, they (and not the engine's tool) carry the underline.
-  private var photosShown: Bool { showPhotos && model.recentPhotos != nil }
+  private var photosShown: Bool { model.photoStrip != nil && model.recentPhotos != nil }
 
   private var separator: some View { Rectangle().fill(Mono.line).frame(width: 1, height: 26).padding(.horizontal, 8) }
 
@@ -388,18 +396,18 @@ private struct ToolRow: View {
   private var tools: some View {
     HStack(spacing: 2) {
       tool("pen", icon: "pen", id: "pen-button") {
-        if model.activeTool == .pen { if photosShown { showPhotos = false } else { showPen.toggle() } } else { model.selectTool(.pen) }
+        if model.activeTool == .pen { if photosShown { model.photoStrip = nil } else { showPen.toggle() } } else { model.selectTool(.pen) }
       }
       .popover(isPresented: $showPen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) { PenSettings(model: model, presets: presets).presentationCompactAdaptation(.popover) }
       tool("eraser", icon: "er", id: "eraser-button") {
-        if model.activeTool == .eraser { if photosShown { showPhotos = false } else { showEraser.toggle() } } else { model.selectTool(.eraser) }
+        if model.activeTool == .eraser { if photosShown { model.photoStrip = nil } else { showEraser.toggle() } } else { model.selectTool(.eraser) }
       }
       .popover(isPresented: $showEraser, attachmentAnchor: .rect(.bounds), arrowEdge: .top) { EraserSettings(model: model).presentationCompactAdaptation(.popover) }
-      tool("lasso", icon: "las", id: "lasso-button") { showPhotos = false; model.selectTool(.lasso) }
+      tool("lasso", icon: "las", id: "lasso-button") { model.photoStrip = nil; model.selectTool(.lasso) }
       // The image button shows the photos in the place of the sizes and colours (no row of its own, the page is not touched); the strip's "gallery" is the
       // system's picker. Where there is no strip (a test's generated picture) it goes straight to the picker.
       Button {
-        if model.imageButtonOpensTool { showPhotos.toggle() } else { model.insertImage() }
+        if model.imageButtonOpensTool { model.photoStrip = model.photoStrip == nil ? .picture : nil } else { model.insertImage() }
       } label: {
         ZStack(alignment: .bottom) {
           InkIcon(name: "img", size: 23).foregroundStyle(photosShown ? Mono.fg : Mono.toolIcon).frame(width: Self.slot, height: 50)
@@ -553,6 +561,8 @@ private struct SizeSlider: View {
 /// only, limited access adds "Choose photos". No close button: another tool in hand closes it.
 private struct PhotoStrip: View {
   @ObservedObject var photos: RecentPhotosModel
+  /// The photos make a page of their own (the new-page menu's Image), not a picture on the page: said in a word at the strip's start.
+  var pageMode = false
   let insert: (String) -> Void
   let gallery: () -> Void
 
@@ -560,6 +570,10 @@ private struct PhotoStrip: View {
 
   var body: some View {
     HStack(spacing: 8) {
+      if pageMode {
+        Text("New page from").font(Mono.caption(11)).foregroundStyle(Mono.muted).lineLimit(2).frame(width: 52, alignment: .leading)
+          .accessibilityIdentifier("photo-strip-page-mode")
+      }
       if photos.access.canRead || photos.access == .notDetermined {
         ForEach(photos.items) { item in
           Button { insert(item.id) } label: {

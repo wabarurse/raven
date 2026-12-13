@@ -176,6 +176,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     menuController.host = self
     renderer?.onContentReady = { [weak self] in self?.coordinator?.setNeedsRender() }
     insertion = ImageInsertionController(selection: selectionController, assets: context.assets, options: options, host: self)
+    insertion?.pageHandler = { [weak self] data in self?.importImagePage(data) }
     pdfImport = PDFImportController(document: session.document, commands: commands, assets: context.assets, options: options, host: self)
     for url in pendingPDFURLs { pdfImport?.open(url: url) }
     pendingPDFURLs = []
@@ -412,12 +413,23 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     return page
   }
 
-  /// A new page (a copy of the one in the middle's paper) and then the photo picker: the picture lands on the new page (the picker takes longer than
-  /// the glide to it; a test's generated picture waits for it).
-  public func addPageWithImage() {
-    guard addPageAfterCurrent() != nil else { return }
-    let wait = options.testImageSize == nil ? 0.05 : 0.9
-    DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.presentImagePicker() }
+  /// The new-page menu's "Image" when there is no photo strip (a test's generated picture): the picture is made the background of a page at once.
+  public func presentImagePickerForPage() { insertion?.present(asPage: true) }
+
+  /// A recent photo of the strip made a page.
+  public func insertRecentPhotoAsPage(id: String) { insertion?.insertRecent(id: id, asPage: true) }
+
+  /// A picture as a PAGE: its background, not an object on a page (nothing to select, move, crop or erase; ink goes over it). Shrunk to the scans' cap
+  /// and made a one-page PDF off the main thread, then imported through the PDF path: a page after the one in view, one undo step, the file kept once by its hash.
+  func importImagePage(_ data: Data) {
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      do {
+        let pdf = try ImagePagePDF.makePDF(imageData: data)
+        DispatchQueue.main.async { self?.pdfImport?.importData(pdf) { [weak self] inserted in if inserted { self?.saveNow() } } }
+      } catch {
+        DispatchQueue.main.async { self?.pdfShowFailure("\(error)") }
+      }
+    }
   }
 
   /// The ids of the notebook's pages, in order.
