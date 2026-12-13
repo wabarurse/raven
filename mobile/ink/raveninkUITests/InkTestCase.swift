@@ -406,10 +406,15 @@ extension XCUIApplication {
     let window = windows.firstMatch.frame
     for _ in 0..<6 {
       let f = element.frame
-      if f.minX >= window.minX + 4 && f.maxX <= window.maxX - 4 { break }
+      // The scrolling part starts right of the tools (pen, eraser, lasso, image stay put): a size or a swatch left of that is under them, hidden.
+      let image = buttons["image-button"]
+      let left = image.exists && abs(image.frame.midY - f.midY) < 30 && element.identifier != "image-button" && !["pen-button", "eraser-button", "lasso-button"].contains(element.identifier)
+        ? image.frame.maxX + 8 : window.minX + 4
+      if f.minX >= left && f.maxX <= window.maxX - 4 { break }
       let y = f.midY
       let start = windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-      let (from, to): (CGFloat, CGFloat) = f.maxX > window.maxX ? (window.width * 0.8, window.width * 0.2) : (window.width * 0.2, window.width * 0.8)
+      // (Both drags start right of the tools, which stay put outside the row's scroll view.)
+      let (from, to): (CGFloat, CGFloat) = f.maxX > window.maxX ? (window.width * 0.85, window.width * 0.3) : (window.width * 0.6, window.width * 0.98)
       start.withOffset(CGVector(dx: from, dy: y)).press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: to, dy: y)))
       Thread.sleep(forTimeInterval: 0.5)
     }

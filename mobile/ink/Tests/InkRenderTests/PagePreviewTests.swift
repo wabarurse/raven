@@ -164,6 +164,42 @@ final class PageExporterTests: XCTestCase {
     XCTAssertEqual(Double(box.height), pages[0].size.y, accuracy: 0.5)
   }
 
+  /// A 50-page notebook of 3000 strokes a page as a PDF at the app's resolution: time, file size and the process's peak footprint while it runs (the pages
+  /// are drawn one at a time, so the peak must not grow with the page count).
+  func testFiftyPagesOf3000StrokesExportAsAPDFWithAFlatFootprint() throws {
+    let n = Int(ProcessInfo.processInfo.environment["EXPORT_PAGES"] ?? "50") ?? 50
+    let pages = (0..<n).map { _ in Page(background: .template(.gridDark)) }
+    let opened = try NotebookStorage.open(at: directory, makePages: { pages })
+    let store = StrokeStore()
+    var strokes: [PageID: [Stroke]] = [:]
+    for (i, page) in pages.enumerated() {
+      SampleContent.fillWithHandwriting(page: page, count: 3000, seed: UInt64(i + 1), store: store)
+      strokes[page.id] = store.strokes(on: page.id)?.strokes ?? []
+    }
+    try opened.storage.write(pages: pages, strokes: strokes)
+    let exporter = try PageExporter()
+    func footprint() -> Double {
+      var info = task_vm_info_data_t()
+      var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+      _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+      return Double(info.phys_footprint) / 1_048_576
+    }
+    let before = footprint()
+    var peak = before
+    let sampler = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "peak"))
+    sampler.schedule(deadline: .now(), repeating: .milliseconds(20))
+    sampler.setEventHandler { peak = max(peak, footprint()) }
+    sampler.resume()
+    let t = ProcessInfo.processInfo.systemUptime
+    let files = try exporter.export(notebook: directory, format: .pdf, name: "Fifty", into: out)
+    let seconds = ProcessInfo.processInfo.systemUptime - t
+    sampler.cancel()
+    let bytes = (try FileManager.default.attributesOfItem(atPath: files[0].path)[.size] as? Int) ?? 0
+    print(String(format: "[export] %d pages x 3000 strokes, PDF at %.1f px/unit: %.1f s, %.1f MB file, footprint %.0f -> peak %.0f MB", n, PageExporter.defaultPixelsPerUnit, seconds, Double(bytes) / 1_048_576, before, peak))
+    XCTAssertEqual(CGPDFDocument(files[0] as CFURL)?.numberOfPages, n)
+    XCTAssertLessThan(peak - before, 400, "one page at a time")
+  }
+
   func testNothingToExportIsAnError() throws {
     _ = try makeNotebook()
     XCTAssertThrowsError(try PageExporter().export(notebook: directory, pageIDs: [PageID()], format: .pdf, name: "x", into: out))

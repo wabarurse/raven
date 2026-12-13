@@ -36,6 +36,7 @@ final class PageExportModel: ObservableObject {
     notice = nil
     let name = Self.fileName(title)
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-export-\(UUID().uuidString)")
+    Self.removeOldExports(keeping: directory)
     queue.async { [weak self] in
       let result = Result { () throws -> [URL] in
         try sharedExporter.get().export(notebook: package, pageIDs: ids, format: kind == .pdf ? .pdf : .png, name: name, into: directory)
@@ -73,6 +74,14 @@ final class PageExportModel: ObservableObject {
         case .failure(let error): self.notice = "Could not copy: \(error)"
         }
       }
+    }
+  }
+
+  /// The files of earlier exports (the share sheet has long finished with them): a 50-page PDF is tens of MB, kept in tmp until the system clears it.
+  private static func removeOldExports(keeping current: URL) {
+    let tmp = FileManager.default.temporaryDirectory
+    for name in (try? FileManager.default.contentsOfDirectory(atPath: tmp.path)) ?? [] where name.hasPrefix("ravenink-export-") && name != current.lastPathComponent {
+      try? FileManager.default.removeItem(at: tmp.appendingPathComponent(name))
     }
   }
 

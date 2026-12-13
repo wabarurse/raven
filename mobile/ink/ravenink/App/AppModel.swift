@@ -166,8 +166,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
       let result = await scans.scan()
       guard !result.pages.isEmpty else { return }
       guard active?.id == model.id else { showScanInbox = true; return }   // the notebook changed under the camera: the scans wait in the inbox
-      model.controller.importScannedPages(result.pages)
-      scans.appended(result.items)
+      let scans = scans
+      model.controller.importScannedPages(result.pages) { added in if added { scans.appended(result.items) } }
     }
   }
 
@@ -187,8 +187,9 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     case .notebook(let id): open(id)
     case .new: guard newNotebook() != nil else { return }
     }
-    active?.controller.importScannedPages(pages)
-    scans.appended(chosen)
+    let scans = scans
+    // The scans leave the inbox once the pages are in the notebook's file (a failed import or a crash before the save keeps them there).
+    active?.controller.importScannedPages(pages) { added in if added { scans.appended(chosen) } }
   }
 
   func toggleHUD() {

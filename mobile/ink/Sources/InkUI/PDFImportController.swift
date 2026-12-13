@@ -102,14 +102,18 @@ final class PDFImportController: NSObject, UIDocumentPickerDelegate {
   }
 
   /// The bytes of a PDF (a generated one, or one read from a file).
-  func importData(_ data: Data) {
-    queue.async { [weak self] in self?.prepareAndInsert(data) }
+  /// `done` runs on the main queue with whether the pages are in the notebook (false: the PDF could not be read or stored, nothing changed).
+  func importData(_ data: Data, done: ((Bool) -> Void)? = nil) {
+    queue.async { [weak self] in
+      guard let self else { DispatchQueue.main.async { done?(false) }; return }
+      self.prepareAndInsert(data, done: done)
+    }
   }
 
   // MARK: Importing
 
   /// On the import queue: measures the PDF, keeps it, and hands the pages to the main queue.
-  private func prepareAndInsert(_ data: Data) {
+  private func prepareAndInsert(_ data: Data, done: ((Bool) -> Void)? = nil) {
     let started = ProcessInfo.processInfo.systemUptime
     do {
       let prepared = try PDFImporter.prepare(data)
@@ -118,16 +122,17 @@ final class PDFImportController: NSObject, UIDocumentPickerDelegate {
         Page(size: info.size, background: .pdf(PDFPageRef(asset: asset, index: index)))
       }
       let ms = (ProcessInfo.processInfo.systemUptime - started) * 1000
-      DispatchQueue.main.async { [weak self] in self?.insert(pages, importMs: ms) }
+      DispatchQueue.main.async { [weak self] in done?(self?.insert(pages, importMs: ms) ?? false) }
     } catch let failure as PDFFailure {
-      DispatchQueue.main.async { [weak self] in self?.fail("\(failure)") }
+      DispatchQueue.main.async { [weak self] in self?.fail("\(failure)"); done?(false) }
     } catch {
-      DispatchQueue.main.async { [weak self] in self?.fail("the PDF could not be stored: \(error)") }
+      DispatchQueue.main.async { [weak self] in self?.fail("the PDF could not be stored: \(error)"); done?(false) }
     }
   }
 
-  private func insert(_ pages: [Page], importMs: Double) {
-    guard let host, !pages.isEmpty else { return }
+  @discardableResult
+  private func insert(_ pages: [Page], importMs: Double) -> Bool {
+    guard let host, !pages.isEmpty else { return false }
     let index = min(max(host.pdfInsertionIndex, 0), document.pages.count)
     commands.perform(InsertPagesCommand(document: document, pages: pages, at: index))
     lastImportMs = importMs
@@ -135,6 +140,7 @@ final class PDFImportController: NSObject, UIDocumentPickerDelegate {
     pagesImported += pages.count
     host.pdfDidInsert(firstPageAt: index)
     host.pdfDidChange()
+    return true
   }
 
   private func fail(_ why: String) {

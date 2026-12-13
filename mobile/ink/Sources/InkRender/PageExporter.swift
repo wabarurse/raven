@@ -32,10 +32,13 @@ public final class PageExporter {
     let assets = DirectoryAssetStore(notebook: url)
     switch format {
     case .png:
+      // One page at a time, each drawn, written and let go before the next (a 50-page export never holds more than one page's picture).
       return try wanted.enumerated().map { number, page in
-        let file = directory.appendingPathComponent("\(name)-\(number + 1).png")
-        try picture(of: page, opened.storage, assets, pixelsPerUnit).write(to: file, options: .atomic)
-        return file
+        try autoreleasepool {
+          let file = directory.appendingPathComponent("\(name)-\(number + 1).png")
+          try picture(of: page, opened.storage, assets, pixelsPerUnit).write(to: file, options: .atomic)
+          return file
+        }
       }
     case .pdf:
       let file = directory.appendingPathComponent("\(name).pdf")

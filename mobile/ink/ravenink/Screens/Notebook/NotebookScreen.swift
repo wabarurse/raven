@@ -355,19 +355,22 @@ private struct ToolRow: View {
   private static let swatchSlot: CGFloat = 38
 
   var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 6) {
-        tools
-        separator
-        sizes.frame(width: CGFloat(ToolPresets.sizeCount) * (Self.sizeSlot + 6))
-        separator
-        colours.frame(width: CGFloat(ToolPresets.maximumColours + 1) * Self.swatchSlot, alignment: .leading)
-          .opacity(model.activeTool == .pen ? 1 : 0).allowsHitTesting(model.activeTool == .pen).accessibilityHidden(model.activeTool != .pen)
+    // The four tools stay put (outside the scroll view): on a phone, where the sizes and colours do not fit, only those scroll, never the tools.
+    HStack(spacing: 6) {
+      tools.padding(.leading, 12)
+      separator
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 6) {
+          sizes.frame(width: CGFloat(ToolPresets.sizeCount) * (Self.sizeSlot + 6))
+          separator
+          colours.frame(width: CGFloat(ToolPresets.maximumColours + 1) * Self.swatchSlot, alignment: .leading)
+            .opacity(model.activeTool == .pen ? 1 : 0).allowsHitTesting(model.activeTool == .pen).accessibilityHidden(model.activeTool != .pen)
+        }
+        .padding(.trailing, 12)
+        .frame(height: 58)
       }
-      .padding(.horizontal, 12)
-      .frame(minWidth: UIScreen.main.bounds.width)
-      .frame(height: 58)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .frame(height: 58)
     .background(Mono.p1)
   }

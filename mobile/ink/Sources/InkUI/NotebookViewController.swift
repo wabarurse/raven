@@ -51,7 +51,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var pdfImport: PDFImportController?
   private var pendingPDFURLs: [URL] = []
   /// Scanned pages handed over before the view has loaded (a scan added from the library to a notebook that is still opening).
-  private var pendingScans: [[ScannedPage]] = []
+  private var pendingScans: [(pages: [ScannedPage], done: ((Bool) -> Void)?)] = []
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
@@ -179,7 +179,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     pdfImport = PDFImportController(document: session.document, commands: commands, assets: context.assets, options: options, host: self)
     for url in pendingPDFURLs { pdfImport?.open(url: url) }
     pendingPDFURLs = []
-    for pages in pendingScans { importScannedPages(pages) }
+    for scan in pendingScans { importScannedPages(scan.pages, done: scan.done) }
     pendingScans = []
     insertion?.photos.prefetch()
     self.coordinator = coordinator
@@ -802,15 +802,23 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// before the view has loaded, a cold launch from "open in", waits for it.)
   /// Scanned pages (the document camera's, or kept ones from the library) become pages after the page in the middle of the view: one PDF of them is built off
   /// the main thread and goes through the PDF import (the file kept once by its hash in the notebook's assets, the pages drawn like PDF pages, one undo step).
-  public func importScannedPages(_ pages: [ScannedPage]) {
-    guard !pages.isEmpty else { return }
-    guard let pdfImport else { pendingScans.append(pages); return }
+  /// `done` runs on the main queue once the pages are in the notebook AND written to its file (true), or when they could not be added (false): the scan
+  /// inbox lets go of a scan only then, so a scan is never in neither place.
+  public func importScannedPages(_ pages: [ScannedPage], done: ((Bool) -> Void)? = nil) {
+    guard !pages.isEmpty else { done?(false); return }
+    guard let pdfImport else { pendingScans.append((pages, done)); return }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       do {
         let data = try ScanPDFBuilder.makePDF(pages)
-        DispatchQueue.main.async { pdfImport.importData(data) }
+        DispatchQueue.main.async {
+          pdfImport.importData(data) { [weak self] inserted in
+            guard inserted, let self else { done?(false); return }
+            self.saveNow()
+            done?(self.autosaver == nil || self.autosaver?.lastError == nil)
+          }
+        }
       } catch {
-        DispatchQueue.main.async { self?.pdfShowFailure("\(error)") }
+        DispatchQueue.main.async { self?.pdfShowFailure("\(error)"); done?(false) }
       }
     }
   }
