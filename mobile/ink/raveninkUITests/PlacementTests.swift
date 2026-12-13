@@ -66,22 +66,23 @@ final class PlacementTests: InkTestCase {
     r = try readout(where: { $0.imagesTotal == 2 }, "an entry of the menu works there")
   }
 
-  func testThePhotoStripOpensUnderTheToolRowsImageButtonAndFitsTheScreen() throws {
+  func testThePhotosOpenInTheToolRowsOwnAreaRightOfTheToolsAndAreAllReachable() throws {
     _ = try photosRun("1")
-    let button = app.revealInToolRow(app.buttons["image-button"])
+    let button = app.buttons["image-button"]
     button.tap()
     let first = app.buttons["recent-photo"].firstMatch
-    XCTAssertTrue(first.waitForExistence(timeout: 5), "the strip is there")
+    XCTAssertTrue(first.waitForExistence(timeout: 5), "the photos are there")
     Thread.sleep(forTimeInterval: 0.6)
     save("photo-strip")
     let screen = app.windows.firstMatch.frame
-    let photos = app.buttons.matching(identifier: "recent-photo").allElementsBoundByIndex.map { $0.frame }
-    let gallery = app.buttons["photo-gallery-button"].frame
-    let strip = photos.reduce(gallery) { $0.union($1) }
-    print("[placement] photo strip \(strip), image button \(button.frame), screen \(screen)")
+    let photos = app.buttons.matching(identifier: "recent-photo").allElementsBoundByIndex
     XCTAssertEqual(photos.count, 5)
-    XCTAssertTrue(screen.contains(strip), "the whole strip is on the screen (\(strip) in \(screen))")
-    XCTAssertGreaterThanOrEqual(strip.minY, button.frame.maxY, "under the button it opens from")
-    XCTAssertLessThan(abs(strip.midX - button.frame.midX), screen.width / 2, "next to its button")
+    // The area scrolls sideways on a phone like the sizes and colours: each entry can be brought into view; on an iPad all are in view at once.
+    for photo in photos + [app.buttons["photo-gallery-button"]] {
+      let f = app.revealInToolRow(photo).frame
+      XCTAssertTrue(screen.contains(f), "\(f) is on the screen \(screen)")
+      XCTAssertGreaterThanOrEqual(f.minX, button.frame.maxX, "right of the tools")
+      XCTAssertLessThan(abs(f.midY - button.frame.midY), 20, "in the tool row")
+    }
   }
 }

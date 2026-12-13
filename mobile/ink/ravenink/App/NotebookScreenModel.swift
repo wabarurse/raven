@@ -113,7 +113,8 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   @discardableResult func movePage(from: Int, to: Int) -> Bool { controller.movePage(from: from, to: to) }
 
   @discardableResult func duplicatePages(_ ids: Set<PageID>) -> Bool { controller.duplicatePages(ids: ids) }
-  @discardableResult func movePages(_ ids: Set<PageID>, toStart: Bool) -> Bool { controller.movePages(ids: ids, toStart: toStart) }
+  /// The page overview's "Move": these pages to the end of another notebook (one undo step).
+  @discardableResult func movePages(_ ids: Set<PageID>, to destination: PageTransferDestination) -> Bool { controller.movePages(ids: ids, to: destination) }
 
   func setLatency(_ policy: LatencyPolicy) { latency = policy; controller.latencyPolicy = policy }
 }

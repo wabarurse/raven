@@ -432,11 +432,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     return true
   }
 
-  /// These pages together to the start or the end of the notebook; one undo step.
+  /// These pages to the end of ANOTHER notebook, with their ink, pictures and assets, and out of this one (one undo step: it takes them out of the other
+  /// again). False, and nothing changed, when the other notebook cannot take them.
   @discardableResult
-  public func movePages(ids: Set<PageID>, toStart: Bool) -> Bool {
-    guard !tools.isBusy, let command = MovePagesCommand(document: session.document, ids: ids, toStart: toStart) else { return false }
+  public func movePages(ids: Set<PageID>, to destination: PageTransferDestination) -> Bool {
+    guard !tools.isBusy, let command = MovePagesToNotebookCommand(document: session.document, ids: ids, content: content, assets: context.assets, destination: destination) else { return false }
     selectionController.flush()
+    // The saved copy of this notebook first: the pages' ink and pictures are read from memory, but their files (a page this notebook never opened) are on disk.
+    saveNow()
+    guard (try? command.transfer()) != nil else { return false }
     commands.perform(command)
     return true
   }

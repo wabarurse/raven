@@ -1708,15 +1708,15 @@ bolder title, lower; a cleaned-up HUD with a header toggle. Done as follows (eve
 2. **Page overview** (header grid button, a full-screen cover): Close / Pages / Select; 4 columns (2 on a phone) of thumbnails drawn by the engine, the page number under each, the current page ringed in white
    (design G: white, not Goodnotes' blue), a chevron menu per page (Copy, Duplicate, Export PDF/Images, Delete), a dashed "+" tile (tap = quick new page, long press = the new-page choices), drag to reorder, tap a
    thumbnail to go to it. Select mode: Select All / "n selected" / Done, check badges, an action bar: Copy (the pages as pictures on the pasteboard), Duplicate (a copy right after each, ink and pictures
-   included, new ids), Export (PDF or images), Move (to the start or the end; drag in the grid for anything else), Trash (asks first). Rotate is not built (a page's size would change under its ink). Favourites,
-   Outlines and Mark as Seen are skipped. Every change is one undo step (`DuplicatePagesCommand`, `MovePagesCommand`, `DeletePagesCommand`, `MovePageCommand`).
+   included, new ids), Export (PDF or images), Move (to ANOTHER notebook since §27; drag in the grid reorders within the notebook), Trash (asks first). Rotate is not built (a page's size would change under its ink). Favourites,
+   Outlines and Mark as Seen are skipped. Every change is one undo step (`DuplicatePagesCommand`, `MovePagesToNotebookCommand` (§27), `DeletePagesCommand`, `MovePageCommand`).
    **Export** (`PageExporter`, InkRender): each page drawn by the engine's renderer from the saved package at 2.5 px a page unit, as one PNG per page or all pages in one PDF, through the system share sheet, for the
    chosen pages or (header share button, shown when the notebook is in the library) the whole notebook. The ink is raster in the PDF, not vector (vector ink would need the stroke outlines as paths: not built);
    PDF and scanned pages are drawn into the picture with their ink, so they are raster too.
 3. **"..." removed.** What it held moved to the notebook's menu: the title in the header (on a phone, the front tab's title) opens Rename, "Draw with finger" (the finger/Pencil switch, which also left the tool
    row, with the hand icon), Settings, Sync now and (Debug builds only) the engine's Debug menus. The library keeps Settings in its header.
 4. **Tool row.** Pen, eraser, lasso, image in four fixed slots; the sizes and the colours live in areas of fixed width that fade in and out, so nothing shifts (a test compares the frames).
-5. **Photo strip.** The image button opens a row of the chrome under the tool row (5 thumbnails, Gallery, close): it pushes the pages down and covers none of them.
+5. **Photo strip.** (Replaced in §27: no row of its own.) The image button opened a row of the chrome under the tool row.
 6. **Scanning.** The tool-row scan button is gone (the new-page menu has Scan). The library header has a scan button: the scanner, then a sheet asks which notebook (an open or any notebook, or a new one) the pages
    are added to. The "Scanned pages" library section is gone. **The pool survives as an inbox**: every scan is kept in the scan inbox (the same `ScanStore`, JPEG 0.85, 2200 px) until it is added to a notebook (then its file
    goes: the notebook holds its own copy) or discarded (asks first), so nothing scanned is lost on the way. The library's scan button shows a dot and a "Scans waiting" entry while there are any.
@@ -1727,3 +1727,27 @@ bolder title, lower; a cleaned-up HUD with a header toggle. Done as follows (eve
    pen's touch-to-glass latency while there is any, memory; 11 pt, 45 % black, bottom right, never touchable; the header's gauge button shows and hides it, remembered, off at first.
 
 **Tests.** `swift test` 552 (new: duplicate/move-together/new-page-paper commands, `PageExporter` PNG and PDF, `SizePresets`), UI on iPad and iPhone (see the PR).
+
+## 27. PR 8: owner feedback round 2 (2026-12-13, on 2ac0e129): the photos in the tool row, Move to another notebook
+
+Owner's words: "images load on the side not under"; "the move in the page selection page is to another notebook, not within the notebook".
+
+1. **Photos in the tool row.** The image button no longer opens a row of its own: the 5 recent photos and the Gallery button take the place of the sizes and colours in the SAME row (the area of fixed width the sizes
+   and colours fade in and out of). Square 44 pt thumbnails with rounded corners, the height of the row's buttons; the page is not moved or covered (a test compares the page pill's frame) and the four tools keep
+   their slots. On a phone the area scrolls sideways like the sizes and colours. A tap on a thumbnail inserts it (as before) and the photos go; there is no close button: any other tool in hand (a tap on pen,
+   eraser or lasso, or the tool changing by itself) closes them. **One underline:** the image button is a tool of the row, not of the engine, so while its photos are shown the underline is the image button's
+   alone and the engine's tool (lasso, in the owner's screenshot) shows none; `selected` is `tool == active && !photosShown`.
+2. **Move = to another notebook.** The overview's action bar "Move" opens a picker of the OTHER notebooks of the library (the open one is not offered) and "New notebook". The selected pages go to the end of the
+   chosen notebook, in their order: `MovePagesToNotebookCommand` (InkCore, one undo step; the "move to the start / end" command and `Document.applyOrder` are gone, reordering is the drag in the grid). The other notebook
+   is reached through `PageTransferDestination` (InkCore protocol; InkLibrary's `NotebookPageDestination` writes the pages straight into the target's package with the engine's own `NotebookStorage`):
+   strokes (new stroke ids of the target, groups kept), pictures with their crop, PDF and scanned backgrounds, and the assets they name (copied by hash from this notebook's `assets/` unless the target has them),
+   then `library.noteSaved`, which makes the target a local change (dirty, edit clock) for the sync, and updates its page count, cover and PDFs flag. This notebook's own autosave marks it dirty as for any change.
+   The part that can fail runs first (`transfer()`): a refused move changes nothing here and says so. **Undo** puts the pages back here in their places and takes them out of the target (its pages and files);
+   redo moves them again. A move to "New notebook" makes the notebook with exactly the moved pages (title "Moved pages", no blank page) and its undo deletes it again (redo makes a new one).
+   **Guard (my choice):** moving every page leaves this notebook one blank page of its paper rules (a notebook always has one; asking was the alternative); undo takes that page out again.
+   The target is never open (one notebook is, the one the pages leave). A notice "Moved 2 pages to Maths" shows for 4 s in the overview. Not built: moving to a notebook on another device (the sync does it), a per-page sync.
+
+**Tests.** `PageCommandTests` (move with ink, picture crop, undo/redo, all pages, a refused move), `NotebookPageDestinationTests` (pages land at the end with ink, picture, crop, PDF page and the bytes of both assets;
+dirty for the sync; twice does not double; discard; a new notebook holds exactly the pages and undo deletes it; a vanished target refuses), UI on iPad and iPhone: `FeedbackUITests` (photos in the row: page and tools
+unmoved, square thumbnails at the row's height, one underline, another tool closes them; a thumbnail inserts; Gallery opens the system picker), `PlacementTests` (every thumbnail and Gallery reachable),
+`AppUITests` (Move to another notebook with counts in both, undo and redo; to a new notebook; undoing that one removes it. A notebook's undo stack ends when another notebook comes to the front, so redo after a visit to the library is not a UI test: the unit tests cover it).

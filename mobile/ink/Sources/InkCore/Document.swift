@@ -214,14 +214,6 @@ public final class Document {
     return (first, doomed.count)
   }
 
-  /// Puts the pages in this order (the ids of exactly the notebook's pages), one move at a time, each told to the observers.
-  public func applyOrder(_ order: [PageID]) {
-    guard order.count == pages.count, Set(order) == Set(pages.map { $0.id }) else { return }
-    for (target, id) in order.enumerated() where pages[target].id != id {
-      if let from = pages.firstIndex(where: { $0.id == id }) { movePage(from: from, to: target) }
-    }
-  }
-
   /// Moves the page at `from` so it sits at `to` (both clamped to the notebook); false when nothing moved.
   @discardableResult
   public func movePage(from: Int, to: Int) -> Bool {

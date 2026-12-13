@@ -150,20 +150,79 @@ final class FeedbackUITests: XCTestCase {
 
   // MARK: The photo strip
 
-  func testThePhotoStripIsARowOfTheChromeThatPushesThePagesDown() throws {
+  /// The tools of the row that read "selected" (the ones with the underline).
+  private func underlined() -> [String] {
+    ["pen-button", "eraser-button", "lasso-button", "image-button"].filter { app.buttons[$0].value as? String == "selected" }
+  }
+
+  func testTheImageToolShowsItsPhotosInTheToolRowWithNoRowOfItsOwnAndOneUnderline() throws {
+    launch(extra: ["-RAVENINK_FAKE_PHOTOS", "1", "-RAVENINK_TOOL", "lasso"])
+    newNotebook()
+    XCTAssertEqual(underlined(), ["lasso-button"])
+    let pill = app.otherElements["page-pill"].frame
+    let tools = ["pen-button", "eraser-button", "lasso-button", "image-button"].map { app.buttons[$0].frame }
+    app.buttons["image-button"].tap()
+    exists(app.buttons["recent-photo"].firstMatch, "the recent photos")
+    exists(any("photo-strip"), "the strip")
+    // No row of its own: the pages, and so the pill at their bottom, stay where they were; the four tools keep their places.
+    XCTAssertEqual(app.otherElements["page-pill"].frame, pill, "the page did not move")
+    XCTAssertEqual(["pen-button", "eraser-button", "lasso-button", "image-button"].map { app.buttons[$0].frame }, tools, "the tools keep their slots")
+    // The thumbnails are square, rounded-size photos at the height of the tool row, next to the tools.
+    let row = app.buttons["pen-button"].frame
+    let thumbs = app.buttons.matching(identifier: "recent-photo").allElementsBoundByIndex
+    XCTAssertEqual(thumbs.count, 5)
+    for thumb in thumbs {
+      let f = thumb.frame
+      // The button's accessibility frame is a little wider than the 44 pt square it draws (the screenshot shows the square): a tool-row height, not a wide strip.
+      XCTAssertEqual(f.height, 44, accuracy: 1, "the height of the tool row's buttons")
+      XCTAssertLessThanOrEqual(f.width, 60, "a thumbnail, not a wide picture")
+      XCTAssertEqual(f.midY, row.midY, accuracy: 6, "in the tool row")
+      XCTAssertGreaterThan(f.minX, tools[3].maxX, "right of the tools, where the sizes were")
+    }
+    XCTAssertEqual(any("photo-gallery-button").frame.midY, row.midY, accuracy: 6, "the gallery button is in the row too")
+    XCTAssertFalse(any("photo-strip-close").exists, "no close button")
+    // One underline: the image tool's, not the lasso's too.
+    XCTAssertEqual(underlined(), ["image-button"])
+    snap("photo-strip")
+    // Another tool in hand takes the strip away and the underline back.
+    app.buttons["eraser-button"].tap()
+    XCTAssertFalse(any("photo-strip").waitForExistence(timeout: 1), "the strip is gone")
+    XCTAssertEqual(underlined(), ["eraser-button"])
+    XCTAssertEqual(app.otherElements["page-pill"].frame, pill)
+    // The tool in hand closes the strip too (and only that, no settings popover).
+    app.buttons["image-button"].tap()
+    exists(any("photo-strip"), "the strip again")
+    app.buttons["eraser-button"].tap()
+    XCTAssertFalse(any("photo-strip").waitForExistence(timeout: 1))
+    XCTAssertEqual(underlined(), ["eraser-button"])
+    XCTAssertFalse(any("eraser-size-slider").exists)
+  }
+
+  func testATappedThumbnailInsertsAndTheStripCloses() throws {
     launch(extra: ["-RAVENINK_FAKE_PHOTOS", "1"])
     newNotebook()
-    let before = app.otherElements["page-pill"].frame
+    XCTAssertFalse(app.buttons["undo-button"].isEnabled, "nothing to undo yet")
     app.buttons["image-button"].tap()
-    exists(any("photo-strip"), "the photo strip")
-    exists(app.buttons["recent-photo"].firstMatch, "the recent photos are in it")
-    let strip = any("photo-strip").frame
-    XCTAssertLessThanOrEqual(strip.maxY, app.buttons["pen-button"].frame.maxY + 90, "right under the tool row")
-    // The pages start below it: nothing of the strip is over the page area (the page pill, at the bottom, is unmoved).
-    XCTAssertEqual(Double(app.otherElements["page-pill"].frame.maxY), Double(before.maxY), accuracy: 2)
-    snap("photo-strip")
-    app.buttons["photo-strip-close"].tap()
-    XCTAssertFalse(any("photo-strip").exists)
+    exists(app.buttons["recent-photo"].firstMatch, "the recent photos")
+    app.buttons["recent-photo"].firstMatch.tap()
+    let enabled = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: app.buttons["undo-button"])], timeout: 20)
+    XCTAssertEqual(enabled, .completed, "the photo went on the page (one undo step)")
+    XCTAssertFalse(any("photo-strip").exists, "the strip closes")
+    XCTAssertEqual(underlined().count, 1, "one underline again")
+  }
+
+  func testTheGalleryEntryOpensTheSystemPicker() throws {
+    launch(extra: ["-RAVENINK_FAKE_PHOTOS", "1"])
+    newNotebook()
+    app.buttons["image-button"].tap()
+    let gallery = app.revealInToolRow(app.buttons["photo-gallery-button"])
+    exists(gallery, "the gallery entry")
+    gallery.tap()
+    // PHPicker runs out of process: it shows its own "Cancel" (or the Photos title).
+    let picker = app.buttons["Cancel"].firstMatch
+    XCTAssertTrue(picker.waitForExistence(timeout: 10) || app.navigationBars["Photos"].exists, "the system's picker is up")
+    snap("gallery-picker")
+    XCTAssertFalse(any("photo-strip").exists, "the strip closed")
   }
 
   // MARK: The performance HUD

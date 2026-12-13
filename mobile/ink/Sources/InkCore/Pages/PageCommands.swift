@@ -113,26 +113,3 @@ public struct DuplicatePagesCommand: Command {
     _ = document.removePages(ids: Set(copies.map { $0.page.id }))
   }
 }
-
-/// Selected pages moved together to the start or the end of the notebook (the page overview's "Move"), in their own order; undo restores the old order.
-public struct MovePagesCommand: Command {
-  public let document: Document
-  public let before: [PageID]
-  public let after: [PageID]
-  public var name: String { "move pages" }
-
-  /// nil when the order would not change.
-  public init?(document: Document, ids: Set<PageID>, toStart: Bool) {
-    let all = document.pages.map { $0.id }
-    let chosen = all.filter { ids.contains($0) }, rest = all.filter { !ids.contains($0) }
-    guard !chosen.isEmpty, !rest.isEmpty else { return nil }
-    let order = toStart ? chosen + rest : rest + chosen
-    guard order != all else { return nil }
-    self.document = document
-    before = all
-    after = order
-  }
-
-  public func apply(in context: CommandContext) { document.applyOrder(after) }
-  public func revert(in context: CommandContext) { document.applyOrder(before) }
-}

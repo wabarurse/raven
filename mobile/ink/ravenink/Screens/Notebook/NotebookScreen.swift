@@ -3,7 +3,7 @@ import InkCore
 import InkLibrary
 import InkUI
 
-/// A notebook: the navigation row, the tab row, the tool row (and, while the image tool is open, the photo strip), and the pages under them (the engine's
+/// A notebook: the navigation row, the tab row, the tool row (which, with the image tool open, shows the recent photos in the place of the sizes and colours), and the pages under them (the engine's
 /// view, full width), with the "n of m" pill over its bottom-left corner. The page overview is a sheet. Design G's black and white.
 struct NotebookScreen: View {
   @ObservedObject var app: AppModel
@@ -11,7 +11,6 @@ struct NotebookScreen: View {
   @ObservedObject var export: PageExportModel
   @State private var renaming = false
   @State private var draft = ""
-  @State private var showPhotos = false
 
   init(app: AppModel, model: NotebookScreenModel) {
     self.app = app
@@ -30,16 +29,8 @@ struct NotebookScreen: View {
       Divider().overlay(Mono.line)
       TabRow(app: app, model: model, startRename: startRename)
       Divider().overlay(Mono.line)
-      ToolRow(app: app, model: model, showPhotos: $showPhotos)
+      ToolRow(app: app, model: model)
       Divider().overlay(Mono.line)
-      // The photo strip is a row of the chrome: it pushes the pages down instead of covering them.
-      if showPhotos, let photos = model.recentPhotos {
-        PhotoStrip(
-          photos: photos, close: { showPhotos = false },
-          insert: { id in showPhotos = false; model.insertRecentPhoto(id) },
-          gallery: { showPhotos = false; model.insertImage() })
-        Divider().overlay(Mono.line)
-      }
       ZStack(alignment: .bottomLeading) {
         NotebookCanvas(model: model, hud: app.hud)
         PagePill(index: model.pageIndex, count: model.pageCount).padding(16).allowsHitTesting(false)
@@ -49,7 +40,6 @@ struct NotebookScreen: View {
     .background(Mono.bg)
     // The pages run under the home indicator; the rows keep to the top.
     .ignoresSafeArea(.container, edges: .bottom)
-    .animation(Mono.smooth, value: showPhotos)
     .overlay { if export.preparing { PreparingOverlay() } }
     .alert("Rename notebook", isPresented: $renaming) {
       TextField("Title", text: $draft)
@@ -337,17 +327,16 @@ private struct ToolRow: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
   @ObservedObject var presets: ToolPresets
-  @Binding var showPhotos: Bool
+  @State private var showPhotos = false
   @State private var showPen = false
   @State private var showEraser = false
   @State private var editingSize: Int?
   @State private var addingColour = false
 
-  init(app: AppModel, model: NotebookScreenModel, showPhotos: Binding<Bool>) {
+  init(app: AppModel, model: NotebookScreenModel) {
     self.app = app
     self.model = model
     presets = app.presets
-    _showPhotos = showPhotos
   }
 
   private static let slot: CGFloat = 46
@@ -360,20 +349,37 @@ private struct ToolRow: View {
       tools.padding(.leading, 12)
       separator
       ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 6) {
-          sizes.frame(width: CGFloat(ToolPresets.sizeCount) * (Self.sizeSlot + 6))
-          separator
-          colours.frame(width: CGFloat(ToolPresets.maximumColours + 1) * Self.swatchSlot, alignment: .leading)
-            .opacity(model.activeTool == .pen ? 1 : 0).allowsHitTesting(model.activeTool == .pen).accessibilityHidden(model.activeTool != .pen)
+        // The image tool's photos take the place of the sizes and colours: the same area of the row, so nothing around it moves.
+        ZStack(alignment: .leading) {
+          HStack(spacing: 6) {
+            sizes.frame(width: CGFloat(ToolPresets.sizeCount) * (Self.sizeSlot + 6))
+            separator
+            colours.frame(width: CGFloat(ToolPresets.maximumColours + 1) * Self.swatchSlot, alignment: .leading)
+              .opacity(model.activeTool == .pen ? 1 : 0).allowsHitTesting(model.activeTool == .pen && !photosShown).accessibilityHidden(model.activeTool != .pen || photosShown)
+          }
+          .opacity(photosShown ? 0 : 1)
+          if photosShown, let photos = model.recentPhotos {
+            PhotoStrip(
+              photos: photos,
+              insert: { id in showPhotos = false; model.insertRecentPhoto(id) },
+              gallery: { showPhotos = false; model.insertImage() })
+              .transition(.opacity)
+          }
         }
         .padding(.trailing, 12)
         .frame(height: 58)
+        .animation(Mono.quick, value: photosShown)
       }
     }
+    // Any other tool in hand closes the photos.
+    .onChange(of: model.activeTool) { _ in showPhotos = false }
     .frame(maxWidth: .infinity, alignment: .leading)
     .frame(height: 58)
     .background(Mono.p1)
   }
+
+  /// The image button is a tool of the row, not of the engine: while its photos are shown, they (and not the engine's tool) carry the underline.
+  private var photosShown: Bool { showPhotos && model.recentPhotos != nil }
 
   private var separator: some View { Rectangle().fill(Mono.line).frame(width: 1, height: 26).padding(.horizontal, 8) }
 
@@ -382,33 +388,33 @@ private struct ToolRow: View {
   private var tools: some View {
     HStack(spacing: 2) {
       tool("pen", icon: "pen", id: "pen-button") {
-        if model.activeTool == .pen { showPen.toggle() } else { model.selectTool(.pen) }
+        if model.activeTool == .pen { if photosShown { showPhotos = false } else { showPen.toggle() } } else { model.selectTool(.pen) }
       }
       .popover(isPresented: $showPen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) { PenSettings(model: model, presets: presets).presentationCompactAdaptation(.popover) }
       tool("eraser", icon: "er", id: "eraser-button") {
-        if model.activeTool == .eraser { showEraser.toggle() } else { model.selectTool(.eraser) }
+        if model.activeTool == .eraser { if photosShown { showPhotos = false } else { showEraser.toggle() } } else { model.selectTool(.eraser) }
       }
       .popover(isPresented: $showEraser, attachmentAnchor: .rect(.bounds), arrowEdge: .top) { EraserSettings(model: model).presentationCompactAdaptation(.popover) }
-      tool("lasso", icon: "las", id: "lasso-button") { model.selectTool(.lasso) }
-      // The image button opens the photo strip (a row under this one: it covers none of the page); the strip's "gallery" is the system's picker. Where there is
-      // no strip (a test's generated picture) it goes straight to the picker.
+      tool("lasso", icon: "las", id: "lasso-button") { showPhotos = false; model.selectTool(.lasso) }
+      // The image button shows the photos in the place of the sizes and colours (no row of its own, the page is not touched); the strip's "gallery" is the
+      // system's picker. Where there is no strip (a test's generated picture) it goes straight to the picker.
       Button {
         if model.imageButtonOpensTool { showPhotos.toggle() } else { model.insertImage() }
       } label: {
         ZStack(alignment: .bottom) {
-          InkIcon(name: "img", size: 23).foregroundStyle(showPhotos ? Mono.fg : Mono.toolIcon).frame(width: Self.slot, height: 50)
-          Rectangle().fill(showPhotos ? Mono.fg : Color.clear).frame(width: 28, height: 2)
+          InkIcon(name: "img", size: 23).foregroundStyle(photosShown ? Mono.fg : Mono.toolIcon).frame(width: Self.slot, height: 50)
+          Rectangle().fill(photosShown ? Mono.fg : Color.clear).frame(width: 28, height: 2)
         }
         .frame(width: Self.slot, height: 54).contentShape(Rectangle())
       }
       .buttonStyle(FlatButtonStyle())
       .accessibilityIdentifier("image-button").accessibilityLabel("image")
-      .accessibilityValue(showPhotos ? "selected" : "")
+      .accessibilityValue(photosShown ? "selected" : "")
     }
   }
 
   private func tool(_ name: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
-    let selected = model.activeTool.rawValue == name
+    let selected = model.activeTool.rawValue == name && !photosShown
     return Button(action: action) {
       ZStack(alignment: .bottom) {
         InkIcon(name: icon, size: 23).foregroundStyle(selected ? Mono.fg : Mono.toolIcon).frame(width: Self.slot, height: 50)
@@ -453,7 +459,7 @@ private struct ToolRow: View {
         }
       }
     }
-    .opacity(pen || eraser ? 1 : 0).allowsHitTesting(pen || eraser).accessibilityHidden(!(pen || eraser))
+    .opacity(pen || eraser ? 1 : 0).allowsHitTesting((pen || eraser) && !photosShown).accessibilityHidden(!(pen || eraser) || photosShown)
     .animation(Mono.quick, value: model.activeTool)
   }
 
@@ -542,21 +548,24 @@ private struct SizeSlider: View {
   }
 }
 
-/// The recent photos as a row of the chrome (prefetched when the notebook opened): tap one to put it on the page; "Gallery" is the system's photo picker
-/// for any photo (it needs no access). Denied access leaves the gallery only, limited access adds "Choose photos". Pushes the pages down; covers none of them.
+/// The recent photos, in the tool row's own area for sizes and colours (prefetched when the notebook opened): square rounded thumbnails the height of the
+/// row's buttons; tap one to put it on the page. "Gallery" is the system's photo picker for any photo (it needs no access). Denied access leaves the gallery
+/// only, limited access adds "Choose photos". No close button: another tool in hand closes it.
 private struct PhotoStrip: View {
   @ObservedObject var photos: RecentPhotosModel
-  let close: () -> Void
   let insert: (String) -> Void
   let gallery: () -> Void
+
+  private static let side: CGFloat = 44
 
   var body: some View {
     HStack(spacing: 8) {
       if photos.access.canRead || photos.access == .notDetermined {
         ForEach(photos.items) { item in
           Button { insert(item.id) } label: {
+            // The picture fills a square of exactly the side; clipped, so the element is that square and not the picture's overflow.
             Image(uiImage: item.thumbnail).resizable().scaledToFill()
-              .frame(width: 52, height: 52)
+              .frame(width: Self.side, height: Self.side).clipped()
               .clipShape(RoundedRectangle(cornerRadius: 8))
               .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
           }
@@ -564,26 +573,28 @@ private struct PhotoStrip: View {
           .accessibilityIdentifier("recent-photo").accessibilityLabel("insert recent photo")
         }
         ForEach(photos.items.count..<RecentPhotosModel.count, id: \.self) { _ in
-          RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)).frame(width: 52, height: 52)
+          RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)).frame(width: Self.side, height: Self.side)
             .overlay { if photos.loading { ProgressView() } }
             .accessibilityHidden(true)
         }
       } else {
         Text("Photos access is off: pick from the gallery, or allow access in Settings.").font(Mono.caption(11)).foregroundStyle(Mono.muted).lineLimit(2)
+          .frame(width: 230, alignment: .leading)
           .accessibilityIdentifier("photos-denied")
       }
-      Button(action: gallery) { Label("Gallery", systemImage: "photo.on.rectangle").font(Mono.body(13)).frame(minHeight: 44) }
-        .accessibilityIdentifier("photo-gallery-button")
-      if photos.access == .limited { Button("Choose photos") { photos.manageLimitedSelection() }.font(Mono.body(13)).accessibilityIdentifier("photos-manage-limited") }
-      Spacer(minLength: 0)
-      Button(action: close) { InkIcon(name: "x", size: 17).foregroundStyle(Mono.muted).frame(width: 40, height: 44).contentShape(Rectangle()) }
-        .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("photo-strip-close").accessibilityLabel("close photos")
+      Button(action: gallery) {
+        Label("Gallery", systemImage: "photo.on.rectangle").font(Mono.body(13)).padding(.horizontal, 10).frame(height: Self.side)
+          .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(FlatButtonStyle())
+      .accessibilityIdentifier("photo-gallery-button")
+      if photos.access == .limited {
+        Button("Choose photos") { photos.manageLimitedSelection() }.font(Mono.body(13)).fixedSize().accessibilityIdentifier("photos-manage-limited")
+      }
     }
-    .padding(.horizontal, 14).frame(height: 66)
     .foregroundStyle(Mono.fg)
-    .background(Mono.p1)
     .onAppear { photos.prepareForPicker() }
-    .transition(.opacity)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("photo-strip")
   }

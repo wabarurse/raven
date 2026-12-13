@@ -1,10 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import InkCore
+import InkLibrary
 
 /// The page overview (the header's grid button): every page as a thumbnail with its number, the page in view outlined; tap one to go to it; a chevron
 /// menu per page (Copy, Duplicate, Export, Delete); a dashed "+" tile adds a page (the new-page choices). "Select" picks pages for an action bar: Copy,
-/// Duplicate, Export (PDF or images), Move (to the start or the end), Trash. Pages can also be dragged to reorder. Every change is an undo step of the notebook.
+/// Duplicate, Export (PDF or images), Move (to ANOTHER notebook: a picker of the others, or a new one), Trash. Pages are reordered by dragging them in the grid. Every change is an undo step of the notebook.
 struct PageOverviewSheet: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
@@ -13,6 +14,10 @@ struct PageOverviewSheet: View {
   @State private var selection: Set<PageID> = []
   @State private var deleting: Set<PageID>?
   @State private var dragging: PageID?
+  @State private var choosingTarget = false
+  @State private var moveFailed = false
+  /// What the last move did ("Moved 2 pages to Maths"), shown for a few seconds.
+  @State private var movedNotice: String?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -47,6 +52,29 @@ struct PageOverviewSheet: View {
       }
       Button("Cancel", role: .cancel) { deleting = nil }
     } message: { Text("You can undo it.") }
+    .sheet(isPresented: $choosingTarget) {
+      MoveTargetSheet(app: app, current: model.id, count: selection.count, template: model.document.newPageTemplate) { destination in
+        choosingTarget = false
+        let moving = selection
+        if model.movePages(moving, to: destination) {
+          selection = []
+          model.close()
+          movedNotice = "Moved \(moving.count) page\(moving.count == 1 ? "" : "s") to \(destination.title)"
+        } else {
+          moveFailed = true
+        }
+      }
+    }
+    .alert("The pages could not be moved", isPresented: $moveFailed) { Button("OK", role: .cancel) {} } message: { Text("Nothing was changed.") }
+    .overlay(alignment: .bottom) {
+      if let movedNotice {
+        Text(movedNotice).font(Mono.body(14)).padding(.horizontal, 16).padding(.vertical, 10)
+          .background(Mono.p3, in: Capsule()).overlay(Capsule().stroke(Mono.line)).padding(.bottom, 24)
+          .transition(.opacity).accessibilityIdentifier("overview-moved-notice")
+          .task(id: movedNotice) { try? await Task.sleep(nanoseconds: 4_000_000_000); self.movedNotice = nil }
+      }
+    }
+    .animation(Mono.smooth, value: movedNotice)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("page-overview")
   }
@@ -82,11 +110,7 @@ struct PageOverviewSheet: View {
         Button("Images") { export.export(model, title: app.title(of: model.id), ids: ordered, as: .images) }.accessibilityIdentifier("overview-export-images")
       } label: { barLabel("Export", "share", disabled: none) }
         .disabled(none).accessibilityIdentifier("overview-export")
-      Menu {
-        Button("To the start") { if model.movePages(selection, toStart: true) { model.close() } }.accessibilityIdentifier("overview-move-start")
-        Button("To the end") { if model.movePages(selection, toStart: false) { model.close() } }.accessibilityIdentifier("overview-move-end")
-      } label: { barLabel("Move", "enter", disabled: none) }
-        .disabled(none).accessibilityIdentifier("overview-move")
+      barButton("Move", "enter", id: "overview-move", disabled: none || app.scratch) { choosingTarget = true }
       barButton("Trash", "trash", id: "overview-trash", disabled: none || selection.count >= pages.count) { deleting = selection }
     }
     .padding(.horizontal, 16).padding(.vertical, 8)
@@ -223,5 +247,63 @@ struct PageThumbnail: View {
         image = await app.previews.thumbnail(of: page, in: notebook, width: 360)
       }
     }
+  }
+}
+
+/// The notebooks the selected pages can move to (every one but the open one), and "New notebook": tap one and the pages go to the end of it.
+struct MoveTargetSheet: View {
+  @ObservedObject var app: AppModel
+  let current: UUID
+  let count: Int
+  let template: PageTemplate
+  let choose: (PageTransferDestination) -> Void
+  @Environment(\.dismiss) private var dismiss
+
+  private var targets: [NotebookRecord] { app.records.filter { $0.id != current } }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack {
+        Button("Cancel") { dismiss() }.accessibilityIdentifier("move-cancel")
+        Spacer()
+        Text("Move \(count) page\(count == 1 ? "" : "s") to").font(Mono.title(17))
+        Spacer()
+        Button("Cancel") {}.hidden()
+      }
+      .font(Mono.title(15)).padding(.horizontal, 24).frame(height: 60)
+      Divider().overlay(Mono.line)
+      ScrollView {
+        VStack(spacing: 0) {
+          row(title: "New notebook", detail: "The pages become a notebook of their own", icon: "plus", id: "move-target-new") { choose(app.newNotebookDestination(template: template)) }
+          ForEach(Array(targets.enumerated()), id: \.element.id) { index, record in
+            Divider().overlay(Mono.line)
+            row(title: record.title, detail: "\(record.pageCount) page\(record.pageCount == 1 ? "" : "s")", icon: "newpage", id: "move-target-\(index + 1)") { choose(app.destination(for: record.id)) }
+          }
+        }
+      }
+    }
+    .background(Mono.p1)
+    .foregroundStyle(Mono.fg)
+    .preferredColorScheme(.dark)
+    .presentationDetents([.medium, .large])
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("move-target-sheet")
+  }
+
+  private func row(title: String, detail: String, icon: String, id: String, _ action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      HStack(spacing: 14) {
+        InkIcon(name: icon, size: 20).foregroundStyle(Mono.navIcon).frame(width: 28)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title).font(Mono.title(15)).lineLimit(1)
+          Text(detail).font(Mono.caption(12)).foregroundStyle(Mono.muted)
+        }
+        Spacer()
+      }
+      .padding(.horizontal, 24).frame(minHeight: 60).contentShape(Rectangle())
+    }
+    .buttonStyle(FlatButtonStyle())
+    .accessibilityIdentifier(id)
+    .accessibilityLabel(title)
   }
 }

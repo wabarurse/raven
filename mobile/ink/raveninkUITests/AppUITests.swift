@@ -181,7 +181,7 @@ final class AppUITests: XCTestCase {
     expect(pill: "page 2 of 2")
     app.buttons["undo-button"].tap()
     expect(pillEnding: "of 3")
-    // Duplicate page 1 from its menu; select page 3 and move it to the start.
+    // Duplicate page 1 from its menu; select page 4 and put it in the trash too (the move to another notebook has its own tests below).
     app.buttons["pages-button"].tap()
     exists(any("page-menu-1"), "the page's menu")
     any("page-menu-1").tap()
@@ -189,12 +189,97 @@ final class AppUITests: XCTestCase {
     exists(any("overview-page-4"), "a fourth page")
     app.buttons["overview-select"].tap()
     app.buttons["overview-page-4"].tap()
-    app.buttons["overview-move"].tap()
-    app.entry("To the start").tap()
+    XCTAssertTrue(app.buttons["overview-move"].exists, "Move is in the action bar (it moves to another notebook)")
     app.buttons["overview-done"].tap()
     app.buttons["overview-close"].tap()
     expect(pillEnding: "of 4")
     XCTAssertTrue(app.buttons["undo-button"].isEnabled)
+  }
+
+  /// Opens the notebook cell `index` of the library, reads how many pages it has and goes back.
+  private func pageCountOfLibraryNotebook(titled title: String, at index: Int) -> Int {
+    let cell = app.buttons.matching(identifier: "notebook-\(title)").element(boundBy: index)
+    exists(cell, "the notebook \(index) of the library")
+    cell.tap()
+    exists(app.otherElements["page-pill"], "it opens")
+    let label = app.otherElements["page-pill"].label
+    app.buttons["back-button"].tap()
+    return Int(label.components(separatedBy: " of ").last ?? "") ?? -1
+  }
+
+  func testMoveSendsThePagesToAnotherNotebookAndUndoBringsThemBack() {
+    launch()
+    newNotebook()   // A: one page
+    app.buttons["back-button"].tap()
+    newNotebook()   // B
+    for _ in 0..<3 { app.buttons["add-page-button"].tap() }
+    expect(pill: "page 4 of 4")
+    app.buttons["pages-button"].tap()
+    app.buttons["overview-select"].tap()
+    app.buttons["overview-page-2"].tap()
+    app.buttons["overview-page-3"].tap()
+    app.buttons["overview-move"].tap()
+    exists(any("move-target-sheet"), "the picker of the other notebooks")
+    exists(app.buttons["move-target-new"], "with New notebook")
+    exists(app.buttons["move-target-1"], "and the other notebook (not this one)")
+    XCTAssertFalse(app.buttons["move-target-2"].exists, "only the one other notebook")
+    snap("move-target")
+    app.buttons["move-target-1"].tap()
+    exists(any("overview-moved-notice"), "the move says what it did")
+    XCTAssertTrue(app.buttons["overview-page-2"].exists)
+    XCTAssertFalse(app.buttons["overview-page-3"].exists, "two pages left in this notebook")
+    snap("move-done")
+    app.buttons["overview-done"].tap()
+    app.buttons["overview-close"].tap()
+    expect(pillEnding: "of 2")
+    // One undo step takes both pages out of the other notebook and puts them back; redo moves them again.
+    app.buttons["undo-button"].tap()
+    expect(pillEnding: "of 4")
+    app.buttons["redo-button"].tap()
+    expect(pillEnding: "of 2")
+    // The pages are in the other notebook: one page and two moved ones.
+    app.buttons["back-button"].tap()
+    let counts = [pageCountOfLibraryNotebook(titled: "Untitled", at: 0), pageCountOfLibraryNotebook(titled: "Untitled", at: 1)].sorted()
+    XCTAssertEqual(counts, [2, 3], "this notebook kept 2 pages, the other has its own and the 2 moved")
+  }
+
+  func testMoveToANewNotebookMakesItWithJustThePages() {
+    launch()
+    newNotebook()
+    app.buttons["add-page-button"].tap()
+    expect(pill: "page 2 of 2")
+    app.buttons["pages-button"].tap()
+    app.buttons["overview-select"].tap()
+    app.buttons["overview-page-2"].tap()
+    app.buttons["overview-move"].tap()
+    app.buttons["move-target-new"].tap()
+    exists(any("overview-moved-notice"), "the move says what it did")
+    app.buttons["overview-done"].tap()
+    app.buttons["overview-close"].tap()
+    expect(pillEnding: "of 1")
+    app.buttons["back-button"].tap()
+    exists(app.buttons["notebook-Moved pages"], "the new notebook is in the library")
+    app.buttons["notebook-Moved pages"].tap()
+    exists(app.otherElements["page-pill"], "it opens")
+    XCTAssertEqual(pill(), "page 1 of 1", "holding just the moved page, no blank one")
+  }
+
+  func testUndoingAMoveToANewNotebookRemovesIt() {
+    launch()
+    newNotebook()
+    app.buttons["add-page-button"].tap()
+    app.buttons["pages-button"].tap()
+    app.buttons["overview-select"].tap()
+    app.buttons["overview-page-2"].tap()
+    app.buttons["overview-move"].tap()
+    app.buttons["move-target-new"].tap()
+    app.buttons["overview-done"].tap()
+    app.buttons["overview-close"].tap()
+    expect(pillEnding: "of 1")
+    app.buttons["undo-button"].tap()
+    expect(pillEnding: "of 2")
+    app.buttons["back-button"].tap()
+    XCTAssertFalse(app.buttons["notebook-Moved pages"].waitForExistence(timeout: 2), "an undone move leaves no notebook behind")
   }
 
   func expect(pillEnding text: String, timeout: TimeInterval = 6, file: StaticString = #filePath, line: UInt = #line) {

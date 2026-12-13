@@ -220,16 +220,75 @@ final class PageCommandTests: XCTestCase {
     XCTAssertEqual(r.store.strokeCount(on: copyOfSecond), 1)
   }
 
-  func testMovePagesTogetherToTheStartOrTheEndAndUndo() throws {
-    let r = rig(pages: 5)
+  /// Another notebook that keeps what it is given, in memory.
+  final class FakeDestination: PageTransferDestination {
+    var title = "Other"
+    var received: [PageBundle] = []
+    var fails = false
+    var receiveCalls = 0
+    func receive(_ bundles: [PageBundle], assets: AssetStore) throws {
+      if fails { throw AssetFailure.missing("full") }
+      receiveCalls += 1
+      received.removeAll { r in bundles.contains { $0.page.id == r.page.id } }
+      received += bundles
+    }
+    func discard(pageIDs: [PageID]) throws { received.removeAll { pageIDs.contains($0.page.id) } }
+  }
+
+  func testMovePagesToAnotherNotebookTakesTheirInkAndPicturesAlongAndUndoBringsThemBack() throws {
+    let r = rig(pages: 4)
     let all = ids(r.document)
-    r.commands.perform(try XCTUnwrap(MovePagesCommand(document: r.document, ids: [all[1], all[3]], toStart: true)))
-    XCTAssertEqual(ids(r.document), [all[1], all[3], all[0], all[2], all[4]])
+    r.store.append(line(r.store, 1), to: all[1])
+    r.store.append(line(r.store, 2), to: all[2])
+    let photo = AssetHash.id(of: Data([1, 2, 3]))
+    let crop = CropRect(x0: 0.1, y0: 0.2, x1: 0.6, y1: 0.8)
+    _ = r.images.append([ImageItem(id: r.images.makeImageID(), asset: photo, pixelWidth: 400, pixelHeight: 300, center: Vec2(100, 100), width: 90, angle: 0.3, crop: crop)], to: all[1])
+    let assets = MemoryAssetStore()
+    let other = FakeDestination()
+    let command = try XCTUnwrap(MovePagesToNotebookCommand(document: r.document, ids: [all[1], all[2]], content: NotebookContent(strokes: r.store, images: r.images), assets: assets, destination: other))
+    try command.transfer()
+    XCTAssertEqual(ids(r.document), all, "nothing moved here before the command is performed")
+    r.commands.perform(command)
+    XCTAssertEqual(ids(r.document), [all[0], all[3]])
+    XCTAssertEqual(other.received.map { $0.page.id }, [all[1], all[2]], "in their order, to the end of the other notebook")
+    XCTAssertEqual(other.received[0].strokes.count, 1)
+    XCTAssertEqual(other.received[0].images.first?.crop, crop, "the crop travels")
+    XCTAssertEqual(other.received[0].images.first?.asset, photo)
+    XCTAssertEqual(other.receiveCalls, 1, "the transfer that was checked first is not done twice")
+
+    r.commands.undo()
+    XCTAssertEqual(ids(r.document), all, "back in their places")
+    XCTAssertEqual(r.store.strokeCount(on: all[1]), 1)
+    XCTAssertEqual(r.images.images(on: all[1]).count, 1)
+    XCTAssertTrue(other.received.isEmpty, "and out of the other notebook")
+
+    r.commands.redo()
+    XCTAssertEqual(ids(r.document), [all[0], all[3]])
+    XCTAssertEqual(other.received.map { $0.page.id }, [all[1], all[2]], "redo moves them again")
+  }
+
+  func testMovingEveryPageLeavesOneBlankPageAndUndoRemovesIt() throws {
+    let r = rig(pages: 3)
+    let all = ids(r.document)
+    let other = FakeDestination()
+    let command = try XCTUnwrap(MovePagesToNotebookCommand(document: r.document, ids: Set(all), content: NotebookContent(strokes: r.store, images: r.images), assets: MemoryAssetStore(), destination: other))
+    r.commands.perform(command)
+    XCTAssertEqual(r.document.pages.count, 1)
+    XCTAssertFalse(all.contains(r.document.pages[0].id), "a fresh blank page")
+    XCTAssertEqual(other.received.count, 3)
     r.commands.undo()
     XCTAssertEqual(ids(r.document), all)
-    r.commands.perform(try XCTUnwrap(MovePagesCommand(document: r.document, ids: [all[0], all[2]], toStart: false)))
-    XCTAssertEqual(ids(r.document), [all[1], all[3], all[4], all[0], all[2]])
-    XCTAssertNil(MovePagesCommand(document: r.document, ids: [all[1]], toStart: true), "already there")
-    XCTAssertNil(MovePagesCommand(document: r.document, ids: Set(all), toStart: true))
+    r.commands.redo()
+    XCTAssertEqual(r.document.pages.count, 1)
+  }
+
+  func testAMoveThatTheOtherNotebookRefusesChangesNothing() throws {
+    let r = rig(pages: 2)
+    let other = FakeDestination()
+    other.fails = true
+    let command = try XCTUnwrap(MovePagesToNotebookCommand(document: r.document, ids: [r.document.pages[0].id], content: NotebookContent(strokes: r.store, images: r.images), assets: MemoryAssetStore(), destination: other))
+    XCTAssertThrowsError(try command.transfer())
+    XCTAssertEqual(r.document.pages.count, 2)
+    XCTAssertNil(MovePagesToNotebookCommand(document: r.document, ids: [PageID()], content: NotebookContent(strokes: r.store, images: r.images), assets: MemoryAssetStore(), destination: other), "an unknown page is nothing")
   }
 }

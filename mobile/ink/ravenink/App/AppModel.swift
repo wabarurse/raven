@@ -130,6 +130,13 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   // MARK: Library actions
 
   func open(_ id: UUID) { tabs.open(id) }
+
+  /// Another notebook of the library as the page overview's "Move" sees it (its package is written straight, nothing is opened).
+  func destination(for notebook: UUID) -> PageTransferDestination { NotebookPageDestination(library: library, target: .existing(notebook)) }
+
+  /// A notebook the moved pages make (made when they arrive, gone again when the move is undone).
+  func newNotebookDestination(template: PageTemplate) -> PageTransferDestination { NotebookPageDestination(library: library, target: .newNotebook(title: "Moved pages", template: template)) }
+
   func showLibrary() { tabs.showLibrary() }
   func closeTab(_ id: UUID) { tabs.close(id) }
 
