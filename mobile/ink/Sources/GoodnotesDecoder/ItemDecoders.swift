@@ -51,15 +51,16 @@ public struct StrokeItemDecoder: ItemDecoder {
     guard commands.dropFirst().allSatisfy({ $0 == 1 }) else { throw ItemFailure("stroke has a command other than moveTo, quadTo (or a second moveTo)") }
     guard quads.count == (commands.count - 1) * 6 else { throw ItemFailure("stroke has \(quads.count) quad floats for \(commands.count - 1) quads") }
     guard (move + quads).allSatisfy({ $0.isFinite }) else { throw ItemFailure("stroke holds a non-finite number") }
+    let dx = Float(item.offset.x), dy = Float(item.offset.y)
     let segments = stride(from: 0, to: quads.count, by: 6).map { i in
-      (control: GNNode(x: quads[i], y: quads[i + 1], r: quads[i + 2]), end: GNNode(x: quads[i + 3], y: quads[i + 4], r: quads[i + 5]))
+      (control: GNNode(x: quads[i] + dx, y: quads[i + 1] + dy, r: quads[i + 2]), end: GNNode(x: quads[i + 3] + dx, y: quads[i + 4] + dy, r: quads[i + 5]))
     }
-    return .stroke(GNStroke(color: color, start: GNNode(x: move[0], y: move[1], r: move[2]), segments: segments))
+    return .stroke(GNStroke(color: color, start: GNNode(x: move[0] + dx, y: move[1] + dy, r: move[2]), segments: segments))
   }
 }
 
 /// The straight-line shape (no class number): the tpl image holds a pen width and empty path arrays, the two end points and the width are in item field 9
-/// (field 1: two points, each x = field 1, y = field 2; field 15: the width).
+/// (field 1: two points, each x = field 1, y = field 2; field 15: the width). Both points move with the item's offset (field 6).
 ///
 ///     vuA(v)A(S(uu))A(S(uuuu))vA(f)
 public struct LineItemDecoder: ItemDecoder {
@@ -77,7 +78,9 @@ public struct LineItemDecoder: ItemDecoder {
       return GNPoint(Double(x), Double(y))
     }
     guard points.count == 2 else { throw ItemFailure("line with \(points.count) points") }
+    let o = item.offset
+    let moved = points.map { GNPoint($0.x + o.x, $0.y + o.y) }
     guard let width = geometry.float(15), width.isFinite, width > 0 else { throw ItemFailure("line without a width") }
-    return .line(GNLine(color: color, from: points[0], to: points[1], width: Double(width)))
+    return .line(GNLine(color: color, from: moved[0], to: moved[1], width: Double(width)))
   }
 }

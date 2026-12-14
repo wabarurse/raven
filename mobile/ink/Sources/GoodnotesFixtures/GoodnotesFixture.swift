@@ -1,0 +1,222 @@
+import CoreGraphics
+import Foundation
+import GoodnotesDecoder
+
+/// A synthetic `.goodnotes` file, built from a description, in the layout the decoder reads (see `GoodnotesReader`). Small by construction: a handful of items,
+/// invented coordinates, a generated PDF. Nothing in it is anyone's notes.
+public final class GoodnotesFixture {
+  public enum Item {
+    /// A variable-width stroke: start node, then (control, end) nodes.
+    case stroke(color: GNColor, start: GNNode, segments: [(GNNode, GNNode)], z: Int, offset: GNPoint = GNPoint(0, 0))
+    case line(color: GNColor, from: GNPoint, to: GNPoint, width: Float, z: Int, offset: GNPoint = GNPoint(0, 0))
+    /// An erased item (the tombstone Goodnotes keeps).
+    case tombstone(z: Int)
+    /// A stroke whose path arrays are empty (live but draws nothing).
+    case emptyStroke(z: Int)
+    /// An item of a class the decoder does not know.
+    case unknown(kind: Int, z: Int)
+  }
+
+  public struct Page {
+    public var id: String
+    public var order: String
+    public var size = GNPoint(1122, 1452)
+    public var items: [Item]
+    /// The id of the paper's attachment (a PDF); nil for plain paper.
+    public var attachment: String? = "00000000-0000-4000-8000-0000000000A1"
+    public var removed = false
+    /// Leaves the note file out of the zip (a broken file).
+    public var omitNote = false
+
+    public init(id: String, order: String, items: [Item], size: GNPoint = GNPoint(1122, 1452), attachment: String? = "00000000-0000-4000-8000-0000000000A1", removed: Bool = false, omitNote: Bool = false) {
+      self.id = id
+      self.order = order
+      self.items = items
+      self.size = size
+      self.attachment = attachment
+      self.removed = removed
+      self.omitNote = omitNote
+    }
+  }
+
+  public var title = "Fixture notebook"
+  public var pages: [Page] = []
+  /// Extra event records of kinds the decoder does not know (field number, id).
+  public var unknownEventKinds: [Int] = []
+  /// A PDF per attachment id.
+  public var attachments: [String: [UInt8]] = ["00000000-0000-4000-8000-0000000000A1": GoodnotesFixture.makePDF(width: 612, height: 792)]
+  public var shuffleNoteRecords = true
+
+  public init() {}
+
+  /// A page id and its note's: the note's id is the page's with the last byte one higher.
+  public static func pageID(_ n: Int) -> String { String(format: "11111111-2222-4333-8444-5555555500%02X", n * 2) }
+  public static func noteID(forPage id: String) -> String { String(id.dropLast(2)) + String(format: "%02X", (UInt8(id.suffix(2), radix: 16) ?? 0) &+ 1) }
+
+  // MARK: Building the zip
+
+  public func data() -> Data {
+    var zip = ZipWriter()
+    zip.add("document.info.pb", [])
+    zip.add("schema.pb", [0x08, 0x18])
+    zip.add("index.events.pb", ProtoWriter.delimited(eventRecords()))
+    for page in pages where !page.omitNote {
+      zip.add("notes/\(Self.noteID(forPage: page.id))", noteFile(page))
+    }
+    for (id, bytes) in attachments { zip.add("attachments/\(id)", bytes) }
+    zip.add("thumbnail.jpg", [0xFF, 0xD8, 0xFF, 0xD9], deflate: false)
+    return zip.data()
+  }
+
+  public func write(to url: URL) throws { try data().write(to: url) }
+
+  func eventRecords() -> [[UInt8]] {
+    var records: [[UInt8]] = []
+    func record(_ id: String, kind: Int, _ build: (inout ProtoWriter) -> Void) {
+      var w = ProtoWriter()
+      w.string(1, id)
+      w.message(kind, build)
+      records.append(w.bytes)
+    }
+    record("00000000-0000-4000-8000-0000000000D0", kind: 31) { m in m.message(2) { $0.string(1, title) } }
+    record("00000000-0000-4000-8000-0000000000D1", kind: 10) { $0.string(2, "view state") }
+    for id in Set(pages.compactMap { $0.attachment }).sorted() {
+      record(id, kind: 6) { $0.string(1, id); $0.string(2, id) }
+    }
+    var papers: [String: Page] = [:]
+    for page in pages { papers[Self.paperID(for: page)] = page }
+    for (id, page) in papers.sorted(by: { $0.key < $1.key }) {
+      record(id, kind: 2) { m in
+        m.string(2, id)
+        if let a = page.attachment { m.string(4, a) }
+        m.message(8) { $0.float(1, Float(page.size.x)); $0.float(2, Float(page.size.y)) }
+      }
+    }
+    for page in pages {
+      record(page.id, kind: 54) { m in
+        m.string(2, page.id)
+        m.message(3) { $0.string(1, Self.paperID(for: page)) }
+        m.message(4) { $0.string(1, page.order) }
+        // A page colour: a register holding a pair of colours (the first is used for plain paper).
+        m.message(17) { reg in reg.message(1) { v in v.message(2) { pair in pair.message(1) { c in [0.1, 0.2, 0.3, 1].enumerated().forEach { c.float($0.offset + 1, Float($0.element)) } } } } }
+      }
+      record(Self.noteID(forPage: page.id), kind: 102) { $0.string(1, Self.noteID(forPage: page.id)) }
+      if page.removed { record(page.id, kind: 56) { $0.string(2, page.id) } }
+      record("0000000A-0000-4000-8000-\(Self.hex12(page.id))", kind: 104) { $0.string(2, "search unit") }
+    }
+    for kind in unknownEventKinds { record("00000000-0000-4000-8000-00000000EE\(String(format: "%02X", kind % 256))", kind: kind) { $0.string(1, "?") } }
+    return records
+  }
+
+  /// Twelve hex digits made from a string (stable between runs).
+  static func hex12(_ s: String) -> String {
+    var h: UInt64 = 1469598103934665603
+    for b in s.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
+    return String(format: "%012llX", h & 0xFFFFFFFFFFFF)
+  }
+
+  static func paperID(for page: Page) -> String {
+    let key = "\(page.size.x)x\(page.size.y)|\(page.attachment ?? "none")"
+    return "00000000-0000-4000-8000-\(hex12(key))"
+  }
+
+  func noteFile(_ page: Page) -> [UInt8] {
+    var pairs: [(descriptor: [UInt8], item: [UInt8])] = []
+    for (n, item) in page.items.enumerated() {
+      let id = "99999999-8888-4777-8666-\(Self.hex12(page.id).prefix(8))\(String(format: "%04lX", n))"
+      pairs.append(itemRecords(item, id: id))
+    }
+    if shuffleNoteRecords { pairs.reverse() }
+    return ProtoWriter.delimited(pairs.flatMap { [$0.descriptor, $0.item] })
+  }
+
+  func itemRecords(_ item: Item, id: String) -> (descriptor: [UInt8], item: [UInt8]) {
+    var deleted = false
+    var kind: Int?
+    var payload: [UInt8]
+    var color: GNColor?
+    var z = 0
+    var offset = GNPoint(0, 0)
+    var geometry: ((inout ProtoWriter) -> Void)?
+    switch item {
+    case .stroke(let c, let start, let segments, let zz, let off):
+      color = c; z = zz; offset = off; kind = 1
+      payload = Self.strokeTpl(start: start, segments: segments)
+    case .line(let c, let from, let to, let width, let zz, let off):
+      color = c; z = zz; offset = off
+      var t = TplWriter(format: LineItemDecoder.format)
+      t.u16(2); t.f32(width); t.emptyArrays(2); t.emptyArrays(1); t.u16(1); t.emptyArrays(1)
+      payload = t.image
+      geometry = { g in
+        g.message(1) { pts in
+          pts.message(1) { $0.float(1, Float(from.x)); $0.float(2, Float(from.y)) }
+          pts.message(1) { $0.float(1, Float(to.x)); $0.float(2, Float(to.y)) }
+        }
+        g.message(5) { $0.varint(2, 1) }
+        g.float(15, width)
+      }
+    case .tombstone(let zz):
+      deleted = true; z = zz; kind = 1; color = GNColor(1, 1, 1)
+      payload = Self.strokeTpl(start: nil, segments: [])
+    case .emptyStroke(let zz):
+      z = zz; kind = 1; color = GNColor(1, 1, 1)
+      payload = Self.strokeTpl(start: nil, segments: [])
+    case .unknown(let k, let zz):
+      z = zz; kind = k; color = GNColor(1, 1, 1)
+      var t = TplWriter(format: "vA(v)")
+      t.u16(1); t.u16Array([])
+      payload = t.image
+    }
+    var d = ProtoWriter()
+    d.string(1, id)
+    d.message(2) { $0.varint(1, 3); $0.varint(2, 12345) }
+    if deleted { d.varint(3, 1) }
+    d.varint(8, 77)
+    d.varint(9, 1)
+    d.varint(14, 5381)
+    d.varint(16, 24)
+    var inner = ProtoWriter()
+    inner.string(1, id)
+    inner.bytes(2, AppleLZ4.encode(payload))
+    if let kind { inner.varint(3, UInt64(kind)) }
+    if let color { inner.message(4) { $0.float(1, color.r); $0.float(2, color.g); $0.float(3, color.b); $0.float(4, color.a) } }
+    if offset != GNPoint(0, 0) { inner.message(6) { if offset.x != 0 { $0.float(1, Float(offset.x)) }; if offset.y != 0 { $0.float(2, Float(offset.y)) } } }
+    // The place in the z-order; a zero is left out, as protobuf does.
+    inner.message(7) { m in m.message(1) { if z != 0 { $0.varint(1, UInt64(z)) }; $0.varint(2, 99) } }
+    if let geometry { inner.message(9, geometry) } else { inner.bytes(9, []) }
+    if deleted { inner.varint(14, 1) }
+    inner.varint(21, 24)
+    var wrapper = ProtoWriter()
+    wrapper.bytes(7, inner.bytes)
+    return (d.bytes, wrapper.bytes)
+  }
+
+  /// A stroke's tpl image; `start` nil gives the empty stroke (every array empty).
+  public static func strokeTpl(start: GNNode?, segments: [(GNNode, GNNode)]) -> [UInt8] {
+    var t = TplWriter(format: StrokeItemDecoder.format)
+    t.u16(2)
+    if let start {
+      t.u16Array([0] + Array(repeating: 1, count: segments.count))
+      t.floatArray([start.x, start.y, start.r])
+      t.floatArray(segments.flatMap { [$0.0.x, $0.0.y, $0.0.r, $0.1.x, $0.1.y, $0.1.r] })
+    } else {
+      t.u16Array([]); t.floatArray([]); t.floatArray([])
+    }
+    // The outline arrays (A3...A9) are derived data and left empty.
+    t.u16Array([]); t.u16Array([]); t.emptyArrays(4); t.u16Array([])
+    return t.image
+  }
+
+  /// A one-page PDF of `width` x `height` points with a filled rectangle.
+  public static func makePDF(width: CGFloat, height: CGFloat) -> [UInt8] {
+    let data = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: width, height: height)
+    guard let consumer = CGDataConsumer(data: data as CFMutableData), let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return [] }
+    context.beginPDFPage(nil)
+    context.setFillColor(CGColor(red: 0.2, green: 0.2, blue: 0.2, alpha: 1))
+    context.fill(box)
+    context.endPDFPage()
+    context.closePDF()
+    return [UInt8](data as Data)
+  }
+}

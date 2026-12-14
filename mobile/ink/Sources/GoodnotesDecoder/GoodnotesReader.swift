@@ -27,8 +27,13 @@ public struct GoodnotesReader {
   }
 
   public let decoders: ItemDecoderRegistry
+  /// Pages the document keeps in its trash are left out of `pages` (listed in the report) unless this is set.
+  public let keepRemovedPages: Bool
 
-  public init(decoders: ItemDecoderRegistry = .standard) { self.decoders = decoders }
+  public init(decoders: ItemDecoderRegistry = .standard, keepRemovedPages: Bool = false) {
+    self.decoders = decoders
+    self.keepRemovedPages = keepRemovedPages
+  }
 
   public func read(contentsOf url: URL) throws -> (document: GNDocument, report: DecodeReport) {
     try read(ZipArchive(contentsOf: url))
@@ -97,7 +102,7 @@ public struct GoodnotesReader {
       } else {
         background = .plain(ref.color ?? GNColor(1, 1, 1))
       }
-      if removed.contains(ref.id) {
+      if removed.contains(ref.id), !keepRemovedPages {
         report.removedPages.append(pageReport)
       } else {
         report.pages.append(pageReport)

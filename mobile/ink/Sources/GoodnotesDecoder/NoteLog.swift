@@ -16,6 +16,13 @@ public struct RawItem {
     return GNColor(r, g, b, a)
   }
 
+  /// Where the item has been moved to (item field 6: x = field 1, y = field 2, page units; a number left out is 0). Moving a selection in Goodnotes stores this
+  /// offset instead of rewriting the points: the item is drawn at its stored points plus this. Zero for an item never moved.
+  public var offset: GNPoint {
+    guard let m = try? message.message(6) else { return GNPoint(0, 0) }
+    return GNPoint(Double(m.float(1) ?? 0), Double(m.float(2) ?? 0))
+  }
+
   /// The item's place in the page's z-order (item field 7, its first field's first field): unique per item of a page. The bottom item's place is 0, which the
   /// format leaves out (a protobuf default), so a missing number is 0.
   public var z: Int {

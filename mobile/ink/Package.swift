@@ -34,10 +34,12 @@ let package = Package(
     .target(name: "InkUI", dependencies: ["InkCore", "InkRender"], swiftSettings: optimised),
     .target(name: "InkLibrary", dependencies: ["InkCore"], swiftSettings: optimised),
     .target(name: "GoodnotesDecoder", swiftSettings: optimised),
-    .target(name: "GoodnotesImport", dependencies: ["GoodnotesDecoder", "InkCore"], swiftSettings: optimised),
+    .target(name: "GoodnotesImport", dependencies: ["GoodnotesDecoder", "InkCore", "InkLibrary"], swiftSettings: optimised),
     .executableTarget(name: "ravenink-goodnotes-import", dependencies: ["GoodnotesImport"], swiftSettings: optimised),
-    .testTarget(name: "GoodnotesDecoderTests", dependencies: ["GoodnotesDecoder"]),
-    .testTarget(name: "GoodnotesImportTests", dependencies: ["GoodnotesDecoder", "GoodnotesImport", "InkCore"]),
+    // Builds small synthetic .goodnotes files for the tests of both (never shipped in a product; no owner content in it).
+    .target(name: "GoodnotesFixtures", dependencies: ["GoodnotesDecoder"]),
+    .testTarget(name: "GoodnotesDecoderTests", dependencies: ["GoodnotesDecoder", "GoodnotesFixtures"]),
+    .testTarget(name: "GoodnotesImportTests", dependencies: ["GoodnotesDecoder", "GoodnotesImport", "GoodnotesFixtures", "InkCore", "InkLibrary"]),
     .testTarget(name: "InkCoreTests", dependencies: ["InkCore"]),
     .testTarget(name: "InkLibraryTests", dependencies: ["InkCore", "InkLibrary", "InkRender"]),
     // Shader compile, instance packing, and the page layers rendered offscreen on the Mac's GPU against a CPU reference (skipped where there is no Metal device).

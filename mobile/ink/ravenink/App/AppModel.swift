@@ -68,6 +68,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     tabs.observers.add(self)
     sync.observers.add(self)
     if scratch { tabs.open(Self.scratchID) }
+    if let title = options.openTitle, let record = env.library.records.first(where: { $0.title == title }) { tabs.open(record.id) }
     refresh()
     reconcile()
     // A test run drives the sync itself (or has none); the app syncs at launch and when it comes to the front.
