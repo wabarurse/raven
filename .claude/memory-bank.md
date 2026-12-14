@@ -18,7 +18,7 @@ Personal self-hosted platform consolidating notes, todos, events, habits, files,
 - **Storage**: MinIO (S3-compatible) — aws-sdk-go-v2, `UsePathStyle=true`
 - **Crypto**: AES-256-GCM, `ENCRYPTION_KEY` = 64 hex chars (32 bytes)
 - **Reverse proxy**: Traefik v3
-- **Apps** (since 2026-11-28): SwiftUI iOS apps raven native (`mobile/notes`) and ravenh (`mobile/hnotes`), one app icon `mobile/icon.icon`; raven-tui on Bun + TypeScript + OpenTUI (`tui/`). raven-tui keeps the TypeScript engine code it uses in `tui/src/engine` (tests in `tui/test/engine`); there is no `shared/` any more.
+- **Apps** (since 2026-11-28; ravenh replaced by ravenink 2026-12-14): SwiftUI iOS apps raven native (`mobile/notes`) and ravenink (`mobile/ink`, SwiftUI + Metal; ravenh `mobile/hnotes` deleted, `git show 429d8e0c:mobile/hnotes/<path>`), one app icon `mobile/icon.icon`; raven-tui on Bun + TypeScript + OpenTUI (`tui/`). raven-tui keeps the TypeScript engine code it uses in `tui/src/engine` (tests in `tui/test/engine`); there is no `shared/` any more.
 - **Former frontends** (deleted 2026-11-28): Electron + React 19 (desktop v1), Svelte 5 + Tauri 2 (desktop v2), Svelte 5 + Capacitor 8 (iOS, WAB-243), the shared Svelte UI `shared/ui`, the Rust raven-tui
 
 ## Decisions

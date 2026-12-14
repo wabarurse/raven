@@ -41,12 +41,13 @@ public struct PencilKitDrawingDecoder: DrawingDecoder {
     }
     let t = stroke.transform
     let scale = sqrt(abs(Double(t.a) * Double(t.d) - Double(t.b) * Double(t.c)))
+    let turn = atan2(Double(t.b), Double(t.a))
     var points: [DecodedPoint] = []
     points.reserveCapacity(stroke.path.count)
     for p in stroke.path {
       let l = p.location.applying(t)
       points.append(DecodedPoint(
-        x: Double(l.x), y: Double(l.y), width: Double(p.size.width) * scale, height: Double(p.size.height) * scale, force: Double(p.force)))
+        x: Double(l.x), y: Double(l.y), width: Double(p.size.width) * scale, height: Double(p.size.height) * scale, force: Double(p.force), azimuth: Double(p.azimuth) + turn))
     }
     guard !points.isEmpty else { return [] }
     // `maskedPathRanges` are the stretches of the path that SHOW (the whole path for an unmasked stroke): a partially erased stroke has several.

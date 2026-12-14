@@ -161,6 +161,19 @@ final class RealImportTests: XCTestCase {
     XCTAssertEqual(gotBook.strokes.values.reduce(0) { $0 + $1.count }, 82)
     XCTAssertEqual(gotBook.pages.count, 2)
     XCTAssertTrue(try XCTUnwrap(library2.record(UUID(uuidString: pinned)!)).bookmarked)
+
+    // A third device runs the import before its first pull: the server's ink notebooks are looked up, nothing is imported twice (no conflict copies).
+    let root3 = tempDirectory("real-import-3")
+    defer { try? FileManager.default.removeItem(at: root3) }
+    let library3 = try NotebookLibrary(root: root3)
+    let late = try HnoteImporter(source: ServerHnoteSource(settings: settings), lookup: InkApiNotebookLookup(api: InkApi(settings: settings)), library: library3, decoder: PencilKitDrawingDecoder())
+    let lateRun = await late.run()
+    XCTAssertNil(lateRun.stopped)
+    XCTAssertEqual(lateRun.imported.count, 0)
+    XCTAssertEqual(lateRun.items.filter { $0.outcome == .onServer }.count, before.count)
+    _ = try await SyncEngine(library: library3, api: InkApi(settings: settings)).sync()
+    for case let h as NSDictionary in before { XCTAssertNotNil(library3.record(HnoteImporter.notebookID(for: h["id"] as? String ?? "")), "the sync brings it") }
+    XCTAssertFalse(library3.records.contains { $0.title.contains("conflict copy") })
   }
 }
 #endif

@@ -65,7 +65,9 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     scans = env.scans
     export = env.export
     let importSettings = env.settings
-    hnoteImport = ImportModel(library: env.library, makeSource: env.options.fakeHnotes ? { GeneratedHnotes.source() } : { ServerHnoteSource(settings: importSettings) })
+    hnoteImport = env.options.fakeHnotes
+      ? ImportModel(library: env.library, makeSource: { GeneratedHnotes.source() })
+      : ImportModel(library: env.library, makeSource: { ServerHnoteSource(settings: importSettings) }, makeLookup: { InkApiNotebookLookup(api: InkApi(settings: importSettings)) })
     defaults = env.defaults
     sort = LibrarySort(rawValue: env.defaults.string(forKey: Self.sortKey) ?? "") ?? .modified
     hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)

@@ -25,6 +25,17 @@ public enum ImportCalibration {
     case .pen, .other: return max(2 * size - 4, 0.5 * size)
     }
   }
+  /// PencilKit's marker is a chisel: an ellipse of `markerThin × size.width` by `markerLong × size.height` turned by the pen's azimuth, so how wide it draws
+  /// depends on the angle between the azimuth and the way the stroke moves (`CalibrationTests`, measured on `PKDrawing.image`: size 20 draws 9.8 pt when it moves
+  /// along the azimuth, 26.5 pt across it, 20.2 pt at 45°). The round ink of ravenink takes the width across the motion at each point.
+  public static let markerThin = 0.49
+  public static let markerLong = 1.35
+  public static func markerDiameter(width: Double, height: Double, azimuth: Double, motion: Double?) -> Double {
+    let a = markerThin * width, b = markerLong * height
+    guard let motion else { return ((a * a + b * b) / 2).squareRoot() }
+    let c = cos(azimuth - motion), s = sin(azimuth - motion)
+    return ((a * c) * (a * c) + (b * s) * (b * s)).squareRoot()
+  }
   /// PencilKit's marker is translucent; ravenink's ink has an alpha, composed per stroke by the engine.
   public static let markerAlpha = 0.35
   /// Points closer than this to the last kept one (page units) are dropped: far below what the pen's own fit tolerance would keep.

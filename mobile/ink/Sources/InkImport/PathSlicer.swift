@@ -28,6 +28,6 @@ public enum PathSlicer {
     let f = t - Double(i)
     let a = points[i], b = points[j]
     func mix(_ x: Double, _ y: Double) -> Double { x + (y - x) * f }
-    return DecodedPoint(x: mix(a.x, b.x), y: mix(a.y, b.y), width: mix(a.width, b.width), height: mix(a.height, b.height), force: mix(a.force, b.force))
+    return DecodedPoint(x: mix(a.x, b.x), y: mix(a.y, b.y), width: mix(a.width, b.width), height: mix(a.height, b.height), force: mix(a.force, b.force), azimuth: mix(a.azimuth, b.azimuth))
   }
 }

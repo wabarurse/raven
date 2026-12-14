@@ -228,6 +228,44 @@ final class HnoteImporterTests: XCTestCase {
     XCTAssertNil(library.record(UUID(uuidString: ids[2])!))
   }
 
+  struct FakeLookup: InkNotebookLookup {
+    var live: Set<UUID> = []
+    var deleted: Set<UUID> = []
+    var error: Error?
+    func serverNotebooks() async throws -> (live: Set<UUID>, deleted: Set<UUID>) {
+      if let error { throw error }
+      return (live, deleted)
+    }
+  }
+
+  func testANotebookTheServerAlreadyHasIsNotImportedAgainOnAnotherDevice() async throws {
+    // A second device (or a reinstall) that has not pulled yet: importing again would push the same id with base 0, lose to the server's row and leave a
+    // "(conflict copy)" of every notebook; one deleted elsewhere would come back.
+    let (source, ids) = seed()
+    let lookup = FakeLookup(live: [UUID(uuidString: ids[0])!], deleted: [UUID(uuidString: ids[1])!])
+    let imp = try HnoteImporter(source: source, lookup: lookup, library: library, decoder: PencilKitDrawingDecoder(), backoff: { _ in })
+    let summary = await imp.run()
+    XCTAssertEqual(summary.items.map { $0.outcome }, [.onServer, .removedSinceImport, .imported(partial: false)])
+    XCTAssertNil(library.record(UUID(uuidString: ids[0])!))
+    XCTAssertNil(library.record(UUID(uuidString: ids[1])!))
+    XCTAssertNotNil(library.record(UUID(uuidString: ids[2])!))
+    XCTAssertFalse(source.requested.contains { $0.contains(ids[0]) || $0.contains(ids[1]) }, "nothing of a notebook the server has is fetched")
+  }
+
+  func testAServerWithoutInkNotebooksIsNoReasonToStopAndAnOfflineOneIs() async throws {
+    let (source, _) = seed()
+    let older = try HnoteImporter(source: source, lookup: FakeLookup(error: ApiFailure.serverLacksInkNotebooks), library: library, decoder: PencilKitDrawingDecoder(), backoff: { _ in })
+    let first = await older.run()
+    XCTAssertEqual(first.imported.count, 3)
+    try? FileManager.default.removeItem(at: root)
+    library = try NotebookLibrary(root: tempDirectory("importer-offline"))
+    let offline = try HnoteImporter(source: source, lookup: FakeLookup(error: ApiFailure.offline("no route")), library: library, decoder: PencilKitDrawingDecoder(), backoff: { _ in })
+    let second = await offline.run()
+    XCTAssertNotNil(second.stopped)
+    XCTAssertTrue(second.items.isEmpty)
+    XCTAssertTrue(library.records.isEmpty)
+  }
+
   func testImportAgainAsACopyMakesANewNotebook() async throws {
     let (source, ids) = seed()
     let imp = try importer(source)

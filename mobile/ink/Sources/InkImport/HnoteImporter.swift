@@ -14,6 +14,9 @@ public enum ImportOutcome: Equatable {
   case changedSinceImport
   /// Imported earlier and removed from ravenink since: not brought back.
   case removedSinceImport
+  /// Not on this device, but the server's ink notebooks already have it (imported on another device, or before a reinstall): it arrives with the next sync.
+  /// Importing it again here would push a second version of the same notebook and end as a conflict copy.
+  case onServer
   case failed(String)
 }
 
@@ -33,7 +36,7 @@ public struct ImportSummary: Equatable {
 
   public var imported: [ImportItem] { items.filter { if case .imported = $0.outcome { return true } else { return false } } }
   public var failed: [ImportItem] { items.filter { if case .failed = $0.outcome { return true } else { return false } } }
-  public var skipped: [ImportItem] { items.filter { [.alreadyImported, .changedSinceImport, .removedSinceImport].contains($0.outcome) } }
+  public var skipped: [ImportItem] { items.filter { [.alreadyImported, .changedSinceImport, .removedSinceImport, .onServer].contains($0.outcome) } }
   public var counts: ImportCounts {
     var c = ImportCounts()
     for item in imported { c.pages += item.counts.pages; c.strokes += item.counts.strokes; c.images += item.counts.images; c.markerStrokes += item.counts.markerStrokes }
@@ -58,11 +61,32 @@ public extension HnoteImportObserver {
   func importDidFinish(summary: ImportSummary) {}
 }
 
+/// What the server's ink notebooks already hold (read only): the notebooks there and the ones deleted there. A device that has not pulled them yet must not
+/// import them again (same ids: the push would lose to the server's version and leave a "(conflict copy)" of every notebook, or bring back one deleted elsewhere).
+public protocol InkNotebookLookup {
+  func serverNotebooks() async throws -> (live: Set<UUID>, deleted: Set<UUID>)
+}
+
+/// The lookup through the sync's own client: one pull from the start (metadata only; GET).
+public struct InkApiNotebookLookup: InkNotebookLookup {
+  private let api: InkApi
+  public init(api: InkApi) { self.api = api }
+
+  public func serverNotebooks() async throws -> (live: Set<UUID>, deleted: Set<UUID>) {
+    let all = try await api.pull(since: 0)
+    let live = Set(all.notebooks.filter { !$0.deleted }.compactMap { UUID(uuidString: $0.id) })
+    let deleted = Set(all.deleted.compactMap { UUID(uuidString: $0.id) }).union(all.notebooks.filter { $0.deleted }.compactMap { UUID(uuidString: $0.id) })
+    return (live, deleted)
+  }
+}
+
 /// The use case: read every hnote of the server (read only), turn each into a ravenink notebook in a staging directory, check it, and adopt it into the library.
 /// Idempotent (the notebook's id IS the hnote's id), resumable (one notebook at a time, the ledger written after each), never writes to the server.
 public final class HnoteImporter {
   public let observers = ObserverList<HnoteImportObserver>()
   private let source: HnoteSource
+  private let lookup: InkNotebookLookup?
+  private var onServer: (live: Set<UUID>, deleted: Set<UUID>) = ([], [])
   private let library: NotebookLibrary
   private let ledger: ImportLedger
   private let converter: HnoteConverter
@@ -76,10 +100,11 @@ public final class HnoteImporter {
   private var running = false
 
   public init(
-    source: HnoteSource, library: NotebookLibrary, decoder: DrawingDecoder, deviceShortSide: Double? = nil, now: @escaping () -> Date = Date.init,
+    source: HnoteSource, lookup: InkNotebookLookup? = nil, library: NotebookLibrary, decoder: DrawingDecoder, deviceShortSide: Double? = nil, now: @escaping () -> Date = Date.init,
     retries: Int = 3, backoff: @escaping (Int) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0) * 700_000_000) }
   ) throws {
     self.source = source
+    self.lookup = lookup
     self.library = library
     self.ledger = try ImportLedger(directory: library.root)
     self.converter = HnoteConverter(decoder: decoder)
@@ -131,6 +156,7 @@ public final class HnoteImporter {
     defer { endRun() }
     do {
       let hnotes = try await source.snapshot()
+      onServer = try await serverNotebooks()
       summary.total = hnotes.count
       observers.notify { $0.importDidPlan(notebooks: hnotes.count) }
       for (i, hnote) in hnotes.enumerated() {
@@ -170,6 +196,8 @@ public final class HnoteImporter {
         return item(.alreadyImported)
       }
       if let entry, entry.status != .failed { return item(.removedSinceImport) }
+      if onServer.live.contains(id) { return item(.onServer) }
+      if onServer.deleted.contains(id) { return item(.removedSinceImport) }
     }
     observers.notify { $0.importDidStart(notebook: index, of: total, title: title, pages: hnote.pages.count) }
     do {
@@ -200,6 +228,12 @@ public final class HnoteImporter {
       try? FileManager.default.removeItem(at: staging.appendingPathComponent(id.uuidString))
       return item(.failed(why))
     }
+  }
+
+  /// The server's ink notebooks; none when it has no ink notebooks route yet (an older backend: nothing can be there).
+  private func serverNotebooks() async throws -> (live: Set<UUID>, deleted: Set<UUID>) {
+    guard let lookup else { return ([], []) }
+    do { return try await lookup.serverNotebooks() } catch ApiFailure.serverLacksInkNotebooks { return ([], []) }
   }
 
   private func fetch(_ hnote: HnoteDTO) async throws -> HnoteBundle {

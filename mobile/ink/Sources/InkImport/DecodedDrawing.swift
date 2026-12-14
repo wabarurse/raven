@@ -18,9 +18,11 @@ public struct DecodedPoint: Equatable {
   public var width: Double
   public var height: Double
   public var force: Double
+  /// The pen's azimuth (radians, in the drawing's axes, the stroke's rotation applied): which way the marker's chisel points.
+  public var azimuth: Double
 
-  public init(x: Double, y: Double, width: Double, height: Double, force: Double = 0) {
-    self.x = x; self.y = y; self.width = width; self.height = height; self.force = force
+  public init(x: Double, y: Double, width: Double, height: Double, force: Double = 0, azimuth: Double = 0) {
+    self.x = x; self.y = y; self.width = width; self.height = height; self.force = force; self.azimuth = azimuth
   }
 }
 

@@ -26,13 +26,16 @@ final class ImportModel: ObservableObject, HnoteImportObserver {
 
   private let library: NotebookLibrary
   private let makeSource: () -> HnoteSource
+  /// The server's ink notebooks, so a device that has not pulled them yet does not import them a second time (nil: none to ask, the generated test notebooks).
+  private let makeLookup: () -> InkNotebookLookup?
   private var importer: HnoteImporter?
   private var total = 1
   private var current = 0
 
-  nonisolated init(library: NotebookLibrary, makeSource: @escaping () -> HnoteSource) {
+  nonisolated init(library: NotebookLibrary, makeSource: @escaping () -> HnoteSource, makeLookup: @escaping () -> InkNotebookLookup? = { nil }) {
     self.library = library
     self.makeSource = makeSource
+    self.makeLookup = makeLookup
   }
 
   /// Reads the ledger of earlier runs (the settings screen asks when it appears).
@@ -61,7 +64,7 @@ final class ImportModel: ObservableObject, HnoteImportObserver {
   func start() {
     guard !isRunning else { return }
     do {
-      let importer = try HnoteImporter(source: makeSource(), library: library, decoder: PencilKitDrawingDecoder(), deviceShortSide: Self.deviceShortSide)
+      let importer = try HnoteImporter(source: makeSource(), lookup: makeLookup(), library: library, decoder: PencilKitDrawingDecoder(), deviceShortSide: Self.deviceShortSide)
       importer.observers.add(self)
       self.importer = importer
       phase = .running
@@ -81,7 +84,7 @@ final class ImportModel: ObservableObject, HnoteImportObserver {
   func cancel() { importer?.cancel(); status = "Stopping after this notebook…" }
 
   func importAgain(_ hnoteID: String) {
-    guard !isRunning, let importer = try? self.importer ?? HnoteImporter(source: makeSource(), library: library, decoder: PencilKitDrawingDecoder(), deviceShortSide: Self.deviceShortSide) else { return }
+    guard !isRunning, let importer = try? self.importer ?? HnoteImporter(source: makeSource(), lookup: makeLookup(), library: library, decoder: PencilKitDrawingDecoder(), deviceShortSide: Self.deviceShortSide) else { return }
     self.importer = importer
     phase = .running
     Task.detached { [weak self] in

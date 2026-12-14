@@ -135,6 +135,7 @@ struct SettingsScreen: View {
     case .alreadyImported: return "already here"
     case .changedSinceImport: return "changed in ravenh since"
     case .removedSinceImport: return "removed since, not brought back"
+    case .onServer: return "already on the server, arrives with the sync"
     case .failed(let why): return "failed: \(why)"
     }
   }

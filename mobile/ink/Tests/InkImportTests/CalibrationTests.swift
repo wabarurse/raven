@@ -59,6 +59,34 @@ final class CalibrationTests: XCTestCase {
     }
   }
 
+  /// The marker is a chisel: its drawn width depends on the azimuth against the way the stroke moves. Horizontal, vertical and diagonal (which fixes the sign
+  /// of the angle) strokes at several azimuths: the ink's width across the motion is PencilKit's (measured on a column through the middle of the band).
+  func testTheMarkersWidthFollowsTheAzimuthAgainstTheMotion() throws {
+    for direction in [0.0, .pi / 4, .pi / 2] {
+      for k in 0..<8 {
+        let azimuth = CGFloat(k) * .pi / 8
+        let points = (0..<50).map { i -> PKStrokePoint in
+          let t = CGFloat(i) * 6
+          let p = direction == 0 ? CGPoint(x: 20 + t, y: 150) : direction == .pi / 2 ? CGPoint(x: 150, y: 20 + t) : CGPoint(x: 20 + t * 0.7071, y: 20 + t * 0.7071)
+          return PKStrokePoint(location: p, timeOffset: TimeInterval(i) * 0.004, size: CGSize(width: 20, height: 20), opacity: 1, force: 1, azimuth: azimuth, altitude: .pi / 3)
+        }
+        let stroke = PKStroke(ink: PKInk(.marker, color: PlatformColor.black), path: PKStrokePath(controlPoints: points, creationDate: Date()))
+        guard let r = render(stroke, rect: CGRect(x: 0, y: 0, width: 300, height: 300), scale: 4) else { throw XCTSkip("PencilKit cannot render here") }
+        // A cut through the band at its middle: a row for a vertical stroke, a column otherwise (a 45° band is cut 1/cos 45° wide).
+        var run = 0
+        if direction == .pi / 2 { for x in 0..<r.width where r.alpha[(150 * 4) * r.width + x] > 128 { run += 1 } } else {
+          let column = direction == 0 ? 150 * 4 : Int((20 + 147 * 0.7071) * 4)
+          for y in 0..<r.height where r.alpha[y * r.width + column] > 128 { run += 1 }
+        }
+        let pencilKit = Double(run) / 4 * (direction == .pi / 4 ? 0.7071 : 1)
+        let decoded = try PencilKitDrawingDecoder().decode(PKDrawing(strokes: [stroke]).dataRepresentation())
+        let nodes = StrokeConverter(scale: 1).nodes(of: decoded.strokes[0]).nodes
+        let ours = Double(nodes[nodes.count / 2].r) * 2
+        XCTAssertEqual(ours, pencilKit, accuracy: pencilKit * 0.15 + 0.5, "direction \(direction) azimuth \(azimuth): PencilKit draws \(pencilKit) pt, the ink is \(ours)")
+      }
+    }
+  }
+
   func testTheInkSpansTheSamePlaceAsPencilKitsOwnBounds() throws {
     let stroke = PKFixtures.stroke(PKFixtures.circle(cx: 100, cy: 100, r: 40, size: 4), color: PlatformColor.black)
     let drawing = PKDrawing(strokes: [stroke])

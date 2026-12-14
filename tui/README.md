@@ -1,7 +1,7 @@
 # raven-tui — quick start
 
 raven in a terminal: vim keys, one page at a time (list → note / graph / attachment viewer).
-It syncs with the same raven server as the iOS apps (raven native, ravenh) and keeps its own copy of
+It syncs with the same raven server as the iOS apps (raven native, ravenink) and keeps its own copy of
 your notes in `~/.raven`.
 
 ## Install

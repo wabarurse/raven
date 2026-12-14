@@ -33,10 +33,10 @@ public struct StrokeConverter {
     var kept: [StrokeNode] = []
     kept.reserveCapacity(stroke.points.count)
     var finite = 0
-    for p in stroke.points {
+    for (i, p) in stroke.points.enumerated() {
       guard p.x.isFinite, p.y.isFinite, p.width.isFinite, p.height.isFinite else { continue }
       finite += 1
-      let diameter = (ImportCalibration.drawnDiameter(ink: stroke.ink, size: p.width) + ImportCalibration.drawnDiameter(ink: stroke.ink, size: p.height)) / 2
+      let diameter = Self.diameter(at: i, of: stroke)
       let radius = max(diameter / 2 * scale, ImportCalibration.minimumRadius)
       let node = StrokeNode(x: Float(p.x * scale - origin.x), y: Float(p.y * scale - origin.y), r: Float(radius))
       if let last = kept.last {
@@ -56,6 +56,18 @@ public struct StrokeConverter {
       kept[kept.count - 1] = end
     }
     return (Self.chain(kept), nil)
+  }
+
+  /// How wide PencilKit drew point `i` (natural points): the pen and pencil are round; the marker's chisel depends on the way the stroke moves there.
+  static func diameter(at i: Int, of stroke: DecodedStroke) -> Double {
+    let p = stroke.points[i]
+    guard stroke.ink == .marker else {
+      return (ImportCalibration.drawnDiameter(ink: stroke.ink, size: p.width) + ImportCalibration.drawnDiameter(ink: stroke.ink, size: p.height)) / 2
+    }
+    let a = stroke.points[max(i - 1, 0)], b = stroke.points[min(i + 1, stroke.points.count - 1)]
+    let dx = b.x - a.x, dy = b.y - a.y
+    let motion: Double? = (dx * dx + dy * dy) > 1e-12 && dx.isFinite && dy.isFinite ? atan2(dy, dx) : nil
+    return ImportCalibration.markerDiameter(width: p.width, height: p.height, azimuth: p.azimuth.isFinite ? p.azimuth : 0, motion: motion)
   }
 
   /// Control points → the B-spline's nodes (2n + 1 for n segments; one node for a dot).
