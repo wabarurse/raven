@@ -1,0 +1,165 @@
+import Foundation
+
+/// Reads a `.goodnotes` file (a zip) into a `GNDocument` and a `DecodeReport`. Never writes anything; reads only the file it is given.
+///
+/// How the file is laid out (from the owner's own file; Goodnotes publishes no spec):
+///   index.events.pb    the object log (`EventIndex`): pages, their paper, their order, attachments, the title
+///   notes/<id>         one note per page: the page's items (`NoteLog`). The note of a page is named by the page's id with its last byte one higher.
+///   attachments/<id>   a file (a PDF) the paper of a page is drawn on
+///   thumbnail.jpg, search/<id>, index.notes/attachments/search.pb, document.info.pb, schema.pb   not content: listed in the report as ignored
+public struct GoodnotesReader {
+  public enum Failure: Error, Equatable, CustomStringConvertible {
+    case notAGoodnotesFile(String)
+    case noPages
+    case missingNote(page: String, expected: String)
+    case missingPaper(page: String, paper: String)
+    case missingAttachment(String)
+
+    public var description: String {
+      switch self {
+      case .notAGoodnotesFile(let why): return "not a Goodnotes file (\(why))"
+      case .noPages: return "the file has no pages"
+      case .missingNote(let page, let expected): return "page \(page) has no note file \(expected)"
+      case .missingPaper(let page, let paper): return "page \(page) names paper \(paper), which the file does not define"
+      case .missingAttachment(let id): return "attachment \(id) is not in the file"
+      }
+    }
+  }
+
+  public let decoders: ItemDecoderRegistry
+
+  public init(decoders: ItemDecoderRegistry = .standard) { self.decoders = decoders }
+
+  public func read(contentsOf url: URL) throws -> (document: GNDocument, report: DecodeReport) {
+    try read(ZipArchive(contentsOf: url))
+  }
+
+  public func read(_ zip: ZipArchive) throws -> (document: GNDocument, report: DecodeReport) {
+    guard zip.contains("index.events.pb") else { throw Failure.notAGoodnotesFile("no index.events.pb") }
+    var report = DecodeReport()
+    let records = try EventIndex.records(in: [UInt8](try zip.data(for: "index.events.pb")))
+
+    var papers: [String: (size: GNPoint, attachment: String?)] = [:]
+    var pageRefs: [(id: String, paper: String, order: String, color: GNColor?)] = []
+    var removed: Set<String> = []
+    var attachmentIDs: [String] = []
+    var title = "Untitled"
+    var skipped: [Int: Int] = [:]
+    for record in records {
+      guard let kind = EventKind(rawValue: record.kind) else {
+        report.unparsed.append("event record of unknown kind \(record.kind) (\(record.id))")
+        continue
+      }
+      let m = record.message
+      switch kind {
+      case .paper:
+        guard let size = try m.message(8), let w = size.float(1), let h = size.float(2), w > 0, h > 0 else {
+          report.unparsed.append("paper \(record.id) without a size")
+          continue
+        }
+        papers[record.id] = (GNPoint(Double(w), Double(h)), m.string(4))
+      case .attachment:
+        attachmentIDs.append(record.id)
+      case .title:
+        if let name = try m.message(2)?.string(1) { title = name }
+      case .page:
+        guard let paper = try m.message(3)?.string(1), let order = try m.message(4)?.string(1) else {
+          report.unparsed.append("page \(record.id) without its paper or order")
+          continue
+        }
+        pageRefs.append((record.id, paper, order, Self.pageColor(m)))
+      case .pageRemoval:
+        removed.insert(record.id)
+      case .note:
+        break
+      default:
+        skipped[record.kind, default: 0] += 1
+      }
+    }
+    report.skippedKinds = skipped.keys.sorted().map { ($0, EventKind(rawValue: $0)?.skipReason ?? "", skipped[$0] ?? 0) }
+    report.title = title
+
+    // Reading order: the fractional-index strings compared as text (their alphabet is in ASCII order), ties by id.
+    pageRefs.sort { ($0.order, $0.id) < ($1.order, $1.id) }
+    var pages: [GNPage] = []
+    var usedAttachments: Set<String> = []
+    for ref in pageRefs {
+      let noteID = Self.noteID(forPage: ref.id)
+      guard zip.contains("notes/\(noteID)") else { throw Failure.missingNote(page: ref.id, expected: "notes/\(noteID)") }
+      guard let paper = papers[ref.paper] else { throw Failure.missingPaper(page: ref.id, paper: ref.paper) }
+      var pageReport = PageDecodeReport(pageID: ref.id, noteID: noteID, order: ref.order)
+      let items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport)
+      let background: GNBackground
+      if let attachment = paper.attachment {
+        guard attachmentIDs.contains(attachment), zip.contains("attachments/\(attachment)") else { throw Failure.missingAttachment(attachment) }
+        usedAttachments.insert(attachment)
+        background = .pdf(attachment: UUID(uuidString: attachment) ?? UUID(), pageIndex: 0)
+      } else {
+        background = .plain(ref.color ?? GNColor(1, 1, 1))
+      }
+      if removed.contains(ref.id) {
+        report.removedPages.append(pageReport)
+      } else {
+        report.pages.append(pageReport)
+        pages.append(GNPage(id: UUID(uuidString: ref.id) ?? UUID(), size: paper.size, background: background, items: items))
+      }
+    }
+    guard !pages.isEmpty else { throw Failure.noPages }
+
+    var attachments: [UUID: GNAttachment] = [:]
+    for id in usedAttachments.sorted() {
+      guard let uuid = UUID(uuidString: id) else { continue }
+      attachments[uuid] = GNAttachment(id: uuid, data: try zip.data(for: "attachments/\(id)"))
+    }
+    report.attachmentsUsed = attachments.count
+    let read: Set<String> = ["index.events.pb"]
+    report.ignoredEntries = zip.entries.filter { !$0.isDirectory && !read.contains($0.name) && !$0.name.hasPrefix("notes/") && !$0.name.hasPrefix("attachments/") }.map { $0.name }
+    return (GNDocument(title: title, pages: pages, attachments: attachments), report)
+  }
+
+  /// A page's note: the page's id with its last byte one higher (every page of the owner's file follows this).
+  static func noteID(forPage id: String) -> String {
+    guard id.count >= 2, let last = UInt8(id.suffix(2), radix: 16) else { return id }
+    return String(id.dropLast(2)) + String(format: "%02X", last &+ 1)
+  }
+
+  /// A page's own paper colour (page field 17: a register holding a pair of colours, the first for the light look), used when the page has no PDF paper.
+  static func pageColor(_ page: ProtoMessage) -> GNColor? {
+    guard let pair = try? page.message(17)?.message(1)?.message(2), let c = try? pair.message(1) else { return nil }
+    guard let r = c.float(1), let g = c.float(2), let b = c.float(3), let a = c.float(4) else { return nil }
+    return GNColor(r, g, b, a)
+  }
+
+  func readItems(_ data: Data, into report: inout PageDecodeReport) throws -> [GNItem] {
+    var items: [(z: Int, item: GNItem)] = []
+    for raw in try NoteLog.items(in: [UInt8](data)) {
+      if raw.isDeleted {
+        report.tombstones += 1
+        continue
+      }
+      do {
+        let image = try raw.image()
+        guard let decoder = decoders.decoder(for: raw, format: image.format) else {
+          report.unparsed.append("item \(raw.id): class \(raw.kind.map(String.init) ?? "none"), format \(image.format)")
+          continue
+        }
+        guard let content = try decoder.decode(raw, image: image) else {
+          report.emptyItems += 1
+          continue
+        }
+        let z = raw.z
+        switch content {
+        case .stroke(let s):
+          report.strokes += 1
+          report.strokeNodes += 1 + 2 * s.segments.count
+        case .line: report.lines += 1
+        case .image: report.images += 1
+        }
+        items.append((z, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
+      } catch {
+        report.unparsed.append("item \(raw.id): \(error)")
+      }
+    }
+    return items.sorted { $0.z < $1.z }.map { $0.item }
+  }
+}
