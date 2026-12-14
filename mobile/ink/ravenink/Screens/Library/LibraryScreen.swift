@@ -63,11 +63,6 @@ struct LibraryScreen: View {
     .fileImporter(isPresented: $pickingGoodnotes, allowedContentTypes: [Self.goodnotesType, .zip, .data]) { result in
       if case .success(let url) = result { goodnotes.importFile(url) }
     }
-    .overlay { if goodnotes.isWorking { importingOverlay } }
-    .alert(goodnotesAlertTitle, isPresented: Binding(get: { goodnotes.status != nil && !goodnotes.isWorking }, set: { if !$0 { goodnotes.dismiss() } })) {
-      if case .done? = goodnotes.status { Button("Open") { goodnotes.openImported() } }
-      Button(goodnotesAlertIsDone ? "Later" : "OK", role: .cancel) { goodnotes.dismiss() }
-    } message: { Text(goodnotesAlertMessage) }
     .alert("Rename notebook", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Title", text: $draft)
       Button("Cancel", role: .cancel) {}
@@ -153,31 +148,6 @@ struct LibraryScreen: View {
         .overlay(Circle().stroke(Color(hex: 0x3A3A3A), lineWidth: 1)).contentShape(Circle())
     }
     .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("import-goodnotes-button").accessibilityLabel("import Goodnotes file")
-  }
-
-  private var importingOverlay: some View {
-    VStack(spacing: 14) {
-      ProgressView().tint(Mono.fg)
-      Text("Importing from Goodnotes…").font(Mono.body(14)).foregroundStyle(Mono.fg)
-    }
-    .padding(28).background(Mono.p2, in: RoundedRectangle(cornerRadius: 16)).accessibilityIdentifier("goodnotes-importing")
-    .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black.opacity(0.35))
-  }
-
-  private var goodnotesAlertIsDone: Bool { if case .done? = goodnotes.status { return true } else { return false } }
-  private var goodnotesAlertTitle: String {
-    switch goodnotes.status {
-    case .done(let s, _)?: return "Imported “\(s.title)”"
-    case .failed?: return "Could not import"
-    default: return ""
-    }
-  }
-  private var goodnotesAlertMessage: String {
-    switch goodnotes.status {
-    case .done(let s, _)?: return s.message
-    case .failed(let why)?: return why
-    default: return ""
-    }
   }
 
   private var scanIcon: some View {

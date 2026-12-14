@@ -46,7 +46,9 @@ public struct GoodnotesReader {
 
     var papers: [String: (size: GNPoint, attachment: String?)] = [:]
     var pageRefs: [(id: String, paper: String, order: String, color: GNColor?)] = []
-    var removed: Set<String> = []
+    var pageIDs: Set<String> = []
+    // The trash flag of each page: a register (field 3, value in its field 1: 1 = in the trash, left out = 0 = restored). The last record in the log wins.
+    var removed: [String: Bool] = [:]
     var attachmentIDs: [String] = []
     var title = "Untitled"
     var skipped: [Int: Int] = [:]
@@ -62,6 +64,11 @@ public struct GoodnotesReader {
           report.unparsed.append("paper \(record.id) without a size")
           continue
         }
+        // Fields 5 and 6 are 1 in every paper of the owner's file, whose PDF's page 1 is the paper (page 2 is empty). They may say which page of a multi-page
+        // PDF the paper is; until a file proves it, any other value is unparsed rather than drawn on the wrong PDF page.
+        if let attachment = m.string(4), (m.varint(5) ?? 1) != 1 || (m.varint(6) ?? 1) != 1 {
+          report.unparsed.append("paper \(record.id) on attachment \(attachment) has fields 5/6 = \(m.varint(5) ?? 1)/\(m.varint(6) ?? 1) (which PDF page it uses is unknown)")
+        }
         papers[record.id] = (GNPoint(Double(w), Double(h)), m.string(4))
       case .attachment:
         attachmentIDs.append(record.id)
@@ -72,9 +79,14 @@ public struct GoodnotesReader {
           report.unparsed.append("page \(record.id) without its paper or order")
           continue
         }
+        // A page id seen twice would be a later version of the page (an edit in the log) that this decoder cannot merge: unparsed, never two pages.
+        guard pageIDs.insert(record.id).inserted else {
+          report.unparsed.append("page \(record.id) has more than one record")
+          continue
+        }
         pageRefs.append((record.id, paper, order, Self.pageColor(m)))
       case .pageRemoval:
-        removed.insert(record.id)
+        removed[record.id] = try m.message(3)?.varint(1) == 1
       case .note:
         break
       default:
@@ -89,8 +101,8 @@ public struct GoodnotesReader {
     var pages: [GNPage] = []
     var usedAttachments: Set<String> = []
     for ref in pageRefs {
-      let noteID = Self.noteID(forPage: ref.id)
-      guard zip.contains("notes/\(noteID)") else { throw Failure.missingNote(page: ref.id, expected: "notes/\(noteID)") }
+      let candidates = [Self.noteID(forPage: ref.id), Self.noteIDCarrying(forPage: ref.id)].compactMap { $0 }
+      guard let noteID = candidates.first(where: { zip.contains("notes/\($0)") }) else { throw Failure.missingNote(page: ref.id, expected: "notes/\(candidates[0])") }
       guard let paper = papers[ref.paper] else { throw Failure.missingPaper(page: ref.id, paper: ref.paper) }
       var pageReport = PageDecodeReport(pageID: ref.id, noteID: noteID, order: ref.order)
       let items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport)
@@ -102,7 +114,7 @@ public struct GoodnotesReader {
       } else {
         background = .plain(ref.color ?? GNColor(1, 1, 1))
       }
-      if removed.contains(ref.id), !keepRemovedPages {
+      if removed[ref.id] == true, !keepRemovedPages {
         report.removedPages.append(pageReport)
       } else {
         report.pages.append(pageReport)
@@ -128,6 +140,23 @@ public struct GoodnotesReader {
     return String(id.dropLast(2)) + String(format: "%02X", last &+ 1)
   }
 
+  /// The same, with the id read as one 128-bit number (a last byte of FF carries into the byte before it); tried when the first name is not in the file.
+  static func noteIDCarrying(forPage id: String) -> String? {
+    let hex = id.replacingOccurrences(of: "-", with: "")
+    guard hex.count == 32, hex.allSatisfy({ $0.isHexDigit }) else { return nil }
+    var digits = Array(hex.uppercased())
+    var i = digits.count - 1
+    while i >= 0 {
+      let v = Int(String(digits[i]), radix: 16)! + 1
+      digits[i] = Character(String(format: "%X", v % 16))
+      if v < 16 { break }
+      i -= 1
+    }
+    let s = String(digits)
+    let parts = [s.prefix(8), s.dropFirst(8).prefix(4), s.dropFirst(12).prefix(4), s.dropFirst(16).prefix(4), s.dropFirst(20)]
+    return parts.map(String.init).joined(separator: "-")
+  }
+
   /// A page's own paper colour (page field 17: a register holding a pair of colours, the first for the light look), used when the page has no PDF paper.
   static func pageColor(_ page: ProtoMessage) -> GNColor? {
     guard let pair = try? page.message(17)?.message(1)?.message(2), let c = try? pair.message(1) else { return nil }
@@ -136,13 +165,14 @@ public struct GoodnotesReader {
   }
 
   func readItems(_ data: Data, into report: inout PageDecodeReport) throws -> [GNItem] {
-    var items: [(z: Int, item: GNItem)] = []
+    var items: [(z: Int, tie: UInt64, item: GNItem)] = []
     for raw in try NoteLog.items(in: [UInt8](data)) {
       if raw.isDeleted {
         report.tombstones += 1
         continue
       }
       do {
+        try raw.checkOffsetIsAMoveOnly()
         let image = try raw.image()
         guard let decoder = decoders.decoder(for: raw, format: image.format) else {
           report.unparsed.append("item \(raw.id): class \(raw.kind.map(String.init) ?? "none"), format \(image.format)")
@@ -153,6 +183,7 @@ public struct GoodnotesReader {
           continue
         }
         let z = raw.z
+        let tie = raw.zTiebreak
         switch content {
         case .stroke(let s):
           report.strokes += 1
@@ -160,11 +191,12 @@ public struct GoodnotesReader {
         case .line: report.lines += 1
         case .image: report.images += 1
         }
-        items.append((z, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
+        items.append((z, tie, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
       } catch {
         report.unparsed.append("item \(raw.id): \(error)")
       }
     }
-    return items.sorted { $0.z < $1.z }.map { $0.item }
+    // Items can share a place (the owner's page 2 has 24 pasted together); the place's second number orders them, so the order never depends on the file's.
+    return items.sorted { ($0.z, $0.tie) < ($1.z, $1.tie) }.map { $0.item }
   }
 }

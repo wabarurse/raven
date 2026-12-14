@@ -34,7 +34,8 @@ public struct ZipArchive {
     public var isDirectory: Bool { name.hasSuffix("/") }
   }
 
-  private let bytes: [UInt8]
+  /// The file as given: memory-mapped when read from a URL, so a large notebook is not copied into memory whole (only the entries read are touched).
+  private let bytes: Data
   public let entries: [Entry]
   private let index: [String: Entry]
 
@@ -43,7 +44,8 @@ public struct ZipArchive {
   }
 
   public init(data: Data) throws {
-    let bytes = [UInt8](data)
+    // Indexes below count from 0; a slice of another Data does not.
+    let bytes = data.startIndex == 0 ? data : Data(data)
     self.bytes = bytes
     guard bytes.count >= 22 else { throw Failure.notAZip }
     // The end-of-central-directory record: the last 22 bytes unless a comment follows (search back at most the comment's maximum).
@@ -103,6 +105,8 @@ public struct ZipArchive {
     case 0:
       out = Array(packed)
     case 8:
+      // DEFLATE shrinks by at most about 1032:1: a larger stated size is a damaged (or hostile) header, refused before its buffer is allocated.
+      guard entry.uncompressedSize <= entry.compressedSize * 1032 + 1024 else { throw Failure.damaged(name) }
       guard let inflated = Self.inflate(packed, expected: entry.uncompressedSize) else { throw Failure.damaged(name) }
       out = inflated
     default:
@@ -113,19 +117,20 @@ public struct ZipArchive {
   }
 
   /// Raw DEFLATE (what a zip holds) is Apple's COMPRESSION_ZLIB.
-  static func inflate(_ packed: ArraySlice<UInt8>, expected: Int) -> [UInt8]? {
+  static func inflate(_ packed: Data, expected: Int) -> [UInt8]? {
     if expected == 0 { return [] }
+    if packed.isEmpty { return nil }
     var out = [UInt8](repeating: 0, count: expected)
-    let written = packed.withUnsafeBufferPointer { src in
+    let written = packed.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
       out.withUnsafeMutableBufferPointer { dst in
-        compression_decode_buffer(dst.baseAddress!, expected, src.baseAddress!, src.count, nil, COMPRESSION_ZLIB)
+        compression_decode_buffer(dst.baseAddress!, expected, src.bindMemory(to: UInt8.self).baseAddress!, src.count, nil, COMPRESSION_ZLIB)
       }
     }
     return written == expected ? out : nil
   }
 
-  static func u16(_ b: [UInt8], _ i: Int) -> UInt16 { UInt16(b[i]) | UInt16(b[i + 1]) << 8 }
-  static func u32(_ b: [UInt8], _ i: Int) -> UInt32 { UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24 }
+  static func u16(_ b: Data, _ i: Int) -> UInt16 { UInt16(b[i]) | UInt16(b[i + 1]) << 8 }
+  static func u32(_ b: Data, _ i: Int) -> UInt32 { UInt32(b[i]) | UInt32(b[i + 1]) << 8 | UInt32(b[i + 2]) << 16 | UInt32(b[i + 3]) << 24 }
 }
 
 /// CRC-32 (IEEE, as zip uses it).

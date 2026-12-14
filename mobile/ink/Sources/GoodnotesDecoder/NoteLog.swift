@@ -23,11 +23,24 @@ public struct RawItem {
     return GNPoint(Double(m.float(1) ?? 0), Double(m.float(2) ?? 0))
   }
 
+  /// Throws when item field 6 holds more than the x, y offset (a turn or a resize from the lasso would be lost if it were ignored).
+  public func checkOffsetIsAMoveOnly() throws {
+    guard let m = try message.message(6) else { return }
+    let other = m.numbers.filter { $0 != 1 && $0 != 2 }
+    if !other.isEmpty { throw ItemFailure("item field 6 holds fields \(other) beside the move offset (a turn or resize?)") }
+  }
+
   /// The item's place in the page's z-order (item field 7, its first field's first field): unique per item of a page. The bottom item's place is 0, which the
   /// format leaves out (a protobuf default), so a missing number is 0.
   public var z: Int {
     guard let place = try? message.message(7), let inner = try? place.message(1) else { return 0 }
     return inner.varint(1).map { Int($0) } ?? 0
+  }
+
+  /// The second number of the item's z place (item field 7 > 1 > 2), which tells apart items that share the first.
+  public var zTiebreak: UInt64 {
+    guard let place = try? message.message(7), let inner = try? place.message(1) else { return 0 }
+    return inner.varint(2) ?? 0
   }
 
   /// The decompressed tpl image of the payload; throws when the payload is missing or is not a tpl image.

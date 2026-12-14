@@ -51,3 +51,17 @@ script in pr 10, i want to see this note as a dry run open in raven ink with all
   pictures under the ink, so a picture Goodnotes had above some strokes would change place.
 - Unknown: which page of the paper PDF a page uses (the PDF has two pages, the grid and a blank; page 0 matches the thumbnail), what item field 6's sibling
   fields mean, and the highlighter / other pen classes (none in the file).
+
+## Review (opus, 2026-12-14)
+- Width: Goodnotes' own precomputed fill outline (the payload's outline points) lies at 1.000 x the node radius from the centre line (median over 105k
+  points of page 1; p5 0.996, p95 1.10 at caps), so the stored number is a radius and ravenink's swept circles of that radius draw the same weight. Every
+  stroke keeps its per-node radius (only 8 of 5,000 are flat). All 5,000 strokes are alpha 1 (no highlighter in the file).
+- Trashed pages: the removal record (kind 56) holds a register in field 3 (value 1 = in the trash). The decoder now reads the value (last record wins), so a
+  page taken back out of the trash is kept. The owner's two trashed pages say 1, every one of their items is flagged deleted, and neither has a search entry.
+- A page id with two records, a paper whose fields 5/6 are not 1 (they may pick another page of a multi-page PDF), and an item whose field 6 holds more than
+  the x, y move (a lasso turn or resize) are now unparsed: the run fails instead of drawing wrong. Items sharing a z place are ordered by its second number.
+- The note of a page whose last byte is FF is also looked for with the carry. The zip is kept memory-mapped (no copy of the whole file), and a stated
+  size DEFLATE cannot reach is refused before its buffer is allocated.
+- App: the import's progress and result show over whatever is in front (a Files "open in" can arrive while a notebook is open); a Files Inbox copy is
+  removed once read. Re-importing the same file adds a second notebook (no de-duplication); an import cannot be cancelled (the owner's file takes 0.1 s).
+- Test: `PictureAndPDFTests`: a picture (turned, cropped) under ink and two pages of one PDF (portrait, landscape) through converter, writer and reader.

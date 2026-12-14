@@ -97,6 +97,43 @@ final class GoodnotesReaderTests: XCTestCase {
     XCTAssertTrue(keptReport.removedPages.isEmpty)
   }
 
+  func testAPageTakenBackOutOfTheTrashIsKept() throws {
+    // Review: the trash flag is a register (value 1 = removed); the page whose last removal record says 0 is live again.
+    var restored = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [.stroke(color: white, start: node(1, 1), segments: [], z: 1)])
+    restored.restored = true
+    let trashed = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [], removed: true)
+    let (doc, report) = try read(fixture([restored, trashed]))
+    XCTAssertEqual(doc.pages.map { $0.id.uuidString }, [GoodnotesFixture.pageID(1)])
+    XCTAssertEqual(doc.pages[0].items.count, 1, "its ink is there")
+    XCTAssertEqual(report.removedPages.map { $0.pageID }, [GoodnotesFixture.pageID(2)])
+  }
+
+  func testAPageWithTwoRecordsIsUnparsedNotDoubled() throws {
+    let f = fixture([GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: []), GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "b", items: [])])
+    let (doc, report) = try read(f)
+    XCTAssertEqual(doc.pages.count, 1)
+    XCTAssertFalse(report.isClean)
+    XCTAssertTrue(report.unparsed.contains { $0.contains("more than one record") }, "\(report.unparsed)")
+  }
+
+  func testAPaperThatMayNameAnotherPDFPageIsUnparsed() throws {
+    var other = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
+    other.paperFields = (3, 1)
+    let f = fixture([other, GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])])
+    let (_, report) = try read(f)
+    XCTAssertFalse(report.isClean, "a run on this file fails and writes nothing")
+    XCTAssertEqual(report.unparsed.count, 1)
+    XCTAssertTrue(report.unparsed[0].contains("fields 5/6 = 3/1"), report.unparsed[0])
+  }
+
+  func testAMoveOffsetWithAnotherFieldIsUnparsed() throws {
+    let items: [GoodnotesFixture.Item] = [.transformedStroke(z: 1), .stroke(color: white, start: node(1, 1), segments: [], z: 2)]
+    let (doc, report) = try read(fixture([GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: items)]))
+    XCTAssertEqual(doc.pages[0].items.count, 1)
+    XCTAssertEqual(report.pages[0].unparsed.count, 1)
+    XCTAssertTrue(report.pages[0].unparsed[0].contains("field 6"), report.pages[0].unparsed[0])
+  }
+
   func testPaperIsAPDFAttachmentOrAPlainColour() throws {
     let pdf = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
     let plain = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [], size: GNPoint(800, 600), attachment: nil)
@@ -155,6 +192,8 @@ final class GoodnotesReaderTests: XCTestCase {
   func testTheNoteOfAPageIsItsIdWithTheLastByteOneHigher() {
     XCTAssertEqual(GoodnotesReader.noteID(forPage: "A76CD312-B913-4EC0-B8B3-23009C7D0091"), "A76CD312-B913-4EC0-B8B3-23009C7D0092")
     XCTAssertEqual(GoodnotesReader.noteID(forPage: "A76CD312-B913-4EC0-B8B3-23009C7D00FF"), "A76CD312-B913-4EC0-B8B3-23009C7D0000")
+    XCTAssertEqual(GoodnotesReader.noteIDCarrying(forPage: "A76CD312-B913-4EC0-B8B3-23009C7D00FF"), "A76CD312-B913-4EC0-B8B3-23009C7D0100", "the fallback carries")
+    XCTAssertEqual(GoodnotesReader.noteIDCarrying(forPage: "A76CD312-B913-4EC0-B8B3-FFFFFFFFFFFF"), "A76CD312-B913-4EC0-B8B4-000000000000")
   }
 
   func testNoteLogRejectsRecordsOutOfPattern() throws {

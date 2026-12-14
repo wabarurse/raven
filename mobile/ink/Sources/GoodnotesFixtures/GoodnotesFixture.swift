@@ -15,6 +15,8 @@ public final class GoodnotesFixture {
     case emptyStroke(z: Int)
     /// An item of a class the decoder does not know.
     case unknown(kind: Int, z: Int)
+    /// A stroke whose field 6 holds a field beside the move offset (what a lasso turn or resize might store).
+    case transformedStroke(z: Int)
   }
 
   public struct Page {
@@ -25,6 +27,10 @@ public final class GoodnotesFixture {
     /// The id of the paper's attachment (a PDF); nil for plain paper.
     public var attachment: String? = "00000000-0000-4000-8000-0000000000A1"
     public var removed = false
+    /// Removed, then taken back out of the trash: a removal record, then a later one whose register is 0 (its value left out, as protobuf does).
+    public var restored = false
+    /// The paper's fields 5 and 6 (1 and 1 in every paper of the owner's file).
+    public var paperFields: (UInt64, UInt64) = (1, 1)
     /// Leaves the note file out of the zip (a broken file).
     public var omitNote = false
 
@@ -89,6 +95,8 @@ public final class GoodnotesFixture {
       record(id, kind: 2) { m in
         m.string(2, id)
         if let a = page.attachment { m.string(4, a) }
+        m.varint(5, page.paperFields.0)
+        m.varint(6, page.paperFields.1)
         m.message(8) { $0.float(1, Float(page.size.x)); $0.float(2, Float(page.size.y)) }
       }
     }
@@ -101,7 +109,9 @@ public final class GoodnotesFixture {
         m.message(17) { reg in reg.message(1) { v in v.message(2) { pair in pair.message(1) { c in [0.1, 0.2, 0.3, 1].enumerated().forEach { c.float($0.offset + 1, Float($0.element)) } } } } }
       }
       record(Self.noteID(forPage: page.id), kind: 102) { $0.string(1, Self.noteID(forPage: page.id)) }
-      if page.removed { record(page.id, kind: 56) { $0.string(2, page.id) } }
+      // The trash flag is a register like the owner's: field 3 = {1: value, 2: its clock}.
+      if page.removed || page.restored { record(page.id, kind: 56) { m in m.string(2, page.id); m.message(3) { $0.varint(1, 1); $0.message(2) { $0.varint(1, 1); $0.varint(2, 7) } } } }
+      if page.restored { record(page.id, kind: 56) { m in m.string(2, page.id); m.message(3) { $0.message(2) { $0.varint(1, 2); $0.varint(2, 8) } } } }
       record("0000000A-0000-4000-8000-\(Self.hex12(page.id))", kind: 104) { $0.string(2, "search unit") }
     }
     for kind in unknownEventKinds { record("00000000-0000-4000-8000-00000000EE\(String(format: "%02X", kind % 256))", kind: kind) { $0.string(1, "?") } }
@@ -116,7 +126,7 @@ public final class GoodnotesFixture {
   }
 
   static func paperID(for page: Page) -> String {
-    let key = "\(page.size.x)x\(page.size.y)|\(page.attachment ?? "none")"
+    let key = "\(page.size.x)x\(page.size.y)|\(page.attachment ?? "none")|\(page.paperFields.0),\(page.paperFields.1)"
     return "00000000-0000-4000-8000-\(hex12(key))"
   }
 
@@ -138,6 +148,7 @@ public final class GoodnotesFixture {
     var z = 0
     var offset = GNPoint(0, 0)
     var geometry: ((inout ProtoWriter) -> Void)?
+    var extraOffsetField = false
     switch item {
     case .stroke(let c, let start, let segments, let zz, let off):
       color = c; z = zz; offset = off; kind = 1
@@ -161,6 +172,9 @@ public final class GoodnotesFixture {
     case .emptyStroke(let zz):
       z = zz; kind = 1; color = GNColor(1, 1, 1)
       payload = Self.strokeTpl(start: nil, segments: [])
+    case .transformedStroke(let zz):
+      color = GNColor(1, 1, 1); z = zz; kind = 1; extraOffsetField = true
+      payload = Self.strokeTpl(start: GNNode(x: 1, y: 1, r: 1), segments: [])
     case .unknown(let k, let zz):
       z = zz; kind = k; color = GNColor(1, 1, 1)
       var t = TplWriter(format: "vA(v)")
@@ -180,6 +194,7 @@ public final class GoodnotesFixture {
     inner.bytes(2, AppleLZ4.encode(payload))
     if let kind { inner.varint(3, UInt64(kind)) }
     if let color { inner.message(4) { $0.float(1, color.r); $0.float(2, color.g); $0.float(3, color.b); $0.float(4, color.a) } }
+    if extraOffsetField { inner.message(6) { $0.float(1, 5); $0.float(3, 0.5) } }
     if offset != GNPoint(0, 0) { inner.message(6) { if offset.x != 0 { $0.float(1, Float(offset.x)) }; if offset.y != 0 { $0.float(2, Float(offset.y)) } } }
     // The place in the z-order; a zero is left out, as protobuf does.
     inner.message(7) { m in m.message(1) { if z != 0 { $0.varint(1, UInt64(z)) }; $0.varint(2, 99) } }

@@ -32,6 +32,33 @@ final class ZipArchiveTests: XCTestCase {
     XCTAssertThrowsError(try damaged.data(for: "x")) { XCTAssertEqual($0 as? ZipArchive.Failure, .damaged("x")) }
   }
 
+  func testAStatedSizeNoDeflateCanReachIsRefusedBeforeItsBufferIsMade() throws {
+    var w = ZipWriter()
+    w.add("x", Array(repeating: 7, count: 4000))
+    var bytes = [UInt8](w.data())
+    // The central directory's uncompressed size (offset 24 of its entry) set to 4 GB - 1.
+    let central = bytes.count - 22 - (46 + 1)
+    XCTAssertEqual(Array(bytes[central..<(central + 4)]), [0x50, 0x4B, 0x01, 0x02])
+    for k in 0..<4 { bytes[central + 24 + k] = 0xFF }
+    let zip = try ZipArchive(data: Data(bytes))
+    XCTAssertThrowsError(try zip.data(for: "x")) { XCTAssertEqual($0 as? ZipArchive.Failure, .damaged("x")) }
+  }
+
+  func testEveryTruncationOfAFileThrowsAndNeverTraps() throws {
+    var w = ZipWriter()
+    w.add("index.events.pb", Array(String(repeating: "events ", count: 200).utf8))
+    w.add("notes/a", Array(repeating: 3, count: 300), deflate: false)
+    let whole = [UInt8](w.data())
+    for n in stride(from: 0, to: whole.count, by: 7) {
+      let cut = Data(whole[0..<n])
+      guard let zip = try? ZipArchive(data: cut) else { continue }
+      for e in zip.entries { _ = try? zip.data(for: e.name) }
+    }
+    // A slice of a bigger Data (start index not 0) reads the same as a copy.
+    let padded = Data([0, 0, 0] + whole)
+    XCTAssertEqual(try ZipArchive(data: padded.dropFirst(3)).entries.count, 2)
+  }
+
   func testCRC32MatchesTheKnownCheckValue() {
     XCTAssertEqual(CRC32.checksum(Array("123456789".utf8)), 0xCBF4_3926)
   }

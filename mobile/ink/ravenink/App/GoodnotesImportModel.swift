@@ -40,8 +40,15 @@ final class GoodnotesImportModel: ObservableObject {
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       let result = Result { try LibraryImporter.prepare(url) }
       if scoped { url.stopAccessingSecurityScopedResource() }
+      // Files hands a file over as a copy in Documents/Inbox (the app does not open documents in place): the copy is not kept once it is read.
+      if Self.isInboxCopy(url) { try? FileManager.default.removeItem(at: url) }
       DispatchQueue.main.async { self?.finish(result) }
     }
+  }
+
+  static func isInboxCopy(_ url: URL) -> Bool {
+    guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
+    return url.resolvingSymlinksInPath().deletingLastPathComponent().path == documents.appendingPathComponent("Inbox").resolvingSymlinksInPath().path
   }
 
   var isWorking: Bool { if case .working = status { return true } else { return false } }
