@@ -33,12 +33,14 @@ public final class NotebookLibrary {
     case unreadableIndex(String)
     case missing(UUID)
     case notAPackage(String)
+    case exists(UUID)
 
     public var description: String {
       switch self {
       case .unreadableIndex(let why): return "the library's index could not be read: \(why)"
       case .missing(let id): return "no notebook \(id)"
       case .notAPackage(let path): return "\(path) is not a notebook"
+      case .exists(let id): return "notebook \(id) is already in the library"
       }
     }
   }
@@ -123,11 +125,15 @@ public final class NotebookLibrary {
     return record
   }
 
-  /// Takes the package at `directory` into the library (moves it): the earlier builds' single notebook.
+  /// Takes the package at `directory` into the library (moves it): the earlier builds' single notebook, and an imported file. `id` gives the notebook a
+  /// known id (an import derives it from the document's, so importing the same document again finds the notebook instead of making a second); a library
+  /// that already has that id (a deleted one included, until the sync has told the server) throws `exists`, and nothing is moved.
   @discardableResult
-  public func adopt(directory: URL, title: String) throws -> NotebookRecord {
+  public func adopt(directory: URL, title: String, id: UUID? = nil) throws -> NotebookRecord {
     guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(NotebookPackage.manifestName).path) else { throw Failure.notAPackage(directory.path) }
+    if let id, allRecords.contains(where: { $0.id == id }) { throw Failure.exists(id) }
     var record = NotebookRecord(title: Self.clean(title), now: now())
+    if let id { record.id = id }
     let opened = try NotebookStorage.open(at: directory, makePages: { [] })
     apply(NotebookSummary(pages: opened.pages), to: &record)
     try FileManager.default.moveItem(at: directory, to: packageURL(record.id))

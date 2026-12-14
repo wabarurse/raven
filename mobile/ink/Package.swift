@@ -25,6 +25,9 @@ let package = Package(
     .library(name: "InkUI", targets: ["InkUI"]),
     .library(name: "InkLibrary", targets: ["InkLibrary"]),
     .library(name: "InkImport", targets: ["InkImport"]),
+    // The Goodnotes import: the decoder (pure Swift + Compression, no ink engine) and the converter to a ravenink package.
+    .library(name: "GoodnotesDecoder", targets: ["GoodnotesDecoder"]),
+    .library(name: "GoodnotesImport", targets: ["GoodnotesImport"]),
   ],
   targets: [
     .target(name: "InkCore", swiftSettings: optimised),
@@ -33,6 +36,12 @@ let package = Package(
     .target(name: "InkLibrary", dependencies: ["InkCore"], swiftSettings: optimised),
     // The importer of ravenh's notebooks (PencilKit drawings read from the server's /api/hnotes, read only) into ravenink notebooks.
     .target(name: "InkImport", dependencies: ["InkCore", "InkLibrary", "InkRender"], swiftSettings: optimised),
+    .target(name: "GoodnotesDecoder", swiftSettings: optimised),
+    .target(name: "GoodnotesImport", dependencies: ["GoodnotesDecoder", "InkCore", "InkLibrary"], swiftSettings: optimised),
+    // Builds small synthetic .goodnotes files for the tests (never shipped in a product; no owner content in it).
+    .target(name: "GoodnotesFixtures", dependencies: ["GoodnotesDecoder"]),
+    .testTarget(name: "GoodnotesDecoderTests", dependencies: ["GoodnotesDecoder", "GoodnotesFixtures"]),
+    .testTarget(name: "GoodnotesImportTests", dependencies: ["GoodnotesDecoder", "GoodnotesImport", "GoodnotesFixtures", "InkCore", "InkLibrary"]),
     .testTarget(name: "InkCoreTests", dependencies: ["InkCore"]),
     .testTarget(name: "InkLibraryTests", dependencies: ["InkCore", "InkLibrary", "InkRender"]),
     .testTarget(name: "InkImportTests", dependencies: ["InkCore", "InkLibrary", "InkRender", "InkImport"]),

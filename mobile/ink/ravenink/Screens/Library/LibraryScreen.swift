@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import InkCore
 import InkLibrary
 
@@ -9,6 +10,8 @@ struct LibraryScreen: View {
   @ObservedObject var app: AppModel
   /// Watched here so the section's count follows the pool.
   @ObservedObject private var scans: ScansModel
+  @ObservedObject private var goodnotes: GoodnotesImportModel
+  @State private var pickingGoodnotes = false
   @State private var section = LibrarySection.all
   @State private var search = ""
   @State private var renaming: NotebookRecord?
@@ -19,6 +22,7 @@ struct LibraryScreen: View {
   init(app: AppModel) {
     self.app = app
     scans = app.scans
+    goodnotes = app.goodnotes
   }
 
   /// A phone (compact width): the header takes two rows, the sections scroll sideways, the margins and the covers are smaller.
@@ -56,6 +60,9 @@ struct LibraryScreen: View {
       }
     }
     .background(Mono.bg)
+    .fileImporter(isPresented: $pickingGoodnotes, allowedContentTypes: [Self.goodnotesType, .zip, .data], allowsMultipleSelection: true) { result in
+      if case .success(let urls) = result { goodnotes.importFiles(urls) }
+    }
     .alert("Rename notebook", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
       TextField("Title", text: $draft)
       Button("Cancel", role: .cancel) {}
@@ -111,6 +118,7 @@ struct LibraryScreen: View {
     HStack(spacing: 12) {
       sortMenu
       scanButton
+      importButton
       roundButton("sliders", id: "settings-button", label: "settings") { app.showSettings = true }
       roundButton("plus", id: "new-notebook-button", label: "new notebook") { app.newNotebook() }
     }
@@ -143,6 +151,17 @@ struct LibraryScreen: View {
         .overlay(Circle().stroke(Color(hex: 0x3A3A3A), lineWidth: 1)).contentShape(Circle())
     }
     .accessibilityIdentifier("library-sort").accessibilityLabel("sort")
+  }
+
+  static let goodnotesType = UTType(filenameExtension: "goodnotes") ?? .data
+
+  /// Import Goodnotes files (.goodnotes, several at once) as new notebooks.
+  private var importButton: some View {
+    Button { pickingGoodnotes = true } label: {
+      Image(systemName: "square.and.arrow.down").font(.system(size: 18, weight: .regular)).foregroundStyle(Mono.fg).frame(width: 40, height: 40)
+        .overlay(Circle().stroke(Color(hex: 0x3A3A3A), lineWidth: 1)).contentShape(Circle())
+    }
+    .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("import-goodnotes-button").accessibilityLabel("import Goodnotes files")
   }
 
   private var scanIcon: some View {

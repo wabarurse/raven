@@ -31,6 +31,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let export: PageExportModel
   /// The import of ravenh's notebooks (settings).
   let hnoteImport: ImportModel
+  /// The library's "Import Goodnotes file" (a model of its own: `GoodnotesImportModel`).
+  let goodnotes: GoodnotesImportModel
   private let defaults: UserDefaults
   private static let hudKey = "ravenink.hud"
   /// A test run without a library: one scratch notebook, nothing kept (the engine's UI tests).
@@ -68,6 +70,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     hnoteImport = env.options.fakeHnotes
       ? ImportModel(library: env.library, makeSource: { GeneratedHnotes.source() })
       : ImportModel(library: env.library, makeSource: { ServerHnoteSource(settings: importSettings) }, makeLookup: { InkApiNotebookLookup(api: InkApi(settings: importSettings)) })
+    goodnotes = GoodnotesImportModel(library: env.library, canImport: !env.scratch, pause: env.options.importDelay) { [tabs = env.tabs] in tabs.open($0) }
     defaults = env.defaults
     sort = LibrarySort(rawValue: env.defaults.string(forKey: Self.sortKey) ?? "") ?? .modified
     hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)
@@ -81,11 +84,14 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     tabs.observers.add(self)
     sync.observers.add(self)
     if scratch { tabs.open(Self.scratchID) }
+    if let title = options.openTitle, let record = env.library.records.first(where: { $0.title == title }) { tabs.open(record.id) }
     refresh()
     reconcile()
     // A test run drives the sync itself (or has none); the app syncs at launch and when it comes to the front.
     if !options.uiTest { sync.requestSync(after: 1.5) }
     if options.uiTest { sync.setAutomatic(false) }
+    // (A launch flag stands in for the picker in a UI test: several paths are separated by "|".)
+    if let paths = options.importGoodnotes { goodnotes.importFiles(paths.split(separator: "|").map { URL(fileURLWithPath: String($0)) }) }
   }
 
   // MARK: Observers

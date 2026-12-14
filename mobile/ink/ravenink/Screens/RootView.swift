@@ -16,6 +16,7 @@ struct RootView: View {
     }
     .overlay(alignment: .top) { NoticeBanner(app: app) }
     .modifier(ScanNoticeModifier(scans: app.scans))
+    .modifier(GoodnotesImportPresenter(goodnotes: app.goodnotes))
     .sheet(isPresented: $app.showSettings) { SettingsScreen(app: app) }
     .sheet(isPresented: $app.showScanInbox) { ScanInboxSheet(app: app, scans: app.scans) }
     .animation(Mono.quick, value: app.active?.id)

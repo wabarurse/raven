@@ -686,6 +686,17 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       placedStart = true
       if options.startAtBottom { session.movement.jump(to: session.movement.limits.bottomCamera) }
       if startsOnContent { jumpToContent(page: 0) }
+      if let page = options.startPage, page >= 1, session.layout.frames.indices.contains(page - 1) {
+        var camera = session.movement.camera
+        camera.centre.y = session.layout.frames[page - 1].rect.minY - session.layout.metrics.topPadding + camera.viewport.y / (2 * camera.zoom)
+        session.movement.jump(to: camera)
+      }
+      if let c = options.startCamera {
+        var camera = session.movement.camera
+        camera.centre = Vec2(c[0], c[1])
+        camera.zoom = c[2]
+        session.movement.jump(to: camera)
+      }
     }
   }
 

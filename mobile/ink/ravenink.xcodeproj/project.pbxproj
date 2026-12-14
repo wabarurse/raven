@@ -13,6 +13,7 @@
 		RI0000000000000000000113 /* InkRender in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000123 /* InkRender */; };
 		RI0000000000000000000114 /* InkLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000124 /* InkLibrary */; };
 		RI0000000000000000000115 /* InkImport in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000125 /* InkImport */; };
+		RI0000000000000000000191 /* GoodnotesImport in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000291 /* GoodnotesImport */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -67,6 +68,7 @@
 				RI0000000000000000000113 /* InkRender in Frameworks */,
 				RI0000000000000000000114 /* InkLibrary in Frameworks */,
 				RI0000000000000000000115 /* InkImport in Frameworks */,
+				RI0000000000000000000191 /* GoodnotesImport in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -124,6 +126,7 @@
 				RI0000000000000000000123 /* InkRender */,
 				RI0000000000000000000124 /* InkLibrary */,
 				RI0000000000000000000125 /* InkImport */,
+				RI0000000000000000000291 /* GoodnotesImport */,
 			);
 			productName = ravenink;
 			productReference = RI0000000000000000000011 /* ravenink.app */;
@@ -499,6 +502,10 @@
 		RI0000000000000000000125 /* InkImport */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = InkImport;
+		};
+		RI0000000000000000000291 /* GoodnotesImport */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GoodnotesImport;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
