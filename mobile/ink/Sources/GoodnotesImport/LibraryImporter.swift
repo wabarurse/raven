@@ -16,6 +16,8 @@ public struct GoodnotesImportSummary: Equatable {
   public var leftOut: [String] = []
   /// How many bytes of them were kept (see `UnknownRecordsSidecar`).
   public var leftOutBytes = 0
+  /// How many records were left out (and pages imported with a stand-in).
+  public var leftOutRecords = 0
 }
 
 /// A notebook converted and written to a temporary package, not yet in a library.
@@ -72,7 +74,8 @@ public enum LibraryImporter {
     let notes = converted.pageReports.flatMap { r in r.notes.map { "page \(r.pageNumber): \($0)" } }
     let summary = GoodnotesImportSummary(title: document.title, pages: converted.pages.count, strokes: converted.pageReports.reduce(0) { $0 + $1.strokes },
                                          images: converted.pageReports.reduce(0) { $0 + $1.images }, removedPages: report.removedPages.count, notes: notes,
-                                         leftOut: report.leftOutSentences, leftOutBytes: report.allUnknown.reduce(0) { $0 + $1.byteCount })
+                                         leftOut: report.leftOutSentences, leftOutBytes: report.allUnknown.reduce(0) { $0 + $1.byteCount },
+                                         leftOutRecords: report.allUnknown.count + report.pageProblems.count)
     return PreparedImport(package: package, summary: summary, notebookID: converted.id)
   }
 

@@ -20,7 +20,7 @@ struct RavenInkApp: App {
             // A PDF another app hands over (Files, the share sheet: "open in"): its pages go into the open notebook, or a new one. A .goodnotes file is
             // imported as a new notebook.
             .onOpenURL { url in
-              if url.pathExtension.lowercased() == "goodnotes" { app.goodnotes.importFile(url) } else { app.openPDF(url) }
+              if url.pathExtension.lowercased() == "goodnotes" { app.goodnotes.importFiles([url]) } else { app.openPDF(url) }
             }
             .onChange(of: scenePhase) { _, phase in
               if phase == .active { app.appBecameActive() }

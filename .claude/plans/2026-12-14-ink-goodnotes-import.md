@@ -134,3 +134,14 @@ instead of drawing it wrong). Pictures keep their z place; ravenink draws pictur
 - **Sidecar.** The CLI writes `<name>.unknown-records.json` beside the package (never inside it, so never uploaded): per record its page, record index, id, reason, a readable
   protobuf tree and the raw records in base64. The app keeps the same file in its Documents/goodnotes-unknown-records/.
 - **`--strict`** (CLI) / `ConversionOptions.strict`: any left-out record fails the file (exit 1, nothing written), as before.
+
+## Importing several files at once (owner 2026-12-14)
+The library's Import button takes many `.goodnotes` files (`fileImporter` with `allowsMultipleSelection`), and Files / AirDrop "open in" of several (one `onOpenURL` call each, joined
+into the running batch). `BatchImporter` (GoodnotesImport) runs the queue one file after another off the main thread: prepare (read, convert, write to a temp package), adopt into
+the library (on the main thread), let go, next: one file in memory at a time. A failure, a record not understood or a duplicate in one file never stops the others. One progress
+card ("3 of 12: name", Cancel; files added while it runs raise the total) and one result card at the end: a row per file (pages, strokes, pictures, "n records not imported" with the
+per-page list, "already in library" by the deterministic id, or "failed: why"); a row of a finished notebook opens it. Cancel stops after the file in hand, keeps the finished,
+and lists the rest as cancelled. Tests: `BatchImporterTests` (bad file in the middle, duplicates incl. the same document under another name, cancel, files added mid-run, one file in
+memory at a time, a document deleted here) and `GoodnotesImportUITests` (iPad + iPhone: five fixture files with a duplicate, a broken file and an unreadable record; cancel; one file).
+UI fixtures: `raveninkUITests/GoodnotesFixtures/` (written by `GOODNOTES_WRITE_UI_FIXTURES=1 swift test --filter testWriteTheUITestFixtures`). The launch flag
+`-RAVENINK_IMPORT_GOODNOTES "a|b|c"` stands in for the picker; `-RAVENINK_IMPORT_DELAY s` slows each file so a test can watch and cancel.

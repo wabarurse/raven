@@ -2,47 +2,61 @@ import SwiftUI
 import GoodnotesImport
 import InkLibrary
 
-/// The library's "Import Goodnotes file": a `.goodnotes` file (from the file picker, or handed over by Files / the share sheet) is read, converted and written off the main
-/// thread (`LibraryImporter.prepare`), then put into the library and opened. Everything is local: the notebook is marked unsynced and the app's own sync uploads
-/// it later, like any new notebook. A file the decoder cannot read completely imports nothing and says so.
+/// The library's "Import Goodnotes files": one or many `.goodnotes` files (from the file picker, or handed over by Files / AirDrop / the share sheet, which calls once per
+/// file) go through a `BatchImporter`: one after another off the main thread, one file in memory at a time, each put into the library on the main thread. A failure or
+/// records that are not understood in one file never stop the others; Cancel stops after the file in hand and keeps what is finished. Everything is local: new
+/// notebooks are marked unsynced and the app's own sync uploads them later. One result for the whole batch, listing every file.
 final class GoodnotesImportModel: ObservableObject {
-  enum Status: Equatable, Identifiable {
-    case working(String)
-    case done(GoodnotesImportSummary, UUID)
-    case failed(String)
-
-    var id: String {
-      switch self {
-      case .working(let name): return "working-\(name)"
-      case .done(let s, _): return "done-\(s.title)"
-      case .failed(let why): return "failed-\(why)"
-      }
-    }
+  enum Status: Equatable {
+    case working(BatchProgress)
+    case done([BatchItem])
   }
 
   @Published private(set) var status: Status?
   private let library: NotebookLibrary
-  private let open: (UUID) -> Void
+  private let openNotebook: (UUID) -> Void
   private let canImport: Bool
+  /// What this batch has finished, kept until the result is dismissed (files handed over a moment after the first join the same result).
+  private var finished: [BatchItem] = []
+  /// A UI test's pause per file (`-RAVENINK_IMPORT_DELAY`), so the progress can be seen and cancelled; zero in the app.
+  private let pause: TimeInterval
+  private lazy var batch = BatchImporter(
+    prepare: { [pause] url in
+      // A file picked from Files is outside the sandbox until the scope is opened.
+      let scoped = url.startAccessingSecurityScopedResource()
+      defer {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+        // Files hands a file over as a copy in Documents/Inbox (the app does not open documents in place): the copy is not kept once it is read.
+        if Self.isInboxCopy(url) { try? FileManager.default.removeItem(at: url) }
+      }
+      if pause > 0 { Thread.sleep(forTimeInterval: pause) }
+      return try LibraryImporter.prepare(url)
+    },
+    adopt: { [unowned self] prepared in
+      // The library tells its observers (the screens) when it changes: that is the main thread's.
+      try DispatchQueue.main.sync { try LibraryImporter.adopt(prepared, into: self.library) }
+    })
 
-  init(library: NotebookLibrary, canImport: Bool, open: @escaping (UUID) -> Void) {
+  init(library: NotebookLibrary, canImport: Bool, pause: TimeInterval = 0, open: @escaping (UUID) -> Void) {
     self.library = library
     self.canImport = canImport
-    self.open = open
+    self.pause = pause
+    self.openNotebook = open
   }
 
-  func importFile(_ url: URL) {
-    guard canImport, !isWorking else { return }
-    let name = url.deletingPathExtension().lastPathComponent
-    status = .working(name)
-    // A file picked from Files is outside the sandbox until the scope is opened.
-    let scoped = url.startAccessingSecurityScopedResource()
+  func importFile(_ url: URL) { importFiles([url]) }
+
+  /// Adds files to the batch (starts it when none is running). Call on the main thread.
+  func importFiles(_ urls: [URL]) {
+    guard canImport, !urls.isEmpty else { return }
+    if !isWorking { status = .working(BatchProgress(current: 0, total: urls.count, name: BatchImporter.name(of: urls[0]), cancelling: false)) }
+    guard batch.enqueue(urls) else { return }
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let result = Result { try LibraryImporter.prepare(url) }
-      if scoped { url.stopAccessingSecurityScopedResource() }
-      // Files hands a file over as a copy in Documents/Inbox (the app does not open documents in place): the copy is not kept once it is read.
-      if Self.isInboxCopy(url) { try? FileManager.default.removeItem(at: url) }
-      DispatchQueue.main.async { self?.finish(result) }
+      guard let self else { return }
+      let items = self.batch.run { step in
+        DispatchQueue.main.async { if self.isWorking { var p = step; p.cancelling = self.batch.isCancelling; self.status = .working(p) } }
+      }
+      DispatchQueue.main.async { self.finishRun(items) }
     }
   }
 
@@ -53,41 +67,28 @@ final class GoodnotesImportModel: ObservableObject {
 
   var isWorking: Bool { if case .working = status { return true } else { return false } }
 
-  private func finish(_ result: Result<PreparedImport, Error>) {
-    switch result {
-    case .failure(let error):
-      status = .failed("\(error)")
-    case .success(let prepared):
-      do {
-        let outcome = try LibraryImporter.adopt(prepared, into: library)
-        var summary = prepared.summary
-        if !outcome.isNew { summary.notes.insert("This file was imported before: the notebook already in your library is opened and nothing was added.", at: 0) }
-        status = .done(summary, outcome.record.id)
-      } catch {
-        try? FileManager.default.removeItem(at: prepared.package)
-        status = .failed("\(error)")
-      }
+  /// Stops after the file in hand (the ones finished stay imported).
+  func cancel() {
+    batch.cancel()
+    if case .working(var p)? = status {
+      p.cancelling = true
+      status = .working(p)
     }
   }
 
-  func openImported() {
-    if case .done(_, let id)? = status { open(id) }
+  private func finishRun(_ items: [BatchItem]) {
+    finished += items
+    status = .done(finished)
+  }
+
+  /// Opens a notebook of the result and closes it.
+  func open(_ notebook: UUID) {
+    openNotebook(notebook)
+    dismiss()
+  }
+
+  func dismiss() {
+    finished = []
     status = nil
-  }
-
-  func dismiss() { status = nil }
-}
-
-extension GoodnotesImportSummary {
-  var message: String {
-    var lines = ["\(pages) page\(pages == 1 ? "" : "s"), \(strokes) stroke\(strokes == 1 ? "" : "s")" + (images > 0 ? ", \(images) picture\(images == 1 ? "" : "s")" : "") + "."]
-    if removedPages > 0 { lines.append("\(removedPages) page\(removedPages == 1 ? "" : "s") from the Goodnotes trash left out.") }
-    if !leftOut.isEmpty {
-      lines.append("Not imported (ravenink cannot read these yet):")
-      lines += leftOut.prefix(6).map { "• " + $0 }
-      if leftOut.count > 6 { lines.append("• and \(leftOut.count - 6) more") }
-    }
-    lines += notes.prefix(3)
-    return lines.joined(separator: "\n")
   }
 }

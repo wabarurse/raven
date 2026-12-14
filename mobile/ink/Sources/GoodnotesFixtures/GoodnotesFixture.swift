@@ -57,6 +57,8 @@ public final class GoodnotesFixture {
   }
 
   public var title = "Fixture notebook"
+  /// The Goodnotes document's own id (the id of its title record): two fixtures with different ids are different notebooks.
+  public var documentID = "00000000-0000-4000-8000-0000000000D0"
   public var pages: [Page] = []
   /// Extra event records of kinds the decoder does not know (field number, id).
   public var unknownEventKinds: [Int] = []
@@ -95,7 +97,7 @@ public final class GoodnotesFixture {
       w.message(kind, build)
       records.append(w.bytes)
     }
-    record("00000000-0000-4000-8000-0000000000D0", kind: 31) { m in m.message(2) { $0.string(1, title) }; m.double(10, 1_700_000_000_000) }
+    record(documentID, kind: 31) { m in m.message(2) { $0.string(1, title) }; m.double(10, 1_700_000_000_000) }
     record("00000000-0000-4000-8000-0000000000D1", kind: 10) { $0.string(2, "view state"); $0.double(10, 1_900_000_000_000) }
     for id in attachments.keys.sorted() {
       record(id, kind: 6) { $0.string(1, id); $0.string(2, id) }
