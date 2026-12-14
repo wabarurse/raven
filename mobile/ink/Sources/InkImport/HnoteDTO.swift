@@ -10,6 +10,10 @@ public struct HnoteImageDTO: Decodable, Equatable {
   public var height: Double
   public var rotation: Double
   public var url: String?
+
+  public init(id: String, x: Double, y: Double, width: Double, height: Double, rotation: Double, url: String?) {
+    self.id = id; self.x = x; self.y = y; self.width = width; self.height = height; self.rotation = rotation; self.url = url
+  }
 }
 
 public struct HnotePageDTO: Decodable, Equatable {

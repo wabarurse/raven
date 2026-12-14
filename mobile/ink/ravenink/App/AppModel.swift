@@ -1,5 +1,6 @@
 import SwiftUI
 import InkCore
+import InkImport
 import InkLibrary
 import InkUI
 
@@ -28,6 +29,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let presets: ToolPresets
   let scans: ScansModel
   let export: PageExportModel
+  /// The import of ravenh's notebooks (settings).
+  let hnoteImport: ImportModel
   private let defaults: UserDefaults
   private static let hudKey = "ravenink.hud"
   /// A test run without a library: one scratch notebook, nothing kept (the engine's UI tests).
@@ -56,13 +59,15 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     presets = env.presets
     scans = env.scans
     export = env.export
+    let importSettings = env.settings
+    hnoteImport = ImportModel(library: env.library, makeSource: env.options.fakeHnotes ? { GeneratedHnotes.source() } : { ServerHnoteSource(settings: importSettings) })
     defaults = env.defaults
     hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)
     scratch = env.scratch
     let busy = self.busy
     sync = SyncCoordinator(
       library: env.library, settings: env.settings,
-      engine: { SyncEngine(library: env.library, api: InkApi(settings: env.settings), isBusy: { busy.contains($0) }) })
+      engine: { SyncEngine(library: env.library, api: InkApi(settings: env.settings), isBusy: { busy.contains($0) }, cover: { env.previews.currentCoverPNG(of: $0) }) })
     syncStatus = sync.status
     library.observers.add(self)
     tabs.observers.add(self)

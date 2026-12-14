@@ -12,6 +12,7 @@
 		RI0000000000000000000112 /* InkUI in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000122 /* InkUI */; };
 		RI0000000000000000000113 /* InkRender in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000123 /* InkRender */; };
 		RI0000000000000000000114 /* InkLibrary in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000124 /* InkLibrary */; };
+		RI0000000000000000000115 /* InkImport in Frameworks */ = {isa = PBXBuildFile; productRef = RI0000000000000000000125 /* InkImport */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -65,6 +66,7 @@
 				RI0000000000000000000112 /* InkUI in Frameworks */,
 				RI0000000000000000000113 /* InkRender in Frameworks */,
 				RI0000000000000000000114 /* InkLibrary in Frameworks */,
+				RI0000000000000000000115 /* InkImport in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -121,6 +123,7 @@
 				RI0000000000000000000122 /* InkUI */,
 				RI0000000000000000000123 /* InkRender */,
 				RI0000000000000000000124 /* InkLibrary */,
+				RI0000000000000000000125 /* InkImport */,
 			);
 			productName = ravenink;
 			productReference = RI0000000000000000000011 /* ravenink.app */;
@@ -492,6 +495,10 @@
 		RI0000000000000000000124 /* InkLibrary */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = InkLibrary;
+		};
+		RI0000000000000000000125 /* InkImport */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = InkImport;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

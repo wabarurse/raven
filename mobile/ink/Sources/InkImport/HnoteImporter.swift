@@ -254,7 +254,7 @@ public final class HnoteImporter {
       widthSource: .fallback, warnings: [], failure: nil)
   }
 
-  static func describe(_ error: Error) -> String {
+  public static func describe(_ error: Error) -> String {
     if let failure = error as? ApiFailure { return failure.description }
     return "\(error)"
   }

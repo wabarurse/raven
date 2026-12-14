@@ -185,7 +185,13 @@ public final class NotebookLibrary {
     update(id) { $0.openedAt = self.now() }
   }
 
-  public func coverDrawn(_ id: UUID) { update(id) { $0.coverStale = false } }
+  /// The cover was drawn. A notebook the server already has but never got a cover for is a change to send (the cover goes up with the next push).
+  public func coverDrawn(_ id: UUID) {
+    update(id) {
+      $0.coverStale = false
+      if $0.sync.serverRevision > 0, $0.sync.uploaded["cover"] == nil { $0.sync.dirty = true }
+    }
+  }
 
   /// Deletes a notebook: its package goes now; a notebook the server knows stays as a record until the server has been told.
   public func delete(_ id: UUID) {

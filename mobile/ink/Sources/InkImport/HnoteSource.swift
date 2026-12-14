@@ -11,7 +11,7 @@ public enum HnoteBlob: Equatable {
   case background(hnote: String, page: String)
   case image(hnote: String, page: String, image: String)
 
-  var path: String {
+  public var path: String {
     switch self {
     case .drawing(let h, let p): return "api/hnotes/\(h)/pages/\(p)/blobs/drawing"
     case .preview(let h, let p): return "api/hnotes/\(h)/pages/\(p)/blobs/preview"

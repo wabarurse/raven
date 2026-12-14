@@ -131,6 +131,8 @@ final class Device {
   let library: NotebookLibrary
   let settings: SyncSettings
   var busy: Set<UUID> = []
+  /// The cover this device has drawn (nil: none yet).
+  var coverPNG: Data?
   var engine: SyncEngine!
 
   init(server: ApiTransport, address: String = "http://127.0.0.1:1", clock: TestClock = TestClock(), token: String = "secret") throws {
@@ -138,7 +140,7 @@ final class Device {
     library = try NotebookLibrary(root: temporaryDirectory("device"), now: clock.now)
     settings = SyncSettings(defaults: UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!, tokens: MemoryTokenStore(token))
     settings.serverURL = address
-    engine = SyncEngine(library: library, api: InkApi(settings: settings, transport: server), isBusy: { [unowned self] in self.busy.contains($0) }, now: clock.now)
+    engine = SyncEngine(library: library, api: InkApi(settings: settings, transport: server), isBusy: { [unowned self] in self.busy.contains($0) }, cover: { [unowned self] _ in self.coverPNG }, now: clock.now)
   }
 
   deinit { try? FileManager.default.removeItem(at: library.root) }

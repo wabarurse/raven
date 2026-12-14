@@ -60,13 +60,16 @@ public final class SyncEngine {
   private let library: NotebookLibrary
   private let api: InkApi
   private let isBusy: (UUID) -> Bool
+  /// The notebook's cover as a PNG when this device has drawn a current one (nil: none yet). The server keeps it for other readers (raven-tui previews it).
+  private let cover: (NotebookRecord) -> Data?
   private let now: () -> Date
   private let digests = DigestCache()
 
-  public init(library: NotebookLibrary, api: InkApi, isBusy: @escaping (UUID) -> Bool = { _ in false }, now: @escaping () -> Date = Date.init) {
+  public init(library: NotebookLibrary, api: InkApi, isBusy: @escaping (UUID) -> Bool = { _ in false }, cover: @escaping (NotebookRecord) -> Data? = { _ in nil }, now: @escaping () -> Date = Date.init) {
     self.library = library
     self.api = api
     self.isBusy = isBusy
+    self.cover = cover
     self.now = now
   }
 
@@ -350,9 +353,22 @@ public final class SyncEngine {
         }
       }
     }
+    // The cover: uploaded when this device has a current one and it differs from the last upload (named by nothing: the hash is only this device's memory of it).
+    var hasCover = false
+    if let png = cover(record), !png.isEmpty {
+      let hash = Digest.hex(png)
+      if uploaded["cover"] != hash {
+        try await api.put(.cover, of: notebook, data: png)
+        uploaded["cover"] = hash
+      }
+      hasCover = true
+    } else if uploaded["cover"] != nil {
+      hasCover = true   // an older cover is still on the server; the row keeps saying so
+    }
+    present.insert("cover")
     uploaded = uploaded.filter { present.contains($0.key) }
     let wire = WireNotebook(
-      id: notebook, title: record.title, bookmarked: record.bookmarked, pageCount: record.pageCount, coverTone: record.coverTone.rawValue, hasCover: false,
+      id: notebook, title: record.title, bookmarked: record.bookmarked, pageCount: record.pageCount, coverTone: record.coverTone.rawValue, hasCover: hasCover,
       manifestHash: manifestHash, pages: pages, assets: assets, createdAt: record.createdAt, editedAt: record.editedAt, baseRevision: record.sync.serverRevision)
     return (wire, uploaded)
   }

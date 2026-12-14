@@ -192,7 +192,13 @@ struct LibraryScreen: View {
     VStack(spacing: 10) {
       InkIcon(name: "pages", size: 34, strokeWidth: 1.2).foregroundStyle(Mono.dim)
       Text(search.isEmpty && section == .all ? "No notebooks yet" : "Nothing here").font(Mono.title(16)).foregroundStyle(Mono.fg)
-      if search.isEmpty && section == .all { Text("Tap + to start one.").font(Mono.body(14)).foregroundStyle(Mono.muted) }
+      if search.isEmpty && section == .all {
+        Text("Tap + to start one.").font(Mono.body(14)).foregroundStyle(Mono.muted)
+        Button { app.showSettings = true } label: {
+          Text("Coming from ravenh? Import your notebooks (settings)").font(Mono.body(13)).underline().foregroundStyle(Mono.muted)
+        }
+        .buttonStyle(FlatButtonStyle()).padding(.top, 6).accessibilityIdentifier("library-import-hint")
+      }
     }
     .frame(maxWidth: .infinity).padding(.top, 120)
     .accessibilityIdentifier("library-empty")

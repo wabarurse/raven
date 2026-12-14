@@ -1,14 +1,21 @@
 import SwiftUI
+import InkImport
 import InkLibrary
 
 /// Settings (from "more" in a notebook or the library's header): the server address, the API token (kept in the Keychain, never shown again after it
 /// is typed), "sync now", and the sync's status.
 struct SettingsScreen: View {
   @ObservedObject var app: AppModel
+  @ObservedObject private var hnoteImport: ImportModel
   @State private var url = ""
   @State private var token = ""
   @State private var tokenSaved = false
   @Environment(\.dismiss) private var dismiss
+
+  init(app: AppModel) {
+    self.app = app
+    hnoteImport = app.hnoteImport
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -57,6 +64,7 @@ struct SettingsScreen: View {
               .padding(12).background(Mono.p2, in: RoundedRectangle(cornerRadius: 10))
             }
           }
+          importSection
           section("This build") {
             note("Notebooks are kept on this device first and sent to the server in the background; nothing waits on the network.")
           }
@@ -70,6 +78,64 @@ struct SettingsScreen: View {
     .onAppear {
       url = app.settings.serverURL
       tokenSaved = !app.settings.token.isEmpty
+      hnoteImport.refresh()
+    }
+  }
+
+  // MARK: Import from ravenh
+
+  private var importSection: some View {
+    section("Import from ravenh") {
+      note("Copies every notebook ravenh sent to the server into ravenink: the pen strokes, pages, templates, backgrounds, pictures, bookmarks and dates. ravenh's notebooks on the server are only read, never changed or deleted, and you can run this again: what is already here is left alone.")
+      note("A notebook in ravenh's trash is not on the server's list, so it is not imported: restore it in ravenh first if you want it.")
+      HStack(spacing: 10) {
+        Button { commit(); hnoteImport.scan() } label: { pill("Check the server") }
+          .buttonStyle(FlatButtonStyle()).disabled(hnoteImport.isRunning || !(app.settings.isSyncAvailable || app.options.fakeHnotes)).accessibilityIdentifier("import-scan")
+        Button { commit(); hnoteImport.start() } label: { pill("Import notebooks", filled: true) }
+          .buttonStyle(FlatButtonStyle()).disabled(hnoteImport.isRunning || !(app.settings.isSyncAvailable || app.options.fakeHnotes)).accessibilityIdentifier("import-start")
+        if hnoteImport.phase == .running {
+          Button { hnoteImport.cancel() } label: { pill("Stop") }.buttonStyle(FlatButtonStyle()).accessibilityIdentifier("import-cancel")
+        }
+        Spacer(minLength: 0)
+      }
+      if hnoteImport.phase == .running || hnoteImport.phase == .scanning { ProgressView(value: hnoteImport.progress).tint(.white).accessibilityIdentifier("import-progress") }
+      if !hnoteImport.status.isEmpty { Text(hnoteImport.status).font(Mono.body(13)).foregroundStyle(Mono.fg).accessibilityIdentifier("import-status") }
+      if let summary = hnoteImport.summary {
+        ForEach(summary.items, id: \.hnoteID) { item in
+          VStack(alignment: .leading, spacing: 4) {
+            HStack {
+              Text(item.title).font(Mono.body(14)).foregroundStyle(Mono.fg)
+              Spacer()
+              Text(Self.outcome(item.outcome)).font(Mono.caption(12)).foregroundStyle(Mono.muted)
+              if item.outcome == .changedSinceImport {
+                Button { hnoteImport.importAgain(item.hnoteID) } label: { Text("Import again as a copy").font(Mono.caption(12)).underline() }.buttonStyle(FlatButtonStyle())
+              }
+            }
+            ForEach(Array(item.warnings.enumerated()), id: \.offset) { _, w in
+              Text("\(w.page.map { "page \($0): " } ?? "")\(w.message)").font(Mono.caption(12)).foregroundStyle(Mono.muted)
+            }
+          }
+          .accessibilityElement(children: .combine).accessibilityIdentifier("import-item-\(item.title)")
+        }
+        Button { UIPasteboard.general.string = hnoteImport.report } label: { Text("Copy the report").font(Mono.caption(12)).underline() }.buttonStyle(FlatButtonStyle())
+      } else if !hnoteImport.earlier.isEmpty {
+        note("Imported earlier: \(hnoteImport.earlier.map { $0.title }.joined(separator: ", ")).")
+      }
+    }
+  }
+
+  private func pill(_ title: String, filled: Bool = false) -> some View {
+    Text(title).font(Mono.title(14)).foregroundStyle(filled ? Color.black : Mono.fg).padding(.horizontal, 16).frame(height: 38)
+      .background(filled ? Color.white : Mono.p2, in: Capsule())
+  }
+
+  static func outcome(_ o: ImportOutcome) -> String {
+    switch o {
+    case .imported(let partial): return partial ? "imported, with warnings" : "imported"
+    case .alreadyImported: return "already here"
+    case .changedSinceImport: return "changed in ravenh since"
+    case .removedSinceImport: return "removed since, not brought back"
+    case .failed(let why): return "failed: \(why)"
     }
   }
 
