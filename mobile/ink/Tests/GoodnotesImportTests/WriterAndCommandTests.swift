@@ -191,3 +191,32 @@ final class ImportCommandTests: TempDirTestCase {
     print(text)
   }
 }
+
+final class LibraryImporterTests: TempDirTestCase {
+  func testPrepareThenAdoptPutsTheNotebookInTheLibraryWithoutTouchingTheSource() throws {
+    let source = try write(sampleFixture(title: "In the app"), as: "s.goodnotes")
+    let before = try Data(contentsOf: source)
+    let prepared = try LibraryImporter.prepare(source)
+    XCTAssertEqual(prepared.summary, GoodnotesImportSummary(title: "In the app", pages: 2, strokes: 3, images: 0, removedPages: 1, notes: []))
+    XCTAssertTrue(FileManager.default.fileExists(atPath: prepared.package.appendingPathComponent("manifest.rinkm").path))
+    let library = try NotebookLibrary(root: temp.appendingPathComponent("lib"))
+    let record = try LibraryImporter.adopt(prepared, into: library)
+    XCTAssertEqual(library.records.map { $0.id }, [record.id])
+    XCTAssertEqual(record.title, "In the app")
+    XCTAssertFalse(FileManager.default.fileExists(atPath: prepared.package.path), "the library moved it")
+    XCTAssertEqual(try NotebookStorage.readAll(at: library.packageURL(record.id)).pages.count, 2)
+    XCTAssertEqual(try Data(contentsOf: source), before, "the owner's file is only read")
+  }
+
+  func testAFileWithAnUnreadableItemImportsNothing() throws {
+    let f = sampleFixture()
+    f.pages[0].items.append(.unknown(kind: 5, z: 9))
+    let source = try write(f, as: "odd.goodnotes")
+    XCTAssertThrowsError(try LibraryImporter.prepare(source)) { error in
+      guard case .unparsed(let count, _)? = error as? LibraryImportFailure else { return XCTFail("\(error)") }
+      XCTAssertEqual(count, 1)
+    }
+    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?.filter { $0.hasPrefix("goodnotes-import-") } ?? []
+    XCTAssertTrue(leftovers.isEmpty, "no half-written package is left in the temporary directory: \(leftovers)")
+  }
+}

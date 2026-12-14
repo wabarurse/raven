@@ -17,8 +17,11 @@ struct RavenInkApp: App {
       Group {
         if let app = boot.app {
           RootView(app: app)
-            // A PDF another app hands over (Files, the share sheet: "open in"): its pages go into the open notebook, or a new one.
-            .onOpenURL { app.openPDF($0) }
+            // A PDF another app hands over (Files, the share sheet: "open in"): its pages go into the open notebook, or a new one. A .goodnotes file is
+            // imported as a new notebook.
+            .onOpenURL { url in
+              if url.pathExtension.lowercased() == "goodnotes" { app.goodnotes.importFile(url) } else { app.openPDF(url) }
+            }
             .onChange(of: scenePhase) { _, phase in
               if phase == .active { app.appBecameActive() }
               // (The engine's view controller also saves when the app resigns; this covers a tab's notebook the moment the app is in the background.)

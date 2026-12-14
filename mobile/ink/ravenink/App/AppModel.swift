@@ -28,6 +28,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let presets: ToolPresets
   let scans: ScansModel
   let export: PageExportModel
+  /// The library's "Import Goodnotes file" (a model of its own: `GoodnotesImportModel`).
+  let goodnotes: GoodnotesImportModel
   private let defaults: UserDefaults
   private static let hudKey = "ravenink.hud"
   /// A test run without a library: one scratch notebook, nothing kept (the engine's UI tests).
@@ -56,6 +58,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     presets = env.presets
     scans = env.scans
     export = env.export
+    goodnotes = GoodnotesImportModel(library: env.library, canImport: !env.scratch) { [tabs = env.tabs] in tabs.open($0) }
     defaults = env.defaults
     hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)
     scratch = env.scratch
@@ -74,6 +77,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     // A test run drives the sync itself (or has none); the app syncs at launch and when it comes to the front.
     if !options.uiTest { sync.requestSync(after: 1.5) }
     if options.uiTest { sync.setAutomatic(false) }
+    if let path = options.importGoodnotes { goodnotes.importFile(URL(fileURLWithPath: path)) }
   }
 
   // MARK: Observers
