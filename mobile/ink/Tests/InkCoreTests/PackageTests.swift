@@ -393,3 +393,25 @@ final class PackageTests: XCTestCase {
     XCTAssertGreaterThan(n, 3)
   }
 }
+
+final class LowercasePageFileTests: XCTestCase {
+  /// A package whose page files carry lower case names (what an older build's sync wrote) still reads, and a save leaves the page listed once.
+  func testAPageFileWithALowerCaseNameIsStillRead() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lower-\(UUID().uuidString).inkbook")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let page = Page(paper: PageTemplate.gridDark.paper(pageWidth: 612))
+    let (storage, _) = try NotebookStorage.open(at: dir, makePages: { [page] })
+    let stroke = Stroke(id: StrokeID(1), color: InkColor(hex: 0xFFFFFF), nodes: [StrokeNode(x: 1, y: 1, r: 1)])
+    try storage.write(pages: [page], strokes: [page.id: [stroke]])
+    let pages = dir.appendingPathComponent("pages")
+    let canonical = pages.appendingPathComponent(NotebookPackage.fileName(for: page.id)), lower = pages.appendingPathComponent(NotebookPackage.lowercaseFileName(for: page.id))
+    try FileManager.default.moveItem(at: canonical, to: pages.appendingPathComponent("tmp"))
+    try FileManager.default.moveItem(at: pages.appendingPathComponent("tmp"), to: lower)
+    let reopened = try NotebookStorage.open(at: dir, makePages: { [] }).storage
+    XCTAssertEqual(try reopened.readStrokes(for: page.id), [stroke])
+    try reopened.write(pages: [page], strokes: [page.id: [stroke]])
+    let names = try FileManager.default.contentsOfDirectory(atPath: pages.path)
+    XCTAssertEqual(names.count, 1, "the page's file is listed once: \(names)")
+    XCTAssertEqual(try reopened.readStrokes(for: page.id), [stroke])
+  }
+}
