@@ -28,7 +28,7 @@ struct LibraryScreen: View {
   private var shown: [NotebookRecord] {
     // The model's `records` is what makes this redraw; the section and the search are the library's own filter.
     _ = app.records
-    return app.library.records(in: section, search: search)
+    return app.library.records(in: section, search: search, sort: app.sort)
   }
 
   var body: some View {
@@ -109,6 +109,7 @@ struct LibraryScreen: View {
 
   private var buttons: some View {
     HStack(spacing: 12) {
+      sortMenu
       scanButton
       roundButton("sliders", id: "settings-button", label: "settings") { app.showSettings = true }
       roundButton("plus", id: "new-notebook-button", label: "new notebook") { app.newNotebook() }
@@ -129,6 +130,19 @@ struct LibraryScreen: View {
       } label: { scanIcon.overlay(alignment: .topTrailing) { Circle().fill(Color.white).frame(width: 9, height: 9).offset(x: 1, y: -1) } }
         .accessibilityIdentifier("library-scan-button").accessibilityLabel("scan pages, \(waiting) waiting")
     }
+  }
+
+  /// The order of the notebooks (ravenh's: modified, created, title).
+  private var sortMenu: some View {
+    Menu {
+      Picker("Sort", selection: $app.sort) {
+        ForEach(LibrarySort.allCases, id: \.self) { Text($0.label).tag($0) }
+      }
+    } label: {
+      Image(systemName: "arrow.up.arrow.down").font(.system(size: 17, weight: .regular)).foregroundStyle(Mono.fg).frame(width: 40, height: 40)
+        .overlay(Circle().stroke(Color(hex: 0x3A3A3A), lineWidth: 1)).contentShape(Circle())
+    }
+    .accessibilityIdentifier("library-sort").accessibilityLabel("sort")
   }
 
   private var scanIcon: some View {

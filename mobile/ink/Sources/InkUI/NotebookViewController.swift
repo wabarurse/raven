@@ -475,6 +475,29 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     return true
   }
 
+  /// Puts the camera on what is written on page `index` (every stroke and picture of it, with a margin): "go to content". An empty page just scrolls to its top.
+  /// Returns whether there was anything to frame.
+  @discardableResult
+  public func jumpToContent(page index: Int) -> Bool {
+    guard session.layout.frames.indices.contains(index) else { return false }
+    let frame = session.layout.frames[index]
+    strokes.ensureLoaded(frame.id)
+    images.ensureLoaded(frame.id)
+    let strokeList = strokes.strokes(on: frame.id)?.strokes ?? []
+    guard let box = ContentFraming.contentBounds(strokes: strokeList, images: images.images(on: frame.id)) else {
+      scroll(toPage: index)
+      return false
+    }
+    let inNotebook = Rect(origin: box.origin + frame.rect.origin, size: box.size)
+    let movement = session.movement
+    movement.jump(to: ContentFraming.camera(framing: inNotebook, current: movement.camera, limits: movement.limits))
+    coordinator?.setNeedsRender()
+    return true
+  }
+
+  /// Set before the view appears: the first layout lands on the first page's content instead of its top (a notebook imported from an infinite canvas).
+  public var startsOnContent = false
+
   /// Glides so the page `index` is at the top of the screen.
   public func scroll(toPage index: Int) {
     guard session.layout.frames.indices.contains(index) else { return }
@@ -662,6 +685,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     if !placedStart && size.width > 0 {
       placedStart = true
       if options.startAtBottom { session.movement.jump(to: session.movement.limits.bottomCamera) }
+      if startsOnContent { jumpToContent(page: 0) }
     }
   }
 

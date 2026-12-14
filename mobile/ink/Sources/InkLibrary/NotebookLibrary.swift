@@ -138,12 +138,13 @@ public final class NotebookLibrary {
   /// Takes a package built elsewhere (an import) into the library under the id, dates and bookmark it comes with (moves it). A record with this id must not exist
   /// (the importer checks first): the record is new, so it is a local change the sync will send.
   @discardableResult
-  public func adoptImported(directory: URL, id: UUID, title: String, createdAt: Date, editedAt: Date, bookmarked: Bool) throws -> NotebookRecord {
+  public func adoptImported(directory: URL, id: UUID, title: String, createdAt: Date, editedAt: Date, bookmarked: Bool, landsOnContent: Bool = false) throws -> NotebookRecord {
     guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(NotebookPackage.manifestName).path) else { throw Failure.notAPackage(directory.path) }
     var record = NotebookRecord(id: id, title: Self.clean(title), now: now())
     record.createdAt = createdAt
     record.editedAt = editedAt
     record.bookmarked = bookmarked
+    record.landsOnContent = landsOnContent ? true : nil
     let opened = try NotebookStorage.open(at: directory, makePages: { [] })
     apply(NotebookSummary(pages: opened.pages), to: &record)
     let target = packageURL(id)
@@ -316,9 +317,38 @@ public enum LibrarySection: String, CaseIterable, Equatable {
   }
 }
 
+/// How the library orders its notebooks (ravenh's three: modified, created, file name), bookmarked ones first in every order, as ravenh did.
+public enum LibrarySort: String, CaseIterable, Equatable {
+  case modified, created, title
+
+  public var label: String {
+    switch self {
+    case .modified: return "Modified (new to old)"
+    case .created: return "Created (new to old)"
+    case .title: return "Title (A to Z)"
+    }
+  }
+
+  /// `records` in this order (a stable sort: equal keys keep the order they came in).
+  public func sorted(_ records: [NotebookRecord]) -> [NotebookRecord] {
+    records.enumerated().sorted { a, b in
+      let x = a.element, y = b.element
+      if x.bookmarked != y.bookmarked { return x.bookmarked }
+      switch self {
+      case .modified: if x.editedAt != y.editedAt { return x.editedAt > y.editedAt }
+      case .created: if x.createdAt != y.createdAt { return x.createdAt > y.createdAt }
+      case .title:
+        let order = x.title.localizedCaseInsensitiveCompare(y.title)
+        if order != .orderedSame { return order == .orderedAscending }
+      }
+      return a.offset < b.offset
+    }.map { $0.element }
+  }
+}
+
 extension NotebookLibrary {
   /// The notebooks of a section whose title contains `search` (case and diacritics ignored), in the order the section shows them.
-  public func records(in section: LibrarySection, search: String = "") -> [NotebookRecord] {
+  public func records(in section: LibrarySection, search: String = "", sort: LibrarySort? = nil) -> [NotebookRecord] {
     var out = records
     switch section {
     case .all: break
@@ -329,6 +359,8 @@ extension NotebookLibrary {
     }
     let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
     if !query.isEmpty { out = out.filter { $0.title.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil } }
+    // (The recent section is the most recently opened, whatever the sort.)
+    if let sort, section != .recent { out = sort.sorted(out) }
     return out
   }
 }

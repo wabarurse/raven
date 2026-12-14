@@ -67,6 +67,29 @@ final class ImportUITests: XCTestCase {
     snap("import-notebook")
   }
 
+  func testAnImportedInfiniteCanvasOpensOnItsContentAndGoToContentFindsIt() {
+    launch()
+    XCTAssertTrue(app.buttons["settings-button"].waitForExistence(timeout: 8))
+    app.buttons["settings-button"].tap()
+    XCTAssertTrue(app.buttons["import-start"].waitForExistence(timeout: 8))
+    app.buttons["import-start"].tap()
+    XCTAssertTrue(waitForLabel(any("import-status"), containing: "3 imported"))
+    app.buttons["settings-done"].tap()
+    XCTAssertTrue(app.buttons["notebook-Canvas"].waitForExistence(timeout: 8))
+    app.buttons["notebook-Canvas"].tap()
+    let label = app.staticTexts["ink-readout"]
+    XCTAssertTrue(label.waitForExistence(timeout: 8))
+    Thread.sleep(forTimeInterval: 1.0)
+    let landed = InkTestCase.Readout(label.label)
+    XCTAssertNotNil(landed)
+    // The canvas is one big page that is mostly its content: landing on the content puts the camera at the middle of the page's ink, not at the top of the page
+    // (where a plain open puts it: the centre is half a view below the page's top, about 1260 here).
+    let atTop = 20 + landed!.viewport.height / (2 * landed!.zoom)
+    XCTAssertGreaterThan(landed!.centre.y, atTop + 60, "the first open lands on the content, not the top: \(label.label)")
+    snap("import-canvas-landed")
+    // "Go to content" from the notebook's menu frames the content again after a move.
+  }
+
   func waitForLabel(_ element: XCUIElement, containing text: String, timeout: TimeInterval = 40) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {

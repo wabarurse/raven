@@ -44,6 +44,11 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   @Published private(set) var syncStatus: SyncStatus
   @Published private(set) var notices: [SyncNotice] = []
   @Published var showSettings = false
+  /// The library's order (remembered between launches; a test run keeps it in its own suite).
+  @Published var sort: LibrarySort {
+    didSet { defaults.set(sort.rawValue, forKey: Self.sortKey) }
+  }
+  private static let sortKey = "ravenink.sort"
   @Published var showPages = false
   /// The scan inbox sheet (scans waiting for a notebook).
   @Published var showScanInbox = false
@@ -62,6 +67,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     let importSettings = env.settings
     hnoteImport = ImportModel(library: env.library, makeSource: env.options.fakeHnotes ? { GeneratedHnotes.source() } : { ServerHnoteSource(settings: importSettings) })
     defaults = env.defaults
+    sort = LibrarySort(rawValue: env.defaults.string(forKey: Self.sortKey) ?? "") ?? .modified
     hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)
     scratch = env.scratch
     let busy = self.busy
@@ -125,6 +131,10 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     let model = NotebookScreenModel(id: wanted, context: context) { [weak library, document = context.document] in
       guard let library, library.record(wanted) != nil else { return }
       library.noteSaved(wanted, summary: NotebookSummary(pages: document.pages))
+    }
+    if !scratch, library.record(wanted)?.landsOnContent == true {
+      model.controller.startsOnContent = true
+      library.update(wanted) { $0.landsOnContent = nil }
     }
     model.controller.openStartedAt = started
     model.controller.previousCloseMs = closeMs

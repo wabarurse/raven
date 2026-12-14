@@ -185,7 +185,7 @@ public final class HnoteImporter {
         throw DrawingDecodeError("the notebook read back differently (\(check.pages) pages, \(check.strokes) strokes, \(check.images) pictures)")
       }
       let record = try library.adoptImported(
-        directory: directory, id: id, title: asCopy ? title + " (imported again)" : title, createdAt: hnote.createdAt, editedAt: hnote.updatedAt, bookmarked: hnote.isPinned)
+        directory: directory, id: id, title: asCopy ? title + " (imported again)" : title, createdAt: hnote.createdAt, editedAt: hnote.updatedAt, bookmarked: hnote.isPinned, landsOnContent: hnote.isInfinite)
       let partial = !converted.warnings.isEmpty
       let entry = LedgerEntry(
         hnoteID: ledgerKey, notebookID: record.id, title: title, hnoteUpdatedAt: hnote.updatedAt, importedAt: now(), status: partial ? .partial : .imported,
