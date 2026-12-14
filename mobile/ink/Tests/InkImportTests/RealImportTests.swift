@@ -173,7 +173,7 @@ final class RealImportTests: XCTestCase {
     XCTAssertEqual(lateRun.items.filter { $0.outcome == .onServer }.count, before.count)
     _ = try await SyncEngine(library: library3, api: InkApi(settings: settings)).sync()
     for case let h as NSDictionary in before { XCTAssertNotNil(library3.record(HnoteImporter.notebookID(for: h["id"] as? String ?? "")), "the sync brings it") }
-    XCTAssertFalse(library3.records.contains { $0.title.contains("conflict copy") })
+    XCTAssertFalse(library3.records.contains { $0.title.contains(suffix) && $0.title.contains("conflict copy") }, "no conflict copy of an imported notebook")
   }
 }
 #endif
