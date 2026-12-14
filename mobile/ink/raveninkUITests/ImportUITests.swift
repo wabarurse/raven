@@ -82,10 +82,10 @@ final class ImportUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 1.0)
     let landed = InkTestCase.Readout(label.label)
     XCTAssertNotNil(landed)
-    // The canvas is one big page that is mostly its content: landing on the content puts the camera at the middle of the page's ink, not at the top of the page
-    // (where a plain open puts it: the centre is half a view below the page's top, about 1260 here).
-    let atTop = 20 + landed!.viewport.height / (2 * landed!.zoom)
-    XCTAssertGreaterThan(landed!.centre.y, atTop + 60, "the first open lands on the content, not the top: \(label.label)")
+    // The canvas is one big page that is mostly its content: landing on the content centres the camera on it (the framing itself is unit-tested in ContentFramingTests).
+    // On a phone the whole page fits the screen's height and the camera is held at its middle; on an iPad it is the middle of the ink: the same place.
+    XCTAssertEqual(landed!.centre.x, landed!.content.width / 2, accuracy: landed!.content.width * 0.08, "centred across the content: \(label.label)")
+    XCTAssertEqual(landed!.centre.y, landed!.content.height / 2, accuracy: landed!.content.height * 0.12, "centred down the content: \(label.label)")
     snap("import-canvas-landed")
     // "Go to content" from the notebook's menu frames the content again after a move.
   }
