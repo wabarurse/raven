@@ -3,6 +3,14 @@ import XCTest
 /// A picture's own controls in the app (the library, tabs, the design-G rows above the notebook) and over a scanned page: a picture put on a scanned
 /// page is held for its menu, cropped and shared; after a round trip through another tab the crop is still there and the X still removes it.
 final class ScanPictureTests: InkTestCase {
+  override func setUp() {
+    super.setUp()
+    // A finger draws here (`ImageTests.flags`: Pencil-only off), so the lasso takes a one-finger drag as a loop and the view does not move; every test class
+    // that lets a finger draw pans with two (`slowDrag`, `align`). The tab switch below needs a pan: a reopened notebook starts at its top, and the
+    // picture on the scanned page is below the first screen on an iPad (it passed only where the picture happened to be in view).
+    panWithTwoFingers = true
+  }
+
   private func launchApp() throws {
     app = XCUIApplication()
     app.launchArguments = ["-RAVENINK_UI_TEST", "1", "-RAVENINK_LIBRARY", "1", "-RAVENINK_FRESH", "1", "-RAVENINK_FAKE_SCANS", "1"] + ImageTests.flags
