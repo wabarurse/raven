@@ -1,9 +1,8 @@
 {
   "name": "raven",
   "private": true,
-  "description": "Root task runner for the raven monorepo (ravenh, raven native and the ravenink ink-engine app on iOS, raven-tui in the terminal, the Go API). No dependencies here — tui/ owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
+  "description": "Root task runner for the raven monorepo (raven native and ravenink, the handwritten-notes app with the Swift + Metal ink engine, on iOS; raven-tui in the terminal; the Go API). No dependencies here — tui/ owns its own; these scripts only delegate so the verification loop in CLAUDE.md is runnable from the repo root.",
   "scripts": {
-    "test:ravenh": "node mobile/hnotes/scripts/test.mjs",
     "test:ravenink": "node mobile/ink/scripts/test.mjs",
     "test:ravenink:sync": "node mobile/ink/scripts/sync-roundtrip.mjs",
     "test:ravennotes": "node mobile/notes/scripts/test.mjs",

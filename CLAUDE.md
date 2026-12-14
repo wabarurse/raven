@@ -3,15 +3,13 @@
 Self-hosted personal notes platform with exactly three apps (owner 2026-11-28: "there should only be
 3 app in this project, two mobile (one notes one hnotes) both the swift version and one tui"):
 - **raven native** — the SwiftUI notes app for iOS (`mobile/notes/`),
-- **ravenh** — the SwiftUI handwritten-notes app for iOS (`mobile/hnotes/`),
+- **ravenink** — the SwiftUI + Metal handwritten-notes app for iOS (`mobile/ink/`, bundle id `com.twozero.ravenink`),
 - **raven-tui** — the terminal app (`tui/`, Bun + TypeScript + OpenTUI).
 
-Amendment (owner 2026-12-09, "lets build this engine from the ground up in swift and metal ... with
-every pr, i will install (new app) on my ipad"): a fourth app exists while the new handwriting engine
-is built and tested — **ravenink** (`mobile/ink/`, bundle id `com.twozero.ravenink`), the host app of
-the Swift + Metal ink engine. It is a test bed installed beside ravenh (own bundle id, own storage,
-no notebooks of ravenh touched); when the engine is finished the owner decides whether it replaces
-ravenh's canvas or becomes the app. Until then "exactly three" means three *product* apps.
+Amendment (owner 2026-12-09, "lets build this engine from the ground up in swift and metal"; 2026-12-14, "completely replace
+the hnotes app with ravenink"): ravenink, the host app of the Swift + Metal ink engine, IS the handwritten-notes app and ravenh
+(`mobile/hnotes/`, PencilKit) was deleted from the repo on 2026-12-14. Its server notebooks (`/api/hnotes`) are read once by ravenink's
+importer (section "ravenh (deleted …)" below). The three-apps rule stands: notes, handwritten, terminal.
 
 The apps are independent: they share only the Go sync API (`backend/`, with
 `docker-compose.dev.yml` for local dev) — no code. Each keeps its own tests and frozen golden
@@ -30,7 +28,7 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
   file.
 - **Which server an app talks to**: raven-tui — `RAVEN_API_URL`, then `server_url` in
   `~/.raven/settings.toml`, then `http://localhost:8080` under `IS_DEV=true`, else production
-  (`tui/src/net/server.ts`); ravenh — Settings → server url (default production,
+  (`tui/src/net/server.ts`); ravenink — Settings → server address (default production,
   `AppConfig.defaultServerUrl`); raven native — `http://localhost:8080` in Debug builds, production
   in Release. Every app takes `RAVEN_TEST_API_URL` (env or launch argument) to pin a test run to a
   loopback server; tests never reach production.
@@ -43,9 +41,8 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
 ## Verification loop (run in this order, all from the repo root)
 ```bash
 npm run check:tui                               # the terminal app (tui/, Bun + TypeScript + OpenTUI): bun install --frozen-lockfile, tsc --noEmit, eslint --max-warnings 0, bun test (unit incl. test/engine, screen snapshots, scripted flows, the pty suite on the app, golden replays, parity tests in test/parity), then test:tui:golden (golden/expected/vim.json must match a fresh run of the real vim; the other golden files are frozen). Bar: all green; a changed snapshot is a failure until reviewed (SNAP_UPDATE=1 rewrites them; review the diff).
-npm run test:ravenh                             # macOS + Xcode only: build ravenh (mobile/hnotes) for the simulator, run its XCTest unit tests, UI smoke tests and the gesture matrix. Bar: green; no server contacted.
 npm run test:ravenink                           # macOS + Xcode only: the ink engine (mobile/ink): `swift test` on InkCore (pure Swift, on the Mac), then build ravenink for the simulator and run its UI gesture matrix (pan, fling, pinch, pinch + pan, below-fit spring back, pull to add a page, rotate; each asserts the final camera state and a frame budget). `test:ravenink core` is the fast half. Bar: green; no server exists. Not run by `check:*`; the owner installs each PR's build on his iPad.
-npm run test:ravenink:sync                      # optional (Docker + Go + Swift): ravenink's sync client (InkLibrary) against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): InkLibraryTests/RealServerTests on the Mac. Bar: 7 passed; a skip FAILS.
+npm run test:ravenink:sync                      # optional (Docker + Go + Swift): ravenink's sync client (InkLibrary) against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): InkLibraryTests/RealServerTests (7) and InkImportTests/RealImportTests (1: hnotes seeded the way ravenh writes them with real PKDrawings, imported through the real server door, compared, pushed to /api/inknotes and pulled by a second device; the hnotes snapshot is byte-identical before and after) on the Mac. Bar: 8 passed; a skip FAILS.
 npm run test:ravennotes                         # macOS + Xcode only: build raven native (mobile/notes, the SwiftUI notes app) for the simulator, run its XCTest unit tests (store, sync replayed against its frozen golden files in mobile/notes/golden) and UI tests. Bar: green; no server contacted.
 npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
@@ -73,8 +70,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - raven-tui: `make tui` (the dev stack, `IS_DEV=true`), or the installed `raven-tui`
   (`make install-tui`). Agents drive it headlessly through its tests (`tui/test/kit`: the harness,
   the pty session on the real binary); see "Terminal app" below.
-- ravenh / raven native: open the Xcode project, ⌘R on a simulator or device; agents use the test
-  scripts (`npm run test:ravenh`, `npm run test:ravennotes`), which build Debug for the simulator and
+- ravenink / raven native: open the Xcode project, ⌘R on a simulator or device; agents use the test
+  scripts (`npm run test:ravenink`, `npm run test:ravennotes`), which build Debug for the simulator and
   never contact a server.
 - The API: `make dev` (= `make dev-backend`: the dev stack + `go run` with `IS_DEV=true`).
 
@@ -91,204 +88,42 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `UNAUTHORIZED` otherwise) except the Google OAuth callback and `GET /api/files/{id}/content|thumbnail`
   (the public share pages embed them); `/health` and `/share/…` mount at the root and stay open.
   Unset → open API + startup warning (never break an updating deployment). Clients keep the token
-  per device (`api_token` in raven-tui's settings.toml, the Keychain in ravenh and raven native) and
+  per device (`api_token` in raven-tui's settings.toml, the Keychain in ravenink and raven native) and
   send it from every API call (raven-tui's `src/net/api.ts`,
-  ravenh's `ApiClient`, raven native's `ApiTransport` / `BlobStore`); a 401 surfaces as "api token
+  ravenink's `InkApi`, raven native's `ApiTransport` / `BlobStore`); a 401 surfaces as "api token
   rejected" in the sync status. Any new HTTP call to the API must send it.
 
-## ravenh (native SwiftUI handwritten notes, `mobile/hnotes/`)
-- The handwritten-notes iOS app (decision 2026-11-06: hnotes go fully native; the Capacitor app it
-  came from was deleted on 2026-11-28). Plan:
-  `.claude/plans/2026-11-06-ravenh-app.md`. Open `mobile/hnotes/ravenh.xcodeproj`, scheme `ravenh`,
-  ⌘R on an iPad/iPhone (iOS 17+). Bundle id `com.twozero.ravenh`, display name "ravenh", lowercase
-  chrome, icon = `mobile/icon.icon` (the Icon Composer file both Swift apps reference by relative path, `../icon.icon`; compiled by Xcode's
-  asset catalog, `ASSETCATALOG_COMPILER_APPICON_NAME=icon`). No third-party dependencies; no web view.
-- Layout: `ravenh/App` (`RavenhApp`, `AppModel` — server URL/sync status/foreground push, `AppConfig`
-  launch flags, `PageSaveQueue` = port of the Capacitor app's `src/hnotes/saveQueue.ts`), `ravenh/Store` (raw
-  `sqlite3` wrapper, `Schema.swift` = port of `store.ts` MIGRATIONS v1–v5 + `SCHEMA_REPAIRS` self-heal,
-  `HnoteRepo` = `repo.ts`, `Blobs` = `files.ts` under `Documents/hnotes/<hnote>/<page>/…` mirroring the
-  server keys), `ravenh/Sync` (`SyncClient` = `sync.ts`: hydrate once, blobs then one manifest, explicit
-  bookmark edits; `ApiClient`), `ravenh/Canvas` (started as the Capacitor app's Swift canvas at #85, Freeform
-  infinite canvas included, now ravenh's own: `HnotePageView` = one page, `TwozeroHnoteGroundView` =
-  the notebook's scroll view of pages, `CanvasHost` = the SwiftUI host + load gate, `HnotePdf` =
-  PDF import/export, and `Canvas/Model` = the canvas's pure model, see below), `ravenh/Screens` (one folder per feature, a view
-  plus an `ObservableObject` view model that owns its state and actions: `Root/RootScreen` = the tab
-  strip over the library or the front notebook; `Tabs/` = `NotebookTabs` (open/activate/close/prune,
-  persisted through `TabPersistence` — UserDefaults `ravenh.tabs`, an in-memory twin for tests) +
-  `NotebookTabStrip`; `Library/` = `LibraryModel` (section, search, sort `ravenh.sort`, open/create/
-  bookmark/delete — delete also closes the tab) + `NotebookListScreen`; `PageManager/` = the GoodNotes
-  "select pages" sheet: `PageManagerModel` (browse/select modes, selection, `PageAction`s) over the
-  `PageManagerSource` protocol, which `NotebookModel` adopts in `NotebookModel+PageManager.swift` — the
-  screen never touches `NotebookModel` directly; `NotebookScreen` (the notebook shell; `onBack`
-  returns to the library, its tab stays open); `SettingsScreen`), `ravenh/UI` (the raven look:
-  `Theme` = the tokens and type scale — dark-only, a softer charcoal than raven's desktop (ground
-  #222224, chrome #2a2a2c, page `pageDark` #2b2b2b like GoodNotes' dark paper; the page manager is all
-  raven violet `accent` — selected and current page, check badge, header and action tints — only
-  delete is red, `actionDestructive`), with
-  `Theme.UIKit` twins for UIKit/the canvas — same hex under both appearances — `Chrome` = header/back, icon,
-  tool, pill, chip and sheet-row buttons with no press highlight, the bottom sheet + action sheet,
-  the anchored row menu, the sync pill; `Lucide` draws raven's Lucide glyphs from their SVG data;
-  `ThumbnailProvider` + `BlobThumbnail` = every page/cover thumbnail: ImageIO-downsampled off the
-  main thread into an `NSCache`, keyed by the versioned `?v=` URL + pixel size, one decode per key,
-  the template paper as placeholder). Sheets sit over a light flat dim (`Theme.backdrop`, drawn
-  once by `RavenSheetModifier`, fades only) — never a blur or material (user decision 2026-11-08).
-  The stock navigation bar is hidden; every screen draws raven's 48pt header. Restyle = edit
-  `UI/Theme.swift` tokens, never hex in a screen; the canvas reads its colours from
-  `CanvasPalette.current` (`ravenh/Canvas/Model/CanvasPalette.swift`), set from `Theme.UIKit.canvasPalette` in
-  `RavenhApp.init` (the canvas never imports SwiftUI tokens). Its database is its own `Documents/SQLite/hnotes.db` in a fresh container — the
-  server hydrates it; nothing migrates from the Capacitor app.
-- ravenh's canvas is its own (it diverged from the Capacitor copy on 2026-11-08, and that app is
-  gone): fix canvas bugs in `ravenh/Canvas` on its own terms.
-- Canvas layering (stroke → page → notebook), in `ravenh/Canvas/Model`: `Pen` (nib, colour, width) +
-  `PenNib` (strategy: how a nib maps onto a PencilKit ink) + `PenFactory` (the one place a
-  `PKInkingTool` is built, width × the page's baked zoom, clamped to the ink's `validWidthRange`);
-  `PageBackground` (factory from the stored template string: fill + ruling none/grid/lined, draws on
-  tile threads) over `PageGrid` (a FIXED cell count across the page — `.goodNotes` = 37.4 cells,
-  ≈ 37.4 × 48.4 on Letter, lines 2/1688 of the page width — so the grid zooms with the page and
-  is never a screen-point constant; the infinite canvas anchors it to its unit width + origin);
-  `CanvasPalette` (colours + `inks`, white first: the user's GoodNotes sample #F3F3F3/#F7B382/
-  #65B4F1/#FC7E9C); `NotebookLoadProgress` (every page's load state aggregated). PencilKit owns the
-  strokes; a custom stroke renderer would plug in behind `PenFactory`. The GoodNotes "fountain pen,
-  100 % sharpness, 50 % pressure" is approximated with PencilKit `.pen` at ×0.85 width — PencilKit's
-  `.fountainPen` is an azimuth chisel and has no pressure-curve knob.
-- Pen presets + image tool (canvas feedback rounds 2–3): GoodNotes-style, colours and widths are
-  SEPARATE rows (`Canvas/Model/PenPresets.swift`): `ColorPresetStore` (swatches, defaults
-  white/orange/blue/pink, add/recolour/remove, never empty, `ravenh.colorPresets.v1`) and
-  `WidthPresetStore` (3 widths per kind, slider-editable; `.pen` 2/5/10 shared by the pen nibs,
-  `.highlighter` 3/5/8 of its own; `ravenh.widthPresets.<kind>.v1`), both ObservableObjects with JSON
-  + selection in UserDefaults, local only. `NotebookModel` composes the pen in hand = selected colour ×
-  the nib's selected width. Round 2's combined `ravenh.toolPresets.v1` (`LegacyToolPreset`) migrates
-  once into deduplicated colours/widths. Two toolbar popovers (round 4, `Screens/PenSettingsView.swift`, no
-  scrolling): colour (`color-settings` → `ColorSettingsView`: swatches + colour wheel + brightness +
-  system ColorPicker recolouring the selected swatch) and width (`width-settings` →
-  `WidthSettingsView`: only the nib's 3 widths + slider); the nib is the pen tool's own popover
-  (tap the pen in hand again → `PenNibSettingsView`). `Photos/RecentPhotos.swift`:
-  `RecentPhotosProvider` over an injectable `PhotoLibrarySource` (PhotoKit; `-RAVENH_FAKE_PHOTOS
-  1|limited|denied` = generated stand-in for UI tests) prefetches the 3 newest thumbnails when a
-  notebook opens (never prompts; asks on the image tool's first open); denied → gallery (PHPicker) only.
-- Writing feel (plan `2026-11-17-ravenh-goodnotes-feel.md`; defaults D1–D5 until the owner says
-  otherwise, every one in `Canvas/Model/InkPreferences.swift` `Defaults` + Settings → "pencil"):
-  tools are pen / **highlighter** (its own tool, own colours `ColorPresetStore.highlighter`
-  `ravenh.highlighterColorPresets.v1`, own widths; the canvas sees PencilKit's pen tool with the
-  marker nib; an old `ravenh.nib = highlighter` reads as the highlighter tool) / eraser / lasso.
-  The eraser is PencilKit's `PKEraserTool` — `.vector` = whole strokes (default), `.fixedWidthBitmap`
-  = partial, 3 sizes — except when filtered (highlighter only / pen only), where ravenh's
-  incremental `StrokeEraser` overlay erases (segment hit-test over a grid, applied to PencilKit at
-  most once per rendered frame). Auto-return to the previous tool after an erase / lasso is a
-  setting, **off** by default (D2); scribble-to-erase (`ScribbleDetector`, rules, no ML) is a setting,
-  off (D3); `UIPencilInteraction` double-tap / squeeze follows the system's preferred action (D4).
-  Pen-up is O(1): undo entries keep display `DrawingSnapshot`s and convert to base coordinates only
-  on undo; autosave serialises and rasterises off the main thread; a pinch release re-scales only
-  pages within a viewport (`pagesAwaitingDisplayScale`, drained one page per idle frame);
-  `CADisableMinimumFrameDurationOnPhone`. A load-gate wait for PencilKit's first render exists but is off
-  (`HnotePageView.gatesOnFirstRender`: it added ~260 ms to every open on the simulator). Debug-only `-RAVENH_FRAME_HUD 1` = on-device frame-time overlay
-  (`App/FrameHUD.swift`); `TEST_RUNNER_RAVENH_PROBE=1` runs `ravenhTests/InkCostProbeTests`.
-- Canvas invariants: writing never re-sets a page's `PKDrawing` or remounts its canvas (a save only
-  updates the model/preview; `HnotePageView.drawingReloadCount` / `canvasWindowAttachCount`,
-  guarded by `ravenhUITests/WriteStabilityTests`), and preview export rasterizes ink off the main
-  thread. The notebook is presented only when EVERY page (drawing, template, PDF, images) is
-  loaded and laid out (`TwozeroHnoteGroundView.notebookLoadProgress`, reported as
-  `pagesReady`/`pagesTotal`; `CanvasHost` shows a progress bar `hnote-loading-progress` until then;
-  the timeout safety net re-arms on progress and the gate is latched — it never closes again).
-  Zoom rubber-bands past its limits (`bouncesZoom`) and snaps back, pans bounce. A paged notebook's
-  zoom floor is the FIT (`Canvas/Model/PageFit.swift`): the page is
-  `PageFit.minimumPageWidthFraction` (0.65; 0.82 in round 4 was too big) of the viewport width, centred with equal side
-  margins, its top flush under the tool bar (`tool-bar`; no top gap), pinching past it bounces
-  back, and a viewport width change (rotation) refits a page at rest (a zoomed-in one keeps its zoom)
-  — `GestureMatrixTests.testRestingFitIsCentredUnderTheBar` asserts page top == bar bottom and equal
-  margins. Every page's PKCanvasView (infinite window AND paged pages) is viewport-sized (+25% margin,
-  never past `HnotePageView.maxCanvasDrawablePixels`) and slides with the viewport
-  (`HnotePageView.setCanvasVisibleRect`, synced by `TwozeroHnoteGroundView.syncCanvasViewports`):
-  PencilKit draws a stroke in progress through a drawable the canvas's size and gets none past
-  ~8192 px ("No drawable available; skipping frame") — the infinite window always was (#108), a
-  paged page is past ≈3.2× zoom on a 13" iPad — and the ink on screen vanished/jumped mid-stroke.
-- Home (`NotebookListScreen`): a GoodNotes grid of cards — page 1 as the cover (`Hnote.previewUrl`,
-  which `HnoteRepo.refreshCoverPreview` keeps on page 1's preview and versions with the hnote's
-  `updated_at`, so a re-rendered page 1 reloads; `Hnote.coverTemplate` = page 1's template for the
-  placeholder), title, date and a visible ⋯ (`notebook-row-more`) that opens the same row menu
-  (bookmark / delete) as the long-press and swipe left on the card (`notebook-row`; its
-  accessibility value ends in `cover` once the preview is showing, `placeholder` otherwise). A
-  notebook whose page 1 has never been saved on this device and arrived without a preview shows
-  the placeholder until it is opened (opening saves a preview).
-- Tabs (GoodNotes' document tabs): opening a notebook opens/activates its tab; only the front tab's
-  `NotebookScreen` is alive (`.id(hnoteId)`, `leave()` flushes on switch); the strip shows once a
-  notebook is open; the open tabs and the front one are restored on relaunch (`-RAVENH_RESET` clears
-  them); tabs whose notebook is gone are pruned.
-- Page manager actions: export (PDF share) and delete (confirms) — nothing else (user decision
-  2026-11-08: copy and move were removed along with the repo's `duplicatePages`/`movePages`;
-  GoodNotes' rotate and mark as seen would need page fields in the schema + sync); page
-  bookmarks aren't in the schema either.
-- Server: Settings → server url (default the prod URL, `AppConfig.defaultServerUrl`); the launch
-  argument `-RAVEN_TEST_API_URL <url>` (or env var) pins it for a run. `-RAVENH_UI_TEST 1` exposes the
-  "test ink" button, `-RAVENH_RESET 1` wipes Documents at launch. Under XCTest the app never syncs,
-  and `App/NetworkGuard.swift` crashes a test run (unit host or `-RAVENH_UI_TEST`) that requests
-  anything but loopback / `*.test` (`RAVENH_NETWORK_VIOLATION`).
-  `-RAVENH_GESTURE_LOG 1` (either app) NSLogs every touch begin/end with its `UITouch.type`, every
-  canvas pan/pinch begin/end/refused, stroke begin/end, zoom bake and window placement as
-  `HNOTE_GESTURE …` lines, each with PencilKit's drawing-recognizer state and the drawing policy.
-- Canvas gestures (shared files): with a Pencil the canvas is `.pencilOnly` (`HnotePencilPresence`:
-  the system "Only Draw with Apple Pencil" switch, or any Pencil ever seen — persisted) and ONE finger
-  pans / pulls to add a page; without one (`.anyInput`: iPhone, Pencil-less iPad) PencilKit's own
-  model applies — one finger inks, two fingers pan / pinch through the outer scroll view
-  (`TwozeroHnoteGroundView.panTouchCount(for:)`). Palm protection is PencilKit's own arbitration,
-  never a guess at the touch: the ground scroll view's pan and pinch require every live page's
-  `PKCanvasView.drawingGestureRecognizer` to fail — answered to UIKit per attempt by
-  `HnoteCanvasScrollView.gestureRecognizer(_:shouldRequireFailureOf:)` from the live page set
-  (`isLiveDrawingRecognizer`), never a static `require(toFail:)`, which is permanent and would retain
-  every deleted page's canvas — and are refused while PencilKit reports a stroke in progress
-  (`HnoteCanvasScrollView.strokeActive` ← `canvasViewDidBeginUsingTool` / eraser / lasso); a stroke
-  beginning mid-gesture stops the pan/pinch/deceleration/settle, and the zoom bake, settle and
-  window slide wait for the Pencil to lift. No contact radii, no landing-time windows (the #97
-  heuristics broke zoom + pan on device and are gone). Held-touch recognisers on a page (paste
-  long-press, two-finger delete-page press) must recognise ALONGSIDE the document pan/pinch
-  (`HeldPressYieldsToDocument`) — under UIKit's default exclusivity a resting finger that then moved
-  was swallowed by them (the round-2 "barriers"); `testPanFollowsTheFingerAcrossPagesAndAfterZoom`
-  measures finger-follow (`PanFollow`, `follow=`/`stalls=` in the readout). Any change here must keep
-  `ravenhUITests/GestureMatrixTests` (pencil-only paged + infinite, and the `.anyInput` case: one
-  finger inks, two pan, pinch zooms) green — it runs in the test script below. The UI-test hooks
-  (`-RAVENH_UI_TEST`, `-RAVENH_RESET`, `-RAVEN_TEST_API_URL`) exist in Debug builds only; the test
-  script builds Debug.
-- Checks: `npm run test:ravenh` (= `node mobile/hnotes/scripts/test.mjs`; `unit`, `ui`, `matrix` or
-  `build` as the argument; `RAVEN_SIMULATOR` picks the device; `RAVEN_IOS_VIDEO=<file.mp4>` records
-  the UI run). `ravenhTests` = store (migrations, self-heal, repo), sync against an in-process
-  `URLProtocol` mock (`TestStack.swift`), save queue, the canvas's own self-tests,
-  `CanvasModelTests` (grid count/pitch/lines, background factory, palette seam, pens, load progress)
-  and `LoadGateTests` (current page, every page, latch, timeout, failed blob);
-  `ravenhUITests/WriteStabilityTests` = writing never reloads a drawing or remounts a canvas, and at
-  the 5× zoom ceiling (paged + infinite) the ink on screen never moves or drops mid-stroke (a
-  screenshot taken while the stroke is still down, `MultiTouch.perform(during:)`);
-  `ravenhUITests/SmokeTests` = launch empty → create → ink → relaunch → the notebook reopens as the
-  front tab, and
-  settings shows the pinned server + failed sync; `ravenhUITests/RowActionsTests` = the list's
-  row actions (plain gestures on the row, never a `Button` + gesture): hold ≥0.5 s or swipe left
-  → anchored menu → bookmark flags the row / lists it under bookmarks, delete confirms then removes
-  it, both land in the sync outbox (`outbox-readout`, UI-test-only) and survive a relaunch;
-  `ravenhUITests/TabsTests` = open two notebooks → switch → close → relaunch restores the tabs
-  and the front one, deleting a notebook closes its tab; `ravenhUITests/SelectPagesTests` = the
-  page manager: numbered thumbs + current page, select mode header/action row, multi-select,
-  select all, delete at once (no confirmation), exactly two evenly spread actions (export, delete), tap opens a page;
-  `ravenhUITests/GestureMatrixTests` = real
-  multi-finger touches (`MultiTouch.swift`, XCTest's event synthesizer) on a paged and an infinite
-  notebook under `.pencilOnly` (`-hnote.pencilSeen 1`): one- and two-finger pans, pinch in/out,
-  pinch→pan and pan→pinch in one gesture, pull-to-add, #95 centring, nothing moves while the
-  "hold stroke" hook plays PencilKit's stroke-in-progress, and the test-ink hook lands after every
-  step — all read through the `gesture-readout` label (`TwozeroHnoteGroundView.gestureReadout`).
-  Never a production request. `ravenhUITests/EraserMatrixTests` (in `test.mjs matrix` too) = under
-  `.anyInput` a finger drives the real erasers: vector sweep + one-step undo/redo, partial bite,
-  highlighter tool + highlighter-only eraser, auto-return on, scribble-to-erase on (readout
-  `markers= masked= tool= scribbles=`).
-  `ravenhUITests/ScreenshotTour` is opt-in (`TEST_RUNNER_RAVENH_SHOTS_DIR`): it walks every screen
-  and writes PNGs for side-by-sides (the Capacitor app's reference shots went with it).
+## ravenh (deleted 2026-12-14) and the import into ravenink
+- ravenh (`mobile/hnotes/`, SwiftUI + PencilKit, bundle id `com.twozero.ravenh`) was replaced by ravenink (owner 2026-12-14: "completely replace the hnotes
+  app with ravenink", plan `.claude/plans/2026-12-14-ravenink-replaces-ravenh.md`). Its code, tests and its long canvas notes are in history:
+  `git show 429d8e0c:mobile/hnotes/<path>` (the last commit that has it) and the plans `2026-11-06-ravenh-app`, `2026-11-17-ravenh-goodnotes-feel`.
+- The server's `/api/hnotes` routes, the `hnotes` tables and `backend/internal/hnotes` STAY for now: they are the import's read-only source (and raven-tui's fallback).
+  Removing them (a migration dropping the tables) is a later PR, after the owner has confirmed the import on his iPad.
+- **The importer** (`mobile/ink/Sources/InkImport`, layers: `HnoteSource` (read-only: `ServerHnoteSource` = GETs with the token) → `DrawingDecoder` (`PencilKitDrawingDecoder`, the only file
+  that imports PencilKit) → `StrokeConverter` (control points → the exact quadratic B-spline in page units, width from `ImportCalibration.drawnDiameter` measured against `PKDrawing.image`,
+  marker = 35 % alpha, partial-eraser stretches = separate strokes) → `HnoteConverter` (pages, `PageFitter`: a page grows or, for an infinite canvas, becomes ONE page of the content's size
+  with a custom paper at Letter pitch, tiled past 16 000 units; pictures from the fractions of the page; a ravenh PDF/image background = its 150-dpi PNG composed aspect-fit on white and made a
+  one-page PDF asset by `ImagePagePDF`) → `NotebookAssembler` (staging directory, read back and counted) → `HnoteImporter` (adopts into the library; the notebook id IS the hnote id, so a rerun
+  never duplicates; `ImportLedger` = `<library>/hnote-import.json`; an hnote changed on the server since is not overwritten ("import again as a copy"); a notebook removed since is not brought back;
+  observer `HnoteImportObserver` for progress). The natural width of a notebook (the iPad's short side − 32; the file does not record it) is read from the first page preview PNG (width / 2),
+  else the importing iPad's, else 788. App: Settings → "Import from ravenh" (`ImportModel`), a hint on the empty library; `-RAVENINK_FAKE_HNOTES 1` runs it on three generated notebooks.
+  Trashed hnotes are not on the server's read routes and are not imported (the app says so).
+- **Deploy order** (nothing is deployed by an agent; the owner's go-ahead only): (1) in ravenh confirm nothing is pending to sync and restore any trashed notebook he wants; (2) merge the stack and deploy the
+  backend with migration 0020 (`/api/inknotes`; check `GET /api/inknotes/sync/snapshot` with the token → 200); (3) install ravenink beside ravenh, Settings → the same server and token; (4) Settings → Import
+  from ravenh, read the summary, open a few notebooks, let it sync (the notebooks and their covers go up to `/api/inknotes`; raven-tui then lists them); (5) keep ravenh and the hnotes tables for a while;
+  (6) only after he confirms on the iPad: delete ravenh from the iPad and remove `backend/internal/hnotes` + its tables in a later PR.
+- raven-tui lists the handwritten notes from `/api/inknotes/sync/snapshot` (cover preview, view only) plus the hnotes not imported yet, and only hnotes while the server answers 404 for inknotes
+  (`tui/src/net/handwritten.ts`).
 
 ## raven native (native SwiftUI notes, `mobile/notes/`)
 - The notes app in SwiftUI (owner request 2026-11-21, reversing "notes stay Svelte"; plan
   `.claude/plans/2026-11-21-raven-notes-swift.md`, built in phases). It replaced the Capacitor notes app (deleted 2026-11-28) and lives next to
-  ravenh: own bundle id `com.twozero.raven.native`,
+  ravenink: own bundle id `com.twozero.raven.native`,
   display name "raven native" (working name), own container, nothing migrates (the server hydrates
   it). Open `mobile/notes/ravenNotes.xcodeproj`, scheme `ravenNotes` (iOS 17+, iPhone + iPad). No
   third-party dependencies, no web view. The project uses file-system-synchronized groups: a new
   `.swift` file under `ravenNotes/`, `ravenNotesTests/` or `ravenNotesUITests/` is in its target
-  without touching the pbxproj. App icon: `mobile/icon.icon` (shared with ravenh, `path = ../icon.icon`).
+  without touching the pbxproj. App icon: `mobile/icon.icon` (shared with ravenink, `path = ../icon.icon`).
 - **A Debug build never talks to production on its own**: `AppConfig.defaultServerUrl` is
   `http://localhost:8080` under `DEBUG` and the production URL in Release; the server is editable
   in the settings sheet (changing it drops the pull cursor). `-RAVEN_TEST_API_URL <url>` (launch
@@ -306,7 +141,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `NotesListModel` + screen, `Note`, `Settings` = the sheet), `ravenNotes/UI` (`Theme` = raven's
   tokens (from the former Capacitor app's `mobile.css`), never hex in a screen; `Chrome` = header, buttons, the
   bottom sheet / action sheet / anchored menu with no press highlight, the sync pill; `Lucide`).
-  The UI kit started as a copy of ravenh's `UI/` and is this app's own (ravenh's palette diverged).
+  The UI kit started as a copy of the deleted ravenh's `UI/` and is this app's own.
 - **The editor is native, no web view** (`ravenNotes/Editor`): one `UITextView` on TextKit 1 holding
   the note's Markdown UNCHANGED; `MarkdownSyntax` (a line scanner, pure) says what is a mark, bold,
   a link, a task box, an embed; `MarkdownStyler` turns that into attributes only (marks are hidden
@@ -349,7 +184,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 ## Ink engine and ravenink (Swift + Metal, `mobile/ink/`)
 - Plan `.claude/plans/2026-12-09-ink-engine.md` (layers, patterns, the PR stack with budgets). One PR per
   owner step; each is installed on his iPad as the app **ravenink** (`com.twozero.ravenink`, icon
-  `mobile/icon.icon`, iOS 17+, iPad and iPhone, no dependency on ravenh, PencilKit or anything third party).
+  `mobile/icon.icon`, iOS 17+, iPad and iPhone, no dependency on ravenh; the engine uses no PencilKit, only the importer's decoder does).
 - `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
   limits, the `MovementDriver` seam with its physics (`MovementController`) and `PullToAdd`, strokes
@@ -368,7 +203,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
   readout. `mobile/ink/ravenink` = the app (PR 8, plan §24; design G "Mono", black and white): `App/` (`AppEnvironment`, `AppModel` = observer of the library, the tabs and the sync,
   `NotebookScreenModel`, `PreviewService` = covers and thumbnails), `Screens/` (Library + the scan inbox, Notebook = header + tab row + tool row + the engine's view, the page overview, Settings; plan §26), `Theme/`;
-  `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
+  `ravenink.xcodeproj` (synchronized folders; the package is a local reference). PR 9 adds: library sort (`LibrarySort`: modified / created / title, bookmarked first, `ravenink.sort`), "Go to content" in the notebook menu (`ContentFraming`, `NotebookViewController.jumpToContent`; an imported infinite canvas opens on its content: `NotebookRecord.landsOnContent`), the cover upload (`SyncEngine` PUTs `blobs/cover` from `PreviewService.currentCoverPNG`, row `hasCover`) so raven-tui can preview a notebook, and the importer `InkImport` (section "ravenh (deleted …)" above).
   `InkLibrary` (pure Swift, `swift test`): `NotebookLibrary` (index.json + one `NotebookPackage` per notebook under `Documents/ink-library`), `LegacyMigration` (the old single notebook moves in once),
   `OpenTabs`, `SyncSettings` (+ Keychain `TokenStore`), `InkApi` (the ONLY code that knows a URL; bearer token on every call), `SyncEngine` (pull, then push; notebook-level last-writer-wins,
   the loser kept as a "(conflict copy)"), `SyncCoordinator`. Server side: `backend/internal/inknotes` (migration 0020, table `ink_notebooks`, `/api/inknotes/…`; never the hnotes tables, ravenh reads those).
@@ -890,13 +725,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - **Terminal app**: `bun test` files under `tui/test` (see "Terminal app" above: unit, engine,
   screens, flows, pty, golden, parity). Fixtures live in `tui/test/fixtures`. The owner's TS rules
   hold for tests too (no comments, no `as` / `!`, `test/rules.test.ts`).
-- **ravenh / raven native**: XCTest in `ravenhTests` / `ravenhUITests` (and raven native's own
+- **ravenink / raven native**: XCTest (`swift test` in `mobile/ink`, `raveninkUITests`; raven native's own
   targets); never a production request — UI tests pin `RAVEN_TEST_API_URL` to loopback.
 - **Backend**: Go `_test.go` next to the package; `go test ./...`.
 
 <!-- parallels-score
 tui: npm run check:tui
-ravenh: npm run test:ravenh
+ink: npm run test:ravenink core
 go: cd backend && go vet ./... && go test ./...
 docker: B="docker compose -p raven-score-backend -f backend/docker-compose.yml -f backend/docker-compose.local.yml"; D="docker compose -p raven-score-dev -f docker-compose.dev.yml"; $B build && $B up -d --wait && curl -fsS "http://$($B port twozero-api 8080)/health" && $B down -v --remove-orphans && $D build && $D up -d --wait && $D down -v --remove-orphans
 invariants:

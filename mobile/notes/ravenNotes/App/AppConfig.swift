@@ -7,7 +7,7 @@ enum AppConfig {
   /// name is `CFBundleDisplayName` in Info.plist; the chrome says "raven".
   static let appName = "raven"
 
-  /// Production API (the URL ravenh and raven-tui default to as well).
+  /// Production API (the URL ravenink and raven-tui default to as well).
   static let productionServerUrl = "https://twozero-api.wq0x2e82a.com"
   /// The local dev stack (`make dev`, IS_DEV=true).
   static let localServerUrl = "http://localhost:8080"
@@ -27,7 +27,7 @@ enum AppConfig {
 
   /// `-RAVEN_TEST_API_URL <url>` launch argument or RAVEN_TEST_API_URL env var
   /// pins the server for a test run (the same override the desktop binary and
-  /// ravenh honour); settings shows it read-only.
+  /// ravenink honour); settings shows it read-only.
   static var testServerUrl: String? {
     let env = ProcessInfo.processInfo.environment["RAVEN_TEST_API_URL"]
     let arg = UserDefaults.standard.string(forKey: "RAVEN_TEST_API_URL")

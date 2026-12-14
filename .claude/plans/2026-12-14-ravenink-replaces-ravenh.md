@@ -216,3 +216,16 @@ Read ravenh's `Screens`, `Canvas`, `Store`, `Sync`: what the owner uses vs what 
 6. Port trash (restore), scribble-to-erase, per-notebook viewport memory? Default: no.
 7. Imported highlighter strokes become 35 %-opacity round-capped ink (no highlighter tool). OK?
 8. Remove `backend/internal/hnotes` and its tables: when, after he confirms the import on the iPad (a later PR).
+
+## 10. As built (the author's notes; differences from the plan above)
+
+- **Tiling an over-cap canvas**: a stroke or picture that crosses a seam is COPIED into every tile it touches (the renderer clips each copy at its page edge), not cut at the seam. No ink is lost; erasing a
+  seam-crossing stroke on a tile leaves its twin on the other. `HnoteConverterTests.testTheInkLengthOfAnInfiniteCanvasIsKeptWhenItIsTiled`. A canvas up to 16 000 units a side is one page.
+- **Width calibration** is a function (`ImportCalibration.drawnDiameter`: pen `2·size − 4`, marker 0.48·size, pencil 1.7·size), measured against `PKDrawing.image` on the Mac (PencilKit's `size` is not the drawn width); not a single `penWidth` factor.
+- **Paged pages grow only when the pen's CENTRE LINE leaves the page** (a round cap past the edge was clipped in ravenh too).
+- **PencilKit on the Mac cannot build a masked stroke** (a crash in `PKDrawing(strokes:)`), so the partial-eraser split is tested through `PathSlicer` (pure) plus an iOS-only test of the real mask; `maskedPathRanges` are the VISIBLE stretches.
+- **The ledger** records `failed` too; a failed notebook is retried by the next run. A deleted-since notebook is `removedSinceImport`, never brought back.
+- **Cover upload** (`SyncEngine` `blobs/cover`, `hasCover`) was added for raven-tui's preview; the importer's notebooks get their cover from the app's own preview cache once drawn (`NotebookLibrary.coverDrawn` marks a synced notebook dirty when it never had a cover).
+- **Library sort** (`LibrarySort`, bookmarked first in every order) and **Go to content** (`ContentFraming`, notebook menu; an imported infinite canvas opens on its content) are the two ports of item 6.
+- **Not verified here (only the iPad can show)**: the look of imported ink against ravenh's on the same page (PencilKit sizes for a real Pencil stroke; the calibration is against synthetic uniform-size drawings), the natural width of
+  each of the owner's notebooks (the preview rule is exact when the preview exists), a very large infinite canvas, and an import of a hundred notebooks over a slow connection (it is one notebook at a time, resumable).
