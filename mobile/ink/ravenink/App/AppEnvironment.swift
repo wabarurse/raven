@@ -35,7 +35,9 @@ struct AppEnvironment {
     if !testRun { LegacyMigration.run(library: library, legacy: InkNotebookContext.notebookURL(InkNotebookContext.defaultNotebookName)) }
 
     let testURL = ProcessInfo.processInfo.environment["RAVEN_TEST_API_URL"] ?? UserDefaults.standard.string(forKey: "RAVEN_TEST_API_URL")
-    let tokens: TokenStore = testRun ? MemoryTokenStore() : KeychainTokenStore()
+    // (A test run's token is in memory; RAVEN_TEST_API_TOKEN gives it one for a run against a throwaway local server.)
+    let testToken = ProcessInfo.processInfo.environment["RAVEN_TEST_API_TOKEN"] ?? UserDefaults.standard.string(forKey: "RAVEN_TEST_API_TOKEN") ?? ""
+    let tokens: TokenStore = testRun ? MemoryTokenStore(testToken) : KeychainTokenStore()
     let settings = SyncSettings(defaults: defaults, tokens: tokens, isTestRun: testRun, testURL: testURL)
     let tabs = OpenTabs(persistence: testRun ? MemoryTabPersistence() : DefaultsTabPersistence(defaults: defaults))
     return AppEnvironment(

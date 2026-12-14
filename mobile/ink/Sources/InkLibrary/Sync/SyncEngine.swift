@@ -198,7 +198,7 @@ public final class SyncEngine {
     guard !remote.manifestHash.isEmpty else { throw ApiFailure.badResponse("the notebook has no manifest") }
     try await take("manifest", to: directory.appendingPathComponent(NotebookPackage.manifestName), expecting: remote.manifestHash, blob: .manifest(hash: remote.manifestHash))
     for page in remote.pages {
-      try await take("pages/" + page.id.lowercased(), to: pagesDirectory.appendingPathComponent(page.id.lowercased() + ".rinkp"), expecting: page.hash, blob: .page(page.id, hash: page.hash))
+      try await take("pages/" + page.id.lowercased(), to: pagesDirectory.appendingPathComponent(Self.pageFileName(page.id)), expecting: page.hash, blob: .page(page.id, hash: page.hash))
     }
     for asset in remote.assets {
       // An asset is named by the hash of its bytes: the name is the check.
@@ -241,6 +241,12 @@ public final class SyncEngine {
       [("manifest", remote.manifestHash)] + remote.pages.map { ("pages/" + $0.id.lowercased(), $0.hash) } + remote.assets.map { ("assets/" + $0.lowercased(), $0.lowercased()) })
     library.insert(record)
     return id
+  }
+
+  /// The name a downloaded page file is stored under: the package's own (upper case UUID, `NotebookPackage.fileName`), which is what the notebook is read by;
+  /// the server's lower case id gives the sync's own name for it.
+  static func pageFileName(_ id: String) -> String {
+    UUID(uuidString: id).map { NotebookPackage.fileName(for: PageID($0)) } ?? id.lowercased() + ".rinkp"
   }
 
   // MARK: Pushing

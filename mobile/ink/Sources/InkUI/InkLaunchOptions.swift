@@ -12,6 +12,7 @@ import InkCore
 ///   -RAVENINK_OPEN title     open the library notebook of this title at launch (with -RAVENINK_LIBRARY 1: the import's dry run)
 ///   -RAVENINK_CAMERA "x,y,zoom"  open with the camera's centre at notebook point (x, y) and this zoom (screen points per page unit)
 ///   -RAVENINK_IMPORT_GOODNOTES path  import this .goodnotes file into the library at launch (what the library's import button does after the picker)
+///   -RAVENINK_SYNC 1         a test run (with RAVEN_TEST_API_URL, and RAVEN_TEST_API_TOKEN for its token) syncs by itself like the app (the Goodnotes backfill's proof)
 ///   -RAVENINK_PAGE n         open with page n (1-based) at the top of the screen (the Goodnotes import's screenshots)
 ///   -RAVENINK_STROKES n      fill every page with n generated handwriting strokes
 ///   -RAVENINK_CALIBRATION 1  page 1 is blank paper with the calibration pattern (handwriting goes below it)
@@ -50,6 +51,7 @@ public struct InkLaunchOptions: Equatable {
   public var startAtBottom = false
   public var startPage: Int?
   public var openTitle: String?
+  public var syncInTest = false
   public var importGoodnotes: String?
   public var startCamera: [Double]?
   public var strokesPerPage = 0
@@ -102,6 +104,7 @@ public struct InkLaunchOptions: Equatable {
     startAtBottom = defaults.string(forKey: "RAVENINK_START") == "bottom"
     startCamera = defaults.string(forKey: "RAVENINK_CAMERA").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 3 ? $0 : nil }
     importGoodnotes = defaults.string(forKey: "RAVENINK_IMPORT_GOODNOTES")
+    syncInTest = defaults.bool(forKey: "RAVENINK_SYNC")
     openTitle = defaults.string(forKey: "RAVENINK_OPEN")
     startPage = defaults.object(forKey: "RAVENINK_PAGE") != nil ? defaults.integer(forKey: "RAVENINK_PAGE") : nil
     strokesPerPage = min(max(defaults.integer(forKey: "RAVENINK_STROKES"), 0), 50_000)

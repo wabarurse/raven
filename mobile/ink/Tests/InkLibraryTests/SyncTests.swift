@@ -337,3 +337,12 @@ final class SyncTests: XCTestCase {
 }
 
 extension NotebookRecord { var uuidLower: String { id.uuidString.lowercased() } }
+
+/// A page downloaded from the server is stored under the package's own name (upper case UUID), the one the notebook is read by: a lower case name (the server's ids)
+/// was not found on the simulator's file system, so a notebook synced down showed no ink (found by the Goodnotes backfill's proof).
+final class DownloadedPageNameTests: XCTestCase {
+  func testADownloadedPageIsStoredUnderThePackagesOwnName() {
+    XCTAssertEqual(SyncEngine.pageFileName("bc694d0a-3b5f-54b3-932f-406f06f84481"), "BC694D0A-3B5F-54B3-932F-406F06F84481.rinkp")
+    XCTAssertEqual(SyncEngine.pageFileName("BC694D0A-3B5F-54B3-932F-406F06F84481"), NotebookPackage.fileName(for: PageID(UUID(uuidString: "bc694d0a-3b5f-54b3-932f-406f06f84481")!)))
+  }
+}

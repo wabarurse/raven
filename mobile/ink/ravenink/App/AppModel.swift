@@ -76,7 +76,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     reconcile()
     // A test run drives the sync itself (or has none); the app syncs at launch and when it comes to the front.
     if !options.uiTest { sync.requestSync(after: 1.5) }
-    if options.uiTest { sync.setAutomatic(false) }
+    if options.uiTest { sync.setAutomatic(options.syncInTest); if options.syncInTest { sync.requestSync(after: 1.5) } }
     if let path = options.importGoodnotes { goodnotes.importFile(URL(fileURLWithPath: path)) }
   }
 

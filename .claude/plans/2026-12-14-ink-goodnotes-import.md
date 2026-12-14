@@ -1,7 +1,7 @@
 ---
 id: ink-goodnotes-import
 date: 2026-12-14
-status: PR 10 (ink-engine-10-goodnotes-import, on ink-engine-8-app): decoder, converter, command-line tool, in-app import; dry run on the owner's math239 file
+status: PR 10 (ink-engine-10-goodnotes-import, on ink-engine-8-app): decoder, converter, command-line tool, in-app import, and the one-time server backfill (backend/cmd/inkbackfill); proven on a local docker stack with the owner's math239 file
 builds_on: [ink-engine]
 ---
 
@@ -65,3 +65,42 @@ script in pr 10, i want to see this note as a dry run open in raven ink with all
 - App: the import's progress and result show over whatever is in front (a Files "open in" can arrive while a notebook is open); a Files Inbox copy is
   removed once read. Re-importing the same file adds a second notebook (no de-duplication); an import cannot be cancelled (the owner's file takes 0.1 s).
 - Test: `PictureAndPDFTests`: a picture (turned, cropped) under ink and two pages of one PDF (portrait, landscape) through converter, writer and reader.
+
+## The one-time server backfill (owner 2026-12-14: "pr 10 is a one time script right? a write directly to the db")
+`backend/cmd/inkbackfill` (library: `backend/internal/inkbackfill`) reads the converter's output (`--from <dir>`: each `<name>.inkbook` with `<name>.backfill.json` beside
+it) and stores each notebook through the backend's own `inknotes` code: the objects under `BlobKey` keys (`inknotes/<id>/manifests|pages|assets/...`, uploaded first), then
+one `Service.Push` (one transaction in the repository, revision stamped by the database), so the row is what a ravenink device's sync would push and a device pulls it
+on its next sync. It never touches the notes or hnotes tables and never migrates.
+- **Dry run by default.** Prints per notebook and page what it would insert (strokes, pictures, bytes, sha-256) and writes nothing (its store refuses writes). `--apply` writes.
+- **Refuses** a database without migration 0020 (`schema_migrations` < 20 or no `ink_notebooks`), a dirty one, and a database that is not on this machine unless
+  `--allow-remote` (an SSH tunnel to production looks local: the banner it prints first names the database, password hidden, so read it).
+- **Idempotent.** The notebook id is a name-based UUID (v5) of the Goodnotes document id, a page's of the Goodnotes page id, a picture's of its page and place; the files
+  are byte-identical on every conversion (nothing random, no dates). A re-run compares the server's row with the package (manifest hash, every page hash, every asset):
+  identical = skipped; different (a device edited it, or it was converted with other options) = skipped and reported, replaced only with `--update`; deleted on the
+  server = skipped (never brought back). Proof: two separate conversions of the owner's file, made minutes apart, give the same hashes; the second `--apply` wrote nothing.
+- **App import = same notebook.** The in-app import and `--into-library` use the same id: importing a document the library already has (from the app, the tool, or a
+  backfill that has synced down) opens the existing notebook instead of making a second one.
+- Config: the API's own variables, `DATABASE_URL`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`; no `.env` is read.
+- Tests: `go test ./internal/inkbackfill ./cmd/inkbackfill` (the PostgreSQL ones need `TEST_DATABASE_URL`, the object-store one `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY`,
+  `TEST_S3_SECRET_KEY`: the dev stack's); they read `internal/inkbackfill/testdata/golden`, a package the Swift converter wrote from a synthetic fixture
+  (`GOODNOTES_WRITE_GOLDEN=1 swift test --filter testTheGoldenPackageForTheServerBackfill` rewrites it).
+
+### Owner's commands (one per line; from the repository root; production only when the owner says so, with its database and storage in the environment)
+Convert, with nothing written outside the output folder and no network:
+
+    node mobile/ink/scripts/goodnotes-backfill.mjs convert "/Users/wabarurse/Downloads" /tmp/gn-converted
+
+Dry run (reads the database, writes nothing):
+
+    node mobile/ink/scripts/goodnotes-backfill.mjs dry-run /tmp/gn-converted
+
+Write:
+
+    node mobile/ink/scripts/goodnotes-backfill.mjs apply /tmp/gn-converted
+
+Run it again at any time: an identical notebook is skipped. The converted folder keeps no secrets.
+
+## Found by the proof
+A notebook synced down to a device showed no ink: `SyncEngine` stored a downloaded page as `<lowercase uuid>.rinkp` while the notebook is read by `NotebookPackage.fileName`
+(upper case), and the simulator's file system did not find it. Downloads now use the package's own name; a page file with the lower case name (an older download) is still read,
+and a save removes that twin. Tests: `DownloadedPageNameTests`, `LowercasePageFileTests`.
