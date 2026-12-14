@@ -27,7 +27,7 @@ struct GoodnotesImportPresenter: ViewModifier {
 
   private var alertTitle: String {
     switch goodnotes.status {
-    case .done(let s, _)?: return "Imported “\(s.title)”"
+    case .done(let s, _)?: return s.alreadyInLibrary ? "“\(s.title)” is already in your library" : "Imported “\(s.title)”"
     case .failed?: return "Could not import"
     default: return ""
     }

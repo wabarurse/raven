@@ -16,6 +16,8 @@ public struct GoodnotesImportSummary: Equatable {
   public var leftOut: [String] = []
   /// How many bytes of them were kept (see `UnknownRecordsSidecar`).
   public var leftOutBytes = 0
+  /// The document was already in the library (imported before, or synced down from a backfill): nothing was added.
+  public var alreadyInLibrary = false
 }
 
 /// A notebook converted and written to a temporary package, not yet in a library.

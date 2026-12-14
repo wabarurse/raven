@@ -61,7 +61,10 @@ final class GoodnotesImportModel: ObservableObject {
       do {
         let outcome = try LibraryImporter.adopt(prepared, into: library)
         var summary = prepared.summary
-        if !outcome.isNew { summary.notes.insert("This file was imported before: the notebook already in your library is opened and nothing was added.", at: 0) }
+        if !outcome.isNew {
+          summary.alreadyInLibrary = true
+          summary.notes.insert("This file was imported before: nothing was added. Open shows the notebook already in your library.", at: 0)
+        }
         status = .done(summary, outcome.record.id)
       } catch {
         try? FileManager.default.removeItem(at: prepared.package)
