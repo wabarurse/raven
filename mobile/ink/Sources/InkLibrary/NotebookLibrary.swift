@@ -135,6 +135,24 @@ public final class NotebookLibrary {
     return record
   }
 
+  /// Takes a package built elsewhere (an import) into the library under the id, dates and bookmark it comes with (moves it). A record with this id must not exist
+  /// (the importer checks first): the record is new, so it is a local change the sync will send.
+  @discardableResult
+  public func adoptImported(directory: URL, id: UUID, title: String, createdAt: Date, editedAt: Date, bookmarked: Bool) throws -> NotebookRecord {
+    guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(NotebookPackage.manifestName).path) else { throw Failure.notAPackage(directory.path) }
+    var record = NotebookRecord(id: id, title: Self.clean(title), now: now())
+    record.createdAt = createdAt
+    record.editedAt = editedAt
+    record.bookmarked = bookmarked
+    let opened = try NotebookStorage.open(at: directory, makePages: { [] })
+    apply(NotebookSummary(pages: opened.pages), to: &record)
+    let target = packageURL(id)
+    if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+    try FileManager.default.moveItem(at: directory, to: target)
+    insert(record)
+    return record
+  }
+
   /// A copy of a notebook as it is on this device, kept when the server's version wins a conflict: nothing the owner wrote is lost.
   @discardableResult
   public func makeConflictCopy(of id: UUID) throws -> NotebookRecord {
