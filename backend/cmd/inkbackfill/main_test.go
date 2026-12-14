@@ -43,6 +43,14 @@ func TestUsageAndConfigErrors(t *testing.T) {
 	if code != 2 || !strings.Contains(e, "not on this machine") || strings.Contains(e, "secret") || out != "" {
 		t.Errorf("a remote database is not refused without --allow-remote: %d %q %q", code, out, e)
 	}
+	remoteStore := map[string]string{"DATABASE_URL": "postgres://u:p@localhost/x", "S3_ENDPOINT": "s3.example.com:9000", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "b", "S3_BUCKET": "c"}
+	if code, out, e := exec([]string{"--from", golden}, remoteStore); code != 2 || !strings.Contains(e, "storage s3.example.com:9000 is not on this machine") || out != "" {
+		t.Errorf("a remote object store is not refused without --allow-remote: %d %q %q", code, out, e)
+	}
+	localBoth := map[string]string{"DATABASE_URL": "postgres://u:p@localhost/x", "S3_ENDPOINT": "localhost:9000", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "b", "S3_BUCKET": "c"}
+	if code, _, e := exec([]string{"--from", golden, "--overwrite-device-edits"}, localBoth); code != 2 || !strings.Contains(e, "only goes with --update") {
+		t.Errorf("--overwrite-device-edits without --update: %d %s", code, e)
+	}
 	if code, _, e := exec([]string{"--from", t.TempDir()}, map[string]string{"DATABASE_URL": "postgres://u:p@localhost/x", "S3_ENDPOINT": "e", "S3_ACCESS_KEY": "a", "S3_SECRET_KEY": "b", "S3_BUCKET": "c"}); code != 1 || !strings.Contains(e, "no *.backfill.json") {
 		t.Errorf("empty directory: %d %s", code, e)
 	}

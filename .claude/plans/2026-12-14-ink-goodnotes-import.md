@@ -100,6 +100,21 @@ Write:
 
 Run it again at any time: an identical notebook is skipped. The converted folder keeps no secrets.
 
+The two backfill commands read the API's variables from the shell, one line each before them (values from Dokploy; never a `.env`):
+
+    export DATABASE_URL="postgres://USER:PASSWORD@localhost:5432/twozero?sslmode=disable"
+    export S3_ENDPOINT="http://localhost:9000"
+    export S3_ACCESS_KEY="..."
+    export S3_SECRET_KEY="..."
+    export S3_BUCKET="..."
+
+## Review round 2 (opus, 2026-12-14)
+- `--update` alone never replaces a notebook a device edited after the Goodnotes file (the row's editedAt is later than the file's own time, which every
+  conversion carries): it is skipped as "edited on a device"; `--overwrite-device-edits` (only with `--update`) replaces it and loses those edits.
+- `--allow-remote` also covers the object store: an `S3_ENDPOINT` that is not on this machine is refused like a remote database (a local database with a remote
+  store would upload files no row names).
+- The lower-case page-file bug was in PR 8's sync too: fixed there (ink-engine-8-app caf6e89c, with a test that fails on the old code) and merged here.
+
 ## Found by the proof
 A notebook synced down to a device showed no ink: `SyncEngine` stored a downloaded page as `<lowercase uuid>.rinkp` while the notebook is read by `NotebookPackage.fileName`
 (upper case), and the simulator's file system did not find it. Downloads now use the package's own name; a page file with the lower case name (an older download) is still read,

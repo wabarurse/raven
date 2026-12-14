@@ -225,6 +225,17 @@ func TestSameIsTheFingerprint(t *testing.T) {
 	}
 }
 
+func TestIsLocalEndpoint(t *testing.T) {
+	for endpoint, want := range map[string]bool{
+		"localhost:9000": true, "127.0.0.1:55001": true, "[::1]:9000": true, "http://localhost:9000": true, "localhost": true,
+		"s3.example.com:9000": false, "https://minio.wq0x2e82a.com": false, "10.0.0.5:9000": false, "": false,
+	} {
+		if IsLocalEndpoint(endpoint) != want {
+			t.Errorf("IsLocalEndpoint(%q) = %v", endpoint, !want)
+		}
+	}
+}
+
 func TestRedactAndIsLocal(t *testing.T) {
 	if got := Redact("postgres://u:secret@db.example.com:5432/x"); strings.Contains(got, "secret") {
 		t.Errorf("password shown: %s", got)
@@ -432,7 +443,17 @@ func TestADifferentVersionIsLeftUnlessUpdateAndADeletedOneStaysDeleted(t *testin
 		t.Fatal("a different version was overwritten without --update")
 	}
 
+	// --update alone does not lose the device's edit: the server's version is newer than the Goodnotes file.
 	b.Update = true
+	plans, _ = b.Plan(ctx, pkgs)
+	if plans[0].Action != SkipEditedOnDevice || len(plans[0].Blobs) != 0 {
+		t.Fatalf("action %s", plans[0].Action)
+	}
+	b.Apply(ctx, plans)
+	if cur, _ = svc.Pull(ctx, 0); cur.Notebooks[0].ManifestHash != edited.ManifestHash {
+		t.Fatal("--update overwrote a device's edit")
+	}
+	b.OverwriteDeviceEdits = true
 	plans, _ = b.Plan(ctx, pkgs)
 	if plans[0].Action != Update {
 		t.Fatalf("action %s", plans[0].Action)
@@ -459,6 +480,35 @@ func TestADifferentVersionIsLeftUnlessUpdateAndADeletedOneStaysDeleted(t *testin
 	b.Apply(ctx, plans)
 	if n := count(t, pool, `SELECT count(*) FROM ink_notebooks WHERE deleted_at IS NULL`); n != 0 {
 		t.Fatalf("a deleted notebook was brought back (%d live)", n)
+	}
+}
+
+func TestUpdateReplacesAnOlderConversionThatNoDeviceEdited(t *testing.T) {
+	ctx := context.Background()
+	pool := testDB(t, 0)
+	pkgs, _ := LoadDir(golden)
+	svc := inknotes.NewService(inknotes.NewRepository(pool))
+	b := &Backfiller{Svc: svc, Store: newMem()}
+	plans, _ := b.Plan(ctx, pkgs)
+	b.Apply(ctx, plans)
+	first, _ := svc.Pull(ctx, 0)
+	// The same document converted again differently (other options): the row differs but carries the Goodnotes file's own time, not a device's.
+	older := first.Notebooks[0]
+	older.ManifestHash = strings.Repeat("b", 64)
+	older.BaseRevision = older.Revision
+	if r, err := svc.Push(ctx, inknotes.PushRequest{Notebooks: []inknotes.Notebook{older}}); err != nil || r.Results[0].Status != inknotes.StatusApplied {
+		t.Fatalf("%+v %v", r, err)
+	}
+	b.Update = true
+	plans, _ = b.Plan(ctx, pkgs)
+	if plans[0].Action != Update {
+		t.Fatalf("action %s", plans[0].Action)
+	}
+	if res := b.Apply(ctx, plans); res[0].Err != nil {
+		t.Fatal(res[0].Err)
+	}
+	if cur, _ := svc.Pull(ctx, 0); !Same(cur.Notebooks[0], pkgs[0].Notebook()) {
+		t.Fatal("the older conversion was not replaced")
 	}
 }
 

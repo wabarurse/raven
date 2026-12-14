@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -45,6 +46,26 @@ func IsLocal(databaseURL string) bool {
 		return false
 	}
 	switch strings.ToLower(u.Hostname()) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}
+
+// IsLocalEndpoint reports whether an S3 endpoint (host:port, or a URL) is on this machine.
+func IsLocalEndpoint(endpoint string) bool {
+	host := endpoint
+	if strings.Contains(endpoint, "://") {
+		u, err := url.Parse(endpoint)
+		if err != nil {
+			return false
+		}
+		host = u.Host
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	switch strings.ToLower(strings.Trim(host, "[]")) {
 	case "localhost", "127.0.0.1", "::1":
 		return true
 	}

@@ -31,6 +31,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	from := fs.String("from", "", "directory of converted packages (each <name>.inkbook with its <name>.backfill.json beside it)")
 	apply := fs.Bool("apply", false, "write to the database and storage (default: a dry run that writes nothing)")
 	update := fs.Bool("update", false, "replace a notebook that is already on the server with different content (default: leave it)")
+	overwriteEdits := fs.Bool("overwrite-device-edits", false, "with --update, also replace a notebook edited on a device after the Goodnotes file (those edits are lost)")
 	allowRemote := fs.Bool("allow-remote", false, "allow a database that is not on this machine (production): only when the owner has said so")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -52,6 +53,15 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	}
 	if !inkbackfill.IsLocal(cfg.DatabaseURL) && !*allowRemote {
 		fmt.Fprintf(stderr, "refusing: the database %s is not on this machine. Pass --allow-remote only when the owner has said to run against it.\n", inkbackfill.Redact(cfg.DatabaseURL))
+		return 2
+	}
+	// The objects go where S3_ENDPOINT says: a local database with a remote store would put files on a server the row never names.
+	if !inkbackfill.IsLocalEndpoint(cfg.S3Endpoint) && !*allowRemote {
+		fmt.Fprintf(stderr, "refusing: the storage %s is not on this machine. Pass --allow-remote only when the owner has said to run against it.\n", cfg.S3Endpoint)
+		return 2
+	}
+	if *overwriteEdits && !*update {
+		fmt.Fprintln(stderr, "--overwrite-device-edits only goes with --update")
 		return 2
 	}
 
@@ -80,7 +90,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	}
 	fmt.Fprintf(stdout, "%s  database %s  storage %s/%s  %d notebook(s) from %s\n", mode, inkbackfill.Redact(cfg.DatabaseURL), cfg.S3Endpoint, cfg.S3Bucket, len(pkgs), *from)
 
-	b := &inkbackfill.Backfiller{Svc: inknotes.NewService(inknotes.NewRepository(pool)), Store: store, Update: *update}
+	b := &inkbackfill.Backfiller{Svc: inknotes.NewService(inknotes.NewRepository(pool)), Store: store, Update: *update, OverwriteDeviceEdits: *overwriteEdits}
 	plans, err := b.Plan(ctx, pkgs)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

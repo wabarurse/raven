@@ -28,6 +28,9 @@ const (
 	SkipDiffers Action = "skip (already there, different: --update replaces it)"
 	// SkipDeleted: a device deleted it after an earlier run: it is not brought back.
 	SkipDeleted Action = "skip (deleted on the server)"
+	// SkipEditedOnDevice: --update was given, but the server's version was edited after the Goodnotes file (on a device): replacing it would lose those
+	// edits, so it is left unless --overwrite-device-edits says to lose them.
+	SkipEditedOnDevice Action = "skip (edited on a device after the Goodnotes file: --update would lose those edits; --overwrite-device-edits replaces them)"
 )
 
 // Plan is what one notebook would do.
@@ -99,6 +102,8 @@ type Backfiller struct {
 	Svc    inknotes.Service
 	Store  Store
 	Update bool
+	// OverwriteDeviceEdits lets Update replace a version edited on a device after the Goodnotes file (those edits are lost from the server's row).
+	OverwriteDeviceEdits bool
 }
 
 // Plan reads the server's notebooks (one read, through the service's snapshot) and decides every package's action. It writes nothing.
@@ -126,6 +131,10 @@ func (b *Backfiller) Plan(ctx context.Context, pkgs []Package) ([]Plan, error) {
 			plan.Action = Insert
 		case Same(have, want):
 			plan.Action = SkipUnchanged
+			plan.Existing = &have
+		case b.Update && have.EditedAt.After(want.EditedAt) && !b.OverwriteDeviceEdits:
+			// A device's edit carries the device's clock, later than the Goodnotes file's own time that every conversion of it carries.
+			plan.Action = SkipEditedOnDevice
 			plan.Existing = &have
 		case b.Update:
 			plan.Action = Update
