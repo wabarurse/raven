@@ -66,6 +66,9 @@ public enum NotebookPackage {
   }
 
   public static func fileName(for id: PageID) -> String { id.raw.uuidString + ".rinkp" }
+  /// The same name in lower case: what a build before the canonical name was fixed wrote for a page downloaded from the server (the server's ids are lower
+  /// case). A file system that tells the cases apart (the simulator's) does not find the page by `fileName`, so a read falls back to this one.
+  public static func lowercaseFileName(for id: PageID) -> String { fileName(for: id).lowercased() }
 
   // MARK: Manifest
 
@@ -276,6 +279,16 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
     return storedNextID
   }
 
+  /// The page's file: by its canonical name, else by the lower case one a page downloaded by an older build has; nil when the page has no file.
+  private func pageFile(for page: PageID) -> URL? {
+    let directory = url.appendingPathComponent(NotebookPackage.pagesDirectory)
+    for name in [NotebookPackage.fileName(for: page), NotebookPackage.lowercaseFileName(for: page)] {
+      let file = directory.appendingPathComponent(name)
+      if FileManager.default.fileExists(atPath: file.path) { return file }
+    }
+    return nil
+  }
+
   // MARK: PageStrokeSource
 
   public func hasStrokes(on page: PageID) -> Bool {
@@ -287,8 +300,7 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
   /// that was erased empty and writing the manifest) reads as empty: removing the file was the intent.
   public func readStrokes(for page: PageID) throws -> [Stroke] {
     guard hasStrokes(on: page) else { return [] }
-    let file = url.appendingPathComponent(NotebookPackage.pagesDirectory).appendingPathComponent(NotebookPackage.fileName(for: page))
-    guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+    guard let file = pageFile(for: page) else { return [] }
     return try NotebookPackage.decodePageFile(try Data(contentsOf: file)).strokes
   }
 
@@ -304,8 +316,7 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
 
   public func readImages(for page: PageID) throws -> [ImageItem] {
     guard hasImages(on: page) else { return [] }
-    let file = url.appendingPathComponent(NotebookPackage.pagesDirectory).appendingPathComponent(NotebookPackage.fileName(for: page))
-    guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+    guard let file = pageFile(for: page) else { return [] }
     return try NotebookPackage.decodePageFileContent(try Data(contentsOf: file), strokes: false, images: true).images
   }
 
@@ -343,8 +354,14 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
       let empty = snapshot.strokes.isEmpty && snapshot.images.isEmpty
       if empty {
         try? fm.removeItem(at: file)
+        try? fm.removeItem(at: directory.appendingPathComponent(NotebookPackage.lowercaseFileName(for: id)))
       } else {
         try NotebookPackage.encodePageFile(page, strokes: snapshot.strokes, images: snapshot.images).write(to: file, options: .atomic)
+        // A lower case twin of the page's file (an older download's, on a file system that tells the cases apart) is the older version of it: it goes, so the
+        // page is listed once. Only when both names are really there (on a file system that does not tell them apart the one entry is the file just written).
+        let names = Set((try? fm.contentsOfDirectory(atPath: directory.path)) ?? [])
+        let twin = NotebookPackage.lowercaseFileName(for: id)
+        if twin != file.lastPathComponent, names.contains(twin), names.contains(file.lastPathComponent) { try? fm.removeItem(at: directory.appendingPathComponent(twin)) }
       }
       newCounts[id] = (snapshot.strokes.count, snapshot.images.count)
       lock.lock()
@@ -371,6 +388,9 @@ public final class NotebookStorage: PageStrokeSource, PageImageSource {
     let strays = onDisk.filter { !listed.contains($0) }
     for id in strays { onDisk.remove(id); counts[id] = nil; imageCounts[id] = nil; aheadOfManifest.remove(id) }
     lock.unlock()
-    for id in strays { try? fm.removeItem(at: directory.appendingPathComponent(NotebookPackage.fileName(for: id))) }
+    for id in strays {
+      try? fm.removeItem(at: directory.appendingPathComponent(NotebookPackage.fileName(for: id)))
+      try? fm.removeItem(at: directory.appendingPathComponent(NotebookPackage.lowercaseFileName(for: id)))
+    }
   }
 }
