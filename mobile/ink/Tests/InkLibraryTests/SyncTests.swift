@@ -338,11 +338,27 @@ final class SyncTests: XCTestCase {
 
 extension NotebookRecord { var uuidLower: String { id.uuidString.lowercased() } }
 
-/// A page downloaded from the server is stored under the package's own name (upper case UUID), the one the notebook is read by: a lower case name (the server's ids)
-/// was not found on the simulator's file system, so a notebook synced down showed no ink (found by the Goodnotes backfill's proof).
+/// A page downloaded from the server is stored under the package's own name (upper case UUID, `NotebookPackage.fileName`), the one the notebook reads: the
+/// server's ids are lower case, and on a file system that tells the cases apart (an iPad's) a lower case file was not found, so a notebook synced down showed
+/// no ink. The directory listing gives the name as stored even on the Mac's case-insensitive disk.
 final class DownloadedPageNameTests: XCTestCase {
-  func testADownloadedPageIsStoredUnderThePackagesOwnName() {
+  func testADownloadedPageIsStoredUnderThePackagesOwnName() async throws {
+    let server = FakeInkServer()
+    let clock = TestClock()
+    let a = try Device(server: server, clock: clock)
+    let b = try Device(server: server, clock: clock)
+    let record = try a.library.create(title: "Maths", template: .gridDark)
+    try writeStroke(into: a.library.packageURL(record.id))
+    a.clock.tick()
+    a.library.noteSaved(record.id, summary: NotebookSummary(pages: try NotebookStorage.readAll(at: a.library.packageURL(record.id)).pages))
+    try await a.sync()
+    let report = try await b.sync()
+    XCTAssertEqual(report.pulled, 1)
+    let package = b.library.packageURL(record.id)
+    let inked = try NotebookStorage.readAll(at: a.library.packageURL(record.id)).strokes.filter { !$0.value.isEmpty }.keys
+    XCTAssertFalse(inked.isEmpty)
+    let stored = try FileManager.default.contentsOfDirectory(atPath: package.appendingPathComponent(NotebookPackage.pagesDirectory).path)
+    XCTAssertEqual(Set(stored), Set(inked.map { NotebookPackage.fileName(for: $0) }), "page files under their canonical names")
     XCTAssertEqual(SyncEngine.pageFileName("bc694d0a-3b5f-54b3-932f-406f06f84481"), "BC694D0A-3B5F-54B3-932F-406F06F84481.rinkp")
-    XCTAssertEqual(SyncEngine.pageFileName("BC694D0A-3B5F-54B3-932F-406F06F84481"), NotebookPackage.fileName(for: PageID(UUID(uuidString: "bc694d0a-3b5f-54b3-932f-406f06f84481")!)))
   }
 }
