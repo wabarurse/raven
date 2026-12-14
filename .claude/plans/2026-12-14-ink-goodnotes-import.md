@@ -145,3 +145,9 @@ and lists the rest as cancelled. Tests: `BatchImporterTests` (bad file in the mi
 memory at a time, a document deleted here) and `GoodnotesImportUITests` (iPad + iPhone: five fixture files with a duplicate, a broken file and an unreadable record; cancel; one file).
 UI fixtures: `raveninkUITests/GoodnotesFixtures/` (written by `GOODNOTES_WRITE_UI_FIXTURES=1 swift test --filter testWriteTheUITestFixtures`). The launch flag
 `-RAVENINK_IMPORT_GOODNOTES "a|b|c"` stands in for the picker; `-RAVENINK_IMPORT_DELAY s` slows each file so a test can watch and cancel.
+## Review round 3 (opus, 2026-12-14)
+- cs348 pictures checked against the owner's own Goodnotes page exports (2244 x 2904 = 2 x page units): each attachment drawn into its decoded frame matches
+  the export at offset 0 (best of a +-6 unit search; mean grey difference 0.8-1.1 of 255). No turn, no crop; frame aspect = JPEG aspect within 0.1 %.
+- No stroke lies under a picture in that file (every stroke in a picture's frame has a higher z), so ravenink's pictures-under-ink order matches. Any future
+  file where one does gets a page note ("N strokes were under a picture in Goodnotes ...").
+- The backfill prints "LEFT OUT at conversion: N record(s)" for a notebook whose converter sidecar lists records, so a server run never hides them.

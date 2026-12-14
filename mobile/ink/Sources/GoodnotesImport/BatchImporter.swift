@@ -155,7 +155,9 @@ public final class BatchImporter {
     }
     do {
       let outcome = try adopt(prepared)
-      return BatchItem(name: name, outcome: outcome.isNew ? .imported(prepared.summary, notebook: outcome.record.id) : .alreadyInLibrary(prepared.summary, notebook: outcome.record.id))
+      var summary = prepared.summary
+      summary.alreadyInLibrary = !outcome.isNew
+      return BatchItem(name: name, outcome: outcome.isNew ? .imported(summary, notebook: outcome.record.id) : .alreadyInLibrary(summary, notebook: outcome.record.id))
     } catch {
       try? FileManager.default.removeItem(at: prepared.package)
       return BatchItem(name: name, outcome: .failed("\(error)"))

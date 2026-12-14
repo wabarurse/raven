@@ -69,6 +69,7 @@ public struct GoodnotesConverter {
         }
         converter.convert(item.content, geometry: geometry, mint: mint, into: &made)
       }
+      if let note = Self.inkUnderPictures(gn) { made.notes.append(note) }
       assets.merge(made.assets) { first, _ in first }
       pages.append(page)
       if !made.strokes.isEmpty || !made.images.isEmpty { content[page.id] = NotebookStorage.PageSnapshot(strokes: made.strokes, images: made.images) }
@@ -105,6 +106,23 @@ public struct GoodnotesConverter {
       let paper = PaperSpec(fill: RGBA(Double(color.r), Double(color.g), Double(color.b), Double(color.a)), ruling: .none)
       return (Page(id: id, size: size, paper: paper), PageGeometry(scale: scale, size: size), "plain paper")
     }
+  }
+
+  /// Ravenink draws every picture under the ink; a stroke that Goodnotes had under a picture (a lower z, a node inside the picture's frame) comes out on top of
+  /// it. Nil when there is none (the owner's cs348 pictures have every stroke over them above them).
+  static func inkUnderPictures(_ page: GNPage) -> String? {
+    var covered = 0
+    for item in page.items {
+      guard case .image(let image) = item.content else { continue }
+      let x0 = image.center.x - image.size.x / 2, x1 = image.center.x + image.size.x / 2
+      let y0 = image.center.y - image.size.y / 2, y1 = image.center.y + image.size.y / 2
+      for other in page.items where other.z < item.z {
+        guard case .stroke(let stroke) = other.content else { continue }
+        let nodes = [stroke.start] + stroke.segments.flatMap { [$0.control, $0.end] }
+        if nodes.contains(where: { Double($0.x) > x0 && Double($0.x) < x1 && Double($0.y) > y0 && Double($0.y) < y1 }) { covered += 1 }
+      }
+    }
+    return covered == 0 ? nil : "\(covered) stroke\(covered == 1 ? " was" : "s were") under a picture in Goodnotes; ravenink draws pictures under the ink, so they now show on top of it"
   }
 
   /// The Goodnotes page scaled so it is `plainPageWidth` wide.

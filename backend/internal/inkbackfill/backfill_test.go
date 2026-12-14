@@ -529,3 +529,50 @@ type failingStore struct{}
 func (failingStore) PutObject(context.Context, string, []byte, string) error {
 	return fmt.Errorf("storage is down")
 }
+
+// A notebook the converter left records out of says so in the plan: the count is the sidecar's.
+func TestRecordsLeftOutAtConversionAreReported(t *testing.T) {
+	dir := t.TempDir()
+	copyDir(t, golden, dir)
+	side := `{"version":1,"source":"x.goodnotes","title":"Golden","entries":[{"label":"a","reason":"r","bytes":1,"tree":[],"recordsBase64":[]},{"label":"b","reason":"r","bytes":1,"tree":[],"recordsBase64":[]}]}`
+	if err := os.WriteFile(filepath.Join(dir, "Golden.unknown-records.json"), []byte(side), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err := LoadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkgs[0].LeftOut != 2 {
+		t.Fatalf("left out %d", pkgs[0].LeftOut)
+	}
+	var out strings.Builder
+	WritePlan(&out, []Plan{{Package: pkgs[0], Action: Insert}}, false)
+	if !strings.Contains(out.String(), "LEFT OUT at conversion: 2 record(s)") {
+		t.Fatal(out.String())
+	}
+	clean, _ := LoadDir(golden)
+	if clean[0].LeftOut != 0 {
+		t.Fatal("a package without a sidecar has records left out")
+	}
+}
+
+func copyDir(t *testing.T, from, to string) {
+	t.Helper()
+	err := filepath.WalkDir(from, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, path)
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(to, rel), 0o755)
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(to, rel), b, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

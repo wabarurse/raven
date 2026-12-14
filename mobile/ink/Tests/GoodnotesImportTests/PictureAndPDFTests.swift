@@ -79,3 +79,16 @@ final class PictureAndPDFTests: TempDirTestCase {
 private extension GNContent {
   var imageData: Data? { if case .image(let i) = self { return i.data } else { return nil } }
 }
+
+final class InkUnderPictureTests: XCTestCase {
+  func testAStrokeGoodnotesHadUnderAPictureIsReported() throws {
+    var doc = PictureAndPDFTests.document()
+    // Page 1: the picture is z 0 and the stroke z 1 (over it): nothing to say.
+    XCTAssertTrue(try GoodnotesConverter().convert(doc).pageReports[0].notes.isEmpty)
+    // Put the picture above the stroke: ravenink will draw the stroke on top.
+    doc.pages[0].items[0].z = 5
+    doc.pages[0].items.sort { $0.z < $1.z }
+    let notes = try GoodnotesConverter().convert(doc).pageReports[0].notes
+    XCTAssertTrue(notes.contains { $0.contains("1 stroke was under a picture") }, "\(notes)")
+  }
+}

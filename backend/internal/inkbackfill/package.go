@@ -60,6 +60,9 @@ type Package struct {
 	Assets    []File
 	CreatedAt time.Time
 	EditedAt  time.Time
+	// LeftOut is how many records of the Goodnotes file the converter could not read and left out of the package (their bytes are in
+	// `<name>.unknown-records.json` beside it, never uploaded); the run says so for every such notebook.
+	LeftOut int
 }
 
 var (
@@ -145,6 +148,10 @@ func LoadPackage(metaPath string) (*Package, error) {
 	}
 	if filepath.Base(meta.Package) != meta.Package || !strings.HasSuffix(meta.Package, ".inkbook") {
 		return nil, fmt.Errorf("sidecar package %q is not a package directory name", meta.Package)
+	}
+
+	if p.LeftOut, err = leftOutCount(filepath.Join(filepath.Dir(metaPath), strings.TrimSuffix(meta.Package, ".inkbook")+".unknown-records.json")); err != nil {
+		return nil, err
 	}
 
 	manifest, err := os.ReadFile(filepath.Join(p.Dir, "manifest.rinkm"))
@@ -283,4 +290,22 @@ func ParseManifest(data []byte) ([]PageEntry, error) {
 func uuidString(b []byte) string {
 	h := hex.EncodeToString(b)
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// leftOutCount reads the converter's unknown-records sidecar (absent when nothing was left out) and returns how many records it holds.
+func leftOutCount(path string) (int, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var side struct {
+		Entries []json.RawMessage `json:"entries"`
+	}
+	if err := json.Unmarshal(raw, &side); err != nil {
+		return 0, fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	return len(side.Entries), nil
 }

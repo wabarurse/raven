@@ -50,8 +50,9 @@ public enum ImportReportFormatter {
     Goodnotes item types and what the importer does:
       variable-width stroke (class 1)  converted: a ravenink stroke (same quadratic centre line, radius per node), colour kept to the byte
       straight line shape              converted: a ravenink stroke (round-capped line, width = the pen's)
-      picture                          converted by the converter (picture item, crop, turn); the decoder cannot read one from a file yet: such a record is left out,
-                                       reported per page and kept in the sidecar (--strict makes it a failure)
+      picture (pasted image)           converted: a picture item at its frame, the JPEG stored once by hash; a picture with a turn, a crop or a field not
+                                       understood is left out, reported per page and kept in the sidecar (--strict makes it a failure). Ravenink draws
+                                       pictures under the ink: a stroke Goodnotes had under one is reported
       PDF paper (attachment)           converted: a ravenink PDF page of the same file, one page per Goodnotes page
       erased item (tombstone)          dropped
       page in the document's trash     left out (--include-removed-pages keeps it)

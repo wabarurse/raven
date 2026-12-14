@@ -3,6 +3,7 @@ package inkbackfill
 import (
 	"fmt"
 	"io"
+	"strings"
 )
 
 // WritePlan prints, per notebook and page, what a run would insert (or did, with apply).
@@ -31,6 +32,9 @@ func WritePlan(w io.Writer, plans []Plan, apply bool) {
 			fmt.Fprintf(w, "  asset  %s  %d bytes\n", short(a.Hash), a.Size)
 		}
 		fmt.Fprintf(w, "  manifest  %d bytes  sha256 %s\n", p.Manifest.Size, short(p.Manifest.Hash))
+		if p.LeftOut > 0 {
+			fmt.Fprintf(w, "  LEFT OUT at conversion: %d record(s) of the Goodnotes file are not in this notebook (bytes kept in %s.unknown-records.json, not uploaded)\n", p.LeftOut, strings.TrimSuffix(p.Meta.Package, ".inkbook"))
+		}
 		if plan.Writes() {
 			fmt.Fprintf(w, "  %s: 1 notebook row, %d pages (%d with a file), %d strokes, %d assets, %d objects, %d bytes\n", verb, len(p.Pages), len(p.PageFiles), p.Strokes(), len(p.Assets), len(plan.Blobs), p.Bytes())
 		}
