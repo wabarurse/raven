@@ -84,8 +84,8 @@ public final class GoodnotesFixture {
       w.message(kind, build)
       records.append(w.bytes)
     }
-    record("00000000-0000-4000-8000-0000000000D0", kind: 31) { m in m.message(2) { $0.string(1, title) } }
-    record("00000000-0000-4000-8000-0000000000D1", kind: 10) { $0.string(2, "view state") }
+    record("00000000-0000-4000-8000-0000000000D0", kind: 31) { m in m.message(2) { $0.string(1, title) }; m.double(10, 1_700_000_000_000) }
+    record("00000000-0000-4000-8000-0000000000D1", kind: 10) { $0.string(2, "view state"); $0.double(10, 1_900_000_000_000) }
     for id in Set(pages.compactMap { $0.attachment }).sorted() {
       record(id, kind: 6) { $0.string(1, id); $0.string(2, id) }
     }
@@ -100,9 +100,10 @@ public final class GoodnotesFixture {
         m.message(8) { $0.float(1, Float(page.size.x)); $0.float(2, Float(page.size.y)) }
       }
     }
-    for page in pages {
+    for (n, page) in pages.enumerated() {
       record(page.id, kind: 54) { m in
         m.string(2, page.id)
+        m.double(10, 1_700_000_100_000 + Double(n) * 1000)
         m.message(3) { $0.string(1, Self.paperID(for: page)) }
         m.message(4) { $0.string(1, page.order) }
         // A page colour: a register holding a pair of colours (the first is used for plain paper).
@@ -222,16 +223,24 @@ public final class GoodnotesFixture {
     return t.image
   }
 
-  /// A one-page PDF of `width` x `height` points with a filled rectangle.
+  /// A one-page PDF of `width` x `height` points with a filled rectangle, written by hand so its bytes are the same every time (CoreGraphics stamps the date in).
   public static func makePDF(width: CGFloat, height: CGFloat) -> [UInt8] {
-    let data = NSMutableData()
-    var box = CGRect(x: 0, y: 0, width: width, height: height)
-    guard let consumer = CGDataConsumer(data: data as CFMutableData), let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return [] }
-    context.beginPDFPage(nil)
-    context.setFillColor(CGColor(red: 0.2, green: 0.2, blue: 0.2, alpha: 1))
-    context.fill(box)
-    context.endPDFPage()
-    context.closePDF()
-    return [UInt8](data as Data)
+    let content = "0.2 0.2 0.2 rg 0 0 \(Int(width)) \(Int(height)) re f"
+    let objects = [
+      "<< /Type /Catalog /Pages 2 0 R >>",
+      "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 \(Int(width)) \(Int(height))] /Contents 4 0 R /Resources << >> >>",
+      "<< /Length \(content.utf8.count) >>\nstream\n\(content)\nendstream",
+    ]
+    var out = "%PDF-1.4\n"
+    var offsets: [Int] = []
+    for (i, body) in objects.enumerated() {
+      offsets.append(out.utf8.count)
+      out += "\(i + 1) 0 obj\n\(body)\nendobj\n"
+    }
+    let xref = out.utf8.count
+    out += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n" + offsets.map { String(format: "%010d 00000 n \n", $0) }.joined()
+    out += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
+    return Array(out.utf8)
   }
 }

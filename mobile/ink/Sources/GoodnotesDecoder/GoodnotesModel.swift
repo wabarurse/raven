@@ -120,11 +120,20 @@ public struct GNAttachment: Equatable {
 }
 
 public struct GNDocument: Equatable {
+  /// The document's own id (the id of its title/properties records): the same for every export of one Goodnotes document, so what is derived from it
+  /// (ravenink's notebook id) is the same every time the file is imported. Nil for a file without one.
+  public var id: UUID?
+  /// The earliest and latest times in the object log (each record carries its edit time in field 10, milliseconds since 1970; the reading position is not an edit).
+  public var createdAt: Date?
+  public var modifiedAt: Date?
   public var title: String
   /// The live pages in reading order.
   public var pages: [GNPage]
   public var attachments: [UUID: GNAttachment]
-  public init(title: String, pages: [GNPage], attachments: [UUID: GNAttachment] = [:]) {
+  public init(title: String, pages: [GNPage], attachments: [UUID: GNAttachment] = [:], id: UUID? = nil, createdAt: Date? = nil, modifiedAt: Date? = nil) {
+    self.id = id
+    self.createdAt = createdAt
+    self.modifiedAt = modifiedAt
     self.title = title
     self.pages = pages
     self.attachments = attachments

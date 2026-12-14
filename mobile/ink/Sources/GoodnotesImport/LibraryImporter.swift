@@ -18,15 +18,26 @@ public struct GoodnotesImportSummary: Equatable {
 public struct PreparedImport {
   public let package: URL
   public let summary: GoodnotesImportSummary
+  /// The notebook's id, derived from the Goodnotes document (`DeterministicID`).
+  public let notebookID: UUID
+}
+
+/// Where an adoption ended up: the notebook in the library, and whether this import made it or it was already there.
+public struct AdoptOutcome {
+  public let record: NotebookRecord
+  public let isNew: Bool
 }
 
 public enum LibraryImportFailure: Error, Equatable, CustomStringConvertible {
   /// The file holds records this build does not understand; nothing is imported rather than a notebook with content missing.
   case unparsed(count: Int, first: String)
+  /// The notebook was deleted on this device and the sync has not told the server yet: importing it again now would be undone by that sync.
+  case deletedHere(title: String)
 
   public var description: String {
     switch self {
     case .unparsed(let count, let first): return "This Goodnotes file holds \(count) item(s) ravenink cannot read yet, so nothing was imported (first: \(first))."
+    case .deletedHere(let title): return "“\(title)” was imported before and deleted on this device. It can be imported again after the next sync."
     }
   }
 }
@@ -50,13 +61,20 @@ public enum LibraryImporter {
     let notes = converted.pageReports.flatMap { r in r.notes.map { "page \(r.pageNumber): \($0)" } }
     let summary = GoodnotesImportSummary(title: document.title, pages: converted.pages.count, strokes: converted.pageReports.reduce(0) { $0 + $1.strokes },
                                          images: converted.pageReports.reduce(0) { $0 + $1.images }, removedPages: report.removedPages.count, notes: notes)
-    return PreparedImport(package: package, summary: summary)
+    return PreparedImport(package: package, summary: summary, notebookID: converted.id)
   }
 
-  /// Puts a prepared package into the library (it moves the package) and returns the notebook's record. The library marks it unsynced; the app's own sync
-  /// uploads it when it next runs.
+  /// Puts a prepared package into the library (it moves the package) under the notebook's derived id and returns the notebook's record. A notebook of that id already in the
+  /// library (this document imported before, by the app or by the backfill and synced down) is not imported again: the package is dropped and the existing record returned
+  /// with `isNew` false. The library marks a new notebook unsynced; the app's own sync uploads it when it next runs.
   @discardableResult
-  public static func adopt(_ prepared: PreparedImport, into library: NotebookLibrary) throws -> NotebookRecord {
-    try library.adopt(directory: prepared.package, title: prepared.summary.title)
+  public static func adopt(_ prepared: PreparedImport, into library: NotebookLibrary) throws -> AdoptOutcome {
+    do {
+      return AdoptOutcome(record: try library.adopt(directory: prepared.package, title: prepared.summary.title, id: prepared.notebookID), isNew: true)
+    } catch NotebookLibrary.Failure.exists(let id) {
+      try? FileManager.default.removeItem(at: prepared.package)
+      guard let existing = library.records.first(where: { $0.id == id }) else { throw LibraryImportFailure.deletedHere(title: prepared.summary.title) }
+      return AdoptOutcome(record: existing, isNew: false)
+    }
   }
 }

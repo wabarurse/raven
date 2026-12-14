@@ -51,6 +51,8 @@ public struct GoodnotesReader {
     var removed: [String: Bool] = [:]
     var attachmentIDs: [String] = []
     var title = "Untitled"
+    var documentID: UUID?
+    var editTimes: [Double] = []
     var skipped: [Int: Int] = [:]
     for record in records {
       guard let kind = EventKind(rawValue: record.kind) else {
@@ -58,6 +60,7 @@ public struct GoodnotesReader {
         continue
       }
       let m = record.message
+      if kind != .viewState, let ms = m.double(10), ms.isFinite, ms > 0 { editTimes.append(ms) }
       switch kind {
       case .paper:
         guard let size = try m.message(8), let w = size.float(1), let h = size.float(2), w > 0, h > 0 else {
@@ -74,6 +77,7 @@ public struct GoodnotesReader {
         attachmentIDs.append(record.id)
       case .title:
         if let name = try m.message(2)?.string(1) { title = name }
+        documentID = UUID(uuidString: record.id)
       case .page:
         guard let paper = try m.message(3)?.string(1), let order = try m.message(4)?.string(1) else {
           report.unparsed.append("page \(record.id) without its paper or order")
@@ -131,7 +135,8 @@ public struct GoodnotesReader {
     report.attachmentsUsed = attachments.count
     let read: Set<String> = ["index.events.pb"]
     report.ignoredEntries = zip.entries.filter { !$0.isDirectory && !read.contains($0.name) && !$0.name.hasPrefix("notes/") && !$0.name.hasPrefix("attachments/") }.map { $0.name }
-    return (GNDocument(title: title, pages: pages, attachments: attachments), report)
+    let date = { (ms: Double) in Date(timeIntervalSince1970: ms / 1000) }
+    return (GNDocument(title: title, pages: pages, attachments: attachments, id: documentID, createdAt: editTimes.min().map(date), modifiedAt: editTimes.max().map(date)), report)
   }
 
   /// A page's note: the page's id with its last byte one higher (every page of the owner's file follows this).

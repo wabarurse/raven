@@ -12,6 +12,10 @@ public struct ImportResult {
   public var decode = DecodeReport()
   public var pages: [ConvertedPageReport] = []
   public var libraryRecord: NotebookRecord?
+  /// False when the library already had this document's notebook (nothing was added).
+  public var libraryAddedNew = true
+  /// The notebook's id and the other facts the server backfill reads (written beside the package).
+  public var metadata: BackfillMetadata?
   public var error: String?
 
   /// Clean means: read without a record the decoder does not understand, converted, written and read back.
@@ -65,19 +69,28 @@ public struct ImportRunner {
       let package = outputDirectory.appendingPathComponent(Self.uniqueName(for: document.title, used: &used) + ".inkbook")
       try NotebookWriter.write(converted, to: package, overwrite: overwrite)
       result.package = package
-      if let libraryRoot { result.libraryRecord = try Self.adopt(package: package, title: document.title, into: libraryRoot) }
+      let metadata = BackfillMetadata(source: source.lastPathComponent, goodnotesDocumentId: document.id?.uuidString.lowercased(), notebook: converted, package: package.lastPathComponent)
+      try metadata.write(to: outputDirectory.appendingPathComponent(BackfillMetadata.fileName(forPackage: package.lastPathComponent)))
+      result.metadata = metadata
+      if let libraryRoot {
+        let outcome = try Self.adopt(package: package, title: document.title, id: converted.id, into: libraryRoot)
+        result.libraryRecord = outcome.record
+        result.libraryAddedNew = outcome.isNew
+      }
     } catch {
       result.error = "\(error)"
     }
     return result
   }
 
-  /// Copies the package into the library (the library moves what it adopts, so it takes a copy and the written package stays where it is).
-  static func adopt(package: URL, title: String, into root: URL) throws -> NotebookRecord {
+  /// Copies the package into the library (the library moves what it adopts, so it takes a copy and the written package stays where it is), under the
+  /// notebook's derived id: a library that has it already keeps its own notebook.
+  static func adopt(package: URL, title: String, id: UUID, into root: URL) throws -> AdoptOutcome {
     let library = try NotebookLibrary(root: root)
     let staging = root.appendingPathComponent(".import-\(UUID().uuidString).inkbook")
     try FileManager.default.copyItem(at: package, to: staging)
-    return try library.adopt(directory: staging, title: title)
+    let prepared = PreparedImport(package: staging, summary: GoodnotesImportSummary(title: title, pages: 0, strokes: 0, images: 0, removedPages: 0, notes: []), notebookID: id)
+    return try LibraryImporter.adopt(prepared, into: library)
   }
 
   static func uniqueName(for title: String, used: inout Set<String>) -> String {

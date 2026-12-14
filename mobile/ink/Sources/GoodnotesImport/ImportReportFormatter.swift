@@ -31,7 +31,11 @@ public enum ImportReportFormatter {
       for u in d.unparsed { out.append("  UNPARSED: \(u)") }
     }
     if let package = r.package { out.append("  package: \(package.path)") }
-    if let record = r.libraryRecord { out.append("  library: adopted as notebook \(record.id.uuidString) (not synced: sync is the app's, and not run here)") }
+    if let m = r.metadata { out.append("  notebook id (the same on every import of this document): \(m.notebookId)") }
+    if let record = r.libraryRecord {
+      out.append(r.libraryAddedNew ? "  library: adopted as notebook \(record.id.uuidString) (not synced: sync is the app's, and not run here)"
+        : "  library: notebook \(record.id.uuidString) was already there from an earlier import: nothing added")
+    }
     out.append(r.succeeded ? "  result: ok" : "  result: FAILED")
     return out.joined(separator: "\n")
   }

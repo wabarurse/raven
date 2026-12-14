@@ -2,9 +2,17 @@ import CoreGraphics
 import Foundation
 import GoodnotesDecoder
 import InkCore
+import InkLibrary
 
 /// A notebook ready to be written: pages, their content, and the files (PDFs and pictures) the pages refer to.
 public struct ConvertedNotebook {
+  /// The notebook's id, derived from the Goodnotes document's (`DeterministicID`): the same for every import of the document.
+  public var id: UUID
+  /// The document's own times (its earliest and latest edit), kept so a re-import carries the same ones.
+  public var createdAt: Date?
+  public var modifiedAt: Date?
+  /// "light" when the first page is a PDF page (a library's placeholder for the cover), as the app works it out.
+  public var coverTone: String
   public var title: String
   public var pages: [Page]
   public var content: [PageID: NotebookStorage.PageSnapshot]
@@ -51,8 +59,9 @@ public struct GoodnotesConverter {
     var reports: [ConvertedPageReport] = []
     for (number, gn) in document.pages.enumerated() {
       var notes: [String] = []
-      let (page, geometry, label) = try makePage(gn, attachments: document.attachments, pdfAssets: pdfAssets, notes: &notes)
+      let (page, geometry, label) = try makePage(gn, id: DeterministicID.page(goodnotesID: gn.id), attachments: document.attachments, pdfAssets: pdfAssets, notes: &notes)
       var made = ConvertedPageContent()
+      mint.begin(page: page.id)
       for item in gn.items {
         guard let converter = converters.first(where: { $0.handles(item.content) }) else {
           made.notes.append("no converter for an item: skipped")
@@ -66,10 +75,12 @@ public struct GoodnotesConverter {
       reports.append(ConvertedPageReport(pageNumber: number + 1, goodnotesSize: Vec2(gn.size.x, gn.size.y), size: page.size, scale: geometry.scale,
                                          strokes: made.strokes.count, images: made.images.count, background: label, notes: notes + made.notes))
     }
-    return ConvertedNotebook(title: document.title, pages: pages, content: content, assets: assets, pageReports: reports)
+    let id = document.id.map(DeterministicID.notebook(documentID:)) ?? DeterministicID.notebook(pageIDs: document.pages.map { $0.id })
+    let tone = pages.first.map { CoverTone(page: $0).rawValue } ?? "dark"
+    return ConvertedNotebook(id: id, createdAt: document.createdAt, modifiedAt: document.modifiedAt, coverTone: tone, title: document.title, pages: pages, content: content, assets: assets, pageReports: reports)
   }
 
-  private func makePage(_ gn: GNPage, attachments: [UUID: GNAttachment], pdfAssets: [UUID: AssetID], notes: inout [String]) throws -> (Page, PageGeometry, String) {
+  private func makePage(_ gn: GNPage, id: PageID, attachments: [UUID: GNAttachment], pdfAssets: [UUID: AssetID], notes: inout [String]) throws -> (Page, PageGeometry, String) {
     switch gn.background {
     case .pdf(let attachmentID, let index):
       guard let asset = pdfAssets[attachmentID], let file = attachments[attachmentID]?.data else { throw GoodnotesReader.Failure.missingAttachment(attachmentID.uuidString) }
@@ -86,13 +97,13 @@ public struct GoodnotesConverter {
         notes.append("the paper PDF could not be measured; the page keeps the Goodnotes proportion")
       }
       if options.scaling == .keepUnits { size = Vec2(gn.size.x, gn.size.y) }
-      let page = Page(size: size, background: .pdf(PDFPageRef(asset: asset, index: index)))
+      let page = Page(id: id, size: size, background: .pdf(PDFPageRef(asset: asset, index: index)))
       return (page, PageGeometry(scale: scale, size: size), "PDF \(asset)#\(index)")
     case .plain(let color):
       let size = options.scaling == .keepUnits ? Vec2(gn.size.x, gn.size.y) : fitted(gn.size)
       let scale = options.scaling == .keepUnits ? 1 : size.x / gn.size.x
       let paper = PaperSpec(fill: RGBA(Double(color.r), Double(color.g), Double(color.b), Double(color.a)), ruling: .none)
-      return (Page(size: size, paper: paper), PageGeometry(scale: scale, size: size), "plain paper")
+      return (Page(id: id, size: size, paper: paper), PageGeometry(scale: scale, size: size), "plain paper")
     }
   }
 

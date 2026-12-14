@@ -13,16 +13,28 @@ public struct ConvertedPageContent {
   public var notes: [String] = []
 }
 
-/// Where converters get fresh ids.
+/// Where converters get fresh ids. Stroke ids count up from 1 across the notebook; a picture's id is derived from its page and its place on it
+/// (`DeterministicID.image`), so converting a file twice gives the same bytes.
 public final class IdentityMint {
   private var nextStroke: UInt64 = 1
+  private var page = PageID(UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)))
+  private var imagesOnPage = 0
   public init() {}
+
+  /// Pictures made from now on belong to `page`.
+  public func begin(page: PageID) {
+    self.page = page
+    imagesOnPage = 0
+  }
   public func stroke() -> StrokeID {
     defer { nextStroke += 1 }
     return StrokeID(nextStroke)
   }
   public var strokesMade: UInt64 { nextStroke - 1 }
-  public func image() -> ImageID { ImageID(UInt64.random(in: 1...UInt64.max)) }
+  public func image() -> ImageID {
+    defer { imagesOnPage += 1 }
+    return DeterministicID.image(page: page, index: imagesOnPage)
+  }
 }
 
 /// Strategy: turns one kind of Goodnotes content into ravenink items. Converters are tried in order; the first that `handles` the content converts it.

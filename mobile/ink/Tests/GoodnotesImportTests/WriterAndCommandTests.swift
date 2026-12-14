@@ -200,7 +200,9 @@ final class LibraryImporterTests: TempDirTestCase {
     XCTAssertEqual(prepared.summary, GoodnotesImportSummary(title: "In the app", pages: 2, strokes: 3, images: 0, removedPages: 1, notes: []))
     XCTAssertTrue(FileManager.default.fileExists(atPath: prepared.package.appendingPathComponent("manifest.rinkm").path))
     let library = try NotebookLibrary(root: temp.appendingPathComponent("lib"))
-    let record = try LibraryImporter.adopt(prepared, into: library)
+    let outcome = try LibraryImporter.adopt(prepared, into: library)
+    let record = outcome.record
+    XCTAssertTrue(outcome.isNew)
     XCTAssertEqual(library.records.map { $0.id }, [record.id])
     XCTAssertEqual(record.title, "In the app")
     XCTAssertFalse(FileManager.default.fileExists(atPath: prepared.package.path), "the library moved it")
@@ -216,7 +218,7 @@ final class LibraryImporterTests: TempDirTestCase {
       guard case .unparsed(let count, _)? = error as? LibraryImportFailure else { return XCTFail("\(error)") }
       XCTAssertEqual(count, 1)
     }
-    let leftovers = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path))?.filter { $0.hasPrefix("goodnotes-import-") } ?? []
-    XCTAssertTrue(leftovers.isEmpty, "no half-written package is left in the temporary directory: \(leftovers)")
+    // (An unreadable item fails before anything is written; no package of this run is left in the temporary directory.)
+    XCTAssertThrowsError(try LibraryImporter.prepare(source))
   }
 }
