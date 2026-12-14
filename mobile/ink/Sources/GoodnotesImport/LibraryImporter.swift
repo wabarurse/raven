@@ -10,8 +10,12 @@ public struct GoodnotesImportSummary: Equatable {
   public var images: Int
   /// Pages the document keeps in its trash (left out).
   public var removedPages: Int
-  /// Anything changed or left out that the owner should know.
+  /// Anything changed that the owner should know.
   public var notes: [String]
+  /// Records of the file that were not understood and are not in the notebook, by page ("page 2: 3 records left out (3 x picture)"). Empty when everything was read.
+  public var leftOut: [String] = []
+  /// How many bytes of them were kept (see `UnknownRecordsSidecar`).
+  public var leftOutBytes = 0
 }
 
 /// A notebook converted and written to a temporary package, not yet in a library.
@@ -29,14 +33,14 @@ public struct AdoptOutcome {
 }
 
 public enum LibraryImportFailure: Error, Equatable, CustomStringConvertible {
-  /// The file holds records this build does not understand; nothing is imported rather than a notebook with content missing.
+  /// `ConversionOptions.strict`: the file holds records this build does not understand and the caller wants nothing imported then.
   case unparsed(count: Int, first: String)
   /// The notebook was deleted on this device and the sync has not told the server yet: importing it again now would be undone by that sync.
   case deletedHere(title: String)
 
   public var description: String {
     switch self {
-    case .unparsed(let count, let first): return "This Goodnotes file holds \(count) item(s) ravenink cannot read yet, so nothing was imported (first: \(first))."
+    case .unparsed(let count, let first): return "This Goodnotes file holds \(count) record(s) ravenink cannot read yet, so nothing was imported (first: \(first))."
     case .deletedHere(let title): return "“\(title)” was imported before and deleted on this device. It can be imported again after the next sync."
     }
   }
@@ -48,9 +52,9 @@ public enum LibraryImporter {
   /// Decodes and converts the `.goodnotes` file at `source` and writes the package to a temporary directory. Touches no library and no network.
   public static func prepare(_ source: URL, options: ConversionOptions = ConversionOptions()) throws -> PreparedImport {
     let (document, report) = try GoodnotesReader(keepRemovedPages: options.includeRemovedPages).read(contentsOf: source)
-    if !report.isClean {
-      let all = report.unparsed + report.pages.flatMap { $0.unparsed }
-      throw LibraryImportFailure.unparsed(count: all.count, first: all.first ?? "")
+    // A record that is not understood is left out and told to the owner (the rest of the notebook is imported); only `strict` refuses the file.
+    if options.strict, !report.isClean {
+      throw LibraryImportFailure.unparsed(count: report.allUnknown.count + report.pageProblems.count, first: report.allUnknown.first?.summary ?? report.pageProblems.first ?? "")
     }
     let converted = try GoodnotesConverter(options: options).convert(document)
     let package = FileManager.default.temporaryDirectory.appendingPathComponent("goodnotes-import-\(UUID().uuidString).inkbook")
@@ -58,9 +62,17 @@ public enum LibraryImporter {
       try? FileManager.default.removeItem(at: package)
       throw error
     }
+    // The bytes of what was left out are kept (in the app's own folder, not in the notebook, never uploaded), so they can be decoded later.
+    if !report.allUnknown.isEmpty, let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+      let folder = documents.appendingPathComponent("goodnotes-unknown-records")
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try? UnknownRecordsSidecar(source: source.lastPathComponent, title: document.title, documentID: document.id?.uuidString.lowercased(), report: report)
+        .write(to: folder.appendingPathComponent(converted.id.uuidString.lowercased() + ".unknown-records.json"))
+    }
     let notes = converted.pageReports.flatMap { r in r.notes.map { "page \(r.pageNumber): \($0)" } }
     let summary = GoodnotesImportSummary(title: document.title, pages: converted.pages.count, strokes: converted.pageReports.reduce(0) { $0 + $1.strokes },
-                                         images: converted.pageReports.reduce(0) { $0 + $1.images }, removedPages: report.removedPages.count, notes: notes)
+                                         images: converted.pageReports.reduce(0) { $0 + $1.images }, removedPages: report.removedPages.count, notes: notes,
+                                         leftOut: report.leftOutSentences, leftOutBytes: report.allUnknown.reduce(0) { $0 + $1.byteCount })
     return PreparedImport(package: package, summary: summary, notebookID: converted.id)
   }
 

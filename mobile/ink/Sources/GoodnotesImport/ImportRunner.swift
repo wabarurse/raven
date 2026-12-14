@@ -18,8 +18,12 @@ public struct ImportResult {
   public var metadata: BackfillMetadata?
   public var error: String?
 
-  /// Clean means: read without a record the decoder does not understand, converted, written and read back.
-  public var succeeded: Bool { error == nil && decode.isClean && package != nil }
+  /// The records left out of the notebook, and where their bytes are kept (the sidecar beside the package).
+  public var unknownSidecar: URL?
+  public var strict = false
+
+  /// Converted, written and read back. With `strict`, also read without a record the decoder does not understand.
+  public var succeeded: Bool { error == nil && package != nil && (!strict || decode.isClean) }
 }
 
 /// Imports `.goodnotes` files: decode, convert, write a package. Never touches the network (this module has no networking and the library it can adopt into is a
@@ -62,8 +66,9 @@ public struct ImportRunner {
       result.decode = decoded
       let converted = try GoodnotesConverter(options: options).convert(document)
       result.pages = converted.pageReports
-      guard decoded.isClean else {
-        result.error = "\(decoded.pages.reduce(0) { $0 + $1.unparsed.count } + decoded.unparsed.count) record(s) the decoder does not understand: nothing written"
+      result.strict = options.strict
+      if options.strict, !decoded.isClean {
+        result.error = "\(decoded.allUnknown.count + decoded.pageProblems.count) record(s) or page(s) the decoder does not understand (--strict): nothing written"
         return result
       }
       let package = outputDirectory.appendingPathComponent(Self.uniqueName(for: document.title, used: &used) + ".inkbook")
@@ -72,6 +77,11 @@ public struct ImportRunner {
       let metadata = BackfillMetadata(source: source.lastPathComponent, goodnotesDocumentId: document.id?.uuidString.lowercased(), notebook: converted, package: package.lastPathComponent)
       try metadata.write(to: outputDirectory.appendingPathComponent(BackfillMetadata.fileName(forPackage: package.lastPathComponent)))
       result.metadata = metadata
+      if !decoded.allUnknown.isEmpty {
+        let sidecar = outputDirectory.appendingPathComponent(UnknownRecordsSidecar.fileName(forPackage: package.lastPathComponent))
+        try UnknownRecordsSidecar(source: source.lastPathComponent, title: document.title, documentID: document.id?.uuidString.lowercased(), report: decoded).write(to: sidecar)
+        result.unknownSidecar = sidecar
+      }
       if let libraryRoot {
         let outcome = try Self.adopt(package: package, title: document.title, id: converted.id, into: libraryRoot)
         result.libraryRecord = outcome.record

@@ -82,6 +82,11 @@ extension GoodnotesImportSummary {
   var message: String {
     var lines = ["\(pages) page\(pages == 1 ? "" : "s"), \(strokes) stroke\(strokes == 1 ? "" : "s")" + (images > 0 ? ", \(images) picture\(images == 1 ? "" : "s")" : "") + "."]
     if removedPages > 0 { lines.append("\(removedPages) page\(removedPages == 1 ? "" : "s") from the Goodnotes trash left out.") }
+    if !leftOut.isEmpty {
+      lines.append("Not imported (ravenink cannot read these yet):")
+      lines += leftOut.prefix(6).map { "• " + $0 }
+      if leftOut.count > 6 { lines.append("• and \(leftOut.count - 6) more") }
+    }
     lines += notes.prefix(3)
     return lines.joined(separator: "\n")
   }

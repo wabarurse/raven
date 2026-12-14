@@ -42,7 +42,8 @@ public struct GoodnotesReader {
   public func read(_ zip: ZipArchive) throws -> (document: GNDocument, report: DecodeReport) {
     guard zip.contains("index.events.pb") else { throw Failure.notAGoodnotesFile("no index.events.pb") }
     var report = DecodeReport()
-    let records = try EventIndex.records(in: [UInt8](try zip.data(for: "index.events.pb")))
+    let (records, malformed) = try EventIndex.read([UInt8](try zip.data(for: "index.events.pb")))
+    for u in malformed { report.leaveOut(u) }
 
     var papers: [String: (size: GNPoint, attachment: String?)] = [:]
     var pageRefs: [(id: String, paper: String, order: String, color: GNColor?)] = []
@@ -56,7 +57,7 @@ public struct GoodnotesReader {
     var skipped: [Int: Int] = [:]
     for record in records {
       guard let kind = EventKind(rawValue: record.kind) else {
-        report.unparsed.append("event record of unknown kind \(record.kind) (\(record.id))")
+        report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "event kind \(record.kind)", reason: "no decoder for this kind of object", records: [record.raw]))
         continue
       }
       let m = record.message
@@ -64,13 +65,13 @@ public struct GoodnotesReader {
       switch kind {
       case .paper:
         guard let size = try m.message(8), let w = size.float(1), let h = size.float(2), w > 0, h > 0 else {
-          report.unparsed.append("paper \(record.id) without a size")
+          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper without a size", reason: "no width and height in field 8", records: [record.raw]))
           continue
         }
         // Fields 5 and 6 are 1 in every paper of the owner's file, whose PDF's page 1 is the paper (page 2 is empty). They may say which page of a multi-page
         // PDF the paper is; until a file proves it, any other value is unparsed rather than drawn on the wrong PDF page.
         if let attachment = m.string(4), (m.varint(5) ?? 1) != 1 || (m.varint(6) ?? 1) != 1 {
-          report.unparsed.append("paper \(record.id) on attachment \(attachment) has fields 5/6 = \(m.varint(5) ?? 1)/\(m.varint(6) ?? 1) (which PDF page it uses is unknown)")
+          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper on a PDF, fields 5/6 = \(m.varint(5) ?? 1)/\(m.varint(6) ?? 1)", reason: "which PDF page it uses is unknown: page 1 is used", records: [record.raw]))
         }
         papers[record.id] = (GNPoint(Double(w), Double(h)), m.string(4))
       case .attachment:
@@ -80,12 +81,12 @@ public struct GoodnotesReader {
         documentID = UUID(uuidString: record.id)
       case .page:
         guard let paper = try m.message(3)?.string(1), let order = try m.message(4)?.string(1) else {
-          report.unparsed.append("page \(record.id) without its paper or order")
+          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "page without its paper or order", reason: "the page cannot be placed: left out", records: [record.raw]))
           continue
         }
         // A page id seen twice would be a later version of the page (an edit in the log) that this decoder cannot merge: unparsed, never two pages.
         guard pageIDs.insert(record.id).inserted else {
-          report.unparsed.append("page \(record.id) has more than one record")
+          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "second record of a page", reason: "a later version of the page that cannot be merged: the first is used", records: [record.raw]))
           continue
         }
         pageRefs.append((record.id, paper, order, Self.pageColor(m)))
@@ -104,25 +105,34 @@ public struct GoodnotesReader {
     pageRefs.sort { ($0.order, $0.id) < ($1.order, $1.id) }
     var pages: [GNPage] = []
     var usedAttachments: Set<String> = []
-    for ref in pageRefs {
+    for (number, ref) in pageRefs.enumerated() {
       let candidates = [Self.noteID(forPage: ref.id), Self.noteIDCarrying(forPage: ref.id)].compactMap { $0 }
-      guard let noteID = candidates.first(where: { zip.contains("notes/\($0)") }) else { throw Failure.missingNote(page: ref.id, expected: "notes/\(candidates[0])") }
-      guard let paper = papers[ref.paper] else { throw Failure.missingPaper(page: ref.id, paper: ref.paper) }
-      var pageReport = PageDecodeReport(pageID: ref.id, noteID: noteID, order: ref.order)
-      let items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport)
-      let background: GNBackground
-      if let attachment = paper.attachment {
-        guard attachmentIDs.contains(attachment), zip.contains("attachments/\(attachment)") else { throw Failure.missingAttachment(attachment) }
-        usedAttachments.insert(attachment)
-        background = .pdf(attachment: UUID(uuidString: attachment) ?? UUID(), pageIndex: 0)
+      let noteID = candidates.first(where: { zip.contains("notes/\($0)") })
+      var pageReport = PageDecodeReport(pageID: ref.id, noteID: noteID ?? candidates[0], order: ref.order)
+      var items: [GNItem] = []
+      if let noteID {
+        items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport, pageNumber: number + 1, attachment: { id in attachmentIDs.contains(id) ? try? zip.data(for: "attachments/\(id)") : nil })
       } else {
-        background = .plain(ref.color ?? GNColor(1, 1, 1))
+        report.pageProblems.append("page \(number + 1) (\(ref.id)) has no note file notes/\(candidates[0]): imported empty")
+      }
+      var size = GNPoint(612, 792)
+      if let paper = papers[ref.paper] { size = paper.size } else {
+        report.pageProblems.append("page \(number + 1) names paper \(ref.paper), which the file does not define: imported as Letter")
+      }
+      var background: GNBackground = .plain(ref.color ?? GNColor(1, 1, 1))
+      if let attachment = papers[ref.paper]?.attachment {
+        if attachmentIDs.contains(attachment), zip.contains("attachments/\(attachment)") {
+          usedAttachments.insert(attachment)
+          background = .pdf(attachment: UUID(uuidString: attachment) ?? UUID(), pageIndex: 0)
+        } else {
+          report.pageProblems.append("page \(number + 1): its paper's attachment \(attachment) is not in the file: imported on plain paper")
+        }
       }
       if removed[ref.id] == true, !keepRemovedPages {
         report.removedPages.append(pageReport)
       } else {
         report.pages.append(pageReport)
-        pages.append(GNPage(id: UUID(uuidString: ref.id) ?? UUID(), size: paper.size, background: background, items: items))
+        pages.append(GNPage(id: UUID(uuidString: ref.id) ?? UUID(), size: size, background: background, items: items))
       }
     }
     guard !pages.isEmpty else { throw Failure.noPages }
@@ -169,9 +179,27 @@ public struct GoodnotesReader {
     return GNColor(r, g, b, a)
   }
 
-  func readItems(_ data: Data, into report: inout PageDecodeReport) throws -> [GNItem] {
+  func readItems(_ data: Data, into report: inout PageDecodeReport, pageNumber: Int, attachment: (String) -> Data?) throws -> [GNItem] {
     var items: [(z: Int, tie: UInt64, item: GNItem)] = []
-    for raw in try NoteLog.items(in: [UInt8](data)) {
+    let contents = NoteLog.read([UInt8](data), noteID: report.noteID, pageNumber: pageNumber)
+    for entry in contents.unknown { report.leaveOut(entry.record) }
+    func leaveOut(_ raw: RawItem, label: String, reason: String) {
+      report.leaveOut(UnknownRecord(place: .page(number: pageNumber, noteID: report.noteID, recordIndex: raw.recordIndex + 1), id: raw.id, label: label, reason: reason, records: raw.records))
+    }
+    for raw in contents.pictures {
+      if raw.isDeleted {
+        report.tombstones += 1
+        continue
+      }
+      do {
+        let picture = try PictureDecoder().decode(raw, attachment: attachment)
+        report.images += 1
+        items.append((picture.z, picture.tie, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: picture.z, content: .image(picture.image))))
+      } catch {
+        report.leaveOut(UnknownRecord(place: .page(number: pageNumber, noteID: report.noteID, recordIndex: raw.recordIndex + 1), id: raw.id, label: "picture", reason: "\(error)", records: raw.records))
+      }
+    }
+    for raw in contents.items {
       if raw.isDeleted {
         report.tombstones += 1
         continue
@@ -180,7 +208,7 @@ public struct GoodnotesReader {
         try raw.checkOffsetIsAMoveOnly()
         let image = try raw.image()
         guard let decoder = decoders.decoder(for: raw, format: image.format) else {
-          report.unparsed.append("item \(raw.id): class \(raw.kind.map(String.init) ?? "none"), format \(image.format)")
+          leaveOut(raw, label: "item class \(raw.kind.map(String.init) ?? "none")", reason: "no decoder for format \(image.format)")
           continue
         }
         guard let content = try decoder.decode(raw, image: image) else {
@@ -198,7 +226,7 @@ public struct GoodnotesReader {
         }
         items.append((z, tie, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
       } catch {
-        report.unparsed.append("item \(raw.id): \(error)")
+        leaveOut(raw, label: "item class \(raw.kind.map(String.init) ?? "none")", reason: "\(error)")
       }
     }
     // Items can share a place (the owner's page 2 has 24 pasted together); the place's second number orders them, so the order never depends on the file's.

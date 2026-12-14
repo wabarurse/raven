@@ -100,16 +100,66 @@ final class ImportCommandTests: TempDirTestCase {
     XCTAssertTrue(FileManager.default.fileExists(atPath: out.appendingPathComponent("Maths- week 1-2.inkbook/manifest.rinkm").path), text)
   }
 
-  func testAnUnparsedRecordTypeFailsTheRunAndWritesNothing() throws {
+  /// A record that is not understood (a kind-99-like pair, an unknown class, a stray descriptor) no longer fails the file: the rest is imported, the report says per page
+  /// what was left out, and the bytes are kept in a sidecar beside the package.
+  func testUnknownRecordsAreLeftOutReportedPerPageAndKeptInASidecar() throws {
     let f = sampleFixture()
-    f.pages[0].items.append(.unknown(kind: 9, z: 9))
+    f.pages[0].items += [.unknown(kind: 9, z: 9), .otherObject(field: 99), .otherObject(field: 99), .strayDescriptor]
+    f.pages[1].items.append(.otherObject(field: 12))
     let source = try write(f, as: "odd.goodnotes")
     let out = temp.appendingPathComponent("out")
     let (status, text) = command([source.path, "--out", out.path])
+    XCTAssertEqual(status, 0, text)
+    XCTAssertTrue(text.contains("LEFT OUT: 1 x item class 9"), text)
+    XCTAssertTrue(text.contains("LEFT OUT: 2 x note record with field 99"), text)
+    XCTAssertTrue(text.contains("page 2: 1 record left out (1 x note record with field 12)"), text)
+    XCTAssertTrue(text.contains("page 1: 4 records left out"), text)
+    XCTAssertTrue(text.contains("(not an error without --strict)"), text)
+    XCTAssertTrue(text.contains("unknown-records.json"), text)
+    XCTAssertEqual(try NotebookStorage.readAll(at: out.appendingPathComponent("Sample.inkbook")).pages.count, 2, "the notebook is imported")
+    // The sidecar holds every record's bytes and a readable tree, outside the package.
+    let sidecar = try JSONDecoder().decode(UnknownRecordsSidecar.self, from: try Data(contentsOf: out.appendingPathComponent("Sample.unknown-records.json")))
+    XCTAssertEqual(sidecar.entries.count, 5)
+    XCTAssertEqual(sidecar.entries.filter { $0.label == "note record with field 99" }.count, 2)
+    let entry = try XCTUnwrap(sidecar.entries.first { $0.label == "note record with field 12" })
+    XCTAssertEqual(entry.page, 2)
+    XCTAssertEqual(entry.recordsBase64.count, 2)
+    XCTAssertEqual(try ProtoMessage([UInt8](Data(base64Encoded: entry.recordsBase64[1])!)).numbers, [12], "the bytes decode again")
+    XCTAssertTrue(entry.tree[1].contains { $0.contains("str \"something else\"") })
+    XCTAssertFalse(FileManager.default.contentsOfDirectoryNames(out.appendingPathComponent("Sample.inkbook")).contains { $0.contains("unknown") }, "not inside the package, so never uploaded")
+  }
+
+  func testStrictFailsOnAnyUnknownRecordAndWritesNothing() throws {
+    let f = sampleFixture()
+    f.pages[0].items.append(.otherObject(field: 99))
+    let source = try write(f, as: "odd.goodnotes")
+    let out = temp.appendingPathComponent("out")
+    let (status, text) = command([source.path, "--out", out.path, "--strict"])
     XCTAssertEqual(status, 1, text)
-    XCTAssertTrue(text.contains("UNPARSED"), text)
+    XCTAssertTrue(text.contains("--strict"), text)
     XCTAssertTrue(text.contains("nothing written"), text)
     XCTAssertFalse(FileManager.default.fileExists(atPath: out.appendingPathComponent("Sample.inkbook").path))
+    XCTAssertEqual(command([try write(sampleFixture(), as: "clean.goodnotes").path, "--out", temp.appendingPathComponent("o2").path, "--strict"]).status, 0, "--strict on a clean file passes")
+  }
+
+  /// The owner's cs348 notebook: pictures (pasted screenshots) are placed on the page, scaled with the ink, and the file is stored once.
+  func testAPictureOnAPageBecomesAPictureItemInPlace() throws {
+    let f = sampleFixture()
+    f.attachments["00000000-0000-4000-8000-0000000000B1"] = GoodnotesFixture.makeJPEG(width: 40, height: 20)
+    f.pages[0].items.append(.picture(attachment: "00000000-0000-4000-8000-0000000000B1", topLeft: GNPoint(112.2, 145.2), size: GNPoint(400, 200), z: 4))
+    let source = try write(f, as: "pic.goodnotes")
+    let out = temp.appendingPathComponent("out")
+    let (status, text) = command([source.path, "--out", out.path, "--strict"])
+    XCTAssertEqual(status, 0, text)
+    XCTAssertTrue(text.contains("images 1"), text)
+    let back = try NotebookStorage.readAll(at: out.appendingPathComponent("Sample.inkbook"))
+    let image = try XCTUnwrap(back.images[back.pages[0].id]?.first)
+    let scale = 612.0 / 1122.0
+    XCTAssertEqual(image.center.x, (112.2 + 200) * scale, accuracy: 0.01)
+    XCTAssertEqual(image.center.y, (145.2 + 100) * scale, accuracy: 0.01)
+    XCTAssertEqual(image.width, 400 * scale, accuracy: 0.01)
+    XCTAssertEqual(image.pixelWidth, 40)
+    XCTAssertEqual(try DirectoryAssetStore(notebook: out.appendingPathComponent("Sample.inkbook")).data(for: image.asset).prefix(2), Data([0xFF, 0xD8]))
   }
 
   func testAFolderConvertsEveryFileAndSameTitlesGetDistinctPackages() throws {
@@ -210,15 +260,26 @@ final class LibraryImporterTests: TempDirTestCase {
     XCTAssertEqual(try Data(contentsOf: source), before, "the owner's file is only read")
   }
 
-  func testAFileWithAnUnreadableItemImportsNothing() throws {
+  func testAFileWithAnUnreadableItemImportsTheRestAndTellsWhatWasLeftOut() throws {
     let f = sampleFixture()
     f.pages[0].items.append(.unknown(kind: 5, z: 9))
+    f.pages[1].items.append(.otherObject(field: 99))
     let source = try write(f, as: "odd.goodnotes")
-    XCTAssertThrowsError(try LibraryImporter.prepare(source)) { error in
+    let prepared = try LibraryImporter.prepare(source)
+    XCTAssertEqual(prepared.summary.pages, 2)
+    XCTAssertEqual(prepared.summary.leftOut, ["page 1: 1 record left out (1 x item class 5)", "page 2: 1 record left out (1 x note record with field 99)"])
+    XCTAssertGreaterThan(prepared.summary.leftOutBytes, 0)
+    try? FileManager.default.removeItem(at: prepared.package)
+    // Strict refuses it.
+    var strict = ConversionOptions()
+    strict.strict = true
+    XCTAssertThrowsError(try LibraryImporter.prepare(source, options: strict)) { error in
       guard case .unparsed(let count, _)? = error as? LibraryImportFailure else { return XCTFail("\(error)") }
-      XCTAssertEqual(count, 1)
+      XCTAssertEqual(count, 2)
     }
-    // (An unreadable item fails before anything is written; no package of this run is left in the temporary directory.)
-    XCTAssertThrowsError(try LibraryImporter.prepare(source))
   }
+}
+
+extension FileManager {
+  func contentsOfDirectoryNames(_ url: URL) -> [String] { (try? subpathsOfDirectory(atPath: url.path)) ?? [] }
 }

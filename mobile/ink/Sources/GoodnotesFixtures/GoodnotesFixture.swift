@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import Foundation
 import GoodnotesDecoder
 
@@ -17,6 +18,16 @@ public final class GoodnotesFixture {
     case unknown(kind: Int, z: Int)
     /// A stroke whose field 6 holds a field beside the move offset (what a lasso turn or resize might store).
     case transformedStroke(z: Int)
+    /// A picture (the owner's cs348 layout: the picture is the second record's field 1): its attachment (a JPEG in `attachments`), top-left and size in page units.
+    case picture(attachment: String, topLeft: GNPoint, size: GNPoint, z: Int)
+    /// A picture that also holds a field for a turn (7), which the decoder does not know.
+    case turnedPicture(attachment: String, topLeft: GNPoint, size: GNPoint, z: Int)
+    /// A pair whose second record is another kind of object: the message is in `field` (the picture is 1, the stroke 7), holding a string.
+    case otherObject(field: Int)
+    /// A pair whose second record is not a protobuf message at all.
+    case garbage
+    /// A record on its own after the pairs (a descriptor with no item).
+    case strayDescriptor
   }
 
   public struct Page {
@@ -86,7 +97,7 @@ public final class GoodnotesFixture {
     }
     record("00000000-0000-4000-8000-0000000000D0", kind: 31) { m in m.message(2) { $0.string(1, title) }; m.double(10, 1_700_000_000_000) }
     record("00000000-0000-4000-8000-0000000000D1", kind: 10) { $0.string(2, "view state"); $0.double(10, 1_900_000_000_000) }
-    for id in Set(pages.compactMap { $0.attachment }).sorted() {
+    for id in attachments.keys.sorted() {
       record(id, kind: 6) { $0.string(1, id); $0.string(2, id) }
     }
     var papers: [String: Page] = [:]
@@ -133,15 +144,66 @@ public final class GoodnotesFixture {
 
   func noteFile(_ page: Page) -> [UInt8] {
     var pairs: [(descriptor: [UInt8], item: [UInt8])] = []
+    var stray: [[UInt8]] = []
     for (n, item) in page.items.enumerated() {
       let id = "99999999-8888-4777-8666-\(Self.hex12(page.id).prefix(8))\(String(format: "%04lX", n))"
-      pairs.append(itemRecords(item, id: id))
+      let records = itemRecords(item, id: id)
+      if case .strayDescriptor = item { stray.append(records.descriptor) } else { pairs.append(records) }
     }
     if shuffleNoteRecords { pairs.reverse() }
-    return ProtoWriter.delimited(pairs.flatMap { [$0.descriptor, $0.item] })
+    // A stray descriptor is one record at the end of the file, not a pair.
+    return ProtoWriter.delimited(pairs.flatMap { [$0.descriptor, $0.item] } + stray)
   }
 
   func itemRecords(_ item: Item, id: String) -> (descriptor: [UInt8], item: [UInt8]) {
+    func descriptor(attachment: String? = nil) -> [UInt8] {
+      var d = ProtoWriter()
+      d.string(1, id)
+      d.message(2) { $0.varint(1, 3); $0.varint(2, 12345) }
+      if let attachment { d.string(4, attachment) }
+      d.varint(8, 77)
+      d.varint(9, 1)
+      d.varint(14, 5381)
+      d.varint(16, 24)
+      return d.bytes
+    }
+    switch item {
+    case .picture(let attachment, let topLeft, let size, let z), .turnedPicture(let attachment, let topLeft, let size, let z):
+      var turned = false
+      if case .turnedPicture = item { turned = true }
+      var m = ProtoWriter()
+      m.string(1, id)
+      func frame(_ w: inout ProtoWriter, _ field: Int, _ origin: GNPoint) {
+        w.message(field) { f in
+          f.message(1) { $0.float(1, Float(origin.x)); $0.float(2, Float(origin.y)) }
+          f.message(2) { $0.float(1, Float(size.x)); $0.float(2, Float(size.y)) }
+        }
+      }
+      frame(&m, 2, topLeft)
+      frame(&m, 3, GNPoint(topLeft.x + size.x / 2, topLeft.y + size.y / 2))
+      m.string(4, attachment)
+      m.message(5) { $0.message(1) { if z != 0 { $0.varint(1, UInt64(z)) }; $0.varint(2, 5) } }
+      m.varint(6, 1)
+      if turned { m.float(7, 0.5) }
+      m.message(15) { $0.varint(1, 3) }
+      m.varint(18, 24)
+      var wrapper = ProtoWriter()
+      wrapper.bytes(1, m.bytes)
+      return (descriptor(attachment: attachment), wrapper.bytes)
+    case .otherObject(let field):
+      var m = ProtoWriter()
+      m.string(1, id)
+      m.string(2, "something else")
+      var wrapper = ProtoWriter()
+      wrapper.bytes(field, m.bytes)
+      return (descriptor(), wrapper.bytes)
+    case .garbage:
+      return (descriptor(), [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])
+    case .strayDescriptor:
+      return (descriptor(), [])
+    default:
+      break
+    }
     var deleted = false
     var kind: Int?
     var payload: [UInt8]
@@ -176,6 +238,8 @@ public final class GoodnotesFixture {
     case .transformedStroke(let zz):
       color = GNColor(1, 1, 1); z = zz; kind = 1; extraOffsetField = true
       payload = Self.strokeTpl(start: GNNode(x: 1, y: 1, r: 1), segments: [])
+    case .picture, .turnedPicture, .otherObject, .garbage, .strayDescriptor:
+      fatalError("handled above")
     case .unknown(let k, let zz):
       z = zz; kind = k; color = GNColor(1, 1, 1)
       var t = TplWriter(format: "vA(v)")
@@ -221,6 +285,18 @@ public final class GoodnotesFixture {
     // The outline arrays (A3...A9) are derived data and left empty.
     t.u16Array([]); t.u16Array([]); t.emptyArrays(4); t.u16Array([])
     return t.image
+  }
+
+  /// A small JPEG of the given size (for picture items), the same bytes every time.
+  public static func makeJPEG(width: Int, height: Int) -> [UInt8] {
+    let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    context.setFillColor(CGColor(red: 0.9, green: 0.3, blue: 0.2, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    let out = NSMutableData()
+    let destination = CGImageDestinationCreateWithData(out as CFMutableData, "public.jpeg" as CFString, 1, nil)!
+    CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+    CGImageDestinationFinalize(destination)
+    return [UInt8](out as Data)
   }
 
   /// A one-page PDF of `width` x `height` points with a filled rectangle, written by hand so its bytes are the same every time (CoreGraphics stamps the date in).

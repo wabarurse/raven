@@ -42,16 +42,27 @@ public struct EventRecord {
   public let id: String
   public let kind: Int
   public let message: ProtoMessage
+  /// The record's bytes, kept in case it is left out.
+  public let raw: [UInt8]
 }
 
 public enum EventIndex {
-  public static func records(in data: [UInt8]) throws -> [EventRecord] {
-    try ProtoMessage.delimited(data).map { bytes in
-      let record = try ProtoMessage(bytes)
-      guard let id = record.string(1) else { throw ProtoFailure.missingField(1) }
+  /// Every record of the object log: the ones that read, and the ones that do not hold exactly one object (left out with their bytes, never an error of the file).
+  public static func read(_ data: [UInt8]) throws -> (records: [EventRecord], unknown: [UnknownRecord]) {
+    var records: [EventRecord] = []
+    var unknown: [UnknownRecord] = []
+    for bytes in try ProtoMessage.delimited(data) {
+      guard let record = try? ProtoMessage(bytes), let id = record.string(1) else {
+        unknown.append(UnknownRecord(place: .document, id: nil, label: "event record without an id", reason: "it is not a message with an id in field 1", records: [bytes]))
+        continue
+      }
       let kinds = record.numbers.filter { $0 != 1 }
-      guard kinds.count == 1, let kind = kinds.first, let message = try record.message(kind) else { throw ItemFailure("event record \(id) does not hold exactly one object") }
-      return EventRecord(id: id, kind: kind, message: message)
+      guard kinds.count == 1, let kind = kinds.first, let message = (try? record.message(kind)) ?? nil else {
+        unknown.append(UnknownRecord(place: .document, id: id, label: "event record with fields \(kinds)", reason: "it does not hold exactly one object", records: [bytes]))
+        continue
+      }
+      records.append(EventRecord(id: id, kind: kind, message: message, raw: bytes))
     }
+    return (records, unknown)
   }
 }

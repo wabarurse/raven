@@ -9,6 +9,9 @@ public struct RawItem {
   /// The item's own message (the pair's second record, field 7), for a decoder that needs a field not named here.
   public let message: ProtoMessage
   let payload: [UInt8]?
+  /// Where the item's records start in the note file, and the records themselves (a descriptor and the item), kept so the item can be preserved if it is left out.
+  public let recordIndex: Int
+  public let records: [[UInt8]]
 
   public var color: GNColor? {
     guard let m = try? message.message(4) else { return nil }
@@ -50,38 +53,80 @@ public struct RawItem {
   }
 }
 
+/// A picture on a page: its own kind of record (a descriptor, then a record holding the picture message in field 1). Read by `PictureDecoder`.
+public struct RawPicture {
+  public let id: String
+  public let descriptor: ProtoMessage
+  public let message: ProtoMessage
+  public let isDeleted: Bool
+  public let recordIndex: Int
+  public let records: [[UInt8]]
+}
+
 /// A note file (`notes/<id>`): a sequence of length-prefixed protobuf records in pairs, a descriptor (the item's id, its replica clock, a deleted flag in field 3)
 /// then the item (field 7: id, payload, class, colour, z place, deleted flag in field 14). The order is the file's, not the page's: use `RawItem.z`.
+///
+/// A record that is not part of that pattern is never an error of the file: it comes back as an `UnknownRecord` with its bytes (a pair whose second record has no
+/// field 7 or another id, a record that is not a descriptor, a record left over at the end, a record that is not a protobuf message), and reading goes on after it.
 public enum NoteLog {
-  public enum Failure: Error, Equatable, CustomStringConvertible {
-    case oddRecordCount(Int)
-    case notADescriptor(index: Int)
-    case notAnItem(index: Int)
-    case idMismatch(index: Int)
-
-    public var description: String {
-      switch self {
-      case .oddRecordCount(let n): return "note file holds \(n) records, not an even number"
-      case .notADescriptor(let i): return "record \(i) is not an item descriptor"
-      case .notAnItem(let i): return "record \(i) is not an item"
-      case .idMismatch(let i): return "descriptor and item at record \(i) name different ids"
-      }
-    }
+  public struct Contents {
+    public var items: [RawItem] = []
+    /// Picture records (the second record of the pair holds the picture in field 1, not 7).
+    public var pictures: [RawPicture] = []
+    public var unknown: [(index: Int, record: UnknownRecord)] = []
   }
 
-  public static func items(in data: [UInt8]) throws -> [RawItem] {
-    let records = try ProtoMessage.delimited(data)
-    guard records.count % 2 == 0 else { throw Failure.oddRecordCount(records.count) }
-    var out: [RawItem] = []
-    out.reserveCapacity(records.count / 2)
-    for k in stride(from: 0, to: records.count, by: 2) {
-      let descriptor = try ProtoMessage(records[k])
-      guard let id = descriptor.string(1), !descriptor.has(7) else { throw Failure.notADescriptor(index: k) }
-      let wrapper = try ProtoMessage(records[k + 1])
-      guard let message = try wrapper.message(7) else { throw Failure.notAnItem(index: k + 1) }
-      guard message.string(1) == id else { throw Failure.idMismatch(index: k) }
+  /// `place` is filled in by the caller (it knows the page); the records are numbered from 0 in the file.
+  public static func read(_ data: [UInt8], noteID: String, pageNumber: Int) -> Contents {
+    func unknown(_ index: Int, id: String?, label: String, reason: String, _ records: [[UInt8]]) -> (Int, UnknownRecord) {
+      (index, UnknownRecord(place: .page(number: pageNumber, noteID: noteID, recordIndex: index), id: id, label: label, reason: reason, records: records))
+    }
+    var out = Contents()
+    let records: [[UInt8]]
+    do { records = try ProtoMessage.delimited(data) } catch {
+      out.unknown.append(unknown(0, id: nil, label: "note file", reason: "the file is not length-prefixed records (\(error)); nothing of it was read", [data]))
+      return out
+    }
+    var k = 0
+    while k < records.count {
+      guard let descriptor = try? ProtoMessage(records[k]) else {
+        out.unknown.append(unknown(k, id: nil, label: "record that is not a protobuf message", reason: "it does not parse", [records[k]]))
+        k += 1
+        continue
+      }
+      guard let id = descriptor.string(1), !descriptor.has(7) else {
+        out.unknown.append(unknown(k, id: nil, label: "record that is not an item descriptor", reason: "fields \(descriptor.numbers)", [records[k]]))
+        k += 1
+        continue
+      }
+      guard k + 1 < records.count else {
+        out.unknown.append(unknown(k, id: id, label: "descriptor without its item", reason: "the file ends after it", [records[k]]))
+        break
+      }
+      let pair = [records[k], records[k + 1]]
+      let second = try? ProtoMessage(records[k + 1])
+      guard let second, let message = (try? second.message(7)) ?? nil else {
+        // The second record of the pair is not an item (record 99 of an owner's file): another kind of object, kept whole.
+        let numbers = second?.numbers.map(String.init).joined(separator: ",") ?? "not a message"
+        let deleted = descriptor.varint(3) == 1
+        if let second, second.numbers == [1], let picture = (try? second.message(1)) ?? nil, picture.string(1) == id {
+          out.pictures.append(RawPicture(id: id, descriptor: descriptor, message: picture, isDeleted: deleted, recordIndex: k, records: pair))
+        } else if deleted {
+          out.items.append(RawItem(id: id, kind: nil, isDeleted: true, message: (try? ProtoMessage([])) ?? descriptor, payload: nil, recordIndex: k, records: pair))
+        } else {
+          out.unknown.append(unknown(k + 1, id: id, label: second == nil ? "note record that is not a message" : "note record with field \(numbers)", reason: "the item record has no field 7 (the item message)", pair))
+        }
+        k += 2
+        continue
+      }
+      guard message.string(1) == id else {
+        out.unknown.append(unknown(k, id: id, label: "item with another id", reason: "descriptor and item name different ids", pair))
+        k += 2
+        continue
+      }
       let deleted = descriptor.varint(3) == 1 || message.varint(14) == 1
-      out.append(RawItem(id: id, kind: message.varint(3).map { Int($0) }, isDeleted: deleted, message: message, payload: message.bytes(2)))
+      out.items.append(RawItem(id: id, kind: message.varint(3).map { Int($0) }, isDeleted: deleted, message: message, payload: message.bytes(2), recordIndex: k, records: pair))
+      k += 2
     }
     return out
   }

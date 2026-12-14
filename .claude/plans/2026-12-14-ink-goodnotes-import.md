@@ -119,3 +119,18 @@ The two backfill commands read the API's variables from the shell, one line each
 A notebook synced down to a device showed no ink: `SyncEngine` stored a downloaded page as `<lowercase uuid>.rinkp` while the notebook is read by `NotebookPackage.fileName`
 (upper case), and the simulator's file system did not find it. Downloads now use the package's own name; a page file with the lower case name (an older download) is still read,
 and a save removes that twin. Tests: `DownloadedPageNameTests`, `LowercasePageFileTests`.
+
+## Pictures, and records that are not understood (owner's cs348 file, "could not import record 99 is not an item")
+"Record 99" is the INDEX of a record in a note file, not a kind number: the second record of pair 49 has no item message (field 7). In the owner's cs348 notebook there are 3
+of them (record 99 of one note, records 2373 and 3737 of the other) and each is a **picture** (a pasted screenshot): the second record holds the picture in field 1:
+`{1 id, 2 frame {1 top-left (x, y), 2 size (w, h)}, 3 frame {1 centre, 2 size} (the same rectangle), 4 attachment id (a JPEG in attachments/), 5 {1 {1 z place, 2 second}}, 6 = 1,
+15 clock, 18 = 24}`, and the descriptor carries the attachment id in its field 4. Verified: the frame matches the pasted screenshot in his JPG export of the page, the
+size's proportion matches the JPEG's pixels. `PictureDecoder` reads it (any other field, frames that disagree, field 6 != 1 or a missing file leaves the picture out
+instead of drawing it wrong). Pictures keep their z place; ravenink draws pictures under the ink (its fixed layer order).
+- **Nothing fails a notebook any more.** A record that is not understood (an item of an unknown class, a pair whose second record is another kind of object, a record that is
+  not a protobuf message, a stray descriptor, an event record of an unknown kind, a page without its note / paper / attachment) is left out with its bytes. The page imports
+  with what was read (a page with no note comes in empty, with no paper on plain paper) and the result says exactly what was left out: the CLI per page
+  (`LEFT OUT: 2 x note record with field 99`), the app's import result ("Not imported (ravenink cannot read these yet): page 1: ...").
+- **Sidecar.** The CLI writes `<name>.unknown-records.json` beside the package (never inside it, so never uploaded): per record its page, record index, id, reason, a readable
+  protobuf tree and the raw records in base64. The app keeps the same file in its Documents/goodnotes-unknown-records/.
+- **`--strict`** (CLI) / `ConversionOptions.strict`: any left-out record fails the file (exit 1, nothing written), as before.

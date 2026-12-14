@@ -14,10 +14,12 @@ public enum ImportCommand {
       --keep-units              keep Goodnotes' page units (default: scale each page to ravenink's point units, Letter = 612 x 792)
       --include-removed-pages   keep the pages the document has in its trash
       --into-library <dir>      also copy each notebook into this ravenink library directory (local files only; the app uploads it when it next syncs)
+      --strict                  fail (exit 1, write nothing for that file) when any record is not understood; by default such records are left out,
+                                reported per page, kept in <name>.unknown-records.json beside the package, and the rest of the notebook is converted
       --list-types              print what the importer does with each Goodnotes item type, and stop
       -h, --help                this text
 
-    exit status: 0 all files converted; 1 any file failed or held a record type the decoder does not understand; 2 usage.
+    exit status: 0 all files converted; 1 any file failed (with --strict, or held a record the decoder does not understand); 2 usage.
     """
 
   public static func run(_ arguments: [String], print out: (String) -> Void) -> Int32 {
@@ -50,6 +52,7 @@ public enum ImportCommand {
         guard let v = value("--into-library") else { return 2 }
         libraryRoot = v
       case "--overwrite": overwrite = true
+      case "--strict": options.strict = true
       case "--keep-units": options.scaling = .keepUnits
       case "--include-removed-pages": options.includeRemovedPages = true
       case let flag where flag.hasPrefix("-"):
