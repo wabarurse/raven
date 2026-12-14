@@ -30,6 +30,15 @@ public struct BatchItem: Equatable {
     }
   }
 
+  /// What else the owner should know about this file (pages from the Goodnotes trash, the converter's page notes), shown under its line.
+  public var details: [String] {
+    guard let s = summary else { return [] }
+    var out: [String] = []
+    if s.removedPages > 0 { out.append("\(s.removedPages) page\(s.removedPages == 1 ? "" : "s") from the Goodnotes trash left out") }
+    out += s.notes.filter { !$0.hasPrefix("This file was imported before") }
+    return out
+  }
+
   public var summary: GoodnotesImportSummary? {
     switch outcome {
     case .imported(let s, _), .alreadyInLibrary(let s, _): return s
@@ -85,6 +94,8 @@ public final class BatchImporter {
 
   private let prepare: Prepare
   private let adopt: Adopt
+  /// Called for a file the batch will not read (cancelled before it was started): the app removes its Files Inbox copy there.
+  private let discard: (URL) -> Void
   private let lock = NSLock()
   private var queue: [URL] = []
   private var running = false
@@ -93,9 +104,10 @@ public final class BatchImporter {
   private var started = 0
   private var known = 0
 
-  public init(prepare: @escaping Prepare = { try LibraryImporter.prepare($0) }, adopt: @escaping Adopt) {
+  public init(prepare: @escaping Prepare = { try LibraryImporter.prepare($0) }, adopt: @escaping Adopt, discard: @escaping (URL) -> Void = { _ in }) {
     self.prepare = prepare
     self.adopt = adopt
+    self.discard = discard
   }
 
   /// Adds files to the queue. True when no run is going: the caller must start `run` (on a background thread). False when a run is going and will take them.
@@ -134,7 +146,10 @@ public final class BatchImporter {
         running = false
         let wasCancelled = cancelled
         lock.unlock()
-        if wasCancelled { items += rest.map { BatchItem(name: Self.name(of: $0), outcome: .cancelled) } }
+        if wasCancelled {
+          rest.forEach(discard)
+          items += rest.map { BatchItem(name: Self.name(of: $0), outcome: .cancelled) }
+        }
         return items
       }
       let url = queue.removeFirst()

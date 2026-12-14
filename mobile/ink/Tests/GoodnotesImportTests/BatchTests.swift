@@ -93,6 +93,16 @@ final class BatchImporterTests: TempDirTestCase {
     guard case .imported = more[0].outcome else { return XCTFail("\(more)") }
   }
 
+  func testCancelledFilesAreHandedToDiscardAndTheRowsCarryTrashAndPageNotes() throws {
+    var discarded: [String] = []
+    let b = BatchImporter(adopt: { [library] in try LibraryImporter.adopt($0, into: library!) }, discard: { discarded.append($0.lastPathComponent) })
+    let trashed = try file(1)  // the sample fixture keeps one page in the Goodnotes trash
+    let items = runAll(b, [trashed, try file(2), try file(3)]) { step in if step.current == 1 { b.cancel() } }
+    XCTAssertEqual(discarded, ["file2.goodnotes", "file3.goodnotes"], "files never read are handed back (the app removes their Inbox copies)")
+    XCTAssertEqual(items[0].details, ["1 page from the Goodnotes trash left out"])
+    XCTAssertTrue(items[1].details.isEmpty)
+  }
+
   func testFilesAddedWhileItRunsJoinTheSameBatch() throws {
     let b = batch()
     var started = false

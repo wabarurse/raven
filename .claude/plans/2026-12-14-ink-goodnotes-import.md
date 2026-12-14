@@ -151,3 +151,6 @@ UI fixtures: `raveninkUITests/GoodnotesFixtures/` (written by `GOODNOTES_WRITE_U
 - No stroke lies under a picture in that file (every stroke in a picture's frame has a higher z), so ravenink's pictures-under-ink order matches. Any future
   file where one does gets a page note ("N strokes were under a picture in Goodnotes ...").
 - The backfill prints "LEFT OUT at conversion: N record(s)" for a notebook whose converter sidecar lists records, so a server run never hides them.
+- Multi-import (review): ten 40 MB files in one batch leave the footprint flat between files (165 -> 86 MB, no growth): one file in memory at a time.
+  Files cancelled before they were read are handed to `discard` (the app removes their Files Inbox copies); each result row also shows pages left out from
+  the Goodnotes trash and the converter's page notes (the one-file alert showed them, the batch rows had dropped them).

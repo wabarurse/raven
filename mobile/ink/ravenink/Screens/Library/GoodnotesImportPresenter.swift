@@ -73,6 +73,7 @@ struct GoodnotesImportPresenter: ViewModifier {
         if item.notebook != nil { Spacer(); Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Mono.dim) }
       }
       Text(item.line).font(Mono.body(13)).foregroundStyle(Mono.muted).fixedSize(horizontal: false, vertical: true)
+      ForEach(item.details.prefix(3), id: \.self) { Text($0).font(Mono.caption(12)).foregroundStyle(Mono.dim).fixedSize(horizontal: false, vertical: true) }
       if let summary = item.summary, !summary.leftOut.isEmpty {
         ForEach(summary.leftOut.prefix(3), id: \.self) { Text("• " + $0).font(Mono.caption(12)).foregroundStyle(Mono.dim).fixedSize(horizontal: false, vertical: true) }
         if summary.leftOut.count > 3 { Text("• and \(summary.leftOut.count - 3) more").font(Mono.caption(12)).foregroundStyle(Mono.dim) }

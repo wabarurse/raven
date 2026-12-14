@@ -35,6 +35,10 @@ final class GoodnotesImportModel: ObservableObject {
     adopt: { [unowned self] prepared in
       // The library tells its observers (the screens) when it changes: that is the main thread's.
       try DispatchQueue.main.sync { try LibraryImporter.adopt(prepared, into: self.library) }
+    },
+    discard: { url in
+      // A file cancelled before it was read: its Files Inbox copy is not kept either.
+      if Self.isInboxCopy(url) { try? FileManager.default.removeItem(at: url) }
     })
 
   init(library: NotebookLibrary, canImport: Bool, pause: TimeInterval = 0, open: @escaping (UUID) -> Void) {
