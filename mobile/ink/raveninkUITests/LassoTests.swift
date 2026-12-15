@@ -75,7 +75,7 @@ final class LassoTests: InkTestCase {
 
   /// The toolbar's buttons (their frames, view points): left out of picture comparisons (undo turns on and off) and of taps.
   var toolbarFrames: [CGRect] {
-    ["pen-button", "eraser-button", "lasso-button", "image-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
+    ["pen-button", "eraser-button", "lasso-button", "image-button", "pdf-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
       .map { app.buttons[$0] }.filter { $0.exists }.map { $0.frame.insetBy(dx: -6, dy: -6) }
   }
 

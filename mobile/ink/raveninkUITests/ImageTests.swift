@@ -555,7 +555,7 @@ final class ImageTests: InkTestCase {
     try waitForStillScreen()
     let reopened = try screenshot()
     assertColor(color(reopened, at: at(moved, 0.40, 0.40), scale: s), quadrants(1)[0], "where the move left it")
-    let toolbar = ["pen-button", "eraser-button", "lasso-button", "image-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
+    let toolbar = ["pen-button", "eraser-button", "lasso-button", "image-button", "pdf-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
       .map { app.buttons[$0] }.filter { $0.exists }.map { $0.frame.insetBy(dx: -6, dy: -6) }
     var changed = 0
     for y in 120..<saved.height {

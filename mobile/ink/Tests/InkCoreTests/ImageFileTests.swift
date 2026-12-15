@@ -167,7 +167,7 @@ final class ImageFileTests: XCTestCase {
     XCTAssertEqual(entries.map { $0.page.id }, [page.id])
     XCTAssertEqual(next, 9)
     XCTAssertEqual(template, .gridDark, "the manifest keeps the template of pages added next")
-    XCTAssertEqual(NotebookPackage.currentVersion, 4)
+    XCTAssertEqual(NotebookPackage.currentVersion, 5, "step 7's PDF pages took 5; images' and templates' 4 is NotebookPackage.versionTemplatesAndImages")
   }
 
   func testNewerPageFilesAreRefusedAndDamageIsAnError() throws {
@@ -332,8 +332,15 @@ final class ImageFileTests: XCTestCase {
     let freshStrokes = StrokeStore(), freshImages = ImageStore()
     contents.apply(to: Document(pageCount: 1), strokes: freshStrokes, images: freshImages)
     XCTAssertEqual(freshImages.totalCount, 2)
-    // (Patching the version field to 1 no longer makes a version 1 file: version 3 also has the new-page template in its
-    // header. Version 1 files are read by ArchiveTests' hand-made version 1 file and by StorageVersionTests.)
+    // The same bytes under the previous single-file version (its page payload is laid out the same for template pages) still read: the
+    // version gates what a reader refuses and which payload layout it expects, not the extensions. (Version 1's payload has no
+    // background byte, so these bytes are not a version 1 file.)
+    var old = data
+    old[4] = UInt8(NotebookArchive.versionTemplatesAndImages)
+    let patched = Data(old.prefix(old.count - 4))
+    var crc = CRC32.checksum(patched).littleEndian
+    old.replaceSubrange((old.count - 4)..<old.count, with: withUnsafeBytes(of: &crc) { Data($0) })
+    XCTAssertNoThrow(try NotebookArchive.decode(old), "the format version only gates what a reader refuses")
   }
 
   // MARK: Assets

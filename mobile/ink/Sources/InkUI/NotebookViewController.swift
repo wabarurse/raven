@@ -42,6 +42,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private let menuController: SelectionMenuController
   /// Pictures onto pages (the photo picker, the pasteboard, a test's generated picture).
   private var insertion: ImageInsertionController?
+  /// PDFs into the notebook as pages (the document picker, "open in", a test's generated PDF).
+  private var pdfImport: PDFImportController?
+  private var pendingPDFURLs: [URL] = []
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
@@ -125,7 +128,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     do {
       let context = try MetalContext(unionFetch: options.unionFetch)
       context.configure(metalView.metalLayer)
-      renderer = try NotebookRenderer.contentRenderer(context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets))
+      renderer = try NotebookRenderer.contentRenderer(
+        context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets), pdf: CGPDFPageRasterizer(assets: self.context.assets))
       renderer?.cursor = toolCursor
       renderer?.selection = selectionController.state
       if let renderer { idleWork = makeIdleWork(renderer: renderer) }
@@ -152,6 +156,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     menuController.host = self
     renderer?.onContentReady = { [weak self] in self?.coordinator?.setNeedsRender() }
     insertion = ImageInsertionController(selection: selectionController, assets: context.assets, options: options, host: self)
+    pdfImport = PDFImportController(document: session.document, commands: commands, assets: context.assets, options: options, host: self)
+    for url in pendingPDFURLs { pdfImport?.open(url: url) }
+    pendingPDFURLs = []
     insertion?.photos.prefetch()
     self.coordinator = coordinator
 
@@ -304,10 +311,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     coordinator?.setNeedsRender()
   }
 
-  /// Memory is short: the images' textures go (they are decoded again from their files when a frame needs them), the ink's buffers stay.
+  /// Memory is short: the images' textures go (they are decoded again from their files when a frame needs them), the PDF's tiles and the whole
+  /// rasters of pages out of view go (the pages in view keep theirs, so none is blank), the ink's buffers stay.
   public override func didReceiveMemoryWarning() {
     super.didReceiveMemoryWarning()
     renderer?.imageResources?.textureCache.purge()
+    renderer?.pdfResources?.purge()
     coordinator?.setNeedsRender()
   }
 
@@ -577,6 +586,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stats.assetFiles = files.files
     stats.assetBytes = files.bytes
     stats.imagesInNotebook = images.totalCount
+    stats.pdfPagesInNotebook = session.document.pages.filter { $0.background.isPDF }.count
     stats.footprintBytes = ProcessMemory.footprintBytes()
     return session.diagnostics(
       frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: stats,
@@ -613,6 +623,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "imported=\(insertion?.imported ?? 0)",
       "importMs=\(f(insertion?.lastImportMs ?? 0))",
       "importFailures=\(insertion?.failures ?? 0)",
+      "pdfImported=\(pdfImport?.imported ?? 0)",
+      "pdfPagesImported=\(pdfImport?.pagesImported ?? 0)",
+      "pdfImportMs=\(f(pdfImport?.lastImportMs ?? 0))",
+      "pdfImportFailures=\(pdfImport?.failures ?? 0)",
       "shotMs=\(menuController.lastShotMs)",
       "shotPreview=\(menuController.isPreviewUp ? 1 : 0)",
       "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
@@ -644,6 +658,15 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The toolbar's "image" button: the photo picker (a generated picture in a test run).
   public func presentImagePicker() { insertion?.present() }
 
+  /// The toolbar's "pdf" button: the document picker (a generated PDF in a test run).
+  public func presentPDFPicker() { pdfImport?.present() }
+
+  /// A PDF file another app handed over ("open in", the share sheet): its pages go after the page in the middle of the view. (One that arrives
+  /// before the view has loaded, a cold launch from "open in", waits for it.)
+  public func importPDF(at url: URL) {
+    guard let pdfImport else { pendingPDFURLs.append(url); return }
+    pdfImport.open(url: url)
+  }
   /// The image tool: the newest photos (prefetched when the notebook opened), shown in the toolbar's popover.
   public var recentPhotos: RecentPhotosModel? { insertion?.photos }
   /// The image button opens that popover, except in a run that inserts generated pictures (then it inserts one).
@@ -732,5 +755,28 @@ extension NotebookViewController: ImageInsertionController.Host {
   func insertionPresent(_ controller: UIViewController) { present(controller, animated: true) }
   func insertionDidChange() { menuController.update(); refreshReadout() }
   func insertionSelectLasso() { tools.select(.lasso) }
+}
+
+// MARK: The PDF import's host
+
+extension NotebookViewController: PDFImportController.Host {
+  var pdfInsertionIndex: Int { session.currentPageIndex + 1 }
+
+  func pdfPresent(_ controller: UIViewController) { present(controller, animated: true) }
+
+  func pdfDidInsert(firstPageAt index: Int) {
+    // Whatever was selected stays where it is; the notebook grew under it. The first new page comes to the top of the screen.
+    if session.layout.frames.indices.contains(index) { session.movement.glide(toTopOf: session.layout.frames[index]) }
+    coordinator?.setNeedsRender()
+  }
+
+  func pdfDidChange() { refreshReadout() }
+
+  func pdfShowFailure(_ message: String) {
+    let alert = UIAlertController(title: "can't open this pdf", message: message, preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: "ok", style: .default))
+    alert.view.accessibilityIdentifier = "pdf-failure"
+    present(alert, animated: true)
+  }
 }
 #endif

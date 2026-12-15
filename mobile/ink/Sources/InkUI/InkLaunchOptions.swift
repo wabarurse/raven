@@ -23,6 +23,9 @@ import InkCore
 ///   -RAVENINK_TOOL eraser    start with this tool in hand (pen is the default)
 ///   -RAVENINK_TEST_IMAGE WxH the toolbar's image button inserts a generated W x H picture (four coloured quadrants; a different
 ///                            one each time) instead of opening the photo picker, which a UI test cannot drive; "1" is 1200x800
+///   -RAVENINK_TEST_PDF n     the toolbar's pdf button imports a generated PDF of n pages (Letter, A4 landscape, Letter turned a quarter, a cropped page,
+///                            repeating) instead of opening the document picker, which a UI test cannot drive; "encrypted" is a PDF that needs a
+///                            password (refused), "broken" bytes that are no PDF; each press imports again
 ///   -RAVENINK_FAKE_PHOTOS m  the image tool's photo strip comes from a generated library instead of the user's: 1 (access granted),
 ///                            limited, denied, or ask (never asked: granted when the tool first opens)
 ///   -RAVENINK_UNION_FETCH 0  make the ink shaders without framebuffer fetch (every segment composites on its own: what the simulator
@@ -54,6 +57,8 @@ public struct InkLaunchOptions: Equatable {
   /// `-RAVENINK_UNION_FETCH 0`: false makes the ink shaders without framebuffer fetch; nil lets the GPU decide.
   public var unionFetch: Bool?
   public var template: String?
+  /// What the toolbar's pdf button imports instead of opening the picker (a test run): a page count, "encrypted" or "broken".
+  public var testPDF: String?
 
   public init() {}
 
@@ -102,6 +107,23 @@ public struct InkLaunchOptions: Equatable {
     fakePhotos = defaults.string(forKey: "RAVENINK_FAKE_PHOTOS")
     if defaults.object(forKey: "RAVENINK_UNION_FETCH") != nil, !defaults.bool(forKey: "RAVENINK_UNION_FETCH") { unionFetch = false }
     template = defaults.string(forKey: "RAVENINK_TEMPLATE")
+    testPDF = defaults.string(forKey: "RAVENINK_TEST_PDF")
+  }
+
+  /// The bytes the pdf button imports in a test run, if one is asked for: a generated sample of `testPDF` pages, an encrypted PDF, or junk.
+  public enum TestPDF: Equatable {
+    case pages(Int)
+    case encrypted
+    case broken
+  }
+
+  public var testPDFKind: TestPDF? {
+    guard let testPDF, !testPDF.isEmpty, testPDF != "0" else { return nil }
+    switch testPDF.lowercased() {
+    case "encrypted": return .encrypted
+    case "broken": return .broken
+    default: return .pages(min(max(Int(testPDF) ?? 3, 1), 500))
+    }
   }
 
   /// The generated picture's size: `WxH`, or 1200 x 800 for any other value that is set.

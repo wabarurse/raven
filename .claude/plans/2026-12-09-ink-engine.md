@@ -273,7 +273,7 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    holds at most 192 MB of decoded images and evicts least recently drawn, ink buffers stay at their
    12-page cap, and the HUD shows the total. The reviewer drives memory pressure (many 12 MP photos on
    20 pages) and reads `phys_footprint`; the app must stay under 1.2 GB.
-7. **PDFs as pages**. Adds: `PaperSpec.pdf(page)` as a paper, rasterised by tile at the zoom in view
+7. **PDFs as pages** (built: §20; the background is `PageBackground.pdf`). Adds: `PaperSpec.pdf(page)` as a paper, rasterised by tile at the zoom in view
    (the one place that re-rasterises, off-thread, with the previous resolution shown until the new tile
    is ready: no flash), import, export. iPad test: import a 50-page PDF, zoom hard, write on it, behaves
    exactly like a page. Budget: no frame over 12 ms while tiles stream in; first page visible in under 500
@@ -1305,8 +1305,159 @@ Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GP
   asset garbage collection, the memory-warning purge of textures in view, and the seams a PDF background needs: a background in `PaperSpec` and the
   page header with a version bump, a texture key per PDF page and tiles past 4096 pixels).
 
+## 20. Step 7 as built (PDFs as pages), and what is unverified
 
-## 20. Step 6 owner feedback (2026-12-12, on e9a207dc): layering, the photo strip, the lasso on pictures, paste of a picture
+Owner: "7. pdfs as pages. pdfs behave exactly like pages". Written without building or running a test or starting a simulator (an opus reviewer builds,
+tests and measures). What was run: `swiftc -emit-module` on InkCore and InkRender (macOS SDK, `-enable-testing`), InkUI, the app and the UI tests (iOS
+simulator SDK), `-typecheck` of both unit-test targets; every Metal source (the new PDF one included) compiled with `MTLDevice.makeLibrary(source:)`
+and the PDF pipeline made on the Mac's device. Every number below is a design value or a claim for the reviewer to measure.
+
+### What a PDF page is
+
+A page whose `Page.background` is `PageBackground.pdf(PDFPageRef(asset, index))` (the step 1 feedback made `Page.background` the seam; the review's
+"background in `PaperSpec`" is this). Its `PaperSpec` is a white sheet (the same for every PDF page, so the renderer's stack cache, keyed by paper, has
+one more entry at most). It is NOT an item: nothing about it is selectable, erasable or movable, so the lasso, the eraser, undo, the pen, the layout and
+the fit needed no change for it; the tests prove each (`PDFToolTests`, `PDFPageModelTests`). Size = the crop box with the page's rotation applied, in
+points (1 unit = 1 pt: Letter is 612 x 792, an A4 PDF 595 x 842), scaled UNIFORMLY into a longer side of 200...3200 (`PDFPageSizing`) so the pen,
+the ruling-less page and the greatest zoom stay usable on a postage stamp or a plotter sheet. Mixed sizes are centred on the widest page (the layout
+already did); the fit is by that width, like any notebook.
+
+### Import
+
+- Toolbar `pdf` (SF Symbol `doc.richtext`) -> `UIDocumentPickerViewController(forOpeningContentTypes: [.pdf], asCopy: true)`; Files / the share sheet /
+  "open in" -> `onOpenURL` (the app is a `Viewer` of `com.adobe.pdf` at `Alternate` rank, `LSSupportsOpeningDocumentsInPlace` false, so the system copies the file
+  into the app's Inbox; a cold launch keeps the URL until the notebook exists). In a test run `-RAVENINK_TEST_PDF n|encrypted|broken` replaces the picker.
+- Off the main thread: read the file (mapped), `PDFImporter.prepare` opens it once with `CGPDFDocument`, reads the box and rotation of each page (nothing is drawn:
+  200 pages = 200 box lookups), refuses a file that needs a password (an owner-password-only PDF opens with an empty password and is accepted) with
+  the message "this PDF is password protected, and ravenink cannot open it" in an alert and a counter, and a file that is no PDF ("not a PDF that can be read");
+  `AssetStore.put` stores the file by SHA-256 ONCE per notebook (the same file imported twice is one file) in the directory the pictures use.
+- On main: the pages go in after the page in the middle of the view, as one `InsertPagesCommand` (one undo step named "pdf": undo takes all of them out, redo puts
+  the same pages with the same ids back; the file stays in the assets until a garbage collection exists), and the camera glides to the first new page. Document got
+  `insertPages(_:at:)` / `removePages(ids:)` with their own `DocumentChange`s (the layout, the renderer and the autosaver follow them).
+- Behaviour fixed for PDF pages: the template picker leaves a PDF page alone (it still sets the template of pages added next); a page pulled in after a PDF page is
+  a Letter page of the new-page template (never another page of the PDF's size).
+- Export is NOT in this step (a PDF page exports through the page screenshot like any other page; exporting the whole notebook as PDF is not built).
+
+### Storage
+
+Single file version **4** (was 3), notebook directory version **5** (was 4), page payload version **3** (was 2): the byte that said "has a template" is now the
+background kind (0 = the paper as stored, 1 = a template string, 2 = a PDF page: 32 bytes of asset and a varint page index). Everything else is laid out as before.
+Every older version reads as it did (the existing `StorageVersionTests` run unchanged except for the numbers; a v3 single file and a v4 package come back with
+payload 2; a version 1/2/3' file by the same rules); a build from before this step refuses a version 4/5 file ("newer than this app reads"), never half reads it;
+the review's warning about skipping an unknown tag is why the version moved and the byte was not a new tag. The manifest is authoritative for a page's background
+(as for its template), and a PDF page with nothing on it has no page file: its entry says everything. Mapping, with `versionTemplatesAndImages` kept as the 3 / 4 the
+step 1 merge defined:
+
+| | single file | directory (manifest and page files) | page payload |
+|---|---|---|---|
+| papers only | 1 | 2 | 1 |
+| templates (step 1 feedback) | 2 | 3 | 2 |
+| images (step 6, before the merge) | 2' | 3' | 1 + tag 2 |
+| templates + images (the merge) | 3 | 4 | 2 + tags 1, 2 |
+| **PDF pages (this step)** | **4** | **5** | **3** + tags 1, 2 |
+
+### How a PDF is drawn
+
+Layers (decorators, in the factory): shadow, paper, **PDF** (`PDFLayerDecorator`, in every stack, a no-op for other pages), images, ink. The PDF is the first thing
+under the ink in the same pass with the same uniforms, so ink is over it from the first frame whatever has been rasterised; a page whose raster has not landed is its white paper.
+
+- **The whole page, always.** The first thing asked for when a page is in view (priority 0) and for the pages just outside it (priority 1000+): one raster of the whole page
+  (`PDFTileScheme`: longer side 2048 px, 2.59 px a unit for Letter, never denser than 8; 1583 x 2048 = 17 MB with its mips). It serves any zoom up to 1.15 x its density
+  (2.97 px a unit on a Letter page: the iPad Pro 11 at the fit is 2.8, so a notebook at rest on its first screen rasterises no tile at all). It is also what shows anywhere a
+  tile is not ready.
+- **Tiles above that.** Square tiles of 512 px at power-of-two levels: level k = 2^k pixels a unit (k 0...5: 512 units a tile at level 0, 16 at level 5; level 5 = 32 px a unit,
+  past the greatest zoom of any viewport: 16.8 on an iPad Pro 11, 27.5 on a 12.9). The level in use is the smallest whose density covers the pixels the glass shows
+  per unit (zoom x screen scale), so a tile is never magnified and at most 2x minified (mipmapped, trilinear, anisotropy 4). A Letter page at 4 px a unit is 35 tiles at most; a
+  view at the greatest zoom needs about 30. The visible part plus the renderer's 40-point overscan is requested; the plan is pure (`PDFTilePlanner`, unit tests).
+- **No seam.** A tile's texture is 520 px: 4 px of its neighbours' content on every side (the raster region is the core grown by the gutter, so the pixels are exact, not
+  resampled), and the quad shows only the middle 512 (UV inset); adjacent quads abut exactly (their edges are multiples of a power-of-two span) and have no edge
+  antialiasing of their own; the only analytic edge is the page's. A mip chain is good for two levels of that gutter.
+- **Never blank, never a pop.** For a needed tile that is not ready the plan draws, coarsest first: the nearest coarser tile that is ready (zooming in: the blurrier picture
+  stays until the sharp one lands), else the finer tiles that make it up (zooming out, up to two levels down, only if they cover it entirely), else nothing and the whole-page
+  raster shows. Every arrival wakes one frame (`onReady`) and the next raster starts at once.
+- **Off the main thread, in order.** `PDFTextureCache` runs at most TWO rasters at once on a concurrent queue; each frame says what it wants with a priority (the whole page in
+  view, then the tiles nearest the middle of the screen, then neighbours' whole pages) and at the frame's end whatever it did not ask for and has not started is dropped
+  (a fling that passed a page leaves nothing queued). A raster that fails is counted and not retried (the page stays on its paper).
+- **The document stays open, the file is hashed once.** `CGPDFPageRasterizer` keeps one `PDFDocumentPool` per asset (the bytes are read, and hashed, once per session:
+  `DirectoryAssetStore.data(for:)` now verifies a file's SHA-256 the first time only, and maps it), with up to two `CGPDFDocument`s (a document is drawn from one thread at
+  a time), so a tile never pays for parsing. A raster is a bitmap of just the region (white, clipped to the page, the crop box and the page's rotation through
+  `getDrawingTransform`): the cost of a tile is the page's content stream, once per tile.
+- **Memory.** Its own budget, **160 MB** (beside the images' 192 MB): a tile is 1.44 MB (520 x 520 with mips), a Letter whole page 17 MB; the budget is about 116 tiles, a view
+  at the greatest zoom needs about 30, a zoom between two levels briefly holds both (60) beside three whole pages (51 MB). What the frame being drawn uses is never evicted
+  (even over the budget); the rest goes least recently drawn first, of equal age the finer tile first, whole pages last. A memory warning drops every tile and every whole page
+  the last two frames did not draw (the pages in view keep theirs: never blank), where the images drop everything. A 200-page PDF opens by measuring boxes and rasterises only
+  the pages in view and the two neighbours' whole pages. Textures plus the images' 192 MB plus the ink's buffers is still well under the plan's 1.2 GB.
+
+### Tests written (none run)
+
+InkCore: `PDFPageModelTests` (sizes with rotation and the scale into range, the white paper, insert/remove and their notifications, the page after a PDF page, the template picker
+on a PDF page, layout of mixed sizes, fit by the widest, the session re-laying out, undo and redo of an import, ink undone before it), `PDFTileTests` (levels per zoom, the
+whole raster's size, no tiles at the iPad's fit, a tile's geometry and gutter, edge tiles, parents and children, tiles a view covers, the plan: the level, the order of wanted tiles,
+coarser then finer stand-ins, partial cover is no cover, coarse-first draw list, nothing outside the view), `PDFStorageTests` (versions, a single file and a package with PDF pages,
+ink and pictures on them, indexes of any size, damage, the older layouts and refusal of newer, the autosaver saving an import and its undo, file == package), `PDFToolTests` (the
+eraser cuts the ink and leaves the PDF page as it was and makes no step over bare PDF; the lasso selects only ink, nothing on a bare PDF, moves ink between PDF pages), and the
+existing storage tests follow the new numbers. InkRender: `PDFRenderTests` (tiles in place to the pixel at levels 2, 3, 4 and 5 against a formula, no gap or seam at six fractional
+zooms (the whole page under the tiles in a different colour so a gap shows), the whole page only at the fit, the page edge, a coarser level while the finer is held and then the finer,
+white paper before any raster lands, ink over the PDF from the first frame, pictures and ink over the PDF, a failed raster), `PDFCacheTests` (bytes, the budget, what the frame keeps,
+finer first / whole last, the memory warning, priority and dropping, two at a time, failures, wake), `PDFImportTests` (a PDF generated in code, with a crop box, a /Rotate and an A4
+landscape page: sizes, the colours where they belong including the turned page, the gutter holding the neighbour's pixels, a tile equals the page at its place, 32 concurrent rasters
+of one open document, a missing page or file, the refusal of an encrypted PDF and of bytes that are no PDF, the whole stack at the fit and zoomed). The fixtures are made in code
+(`GeneratedPDF`: a small writer with a correct cross-reference table, and `CGContext`'s PDF output with a password for the encrypted one): no binary file. UI (`PDFTests`):
+import after the page in view (counts, sizes, the content's width and height, the glide, one undo step), the colours on the glass (a Letter page, the A4 landscape page, the turned page),
+undo and redo, an encrypted PDF and broken bytes refused with an alert, ink / lasso / eraser on a PDF page with the PDF read back under the erased ink, the pull after a PDF page
+(the new page is Letter: the content's height says so), a pinch to 3x+ with the tiles landed and the red/blue boundary a few device pixels wide, a 50-page PDF (first page time,
+the cache within 160 MB, a fling), a relaunch (pages, ink, the raster again from the stored file).
+
+### Choices made without the owner
+
+1. Where the pages go: after the page in the middle of the view (one notebook only exists in ravenink, so "as a new notebook" is not offered).
+2. A page keeps the PDF's own size (points), only clamped into 200...3200 on its longer side; a PDF of a different width from the notebook's shifts the fit (it is by the widest page).
+3. A PDF page is white paper under the PDF (a transparent PDF is shown on white, like a viewer), whatever the dark templates are; the picker never retemplates it.
+4. A page added after a PDF page is Letter with the new-page template.
+5. An owner-password-only PDF opens; a password-protected one is refused (no password prompt).
+6. The PDF file stays in the notebook after its pages are removed (undo, or later deletion): no garbage collection, as for pictures.
+7. Export is not built.
+8. "open in" is on (Alternate rank, copy into the Inbox): cheap, and a PDF shared to ravenink lands in the notebook.
+9. The cache is its own 160 MB, not the images' budget.
+
+### What only the iPad can show
+
+Raster time of a tile and of a whole page on an A12X (the cost is the page's content stream per tile: a scanned PDF's page is one large JPEG that CoreGraphics may decode again
+for every tile it draws, which would make the first sharp screen at 3x slow; the reviewer measures a text PDF and a scan); the time to the first visible page of a 50-page PDF
+(the plan's budget is 500 ms); 120 Hz with tiles streaming in (budget 12 ms a frame); the look of the swap from the whole-page raster to the level-2 tiles and between levels while
+pinching (trilinear mips blend neighbouring levels only inside one texture: the swap itself is a pop of sharpness, not of position); a memory warning with a big PDF open; real
+documents (fonts, transparency, huge images, PDFs with annotations, which `drawPDFPage` does not draw), and a file from Files / the share sheet.
+
+### Left out of step 7, and every unsure spot
+
+Export (as a PDF), annotations and form fields (not drawn), a password prompt, text search or selection in the PDF, a thumbnail strip, a PDF as a movable/resizable image (it is a background),
+page deletion or reordering, garbage collection of assets, hysteresis between two tile levels (a pinch hovering near a power of two asks for both: both stay in the cache, the fallback hides
+it), prefetching tiles ahead of a fling (the whole-page raster shows until the tile lands), colour management beyond the sRGB bitmap (a PDF in CMYK is converted by CoreGraphics), a
+copy or screenshot of a PDF page (it draws whatever is resident: a page whose raster has not landed copies as white paper), rendering a PDF's pages for `renderRegion` on first draw
+synchronously, and the mip chain's gamma-space averaging (the step 6 note: a 1-pixel hairline in a minified PDF is slightly dark).
+
+## 21. Step 7 review (simulators, 2026-12-10)
+
+Opus review on iPad Pro 11 and iPhone 17 Pro simulators and the Mac (no iPad, no Pencil), on top of step 6 at 38b8121a. Fixed: `swift test` did not compile
+(an extension outside `#if canImport(UIKit)`); a PDF page under 200 points was drawn at its own size in the middle of its page (`getDrawingTransform` never
+scales up); at the greatest zoom the neighbours' whole pages were rastered and evicted every frame, so the screen never came to rest (they are now asked for only
+into free room); "open in" left every PDF in Documents/Inbox; test bugs (two ImageFileTests, the pull and iPhone geometry of the PDF UI tests, the pdf button in the
+picture comparisons).
+
+Corrections to section 20: at the greatest zoom of an iPad Pro 11 (16.8 px a unit) the view draws **88** level-5 tiles with the overscan (127 MB), not about 30;
+with the page's whole raster that is 144 of the 160 MB, so no neighbour's whole page fits and a pan or fling onto the next page shows it white for a few frames.
+CoreGraphics does NOT decode a scanned page's JPEG again for every tile: the first tile of a page costs the decode (20-25 ms on an M5), the next ones 0.1-0.4 ms.
+Measured, settled frames of the per-frame trace equal a synchronous reference everywhere (no seam, no wrong tile); a page whose whole raster has not landed is
+white for 1 frame (text) to 6 frames (scan) after an import and 2-4 frames when a fling outruns the scan's 40-60 ms raster. Notebook page: see the review report.
+
+Follow-up fixes (same review): a tile may be magnified up to 1.1x (`PDFTileScheme.maximumMagnification`), so the greatest zoom of an iPad Pro 11 takes
+level 4: 30 tiles on the glass instead of 88 (43 MB instead of 127), a text edge still one device pixel wide (gradient energy 0.995 of CoreGraphics at the
+glass's density). The whole pages in view and their neighbours are pinned (tiles are evicted first, a neighbour takes the room of pages left behind);
+the PDF's whole pages are asked for two screens ahead in the direction the view moves; a memory warning drops everything the last frame did not draw
+(137 -> 58 MB at the greatest zoom) and pauses the neighbours for 10 s; a PDF file is opened outside the rasteriser's lock. White frames in the trace
+(text / scan / mixed): 5 / 30 / 4 before, 2 / 2 / 2 after, all right after an import (the first page's whole raster), none in flings or pans.
+
+## 22. Step 6 owner feedback (2026-12-12, on e9a207dc): layering, the photo strip, the lasso on pictures, paste of a picture
 
 Owner on the iPad: "inserted images go above strokes, then you can draw over them again"; "you should preload the first 5 images and theres an option to pick from your gallery"; "you can move the images
 around by hand (select the image) if you are on the lasso". His step-6 spec: "images on pages. same behavior as a stroke on a paper, is a property of the page, strokes can exist on top of it".
@@ -1333,11 +1484,32 @@ around by hand (select the image) if you are on the lasso". His step-6 spec: "im
 4. **Paste of a picture** is the paste hold of step 5 over the pasteboard's picture (PNG, JPEG, HEIC: `contains(pasteboardTypes:)`/`hasImages`, no prompt until the paste): it lands at the held point as a page picture sized as an
    imported one, selected, one undo step, and ink on the clipboard pastes ink first. A screenshot copied from the share sheet is a picture on the pasteboard, so it pastes here (UI test `testAScreenshotCopiedFromTheShareSheetIsPastedAsAPageImage`).
 
-## 21. Step 6 owner feedback (2026-12-12, on #155): an X to remove, a hold for the menu, crop
+## 23. Step 7 after the merge of step 6's owner feedback (2026-12-12): the PDF cache's budget
+
+Step 6's photo strip, the lasso touch on a picture, paste of a picture, the native menu and the union flag were merged into step 7 (conflicts only in the launch-option doc,
+the view controller's wiring, the app's toolbar and this plan: both sides kept; the toolbar's image popover comes before the pdf button). On a PDF page the new things
+need nothing of their own (a PDF is a background, not an item); `PDFTests` now proves two-finger undo on a PDF page (the stroke, then the import), a picture over a PDF page
+and one lasso touch selecting and moving it, a PNG pasted onto a PDF page, and ink over the PDF (already there).
+
+**The budget bug.** The cache evicted only at the end of a frame, and a PDF's whole-page raster was 2048 px on its longer side whatever the glass showed: an iPhone shows a Letter
+page at the fit with 740 px, so each page held 17 MB where 4 would do, and the ten pages of look-ahead filled and passed the 160 MB (201 MB in the 50-page UI test, a peak of 224-235 MB
+in the scroll test, nothing evictable because everything was pinned or drawn).
+1. **Room first.** A raster that lands evicts before it goes in (least recently drawn first, finer first, whole pages last; never what the last frame drew, a pinned whole page or what
+   the last frame asked for). If that leaves no room, a raster the last frame did not ask for is dropped (counted as an eviction); a wanted one is kept (the visible set may exceed the budget,
+   and a visible tile is never given up); an upgrade of a whole page replaces what is on the glass and is kept. The end-of-frame eviction stays. A memory warning is as before (all the last frame did not draw goes).
+2. **The whole page at the size the glass can use.** `PDFTileScheme.wholePageLongSides = [1024, 2048]`: 1024 while the glass shows at most 1.15x that (an iPhone at the fit: 0.93 px a unit), else 2048
+   (the iPad Pro 11's fit is 2.8: unchanged). A raster of a different size for the same page replaces the smaller one when it lands, the smaller drawn until then; nothing smaller is made over a larger.
+   Tiles still start where the 2048 raster ends.
+3. Counters in the readout and the cache: `pdfWhite` (frames that drew a PDF page with no raster at all), `pdfRasters`, `pdfEvictions`, `pdfPeakBytes` (the most the cache held at any moment).
+
+**Measured** (iPhone 17 Pro simulator, the 50-page PDF, 12 steady drags = 27 pages, `testASteadyScrollThroughAPDF...`): before: peak 223.8 MB (a second run 234.6), white frames 5, rasters 31, evictions 31, the 50-page test 201.5 MB at rest
+against 167.8 MB allowed; after: peak 156.4 MB, white frames 0, rasters 31, evictions 4, 39 textures resident, the 50-page test passes. Rasters per page that comes in are unchanged (31 for 27 pages and the look-ahead).
+
+## 24. Step 6 owner feedback (2026-12-12, on #155): an X to remove, a hold for the menu, crop
 
 Owner: "when an image is selected, there should be an x button to remove it from the page. also if i long hold an image, it has the same options as long holding a selected lasso area + a crop feature." Then: the picture's menu is Cut, Copy, Delete, Duplicate, **Share**, Deselect, **Crop** (no Take Screenshot); Share opens the system share sheet directly with the picture itself, anchored to it, no preview.
 
-1. **The X** (`PictureChromeView`, UI): a 30 pt disc (44 pt target) centred on the top-left corner of a selected SINGLE picture (`SelectionController.singlePicture`), following the camera each frame; hidden while it is lifted (dragged) or cropped. Tap = `removeSelectedPicture`: one undo step "delete image". A picture selected together with ink or other pictures has no X (its menu's Delete is the way).
+1. **The X** (`PictureChromeView`, UI): a 30 pt disc (44 pt target) 30 pt up and left of the top-left resize handle of a selected SINGLE picture (review: centred on the corner it took the handle's touches; touches within the handle's 24 pt reach fall through to the page) (`SelectionController.singlePicture`), following the camera each frame; hidden while it is lifted (dragged) or cropped. Tap = `removeSelectedPicture`: one undo step "delete image". A picture selected together with ink or other pictures has no X (its menu's Delete is the way).
 2. **The hold** (`PasteHold.allowsPictureHold`, `LassoTool.holdPicture`, `SelectionController.holdPicture`): the same 0.5 s / 10 pt finger hold that offers paste. With the lasso in hand, one finger, no Pencil at work, a hold on a picture selects it and brings the native menu up (a hold inside a selection of several things only opens that selection's menu). The lift of that finger does not toggle the menu (`heldPicture`, as `heldOffer` for paste). A short tap still only selects (menu on the next tap).
 3. **The menu** (`SelectionMenuItem.items(for:singlePicture:)`): a single picture gets Cut, Copy, Delete, Duplicate, Share, Deselect, Crop; every other selection keeps Take Screenshot and has no Share or Crop. **Share** (`PictureShare.swift`): a `UIActivityViewController` presented at once (a thumbnail placeholder), anchored to the picture on the glass; the item is made off the main thread when an activity asks: the original file's bytes (its own extension) when the picture is whole, else the cropped pixels as a PNG (orientation applied; nothing of the page, no ink).
 4. **Crop is non-destructive**: `ImageItem.crop` (`CropRect`, fractions of the whole picture, whole by default). `width`, `height`, `corners`, `bounds`, hit tests and every transform are those of the SHOWN part, so a cropped picture is selected, moved and resized as the rectangle it looks like; `cropped(to:)` keeps the part that shows exactly where it is on the page (cropping in cuts the edges off, widening again brings them back where they were). The renderer maps the quad's uv onto the crop (`ImageParams.uvRect`, 48 bytes; the texture is always the whole picture). Archive: item tag 3 (with crop; tag 2 stays what it was), `ImageClip` version 2 (version 1 loads whole), so a crop persists, is copied, cut and pasted with the picture. Min side of a crop: 8 % of the picture.
@@ -1345,7 +1517,7 @@ Owner: "when an image is selected, there should be an x button to remove it from
 6. **Tests**: swift `CropTests` (crop math, item geometry, archive round trip, version 1 files, the controller's remove / crop / cancel / undo, the menu lists); UI `CropTests` (iPad and iPhone: X, hold + menu entries, Share sheet without preview, the area menu keeps Take Screenshot, drag-a-corner crop with pixel checks and undo, Cancel, two-finger undo cancels, crop survives a relaunch). The old picture-screenshot UI test went (a picture is shared, not screenshotted).
 7. **Unverified**: the hold and the X with a real finger and Pencil on the iPad; Share's sheet targets (AirDrop, Save Image) with a real library.
 
-## 22. Owner bug (2026-12-12, #155): "switching pen colors turns the app completely unresponsive"
+## 25. Owner bug (2026-12-12, #155): "switching pen colors turns the app completely unresponsive"
 
 **Root cause (measured):** the pen popover's system `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (`Color.inkColor`, `RavenInkApp.swift`, since step 3, 6cfa42c9). The picker hands over **extended sRGB** (`kCGColorSpaceExtendedSRGB`, logged from the binding on the simulator), and a saturated pick on a wide-gamut screen has components outside 0...1: Display P3 green is (-0.512, 1.018, -0.311), red (1.093, -0.227, -0.150), measured with `UIColor(Color(.displayP3, ...)).getRed`. `UInt8(-130)` is a fatal error ("Double value cannot be converted to UInt8 because the result would be less than UInt8.min", reproduced: exit 133, SIGTRAP), so the app stops dead, and under Xcode it stays frozen on that line: "unresponsive". Swatches (hex, in range) never hit it; the simulator's sRGB screen gave only in-range values, so the picker alone never reproduced it there. Every build since step 3 has it (#152 on); it is not a regression of the lasso, images or crop work. No deadlock, loop or stuck arbiter was found: 8 swatches x 4 rounds, the picker's spectrum and sliders, and tool changes and drawing after it all stayed responsive (UI `PenColorTests`).
 

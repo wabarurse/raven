@@ -5,10 +5,10 @@ import Foundation
 /// Generation 1 of the notebook file (one file, read and written whole; generation 2, a directory with a file per
 /// page, is `NotebookPackage`, and `NotebookFile.load` reads both).
 ///
-/// Format "RINK", version 3, little-endian, column-oriented:
+/// Format "RINK", version 4, little-endian, column-oriented:
 ///
 ///     "RINK"  u16 version  u16 flags(0)  u32 pageCount
-///     v3 (and the templates' v2): string newPageTemplate   (varint byte count, utf8: ravenh's template string, e.g. "grid-dark";
+///     v3+ (and the templates' v2): string newPageTemplate   (varint byte count, utf8: ravenh's template string, e.g. "grid-dark";
 ///                                        the template pages added next get)
 ///     pageCount x ( u32 length  payload[length] )
 ///     u32 CRC-32 of every byte before it
@@ -16,7 +16,10 @@ import Foundation
 ///     page payload: uuid[16]  f64 width  f64 height
 ///                   paper: rgba8 fill, u8 ruling (0 none, 1 grid, 2 lined; 2 is payload version 2 only),
 ///                          grid or lined: f64 spacing, f64 lineWidth, rgba8
-///                   payload version 2 only: u8 hasTemplate, then if 1: string template (the page's template, ravenh's string)
+///                   payload version 2: u8 hasTemplate, then if 1: string template (the page's template, ravenh's string)
+///                   payload version 3 (ink step 7): u8 background kind, 0 = none of the below (the paper above is the page's, a custom one), 1 = a
+///                     template, then string template (as in version 2), 2 = a PDF page, then 32 bytes asset (the SHA-256 of the PDF file in the
+///                     notebook's assets directory) and varint page index. A page of kind 2 has the white paper above; its size is the PDF page's.
 ///                   varint strokeCount
 ///                   then, when strokeCount > 0, whole columns across the page's strokes:
 ///                     ids          zigzag varint, difference from the previous id
@@ -47,20 +50,29 @@ import Foundation
 ///   2. "templates" (step 1's owner feedback, PRs 2-5): the new-page template string in the header, per page the template
 ///      string (payload version 2), the lined ruling. No images.
 ///   2'. "images" (ink step 6's own, before this merge): payload version 1 plus the images extension (tag 2). No templates.
-///   3. both: header string, payload version 2, extensions 1 and 2. What this build writes.
+///   3. both: header string, payload version 2, extensions 1 and 2.
+///   4. PDF pages (ink step 7): payload version 3 (the background kind byte, with the PDF page reference). What this build writes.
 /// Versions 2 and 2' are told apart by the byte after the page count: the templates' header string (a canonical ravenh
 /// string, which the first bytes of 2''s first page length never form) or not. A version 1 file's pages whose paper is exactly a
 /// template's (blank dark, grid dark at its own width: all it ever wrote) come back as that template, any other paper as a
 /// custom paper as stored; a file without the header string leaves the document's new-page template as it is.
 ///
-/// The page payload has its own version (`pagePayloadVersion`; 1: no template block, 2: with it) because the notebook directory
+/// The page payload has its own version (`pagePayloadVersion`; 1: no template block, 2: with it, 3: with the background kind) because the notebook directory
 /// (`NotebookPackage`) embeds the same payload under its own version numbers.
 public enum NotebookArchive {
-  /// Single-file version 3 = the page templates AND the images (see the history above). The next change takes 4.
+  /// Single-file version 3 = the page templates AND the images (see the history above).
   public static let versionTemplatesAndImages = 3
-  public static let currentVersion = versionTemplatesAndImages
+  /// Single-file version 4 = PDF pages (ink step 7). The next change takes 5.
+  public static let versionPdfBackgrounds = 4
+  public static let currentVersion = versionPdfBackgrounds
   /// The version of what `encodePage` writes.
-  public static let pagePayloadVersion = 2
+  public static let pagePayloadVersion = 3
+
+  /// The page payload version a single file of `version` holds (`templates`: for version 2, whether it is the templates' layout).
+  static func pagePayloadVersion(ofArchive version: Int, templates: Bool) -> Int {
+    if version >= versionPdfBackgrounds { return 3 }
+    return templates ? 2 : 1
+  }
   static let magic = Data("RINK".utf8)
 
   public enum Failure: Error, Equatable, CustomStringConvertible {
@@ -139,11 +151,16 @@ public enum NotebookArchive {
       w.f64(lineWidth)
       w.u32(InkColor(color).packed)
     }
-    if let template = page.background.templateString {
+    switch page.background {
+    case .template(let template):
       w.u8(1)
-      writeString(template, to: &w)
-    } else {
+      writeString(template.string, to: &w)
+    case .custom:
       w.u8(0)
+    case .pdf(let ref):
+      w.u8(2)
+      w.bytes(Data(ref.asset.bytes))
+      w.varint(UInt64(ref.index))
     }
     w.varint(UInt64(strokes.count))
     guard !strokes.isEmpty else {
@@ -251,7 +268,7 @@ public enum NotebookArchive {
     guard pageCount <= r.remaining / 4 else { throw Failure.corrupt("page count \(pageCount) is larger than the file") }
     // Which layout: see the version history above.
     let templates = version >= 3 || (version == 2 && hasTemplateString(in: data, at: r.offset))
-    let payloadVersion = templates ? 2 : 1
+    let payloadVersion = pagePayloadVersion(ofArchive: version, templates: templates)
     var newPageTemplate: PageTemplate?
     if templates { newPageTemplate = PageTemplate(string: try readString(&r)) }
     var pages: [Page] = []
@@ -312,8 +329,13 @@ public enum NotebookArchive {
     let page: Page
     if payloadVersion >= 2 {
       let has = try r.u8()
-      if strict && has > 1 { throw Failure.corrupt("template flag") }
-      if has == 1 {
+      if strict && has > (payloadVersion >= 3 ? 2 : 1) { throw Failure.corrupt("template flag") }
+      if has == 2 && payloadVersion >= 3 {
+        guard let asset = AssetID(bytes: Array(try r.bytes(AssetID.byteCount))) else { throw Failure.corrupt("pdf asset") }
+        let index = Int(clamping: try r.varint())
+        guard index < 1 << 24 else { throw Failure.corrupt("pdf page index") }
+        page = Page(id: PageID(uuid), size: size, background: .pdf(PDFPageRef(asset: asset, index: index)))
+      } else if has == 1 {
         let string = try readString(&r)
         if strict && !PageTemplate.isCanonical(string) { throw Failure.corrupt("template string") }
         page = Page(id: PageID(uuid), size: size, background: .template(PageTemplate(string: string)))

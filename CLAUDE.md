@@ -357,22 +357,22 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `PenConfiguration`, `SliderScale`, `CameraHistory`), `Tools/` (`Tool`, `ToolID`, `ToolController`, `PenTool`, `EraserTool`, `LassoTool`, `CommandStack`,
   `EraseCommand`, `StrokeEditCommand` + `TransformCommand` / `DeleteCommand` / `PasteCommand` / `CompositeCommand`, `TouchArbiter`, `PenPathStatistics`, `LatencyPolicy`), (step 5) the lasso: `Items/` (`PageItemSet` / `ClipItem` /
   `PageItemHandler` + `PageItemRegistry` = the abstraction of things on a page, `StrokeSet`, `Similarity2D`, `LassoMask`, `StrokeSelector`, `Selection` + `SelectionState` (what the renderer, menu and HUD observe), `SelectionGeometry` +
-  `SelectionGesture`, `SelectionController`, `ClipboardArchive` + `ClipboardStore`, `PageContent`), (step 6) `Images/` (`ImageItem`, `ImageStore`, `ImageEdit`, `ImageSet`, `ImageClip`, `ImageItemHandler`, `ImagePlacement`, `AssetStore`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
+  `SelectionGesture`, `SelectionController`, `ClipboardArchive` + `ClipboardStore`, `PageContent`), (step 7) `PDF/` (`PDFPageRef`, `PDFPageSizing`, `PDFTileScheme`, `PDFTileKey`, `PDFTilePlanner`, `InsertPagesCommand`), (step 6) `Images/` (`ImageItem`, `ImageStore`, `ImageEdit`, `ImageSet`, `ImageClip`, `ImageItemHandler`, `ImagePlacement`, `AssetStore`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
   `EraserConfiguration`, `ToolCursor`, `EraserStatistics`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
   template offscreen with the Mac's GPU against a CPU reference.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow, the image layer and the stroke layer),
-  per-page GPU stroke buffers, `LiftedLayer` per kind, `ImageTextureCache`, `ImageDecoder` / `ImageImporter`. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
+  per-page GPU stroke buffers, `LiftedLayer` per kind, `ImageTextureCache`, `ImageDecoder` / `ImageImporter`, (step 7) `PDFRenderResources` / `PDFLayerDecorator` / `PDFTextureCache` / `CGPDFPageRasterizer` / `PDFImporter` / `GeneratedPDF`. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
   link, needs-render flag, frame statistics), `NotebookViewController` (wiring only: `IdleWork` + its `IdleTask`s, `PencilInteractionAdapter`), `SelectionMenuController` (the menu, the share sheet, the picture of a selection) + `SelectionMenuView`, `ImageInsertionController`, `SystemClipboard`, the Metal-backed view,
   the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
-  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen, eraser (popovers), lasso and image buttons, undo, redo, pencil-only),
+  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen, eraser (popovers), lasso, image and pdf buttons, undo, redo, pencil-only),
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
 - The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
   542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), min zoom = the fit, max
   zoom absolute = step 1's (viewport / 99.2 page units, `CameraLimits.narrowestVisibleWidth`, about 9.5 x the fit).
   Page templates are ravenh's strings (`PageTemplate(string:)`: blank, grid, lined,
   dark, grid-dark, lined-dark; empty/unknown = blank; fills white / #2b2b2b, ruling black 16 % / white 17 %), one
-  per page (`Page.background`, a `PageBackground` kind: today a template, step 7 adds PDF), drawn by the page
+  per page (`Page.background`, a `PageBackground` kind: a template, a custom paper, or (step 7) a PDF page), drawn by the page
   layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
   box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left in step 1, bottom left from step 3 on, where the pen toolbar is top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
   in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
@@ -454,6 +454,17 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   drawn evicted, upgrades that cannot fit ask for the next tier down; a flat placeholder with the image's own outline stands in until a texture exists. Do not decode on the main thread, do not rebuild anything because the zoom changed,
   do not draw an image anywhere but in the page pass. Insert: toolbar `image` (SF Symbol `photo`) -> `PHPickerViewController` (no Photos permission) or the pasteboard (the selection menu's "paste", `pasteImage`), via `ImageInsertionController`;
   placed by `ImagePlacement` (60 % of the page width at most) at the middle of the view as the new selection with the lasso in hand.
+- PDFs as pages (step 7; plan §20). A PDF page is a PAGE whose background is `PageBackground.pdf(PDFPageRef(asset, index))` (the PDF file, stored ONCE per
+  notebook in the same assets directory by SHA-256, hashed once per session; the page's index in it); it is not an item: the lasso, the eraser, undo, the pen, the template picker (it leaves a PDF
+  page alone), pull-to-add (a page pulled in after a PDF page is Letter with the new-page template) and the layout (mixed sizes, centred on the widest, fit by that width) treat it as any page. Size = the
+  crop box with the page's rotation, 1 unit = 1 pt, scaled uniformly into 200...3200 (`PDFPageSizing`). Import (`PDFImportController`; toolbar `pdf` -> document picker, or Files/share "open in" through `onOpenURL`,
+  or `-RAVENINK_TEST_PDF n|encrypted|broken`): off main, `PDFImporter` opens the file once with CoreGraphics, measures the pages, refuses a password-protected one with a message, `put`s it in the assets; the
+  pages go in AFTER THE PAGE IN VIEW as one `InsertPagesCommand` (undo takes them all out). Rendering: `PDFRenderResources` + `PDFLayerDecorator` (between the paper and the images: paper, PDF, images, ink),
+  a WHOLE-page raster (longer side 1024 px, or 2048 when the glass needs more: an iPhone's page is 740 px tall, 4x less memory; always asked for first) plus 512 px TILES (520 with a 4 px gutter so no seam) at power-of-two levels (2^k px a unit, k 0...5, `PDFTileScheme`) chosen by `PDFTilePlanner`
+  (pure; a missing tile is stood in for by a coarser one, then finer ones, then the whole page: never blank), rasterised off main by `CGPDFPageRasterizer` (documents kept open, two instances per file) into
+  `PDFTextureCache` (160 MB of its own, beside the images' 192; two rasters at once; priority = the whole page in view, then the tiles nearest the middle; what a frame no longer wants is dropped;
+  room is made BEFORE a raster lands (least recently drawn first, finer first, whole pages last; never what the last frame drew, the pinned whole pages or what it asked for), and a raster nobody asked for that still does not fit is dropped: the cache's peak never passes the budget except by the visible set itself). Never rasterise on the main thread, never rebuild a tile because the zoom changed (a new level is new tiles), never draw a
+  PDF anywhere but in the page pass. Storage: single file 4 / package 5, page payload 3 (the background kind byte: none, template, PDF), every older version reads (`StorageVersionTests`, `PDFStorageTests`).
 - Sample content: the Debug "ink" menu in the app and the launch flags fill pages with generated handwriting
   and the calibration pattern (bars 1, 2, 4, 8 units wide, a ruler); `ContentMatrixTests` probes pixels
   against the camera with them.
@@ -465,9 +476,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `-RAVENINK_NOTEBOOK name` (the notebook directory Documents/name.inkbook; a test run or a generated-content run keeps
   nothing on disk unless it is given), `-RAVENINK_FRESH 1`, `-RAVENINK_PENCIL_ONLY 0` (a finger draws; two move),
   `-RAVENINK_PEN "thickness=3,sensitivity=0,sharpness=0,color=FFFFFF"`, `-RAVENINK_ERASER "size=20,mode=precise|stroke"`,
-  `-RAVENINK_TOOL eraser|lasso|pen`, `-RAVENINK_TEST_IMAGE WxH` (the image button inserts a generated picture instead of opening the photo picker). The fill and calibration flags apply only to a notebook the run creates, never to one already saved. The readout also carries `pen=`, `pencilOnly`, `undo`,
+  `-RAVENINK_TOOL eraser|lasso|pen`, `-RAVENINK_TEST_IMAGE WxH` (the image button inserts a generated picture instead of opening the photo picker), `-RAVENINK_TEST_PDF n|encrypted|broken` (the pdf button imports a PDF generated in code: n pages of Letter / A4 landscape / Letter turned / cropped, repeating). The fill and calibration flags apply only to a notebook the run creates, never to one already saved. The readout also carries `pen=`, `pencilOnly`, `undo`,
   `redo`, `saves`, `penCpuMs`, `penWorstCpuMs`, `touchToPresentMs`, `tool`, `eraser=size/mode`, `ring`, `eraserCpuMs`, `eraserCut`,
-  `eraserRemoved`, `eraserFragments`, `eraserCandidates`, `dead`, `rebuilds`, `compactions`, `edits`, `held`, and the lasso's `selected`, `selLifted`, `selLayer`, `selBox`, `selectMs`, `liftMs`, `dragMs`, `dragWorstMs`, `dropMs`, `drops`, `loop`, `clip`, `pasteOffer`, `menu`, `shot`, and the images': `images`, `imgPlaceholders`, `imgTextures`, `imgBytes`, `imgPending`, `imgDecodeMs`, `imagesTotal`, `selImages`, `assetFiles`, `assetBytes`, `footprintMB`, `imported`, `importMs`, `importFailures`. The HUD (fps, worst frame, dropped,
+  `eraserRemoved`, `eraserFragments`, `eraserCandidates`, `dead`, `rebuilds`, `compactions`, `edits`, `held`, and the lasso's `selected`, `selLifted`, `selLayer`, `selBox`, `selectMs`, `liftMs`, `dragMs`, `dragWorstMs`, `dropMs`, `drops`, `loop`, `clip`, `pasteOffer`, `menu`, `shot`, and the images': `images`, `imgPlaceholders`, `imgTextures`, `imgBytes`, `imgPending`, `imgDecodeMs`, `imagesTotal`, `selImages`, `assetFiles`, `assetBytes`, `footprintMB`, `imported`, `importMs`, `importFailures`, and the PDFs': `pdfPages`, `pdfTiles`, `pdfFallbacks`, `pdfTextures`, `pdfBytes`, `pdfPending`, `pdfWaiting`, `pdfRasterMs`, `pdfFailures`, `pdfTotal`, `pdfImported`, `pdfPagesImported`, `pdfImportMs`, `pdfImportFailures`. The HUD (fps, worst frame, dropped,
   zoom, centre, ink counts, touch-to-present, samples per frame, pen CPU, eraser CPU and counts, GPU edits) has a Debug-only toggle in the app, next to the "ink"
   sample-content menu and the "latency" menu (predicted touches, frame-start consumption, drawable count).
 - Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,

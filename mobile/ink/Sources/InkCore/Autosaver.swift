@@ -73,8 +73,8 @@ public final class Autosaver: StrokeStoreObserver, ImageStoreObserver, DocumentO
 
   public func document(_ document: Document, didChange change: DocumentChange) {
     switch change {
-    case .pageAdded, .pageChanged, .newPageTemplateChanged:
-      // The manifest holds every page's template and the template of pages added next.
+    case .pageAdded, .pageChanged, .newPageTemplateChanged, .pagesInserted, .pagesRemoved:
+      // The manifest holds every page (its template or PDF page) and the template of pages added next.
       manifestDirty = true
     case .pagesReplaced:
       manifestDirty = true

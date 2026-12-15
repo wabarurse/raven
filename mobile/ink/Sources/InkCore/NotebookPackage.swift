@@ -5,12 +5,13 @@ import Foundation
 /// written whole: about a second each way for 200 pages of 3 000 strokes, three on an A12X, on the main thread).
 ///
 ///     name.inkbook/
-///       manifest.rinkm      "RINM"  u16 version(4)  u16 flags(0)  u32 pageCount  u64 nextStrokeID
-///                           [version 4: string newPageTemplate (varint byte count, utf8: the template pages added next get)]
-///                           pageCount x ( u32 strokeCount  [version 4: u32 imageCount]  u32 length  page header[length] )
+///       manifest.rinkm      "RINM"  u16 version(5)  u16 flags(0)  u32 pageCount  u64 nextStrokeID
+///                           [version 4+: string newPageTemplate (varint byte count, utf8: the template pages added next get)]
+///                           pageCount x ( u32 strokeCount  [version 4+: u32 imageCount]  u32 length  page header[length] )
 ///                           u32 CRC-32 of every byte before it
-///       pages/<uuid>.rinkp  "RINP"  u16 version(4)  u16 flags(0)  u32 length  payload[length]  u32 CRC-32 of every byte before it
-///       assets/<sha-256>.img  the bytes of one image exactly as imported (JPEG, PNG or HEIC), named by their SHA-256, written once
+///       pages/<uuid>.rinkp  "RINP"  u16 version(5)  u16 flags(0)  u32 length  payload[length]  u32 CRC-32 of every byte before it
+///       assets/<sha-256>.img  the bytes of one image exactly as imported (JPEG, PNG or HEIC), or of one imported PDF (ink step 7: the whole file,
+///                           which pages refer to by this name and their index in it), named by their SHA-256, written once
 ///
 /// The page header is the page payload (`NotebookArchive.encodePage`) with no strokes: id, size,
 /// paper, and (payload version 2) the page's template string. A page file's payload is the same payload with the page's strokes, so both generations share
@@ -30,19 +31,22 @@ import Foundation
 ///       (a template string per page, the lined ruling). No images.
 ///   3'. "images" (ink step 6's own, before this merge): the images in a page file (tag 2) and their count in each manifest entry; page
 ///       payload version 1. No templates.
-///   4.  both: new-page template string, image counts, page payload version 2 with extensions 1 and 2. What this build writes.
+///   4.  both: new-page template string, image counts, page payload version 2 with extensions 1 and 2.
+///   5.  PDF pages (ink step 7): page payload version 3 (the background kind byte: a PDF page refers to its asset and page index). The
+///       manifest and the page files are laid out as in 4; only the header and payload inside them changed. What this build writes.
 /// A version 3 manifest is the templates' when a canonical template string follows its next stroke id, else the images'. A version 3
 /// page file is read as payload version 2 first, strictly (every byte accounted for, a canonical template string), then as 1. A version 2
 /// package's pages whose paper is exactly blank dark or grid dark (all it wrote) come back as that template (`PageTemplate.matching`),
 /// any other as a custom paper as saved. A manifest without the new-page template (2, 3') gives nil: the app's default applies.
 /// The page's template is authoritative in the MANIFEST: a page file keeps the header it was written with.
 public enum NotebookPackage {
-  /// Package version 4 = the page templates AND the images (ink steps 1-feedback and 6, merged). The next change (step 7's PDF
-  /// background) takes version 5: add `versionPdfBackgrounds = 5`, point `currentVersion` at it, and read 4 as it is today.
+  /// Package version 4 = the page templates AND the images (ink steps 1-feedback and 6, merged).
   public static let versionTemplatesAndImages = 4
-  public static let currentVersion = versionTemplatesAndImages
+  /// Package version 5 = PDF pages (ink step 7). The next change takes 6.
+  public static let versionPdfBackgrounds = 5
+  public static let currentVersion = versionPdfBackgrounds
   /// The page payload version of a manifest or page file of `version` (3: see above, told apart by looking).
-  static func pagePayloadVersion(ofPackage version: Int) -> Int { version >= 4 ? 2 : 1 }
+  static func pagePayloadVersion(ofPackage version: Int) -> Int { version >= versionPdfBackgrounds ? 3 : (version >= 4 ? 2 : 1) }
   static let manifestMagic = Data("RINM".utf8)
   static let pageMagic = Data("RINP".utf8)
   public static let manifestName = "manifest.rinkm"
@@ -102,7 +106,7 @@ public enum NotebookPackage {
     // The layout (see the version history): templates and image counts, one without the other, or neither.
     let templates = version >= 4 || (version == 3 && NotebookArchive.hasTemplateString(in: data, at: r.offset))
     let imageCounts = version >= 4 || (version == 3 && !templates)
-    let payloadVersion = templates ? 2 : 1
+    let payloadVersion = version >= versionPdfBackgrounds ? pagePayloadVersion(ofPackage: version) : (templates ? 2 : 1)
     let newPageTemplate = templates ? PageTemplate(string: try NotebookArchive.readString(&r)) : nil
     guard count <= r.remaining / 8 else { throw NotebookArchive.Failure.corrupt("page count \(count) is larger than the file") }
     var entries: [Entry] = []
@@ -163,8 +167,9 @@ public enum NotebookPackage {
       var payload = ByteReader(bytes)
       return try NotebookArchive.decodePageContent(&payload, strokes: strokes, images: images, payloadVersion: 1)
     default:
+      // 4: payload version 2; 5: payload version 3.
       var payload = ByteReader(bytes)
-      return try NotebookArchive.decodePageContent(&payload, strokes: strokes, images: images, payloadVersion: 2)
+      return try NotebookArchive.decodePageContent(&payload, strokes: strokes, images: images, payloadVersion: pagePayloadVersion(ofPackage: version))
     }
   }
 }
