@@ -80,7 +80,7 @@ final class SpringFeelTests: XCTestCase {
 
 extension MovementTests {
   /// Steps at 120 Hz until idle, recording `probe` after every step; returns the seconds taken.
-  func trace(_ c: MovementController, seconds: Double = 5, _ probe: () -> Double) -> (elapsed: Double, samples: [Double]) {
+  func trace(_ c: MovementDriver, seconds: Double = 5, _ probe: () -> Double) -> (elapsed: Double, samples: [Double]) {
     var samples = [probe()]
     var elapsed = 0.0
     c.step(at: clock)

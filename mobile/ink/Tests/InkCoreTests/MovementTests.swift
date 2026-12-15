@@ -8,9 +8,20 @@ final class MovementTests: XCTestCase {
   let viewport = Vec2(834, 1194)
   var clock = 0.0
 
-  final class Spy: MovementControllerDelegate {
+  final class Spy: PullToAddDelegate {
     var requests = 0
-    func movementControllerDidRequestNewPage(_ controller: MovementController) { requests += 1 }
+    /// Keeps the pull alive: a driver holds its touch observers weakly.
+    var pull: PullToAdd?
+    func pullToAddDidRequestPage(_ pull: PullToAdd) { requests += 1 }
+  }
+
+  /// A pull-to-add watching `c`, with a delegate that counts requests.
+  func makePull(_ c: MovementController) -> (pull: PullToAdd, spy: Spy) {
+    let pull = PullToAdd(driver: c)
+    let spy = Spy()
+    pull.delegate = spy
+    spy.pull = pull
+    return (pull, spy)
   }
 
   func makeController(pages: Int = 5) -> MovementController {
@@ -20,7 +31,7 @@ final class MovementTests: XCTestCase {
   }
 
   /// One finger moving in a straight line at 60 Hz, then resting `rest` seconds (so no flick), then lifting.
-  func drag(_ c: MovementController, from a: Vec2, to b: Vec2, duration: Double = 0.5, rest: Double = 0.2, lift: Bool = true) {
+  func drag(_ c: MovementDriver, from a: Vec2, to b: Vec2, duration: Double = 0.5, rest: Double = 0.2, lift: Bool = true) {
     let steps = max(Int(duration * 60), 1)
     for i in 0...steps {
       let f = Double(i) / Double(steps)
@@ -34,7 +45,7 @@ final class MovementTests: XCTestCase {
   }
 
   /// Two fingers: centroid a -> b, spread s0 -> s1.
-  func pinch(_ c: MovementController, from a: Vec2, to b: Vec2, spread s0: Double, to s1: Double, duration: Double = 0.5, rest: Double = 0.2) {
+  func pinch(_ c: MovementDriver, from a: Vec2, to b: Vec2, spread s0: Double, to s1: Double, duration: Double = 0.5, rest: Double = 0.2) {
     let steps = Int(duration * 60)
     for i in 0...steps {
       let f = Double(i) / Double(steps)
@@ -48,7 +59,7 @@ final class MovementTests: XCTestCase {
 
   /// Steps at `hz` until the free phase ends (or `seconds` pass).
   @discardableResult
-  func settle(_ c: MovementController, hz: Double = 120, seconds: Double = 12) -> Double {
+  func settle(_ c: MovementDriver, hz: Double = 120, seconds: Double = 12) -> Double {
     var elapsed = 0.0
     c.step(at: clock)
     while c.isAnimating && elapsed < seconds {
@@ -229,15 +240,91 @@ final class MovementTests: XCTestCase {
   func testDraggingTheNarrowPageSidewaysSpringsBackToTheMiddle() {
     let c = makeController()
     let mid = Vec2(417, 597)
-    pinch(c, from: mid, to: mid, spread: 200, to: 100)
-    settle(c)
-    drag(c, from: Vec2(200, 600), to: Vec2(500, 600))
+    // Pinched below the fit (the page is narrower than the screen) and, still holding, one finger
+    // lifts and the other drags sideways.
+    for i in 0...30 {
+      let f = Double(i) / 30
+      c.touchesChanged(TouchSample(centroid: mid, spread: 200 - 100 * f, count: 2), at: clock)
+      clock += 1.0 / 60
+    }
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom * 0.9, "pinched below the fit (the firmer band shows less than the old 0.8x)")
+    for i in 0...30 {
+      let f = Double(i) / 30
+      c.touchesChanged(TouchSample(centroid: Vec2(200 + 300 * f, 600), spread: 0, count: 1), at: clock)
+      clock += 1.0 / 60
+    }
     // Pulled off-centre while the finger is down (rubber band: less than the finger moved).
+    XCTAssertFalse(c.limits.isAtRest(c.camera))
+    XCTAssertTrue(c.camera.centre.x < 306)
+    XCTAssertGreaterThan(c.camera.centre.x, 306 - 300 / c.camera.zoom)
+    for _ in 0..<12 { c.touchesChanged(TouchSample(centroid: Vec2(500, 600), spread: 0, count: 1), at: clock); clock += 1.0 / 60 }
+    c.touchesEnded(at: clock)
+    settle(c)
+    XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
+    XCTAssertEqual(c.camera.centre.x, 306, accuracy: 1e-6)
+  }
+
+  // MARK: Sideways (as step 1, d18a6ded)
+
+  /// The zoom at which the content is exactly as wide as the screen (about 1.54x the 0.65 fit).
+  func edgeToEdgeZoom(_ c: MovementController) -> Double { viewport.x / c.layout.content.width }
+
+  /// A page at the 0.65 fit is narrower than the screen: a sideways drag pulls it off-centre (rubber
+  /// band) and it springs back, as step 1 did.
+  func testDraggingThePageAtTheFitSidewaysSpringsBackToTheMiddle() {
+    let c = makeController()
+    XCTAssertLessThan(c.layout.content.width * c.camera.zoom, viewport.x * 0.7, "the fit page is 0.65 of the screen")
+    drag(c, from: Vec2(200, 600), to: Vec2(500, 600))
     XCTAssertFalse(c.limits.isAtRest(c.camera))
     XCTAssertTrue(c.camera.centre.x < 306)
     XCTAssertGreaterThan(c.camera.centre.x, 306 - 300 / c.camera.zoom)
     settle(c)
     XCTAssertEqual(c.camera.centre.x, 306, accuracy: 1e-6)
+  }
+
+  /// One finger bands sideways exactly as two do, at every zoom (the fit, screen-wide, zoomed in, below the fit):
+  /// step 1's movement, which the owner judged good. Step 2's O2 pinned it where the page was screen-wide.
+  func testOneFingerBandsSidewaysLikeTwoAtEveryZoom() {
+    for factor in [0.65 / 1.0, 1.0, 1.0005, 1.05, 2.0] {
+      var shown: [Double] = []
+      for count in [1, 2] {
+        let c = makeController()
+        c.jump(to: Camera(centre: Vec2(306, 600), zoom: edgeToEdgeZoom(c) * factor, viewport: viewport))
+        for i in 0...20 {
+          c.touchesChanged(TouchSample(centroid: Vec2(100 + 30 * Double(i), 600 - 5 * Double(i)), spread: count == 2 ? 100 : 0, count: count), at: Double(i) / 60)
+        }
+        shown.append(c.limits.centreRange(axis: 0, zoom: c.camera.zoom).lower - c.camera.centre.x)
+      }
+      XCTAssertGreaterThan(shown[0] * edgeToEdgeZoom(makeController()) * factor, 20, "zoom x \(factor): the page is pulled sideways")
+      XCTAssertEqual(shown[0], shown[1], accuracy: 1e-9, "zoom x \(factor): one finger as two")
+    }
+  }
+
+  /// Two fingers pull the page sideways where it is as wide as the screen; one of them lifts and the other carries on:
+  /// the page stays where it is under the finger (it used to jump the whole band back in one frame).
+  func testLiftingOneOfTwoFingersAtTheEdgeToEdgeZoomDoesNotJumpSideways() {
+    for factor in [1.0, 1.002, 1.05] {
+      let c = makeController()
+      c.jump(to: Camera(centre: Vec2(306, 600), zoom: edgeToEdgeZoom(c) * factor, viewport: viewport))
+      var t = 0.0
+      for i in 0...20 { c.touchesChanged(TouchSample(centroid: Vec2(400 + 14 * Double(i), 600), spread: 100, count: 2), at: t); t += 1.0 / 60 }   // 280 pt of finger: the firmer band shows about 77 pt of it
+      let before = c.camera.centre.x
+      XCTAssertGreaterThan((306 - before) * c.camera.zoom, 50, "pulled sideways by two fingers")
+      c.touchesChanged(TouchSample(centroid: Vec2(680, 600), spread: 0, count: 1), at: t)
+      XCTAssertEqual(c.camera.centre.x, before, accuracy: 1e-9, "zoom x \(factor): no jump when one finger lifts")
+      c.touchesEnded(at: t + 0.2)
+      settle(c)
+      XCTAssertTrue(c.limits.isAtRest(c.camera), "and it springs back inside its range after the last finger lifts")
+    }
+  }
+
+  /// Two fingers keep the full band at the fit, so a pinch about an off-centre point is not cut short.
+  func testTwoFingersKeepTheSidewaysBandAtTheFit() {
+    let c = makeController()
+    let start = c.camera
+    c.touchesChanged(TouchSample(centroid: Vec2(400, 600), spread: 100, count: 2), at: 0)
+    c.touchesChanged(TouchSample(centroid: Vec2(250, 600), spread: 100, count: 2), at: 0.1)
+    XCTAssertGreaterThan(abs(c.camera.centre.x - start.centre.x), 1)
   }
 
   // MARK: Edges
@@ -340,12 +427,11 @@ final class MovementTests: XCTestCase {
 
   func testPullPastTheLastPageAndReleaseRequestsAPage() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.2, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, c.pullThreshold)
-    XCTAssertTrue(c.isPullArmed)
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, pull.threshold)
+    XCTAssertTrue(pull.isArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 1)
   }
@@ -354,12 +440,11 @@ final class MovementTests: XCTestCase {
   /// milliseconds: it springs back and adds nothing.
   func testAFlickPastTheEndDoesNotAddAPage() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 1000), to: Vec2(400, 600), duration: 0.12, rest: 0.0, lift: false)
-    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, c.pullThreshold)
-    XCTAssertFalse(c.isPullArmed, "past the threshold, but not for long enough")
+    XCTAssertGreaterThanOrEqual(c.bottomOvershoot, pull.threshold)
+    XCTAssertFalse(pull.isArmed, "past the threshold, but not for long enough")
     c.touchesEnded(at: clock + 0.008)
     settle(c)
     XCTAssertEqual(spy.requests, 0)
@@ -368,8 +453,7 @@ final class MovementTests: XCTestCase {
 
   func testAShortPullDoesNotAddAPage() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 750), duration: 0.5, rest: 0.2)
     XCTAssertEqual(spy.requests, 0)
@@ -384,8 +468,7 @@ final class MovementTests: XCTestCase {
       for (finger, arms) in [(185.0, false), (215.0, true)] {
         clock = 0
         let c = MovementController(layout: NotebookLayout(pages: (0..<5).map { _ in Page() }), viewport: Vec2(834, height))
-        let spy = Spy()
-        c.delegate = spy
+        let (_, spy) = makePull(c)
         c.jump(to: c.limits.bottomCamera)
         drag(c, from: Vec2(400, height - 100), to: Vec2(400, height - 100 - finger), duration: 0.5, rest: 0.2)
         XCTAssertEqual(spy.requests, arms ? 1 : 0, "\(finger) pt of finger on a \(height) pt screen")
@@ -395,23 +478,43 @@ final class MovementTests: XCTestCase {
 
   func testPullingPastThenBackBeforeReleaseCancels() {
     let c = makeController()
-    let spy = Spy()
-    c.delegate = spy
+    let (pull, spy) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0, lift: false)
-    XCTAssertTrue(c.isPullArmed)
+    XCTAssertTrue(pull.isArmed)
     drag(c, from: Vec2(400, 600), to: Vec2(400, 820), duration: 0.4, rest: 0.2, lift: false)
-    XCTAssertFalse(c.isPullArmed)
+    XCTAssertFalse(pull.isArmed)
     c.touchesEnded(at: clock)
     XCTAssertEqual(spy.requests, 0)
   }
 
+  func testACancelledPullAddsNothingAndTheObserverIsToldTheHintChanged() {
+    final class Hint: PullToAddObserver {
+      var changes = 0
+      func pullToAddDidChange(_ pull: PullToAdd) { changes += 1 }
+    }
+    let c = makeController()
+    let (pull, spy) = makePull(c)
+    let hint = Hint()
+    pull.observers.add(hint)
+    c.jump(to: c.limits.bottomCamera)
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.2, lift: false)
+    XCTAssertTrue(pull.isArmed)
+    XCTAssertGreaterThan(hint.changes, 0, "told when the hint became armed")
+    c.touchesCancelled(at: clock)
+    XCTAssertEqual(spy.requests, 0)
+    XCTAssertFalse(pull.isArmed)
+    settle(c)
+    XCTAssertEqual(pull.progress, 0)
+  }
+
   func testPullProgressReachesOneAtTheThreshold() {
     let c = makeController()
+    let (pull, _) = makePull(c)
     c.jump(to: c.limits.bottomCamera)
-    XCTAssertEqual(c.pullProgress, 0)
+    XCTAssertEqual(pull.progress, 0)
     drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.5, rest: 0.1, lift: false)
-    XCTAssertGreaterThanOrEqual(c.pullProgress, 1)
+    XCTAssertGreaterThanOrEqual(pull.progress, 1)
   }
 
   func testSessionAddsAPageAndGlidesToIt() {
@@ -434,6 +537,109 @@ final class MovementTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(c.camera.visibleRect.maxY, session.layout.frames[2].rect.maxY - 1e-6, "the whole new page shows")
     XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
     XCTAssertEqual(c.phase, .idle)
+  }
+
+  /// O7: a pull released while pinched below the fit still glides to the new page (the zoom
+  /// bounce used to restart and drop the glide target).
+  func testPullReleasedBelowTheFitStillGlidesToTheNewPage() {
+    let doc = Document(pageCount: 2)
+    let session = NotebookSession(document: doc, viewport: viewport)
+    let c = session.movement
+    c.jump(to: c.limits.bottomCamera)
+    let steps = 30
+    for i in 0...steps {
+      let f = Double(i) / Double(steps)
+      c.touchesChanged(TouchSample(centroid: Vec2(417, 900 - 500 * f), spread: 200 - 60 * f, count: 2), at: 0.5 * f)
+    }
+    c.touchesChanged(TouchSample(centroid: Vec2(417, 400), spread: 140, count: 2), at: 0.7)
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom, "pinched below the fit")
+    XCTAssertTrue(session.pull.isArmed, "pulled far enough, for long enough")
+    c.touchesEnded(at: 0.7)
+    XCTAssertEqual(doc.pages.count, 3)
+    clock = 0.7
+    settle(c)
+    XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
+    // The top of the new page, unless that is past the end of the notebook (at the 0.65 fit the
+    // screen is taller than a page plus its padding): then the view stops at the bottom.
+    let top = session.layout.frames[2].rect.minY - session.metrics.topPadding
+    let end = session.layout.content.maxY - c.camera.visibleRect.height
+    XCTAssertEqual(c.camera.visibleRect.minY, min(top, end), accuracy: 0.01, "the view glided to the new page")
+    XCTAssertGreaterThanOrEqual(c.camera.visibleRect.maxY, session.layout.frames[2].rect.maxY - 1e-6, "the whole new page shows")
+    XCTAssertEqual(c.phase, .idle)
+  }
+
+  /// O8: a resize in the middle of a fling keeps the momentum (no stop, no snap).
+  func testResizeDuringAFlingKeepsCoasting() {
+    let c = makeController()
+    drag(c, from: Vec2(400, 900), to: Vec2(400, 600), duration: 0.1, rest: 0, lift: false)
+    c.touchesEnded(at: clock)
+    c.step(at: clock)
+    for _ in 0..<6 { clock += 1.0 / 120; c.step(at: clock) }
+    let before = c.camera.centre
+    c.setViewport(Vec2(1194, 834))
+    XCTAssertEqual(c.camera.centre, before, "the centre did not jump")
+    XCTAssertEqual(c.phase, .free, "still coasting")
+    clock += 1.0 / 120
+    c.step(at: clock)
+    XCTAssertGreaterThan(c.camera.centre.y, before.y, "and it carried on")
+    settle(c)
+    XCTAssertTrue(c.limits.isAtRest(c.camera))
+  }
+
+  /// O8: a resize while the page springs back from past the top does not snap it to the edge.
+  func testResizeDuringASpringBackDoesNotSnap() {
+    let c = makeController()
+    drag(c, from: Vec2(400, 300), to: Vec2(400, 700), duration: 0.5, rest: 0.2)
+    c.step(at: clock)
+    for _ in 0..<8 { clock += 1.0 / 120; c.step(at: clock) }
+    let before = c.camera
+    XCTAssertLessThan(before.centre.y, c.limits.centreRange(axis: 1, zoom: before.zoom).lower, "still past the top")
+    // A split-view resize (narrower: the fit zoom drops, so the centre is still past the top; a
+    // rotation to landscape would put this centre inside the new range, where it simply stays).
+    c.setViewport(Vec2(700, 1194))
+    XCTAssertLessThan(c.camera.centre.y, c.limits.centreRange(axis: 1, zoom: c.camera.zoom).lower, "still past the new top")
+    XCTAssertEqual(c.camera.centre.y, before.centre.y, accuracy: 1e-9)
+    XCTAssertEqual(c.phase, .free)
+    settle(c)
+    XCTAssertTrue(c.limits.isAtRest(c.camera))
+    XCTAssertEqual(c.camera.visibleRect.minY, 0, accuracy: 1e-6)
+  }
+
+  /// O8: a resize during the zoom bounce re-aims it at the new limits.
+  func testResizeDuringAZoomBounceLandsOnTheNewMaximum() {
+    let c = makeController()
+    let mid = Vec2(300, 500)
+    // 2.2 x past the maximum (which is about 9.5 x the fit).
+    pinch(c, from: mid, to: mid, spread: 50, to: 50 * (c.limits.maxZoom / c.limits.fitZoom) * 2.2)
+    c.step(at: clock)
+    for _ in 0..<5 { clock += 1.0 / 120; c.step(at: clock) }
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom)
+    // Narrower (split view): the new maximum is lower, so the bounce must land on it. (A rotation to
+    // landscape raises the maximum above this zoom, and the bounce simply ends where it is.)
+    c.setViewport(Vec2(700, 1194))
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.maxZoom)
+    XCTAssertEqual(c.phase, .free)
+    settle(c)
+    XCTAssertEqual(c.camera.zoom, c.limits.maxZoom, accuracy: 1e-9)
+    XCTAssertTrue(c.limits.isAtRest(c.camera))
+  }
+
+  /// O8: a rotation while a pinch below the fit springs back lands on the new fit (it used to stop
+  /// where the old bounce was, zoomed in 1.37 x the new fit after a turn to portrait).
+  func testRotationDuringTheSpringBackToTheFitLandsOnTheNewFit() {
+    let c = makeController()
+    c.setViewport(Vec2(1194, 834))
+    let mid = Vec2(597, 417)
+    pinch(c, from: mid, to: mid, spread: 200, to: 120)
+    c.step(at: clock)
+    for _ in 0..<5 { clock += 1.0 / 120; c.step(at: clock) }
+    XCTAssertLessThan(c.camera.zoom, c.limits.fitZoom, "still below the landscape fit")
+    c.setViewport(viewport)
+    XCTAssertGreaterThan(c.camera.zoom, c.limits.fitZoom, "inside the portrait limits now")
+    XCTAssertEqual(c.phase, .free)
+    settle(c)
+    XCTAssertEqual(c.camera.zoom, c.limits.fitZoom, accuracy: 1e-9)
+    XCTAssertTrue(c.limits.isAtRest(c.camera))
   }
 
   // MARK: Rotation, resize

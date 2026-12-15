@@ -117,31 +117,63 @@ public enum Spring {
   }
 }
 
-/// Finger velocity from recent samples. Looks at the last 100 ms only: a finger that rested
-/// before lifting has no velocity.
+/// Finger velocity from recent samples: a weighted least-squares line through position against
+/// time, over the last `window` seconds, with weights that fall off exponentially with age
+/// (`tau`), so the newest 50-80 ms decide. A plain first-to-last average under-reads an
+/// accelerating flick (the finger is fastest at lift-off) and is thrown by one noisy sample; the
+/// fit uses every sample and still follows the end of the gesture. A finger that rested before
+/// lifting has no velocity.
 public struct VelocityTracker {
+  /// Samples older than this (seconds, before the newest) are dropped.
   public static let window = 0.1
+  /// Weight of a sample of age `a` is e^(-a / tau): about 30 ms of memory.
+  public static let tau = 0.03
   public static let restingAfter = 0.08
   /// Slower than this at lift-off is not a flick.
   public static let minimumSpeed = 60.0
   public static let maximumSpeed = 9000.0
+  /// Float slack on the window edge: a sample exactly one window old can measure a hair more
+  /// than `window` in floating point (the oldest sample used to drop out, shrinking the window
+  /// from 100 to 83 ms at 60 Hz).
+  static let boundarySlack = 1e-9
 
   private var samples: [(t: TimeInterval, p: Vec2)] = []
 
   public init() {}
 
+  public var sampleCount: Int { samples.count }
+
   public mutating func reset() { samples.removeAll(keepingCapacity: true) }
 
   public mutating func add(_ p: Vec2, at t: TimeInterval) {
     samples.append((t, p))
-    samples.removeAll { t - $0.t > Self.window }
+    samples.removeAll { t - $0.t > Self.window + Self.boundarySlack }
   }
 
   /// Points per second at lift-off time `t`.
   public func velocity(at t: TimeInterval) -> Vec2 {
-    guard let first = samples.first, let last = samples.last, last.t > first.t else { return .zero }
+    guard samples.count >= 2, let last = samples.last else { return .zero }
     if t - last.t > Self.restingAfter { return .zero }
-    var v = (last.p - first.p) / (last.t - first.t)
+    var sumW = 0.0, sumT = 0.0
+    var sumP = Vec2.zero
+    for s in samples {
+      let w = exp(-(last.t - s.t) / Self.tau)
+      sumW += w
+      sumT += w * s.t
+      sumP += w * s.p
+    }
+    let meanT = sumT / sumW
+    let meanP = sumP / sumW
+    var covariance = Vec2.zero
+    var variance = 0.0
+    for s in samples {
+      let w = exp(-(last.t - s.t) / Self.tau)
+      let dt = s.t - meanT
+      covariance += w * dt * (s.p - meanP)
+      variance += w * dt * dt
+    }
+    guard variance > 1e-12 else { return .zero }
+    var v = covariance / variance
     let speed = simd_length(v)
     if speed < Self.minimumSpeed { return .zero }
     if speed > Self.maximumSpeed { v *= Self.maximumSpeed / speed }

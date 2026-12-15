@@ -351,11 +351,15 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `mobile/icon.icon`, iOS 17+, iPad and iPhone, no dependency on ravenh, PencilKit or anything third party).
 - `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
-  limits, movement physics (`MovementController`), frame statistics; `swift test` runs `Tests/InkCoreTests`
-  on the Mac; `Tests/InkRenderTests` renders every template offscreen with the Mac's GPU against a CPU reference. `InkRender`: Metal (shaders are a Swift string compiled at start-up), page layers behind
-  `PageLayerRenderer` (factory `PageLayerFactory`, decorators for ruling (grid, lined) and shadow). `InkUI` (compiled
-  only where UIKit exists): `NotebookViewController`, the Metal-backed view, the finger recognizer, the
-  display link, the pull-to-add hint, the debug HUD, the test readout. `mobile/ink/ravenink` = the host app,
+  limits, the `MovementDriver` seam with its physics (`MovementController`) and `PullToAdd`, strokes
+  (`Stroke`, `StrokeStore`, `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`), sample
+  content, frame statistics; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
+  template offscreen with the Mac's GPU against a CPU reference.
+  `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
+  `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow and the stroke layer),
+  per-page GPU stroke buffers. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
+  link, needs-render flag, frame statistics), `NotebookViewController` (wiring only), the Metal-backed view,
+  the finger recognizer, the pull-to-add hint, the debug HUD, the test readout. `mobile/ink/ravenink` = the host app,
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
 - The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
   542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), min zoom = the fit, max
@@ -366,7 +370,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
   box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
   in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
-  the app default (`ravenink.newPageTemplate`, UserDefaults) is the only thing saved in step 1. The ground behind
+  the app default (`ravenink.newPageTemplate`, UserDefaults) seeds NEW notebooks only; a notebook file (`NotebookArchive`
+  v2) stores every page's template string and the new-page template, and a v1 file loads its pages as custom
+  papers as saved and leaves the new-page template alone. The ground behind
   pages is #222224 whatever the template. Plan section 9 has the numbers.
 - The coordinate rule: all model data is in page units; zoom and pan live only in `Camera` (centre in
   notebook space + zoom), applied at draw time and never baked into data. Never write a screen-point
@@ -377,12 +383,27 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   Feel is `MovementTuning` (`Physics.swift`, every constant and its measured duration in one place): band slope
   0.40 and travel 0.30 of the viewport, springs critically damped at w = 30 (about 0.25-0.3 s to a pixel), glide w = 26,
   pull to add at 200 pt of finger (`MovementTuning.pullFingerDistance`, about 65 pt shown) held 120 ms; a pinch clamps the zoom-driven centre hard, so nothing
-  slides after the fact. Plan section 10.
-- Redraw is on demand: the CADisplayLink sleeps unless the camera or document changed or physics is
-  running. Do not add a continuous render loop; "nothing is drawn while idle" is a requirement.
+  slides after the fact. Plan section 9a.
+- Redraw is on demand: the CADisplayLink sleeps unless the camera, the document or the stroke store changed
+  or physics is running (`RenderCoordinator` owns that; the view controller does not). Do not add a continuous
+  render loop; "nothing is drawn while idle" is a requirement.
+- Ink (step 2): strokes are chains of quadratic segments whose nodes carry (x, y, radius) in page units, held in
+  `StrokeStore` keyed by `PageID` (never inside `Page`), drawn one instanced quad per segment with the distance
+  computed in the fragment shader (no textures, no tiles, no cache: ink and paper go through the same
+  uniforms in the same pass, so they cannot disagree during a movement). Do not add a raster cache or a
+  zoom-dependent rebuild. A page's GPU buffers are built when it is drawn or just before (never for the whole
+  notebook), appended at the tail, replaced (never overwritten) otherwise. `StrokeGeometry` is the Double
+  reference of the shader maths and the hit-test of later steps; change both together. The notebook file
+  format is versioned (`NotebookArchive`): add fields at the end of a page chunk or bump the version, never reuse.
+- Sample content: the Debug "ink" menu in the app and the launch flags fill pages with generated handwriting
+  and the calibration pattern (bars 1, 2, 4, 8 units wide, a ruler); `ContentMatrixTests` probes pixels
+  against the camera with them.
 - Launch flags (UserDefaults): `-RAVENINK_UI_TEST 1` (publishes the `ink-readout` label: camera, pages,
-  phase, frame statistics), `-RAVENINK_HUD 1`, `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_TEMPLATE <ravenh string>` (the readout also carries `template=` and `newtemplate=`). The HUD
-  (fps, worst frame, dropped, zoom, centre) has a Debug-only toggle in the app.
+  phase, frame statistics, strokes, segments, instances drawn, GPU bytes, `template=` and `newtemplate=`), `-RAVENINK_HUD 1`,
+  `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_TEMPLATE <ravenh string>` (the template of a NEW notebook;
+  a loaded file brings its own), `-RAVENINK_STROKES n`, `-RAVENINK_CALIBRATION 1`,
+  `-RAVENINK_SEED n`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name`. The HUD (fps, worst frame, dropped,
+  zoom, centre, ink counts) has a Debug-only toggle in the app, next to the "ink" sample-content menu.
 - Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,
   `RAVENINK_FRAME_BUDGET_MS` / `RAVENINK_WORK_BUDGET_MS`: 50 / 25 on the simulator, use 12 / 5 on an iPad Pro).
 

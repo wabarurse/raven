@@ -6,12 +6,13 @@ import InkRender
 /// Hosts a notebook: the Metal view, the finger recognizer, the pull-to-add hint, the debug HUD
 /// and the test readout, and wires them to a `NotebookSession`.
 ///
-/// Redraw policy (the rule "nothing is drawn while idle"): the display link sleeps. A camera
-/// change or a document change sets `needsRender` and wakes it; each tick advances the movement
-/// physics to the frame's target time, draws if needed, and goes back to sleep once nothing moves
-/// and nothing is pending.
-public final class NotebookViewController: UIViewController, CameraObserver, DocumentObserver, UIGestureRecognizerDelegate {
+/// Only wiring lives here: when and how often frames are drawn is the `RenderCoordinator`'s
+/// business (display link, needs-render flag, frame statistics), what moves the camera is the
+/// session's `MovementDriver`, and drawing is the `NotebookRenderer`'s.
+public final class NotebookViewController: UIViewController, UIGestureRecognizerDelegate {
   public let session: NotebookSession
+  /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
+  public let strokes: StrokeStore
   private let options: InkLaunchOptions
 
   private let metalView = MetalNotebookView()
@@ -22,15 +23,15 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
   private let preferences = TemplatePreferences()
   private let readout = UILabel()
   private var renderer: NotebookRenderer?
-  private var loop: RenderLoop?
-  private var stats = FrameStatistics(slot: 1.0 / 60)
-  private var needsRender = true
+  private var coordinator: RenderCoordinator?
   private var hudTimer: Timer?
   private var lastReadout: TimeInterval = 0
   private var placedStart = false
+  private var prefetching = false
 
-  public init(document: Document, options: InkLaunchOptions = .current) {
+  public init(document: Document, strokes: StrokeStore = StrokeStore(), options: InkLaunchOptions = .current) {
     self.options = options
+    self.strokes = strokes
     session = NotebookSession(document: document)
     super.init(nibName: nil, bundle: nil)
   }
@@ -49,20 +50,26 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
     do {
       let context = try MetalContext()
       context.configure(metalView.metalLayer)
-      renderer = try NotebookRenderer(context: context)
+      renderer = try NotebookRenderer.inkRenderer(context: context, strokes: strokes)
     } catch {
       showFailure("metal unavailable: \(error)")
     }
 
-    loop = RenderLoop { [weak self] link in self?.tick(link) }
-    session.movement.cameraObservers.add(self)
-    session.document.observers.add(self)
+    let coordinator = RenderCoordinator(movement: session.movement, document: session.document, strokes: strokes) { [weak self] camera in
+      guard let self, let renderer = self.renderer else { return false }
+      return renderer.render(scene: self.session.scene, camera: camera, into: self.metalView.metalLayer)
+    }
+    coordinator.onTick = { [weak self] drew, started in self?.frameTicked(drew: drew, frameStart: started) }
+    coordinator.onSleep = { [weak self] in
+      self?.refreshReadout()
+      self?.prefetchWhenIdle()
+    }
+    self.coordinator = coordinator
+
+    applyLaunchContent()
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
-    gesture.onBegan = { [weak self] in
-      // A new gesture from rest starts a new measurement; one that interrupts motion continues it.
-      if self?.session.movement.phase == .idle { self?.stats.reset() }
-    }
+    gesture.onBegan = { [weak self] in self?.coordinator?.gestureBegan() }
     gesture.onSample = { [weak self] sample, time in self?.session.movement.touchesChanged(sample, at: time) }
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
@@ -98,8 +105,8 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
   public override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     let fps = view.window?.windowScene?.screen.maximumFramesPerSecond ?? 60
-    stats.slot = 1.0 / Double(max(fps, 60))
-    wake()
+    coordinator?.setMaximumFramesPerSecond(fps)
+    coordinator?.setNeedsRender()
   }
 
   public override var prefersStatusBarHidden: Bool { true }
@@ -107,7 +114,7 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
 
   deinit {
     hudTimer?.invalidate()
-    loop?.invalidate()
+    coordinator?.invalidate()
   }
 
   // MARK: Public
@@ -146,17 +153,80 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
     !(touch.view?.isDescendant(of: picker) ?? false)
   }
 
-  // MARK: Observers
+  // MARK: Content (sample strokes, calibration, files)
 
-  public func cameraDidChange(_ source: CameraSource) { wake() }
+  /// The page nearest the middle of the screen.
+  public var currentPage: Page {
+    let pages = session.document.pages
+    return pages[min(session.layout.nearestPageIndex(toY: session.movement.camera.centre.y), pages.count - 1)]
+  }
 
-  public func document(_ document: Document, didChange change: DocumentChange) { wake() }
+  /// Replaces the current page's strokes with `strokeCount` generated handwriting strokes.
+  public func fillCurrentPage(strokeCount: Int) {
+    let page = currentPage
+    let index = session.document.pages.firstIndex { $0.id == page.id } ?? 0
+    SampleContent.fillWithHandwriting(page: page, count: strokeCount, seed: options.seed + UInt64(index), store: strokes)
+  }
+
+  /// Replaces every page's strokes with `strokeCount` generated strokes each (the first page keeps
+  /// the room the calibration pattern needs when that is on).
+  public func fillAllPages(strokeCount: Int) {
+    for (index, page) in session.document.pages.enumerated() {
+      SampleContent.fillWithHandwriting(
+        page: page, count: strokeCount, seed: options.seed + UInt64(index), store: strokes,
+        reservingTop: options.calibration && index == 0 ? CalibrationContent.bottom : 0)
+    }
+    if options.calibration, let first = session.document.pages.first { SampleContent.addCalibration(to: first, store: strokes) }
+  }
+
+  /// The calibration pattern on the current page.
+  public func addCalibrationToCurrentPage() { SampleContent.addCalibration(to: currentPage, store: strokes) }
+
+  public func clearAllStrokes() { strokes.removeAll() }
+
+  public static func documentsURL(_ name: String) -> URL {
+    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+  }
+
+  public func saveNotebook(named name: String = "notebook.rink") throws {
+    try NotebookFile.save(document: session.document, strokes: strokes, to: Self.documentsURL(name))
+  }
+
+  public func loadNotebook(named name: String = "notebook.rink") throws {
+    try NotebookFile.load(from: Self.documentsURL(name)).apply(to: session.document, strokes: strokes)
+  }
+
+  private func applyLaunchContent() {
+    if let name = options.loadName {
+      do { try loadNotebook(named: name) } catch { showFailure("could not load \(name): \(error)") }
+    } else if options.strokesPerPage > 0 {
+      fillAllPages(strokeCount: options.strokesPerPage)
+    } else if options.calibration, let first = session.document.pages.first {
+      SampleContent.addCalibration(to: first, store: strokes)
+    }
+    if let name = options.saveName {
+      do { try saveNotebook(named: name) } catch { showFailure("could not save \(name): \(error)") }
+    }
+  }
 
   // MARK: Frames
 
-  private func wake() {
-    needsRender = true
-    loop?.wake()
+  /// After a run of frames, builds the buffers of the pages just outside the view one at a time (each
+  /// is a main-queue hop, so a touch is never queued behind more than one), so the next movement
+  /// meets them already built. It draws nothing, and an idle notebook stays at 0 frames.
+  private func prefetchWhenIdle() {
+    guard !prefetching else { return }
+    prefetching = true
+    DispatchQueue.main.async { [weak self] in self?.prefetchStep() }
+  }
+
+  private func prefetchStep() {
+    guard let renderer, session.movement.phase == .idle,
+          renderer.prepareNeighbours(scene: session.scene, camera: session.movement.camera) else {
+      prefetching = false
+      return
+    }
+    DispatchQueue.main.async { [weak self] in self?.prefetchStep() }
   }
 
   private func viewportChanged(_ size: CGSize) {
@@ -167,45 +237,28 @@ public final class NotebookViewController: UIViewController, CameraObserver, Doc
     }
   }
 
-  private func tick(_ link: CADisplayLink) {
-    let started = CACurrentMediaTime()
-    let movement = session.movement
-    movement.step(at: link.targetTimestamp)
-
-    var drew = false
-    if needsRender {
-      needsRender = false
-      if let renderer, movement.camera.viewport.x > 0 {
-        drew = renderer.render(scene: session.scene, camera: movement.camera, into: metalView.metalLayer)
-        if !drew { needsRender = true }
-      }
-    }
+  private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
     refreshPicker()
-    if drew {
-      stats.record(timestamp: link.timestamp, work: CACurrentMediaTime() - started)
-      if options.uiTest && started - lastReadout > 0.1 { refreshReadout(); lastReadout = started }
-    }
-    if !movement.isAnimating && !needsRender {
-      loop?.sleep()
-      stats.idle()
+    if drew && options.uiTest && frameStart - lastReadout > 0.1 {
       refreshReadout()
+      lastReadout = frameStart
     }
   }
 
   private func updateAffordance() {
     let movement = session.movement
-    let progress = movement.pullProgress
+    let progress = session.pull.progress
     guard progress > 0 else { affordance.hide(); return }
     let content = session.layout.content
     let bottom = movement.camera.viewPoint(fromNotebook: Vec2(content.mid.x, content.maxY))
-    affordance.show(progress: progress, armed: movement.isPullArmed, below: CGPoint(x: bottom.x, y: bottom.y))
+    affordance.show(progress: progress, armed: session.pull.isArmed, below: CGPoint(x: bottom.x, y: bottom.y))
   }
 
   // MARK: Diagnostics
 
   private func diagnostics() -> DiagnosticsSnapshot {
-    session.diagnostics(frame: stats.snapshot(now: CACurrentMediaTime()))
+    session.diagnostics(frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: renderer?.contentStatistics ?? ContentStatistics())
   }
 
   private func refreshReadout() {

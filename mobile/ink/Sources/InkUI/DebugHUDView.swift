@@ -2,7 +2,7 @@
 import UIKit
 import InkCore
 
-/// The debug HUD: fps, worst frame, dropped frames, zoom and camera centre. Refreshed a few times
+/// The debug HUD: fps, worst frame, dropped frames, zoom, camera centre and what the ink renderer drew. Refreshed a few times
 /// a second by a timer that only runs while the HUD is visible (it costs nothing hidden).
 final class DebugHUDView: UIView {
   private let label = UILabel()
@@ -30,7 +30,10 @@ final class DebugHUDView: UIView {
       : String(format: "idle  (last run: worst %.1f ms, work %.1f ms, dropped ", f.maxIntervalMs, f.maxWorkMs) + "\(f.dropped))"
     let line2 = String(format: "zoom %.3f (fit %.3f)  centre %.1f, %.1f", d.camera.zoom, d.limits.fitZoom, d.camera.centre.x, d.camera.centre.y)
     let line3 = "page \(pageNumber)/\(d.pageCount)  \(d.phase.rawValue)"
-    label.text = [line1, line2, line3].joined(separator: "\n")
+    let c = d.content
+    let line4 = String(format: "ink: %d strokes, %d segments on view; drawn %d; gpu %.1f MB", c.strokes, c.segments, c.instancesDrawn, Double(c.gpuBytes) / 1_048_576)
+    let line5 = String(format: "worst frame %.1f ms (run), %.1f ms work", f.maxIntervalMs, f.maxWorkMs)
+    label.text = [line1, line2, line3, line4, line5].joined(separator: "\n")
     let size = label.sizeThatFits(CGSize(width: 480, height: 200))
     label.frame = CGRect(x: 8, y: 6, width: size.width, height: size.height)
     frame.size = CGSize(width: size.width + 16, height: size.height + 12)

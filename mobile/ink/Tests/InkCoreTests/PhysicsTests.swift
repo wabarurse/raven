@@ -86,6 +86,54 @@ final class PhysicsTests: XCTestCase {
     XCTAssertEqual(simd_length(fast.velocity(at: 0.01)), VelocityTracker.maximumSpeed, accuracy: 1e-6)
   }
 
+  /// The fit reads an accelerating flick closer to the finger's speed at lift-off than the old
+  /// first-to-last average did, and one stray sample does not throw it.
+  func testVelocityTrackerFollowsAnAcceleratingFlick() {
+    var t = VelocityTracker()
+    let a = 20000.0   // pt/s^2: v(0.1 s) = 2000 pt/s
+    for i in 0...12 {
+      let time = Double(i) / 120
+      t.add(Vec2(0, 0.5 * a * time * time), at: time)
+    }
+    let truth = a * 0.1
+    let fitted = t.velocity(at: 0.1).y
+    let average = (0.5 * a * 0.1 * 0.1) / 0.1   // first-to-last over 100 ms
+    XCTAssertLessThan(abs(fitted - truth), abs(average - truth), "closer to the lift-off speed than the average")
+    // A weighted line through a uniformly accelerating finger reads the speed at the samples'
+    // weighted mean age (about 37 ms before lift-off at tau 30 ms, with the skew of the window):
+    // 1259 of 2000 pt/s here, against 1000 for the average.
+    XCTAssertGreaterThan(fitted, 0.6 * truth)
+    XCTAssertLessThanOrEqual(fitted, truth * 1.001)
+  }
+
+  func testVelocityTrackerIsExactForConstantSpeedAtAnyFrameRate() {
+    for hz in [60.0, 90, 120, 240] {
+      var t = VelocityTracker()
+      let n = Int(hz * 0.2)
+      for i in 0...n { let time = Double(i) / hz; t.add(Vec2(300 * time, -700 * time), at: time) }
+      let v = t.velocity(at: Double(n) / hz)
+      XCTAssertEqual(v.x, 300, accuracy: 1e-6, "\(hz) Hz")
+      XCTAssertEqual(v.y, -700, accuracy: 1e-6, "\(hz) Hz")
+    }
+  }
+
+  /// A sample exactly one window older than the newest stays (6 frames at 60 Hz is 0.1 s).
+  func testVelocityTrackerKeepsTheSampleOnTheWindowEdge() {
+    var t = VelocityTracker()
+    for i in 0...6 { t.add(Vec2(0, Double(i) * 10), at: Double(i) / 60) }
+    XCTAssertEqual(t.sampleCount, 7)
+  }
+
+  func testVelocityTrackerIgnoresOneNoisySample() {
+    var t = VelocityTracker()
+    for i in 0...10 {
+      let time = Double(i) / 120
+      let jitter = i == 5 ? 12.0 : 0
+      t.add(Vec2(0, 1000 * time + jitter), at: time)
+    }
+    XCTAssertEqual(t.velocity(at: 10.0 / 120).y, 1000, accuracy: 150)
+  }
+
   func testFrameStatistics() {
     var s = FrameStatistics(slot: 1.0 / 120)
     var t = 10.0

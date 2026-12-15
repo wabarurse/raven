@@ -14,6 +14,7 @@ public final class NotebookRenderer {
   private let factory: PageLayerFactory
   private var stacks: [PaperSpec: PageLayerRenderer] = [:]
   private let ground: RGBA
+  private let content: PageContentResources?
   /// View points beyond the screen edge still drawn, so a page's shadow does not pop in.
   private let overscan = 40.0
 
@@ -21,12 +22,45 @@ public final class NotebookRenderer {
   /// ravenh darkens nothing behind a dark page, and neither does ravenink.
   public static let defaultGround = RGBA(hex: 0x222224)
 
-  public init(context: MetalContext, factory: PageLayerFactory? = nil, ground: RGBA = NotebookRenderer.defaultGround) throws {
+  /// `content` gets a frame bracket and a chance to prepare pages about to come into view; with
+  /// the stroke layer in `factory` it is the `StrokeRenderResources` (see `inkRenderer`).
+  public init(context: MetalContext, factory: PageLayerFactory? = nil, content: PageContentResources? = nil, ground: RGBA = NotebookRenderer.defaultGround) throws {
     self.context = context
     self.factory = factory ?? DefaultPageLayerFactory(context: context)
+    self.content = content
     self.ground = ground
     // Build the pipelines for the stock papers now, not in the middle of the first pan.
     for template in PageTemplate.all { _ = try layers(for: template.paper(pageWidth: PageSize.standard.x)) }
+  }
+
+  /// A renderer that draws paper and the strokes of `store` over it.
+  public static func inkRenderer(context: MetalContext, strokes store: StrokeStore) throws -> NotebookRenderer {
+    let resources = try StrokeRenderResources(context: context, store: store)
+    let factory = StrokeLayerFactory(base: DefaultPageLayerFactory(context: context), resources: resources)
+    return try NotebookRenderer(context: context, factory: factory, content: resources)
+  }
+
+  /// What the last frame drew (strokes, segments, instances, GPU bytes).
+  public var contentStatistics: ContentStatistics { content?.statistics ?? ContentStatistics() }
+
+  /// Gets the pages just outside the view ready, one per call (for the idle moment after a run of
+  /// frames): their buffers exist before they scroll in. True if it built one.
+  @discardableResult
+  public func prepareNeighbours(scene: NotebookScene, camera: Camera) -> Bool {
+    guard let content else { return false }
+    return content.prepare(neighbourIDs(scene: scene, camera: camera))
+  }
+
+  /// The pages within one screen height of the view, nearest the view first.
+  private func neighbourIDs(scene: NotebookScene, camera: Camera) -> [PageID] {
+    let view = camera.visibleRect
+    let reach = view.insetBy(dx: 0, dy: -view.height)
+    let inView = Set(scene.layout.visibleFrames(in: view).map { $0.index })
+    let centre = view.mid.y
+    return scene.layout.visibleFrames(in: reach)
+      .filter { !inView.contains($0.index) }
+      .sorted { abs($0.rect.mid.y - centre) < abs($1.rect.mid.y - centre) }
+      .map { $0.id }
   }
 
   private func layers(for paper: PaperSpec) throws -> PageLayerRenderer {
@@ -45,6 +79,7 @@ public final class NotebookRenderer {
     guard encode(scene: scene, camera: camera, pixelsPerPoint: Double(layer.contentsScale), into: drawable.texture, commands: commands) else { return false }
     commands.present(drawable)
     commands.commit()
+    finishFrame(scene: scene, camera: camera)
     return true
   }
 
@@ -61,6 +96,7 @@ public final class NotebookRenderer {
     }
     #endif
     commands.commit()
+    finishFrame(scene: scene, camera: camera)
     commands.waitUntilCompleted()
     return commands.status == .completed
   }
@@ -79,15 +115,25 @@ public final class NotebookRenderer {
     base.pixelsPerPoint = Float(pixelsPerPoint)
     let margin = overscan / camera.zoom
     let visible = camera.visibleRect.insetBy(dx: -margin, dy: -margin)
-    for frame in scene.layout.visibleFrames(in: visible) {
+    content?.beginFrame()
+    let frames = scene.layout.visibleFrames(in: visible)
+    for frame in frames {
       let page = scene.pages[frame.index]
       guard let stack = try? layers(for: page.paper) else { continue }
       var geometry = base
       geometry.originInView = simd2f(camera.viewPoint(fromNotebook: frame.rect.origin))
       geometry.size = simd2f(page.size)
-      stack.encode(PageRenderFrame(page: page, geometry: geometry), into: encoder)
+      let inPage = Rect(origin: visible.origin - frame.rect.origin, size: visible.size)
+      stack.encode(PageRenderFrame(page: page, geometry: geometry, visibleRect: inPage), into: encoder)
     }
     encoder.endEncoding()
     return true
+  }
+
+  /// With the GPU busy on the frame just committed, get the next page ready (one per frame, never
+  /// skipped for a page that is already in view: those were built in the frame) and close the bracket.
+  private func finishFrame(scene: NotebookScene, camera: Camera) {
+    content?.prepare(neighbourIDs(scene: scene, camera: camera))
+    content?.endFrame()
   }
 }

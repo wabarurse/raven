@@ -25,9 +25,15 @@ public enum MovementPhase: String, Equatable {
   case free
 }
 
-public protocol MovementControllerDelegate: AnyObject {
-  /// A pull past the end of the last page was released past the threshold.
-  func movementControllerDidRequestNewPage(_ controller: MovementController)
+/// Told about the fingers' progress by whatever drives the camera: pull-to-add reads the dwell
+/// time past the threshold from these, and later tools can tell "a finger is moving the page"
+/// from "the page is coasting".
+public protocol MovementTouchObserver: AnyObject {
+  /// A touch sample was applied (the camera already follows it).
+  func movement(_ source: CameraSource, didApplyTouchesAt time: TimeInterval)
+  /// All fingers lifted (or the system took them: `cancelled`). The camera is already in its
+  /// free phase, so an observer may ask it to glide somewhere.
+  func movement(_ source: CameraSource, didEndTouchesAt time: TimeInterval, cancelled: Bool)
 }
 
 /// Turns fingers into camera motion: the physics driver of step 1.
@@ -42,21 +48,14 @@ public protocol MovementControllerDelegate: AnyObject {
 ///
 /// Pure and time-driven: the owner passes timestamps in (touch timestamps for input, the display
 /// link's for `step`), so a test replays any gesture deterministically.
-public final class MovementController: CameraSource {
+public final class MovementController: MovementDriver {
   public private(set) var camera: Camera
   public private(set) var limits: CameraLimits
   public private(set) var layout: NotebookLayout
   public private(set) var phase: MovementPhase = .idle
   public let cameraObservers = ObserverList<CameraObserver>()
-  public weak var delegate: MovementControllerDelegate?
+  public let touchObservers = ObserverList<MovementTouchObserver>()
 
-  /// Past this many screen points of bottom overscroll (as shown) a release adds a page: where
-  /// `MovementTuning.pullFingerDistance` of finger puts the band on this screen...
-  public var pullThreshold: Double { MovementTuning.pullThreshold(viewportHeight: camera.viewport.y) }
-  /// ...once the pull has stayed past it this long (seconds). A flick at the end of the notebook
-  /// crosses the threshold for a few milliseconds before it lifts; without the dwell every such
-  /// flick added a page (measured: three flicks on a one-page notebook made four pages).
-  public static let pullDwell = MovementTuning.pullDwell
   /// How far log-zoom may be pulled past a limit at most (the band's limit): ln 1.6.
   public static let zoomBandLimit = log(MovementTuning.zoomBandMaxFactor)
   /// Below this speed (screen points per second) momentum is over.
@@ -76,15 +75,15 @@ public final class MovementController: CameraSource {
   private var lastCount = 0
   private var lastCentroid = Vec2.zero
   private var tracker = VelocityTracker()
-  /// When the pull last crossed the threshold (nil while short of it), and the latest touch time.
-  private var pullPastSince: TimeInterval?
-  private var lastTouchTime: TimeInterval = 0
 
   // Free-motion state.
   private var velocity = Vec2.zero
   private var zoomFocus = Vec2.zero
   private var bounce: ZoomBounce?
   private var glideTarget: Vec2?
+  /// The notebook y a glide shows at the top of the screen (the target is derived from it, at the
+  /// zoom the camera rests at, so it follows a zoom bounce and a resize).
+  private var glideTop: Double?
   /// Per axis: the velocity is a fling's momentum (true) or left over from a spring (false). Only
   /// momentum coasts; a spring that brings an axis back inside its range ends there.
   private var coasting = [false, false]
@@ -101,21 +100,6 @@ public final class MovementController: CameraSource {
 
   // MARK: Reading
 
-  public var isAnimating: Bool { phase == .free }
-
-  /// 0 at rest, 1 when a release would add a page: how far the bottom is pulled, over the threshold.
-  public var pullProgress: Double {
-    guard phase != .idle else { return 0 }
-    return min(max(bottomOvershoot, 0) / pullThreshold, 1.5)
-  }
-
-  /// A release now would add a page.
-  public var isPullArmed: Bool { phase == .touching && pullArmed(at: lastTouchTime) }
-
-  private func pullArmed(at time: TimeInterval) -> Bool {
-    guard let since = pullPastSince else { return false }
-    return time - since >= Self.pullDwell
-  }
 
   /// Screen points the camera is pulled past the end of the content (positive past the bottom).
   public var bottomOvershoot: Double {
@@ -126,26 +110,36 @@ public final class MovementController: CameraSource {
   // MARK: Environment changes
 
   /// Resize or rotation. The point under the screen centre stays; a page that was at the fit
-  /// stays at the (new) fit; everything is then clamped, with no animation, because the system is
-  /// already animating the bounds.
+  /// stays at the (new) fit. A camera at rest is clamped at once, with no animation, because the
+  /// system is already animating the bounds. A camera in motion keeps going (O8: a live split-view
+  /// resize used to cancel the springs and snap): momentum carries on, an edge spring or a glide
+  /// re-targets the new limits, a zoom bounce is re-aimed at the new fit, and fingers on the glass
+  /// keep their anchored point (the next sample places the camera for the new viewport).
   public func setViewport(_ size: Vec2) {
     guard size.x > 0, size.y > 0 else { return }
     if hasViewport && camera.viewport == size { return }
     let wasAtFit = abs(camera.zoom - limits.fitZoom) < 1e-6 * max(1, limits.fitZoom)
+    let bouncingToFit = bounce.map { abs($0.targetZoom - limits.fitZoom) < 1e-6 * max(1, limits.fitZoom) } ?? false
     limits = CameraLimits(layout: layout, viewport: size)
     if !hasViewport {
       hasViewport = true
       camera = limits.openingCamera
-    } else {
-      var next = camera
-      next.viewport = size
-      if wasAtFit { next.zoom = limits.fitZoom }
-      camera = limits.clamp(next)
+      notify()
+      return
     }
-    velocity = .zero
-    bounce = nil
-    glideTarget = nil
-    if phase == .free { phase = .idle }
+    var next = camera
+    next.viewport = size
+    if wasAtFit { next.zoom = limits.fitZoom }
+    zoomFocus = Vec2(min(max(zoomFocus.x, 0), size.x), min(max(zoomFocus.y, 0), size.y))
+    switch phase {
+    case .idle:
+      camera = limits.clamp(next)
+    case .touching:
+      camera = next
+    case .free:
+      camera = next
+      retarget(bouncingToFit: bouncingToFit)
+    }
     notify()
   }
 
@@ -158,7 +152,11 @@ public final class MovementController: CameraSource {
     if wasAtFit && camera.zoom != limits.fitZoom {
       camera = camera.zoomed(to: limits.fitZoom, about: camera.viewport / 2)
     }
-    if phase == .idle && !limits.isAtRest(camera) { enterFree(at: nil) }
+    if phase == .idle {
+      if !limits.isAtRest(camera) { enterFree(at: nil) }
+    } else if phase == .free {
+      retarget()
+    }
     notify()
   }
 
@@ -167,26 +165,63 @@ public final class MovementController: CameraSource {
     camera = limits.clamp(target)
     velocity = .zero
     bounce = nil
-    glideTarget = nil
+    clearGlide()
     phase = .idle
     notify()
   }
 
-  /// Springs the centre to `target` (clamped), as after a page is added.
-  public func glide(toCentre target: Vec2) {
-    let range = limits.centreRanges(zoom: camera.zoom)
-    glideTarget = Vec2(range.x.clamp(target.x), range.y.clamp(target.y))
+  /// Springs the camera so the top of `frame` (and the layout's top padding above it) is at the
+  /// top of the screen, as after a page is added. If the zoom is past a limit and bouncing back
+  /// (a pull released while pinched below the fit), the bounce is re-aimed at the new place, so
+  /// the camera lands there instead of the glide being dropped (O7).
+  public func glide(toTopOf frame: PageFrame) {
+    glideTop = frame.rect.minY - layout.metrics.topPadding
     zoomFocus = camera.viewport / 2
     velocity = .zero
-    if phase != .touching { enterFree(at: nil) }
+    coasting = [false, false]
+    if phase != .touching {
+      phase = .free
+      retarget()
+    }
     notify()
   }
 
-  /// The centre that shows the top of `frame` (and the layout's top padding above it) at the top
-  /// of the screen, at the current zoom.
-  public func centreShowingTop(of frame: PageFrame) -> Vec2 {
-    let top = frame.rect.minY - layout.metrics.topPadding
-    return Vec2(camera.centre.x, top + camera.viewport.y / (2 * camera.zoom))
+  /// The centre that shows notebook y `top` at the top of the screen, at `zoom`, clamped.
+  private func glideCentre(top: Double, zoom: Double) -> Vec2 {
+    let ranges = limits.centreRanges(zoom: zoom)
+    return Vec2(ranges.x.clamp(camera.centre.x), ranges.y.clamp(top + camera.viewport.y / (2 * zoom)))
+  }
+
+  private func clearGlide() {
+    glideTarget = nil
+    glideTop = nil
+  }
+
+  /// Re-aims whatever is in flight at the current limits and glide top. A zoom past a limit (or
+  /// an unfinished bounce, or a glide asked for during one) is one `ZoomBounce` about its focus
+  /// that lands at the clamped rest, or at the glide's place; otherwise an edge spring or a glide
+  /// re-derives its target.
+  private func retarget(bouncingToFit: Bool = false) {
+    // A bounce that was on its way to the fit (a pinch below it) lands on the new fit, the way a
+    // camera at rest at the fit stays at the fit.
+    let restZoom = bouncingToFit ? limits.fitZoom : limits.clampZoom(camera.zoom)
+    let outside = restZoom != camera.zoom
+    if outside || bounce != nil {
+      let destination = glideTop.map { glideCentre(top: $0, zoom: restZoom) }
+      if outside || destination != nil {
+        bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits, destination: destination, zoom: restZoom)
+        glideTarget = nil
+        velocity = .zero
+        coasting = [false, false]
+      } else {
+        bounce = nil
+      }
+    } else if let top = glideTop {
+      glideTarget = glideCentre(top: top, zoom: camera.zoom)
+    }
+    if phase == .free {
+      settleIfDone()
+    }
   }
 
   // MARK: Fingers
@@ -194,7 +229,6 @@ public final class MovementController: CameraSource {
   public func touchesChanged(_ sample: TouchSample, at time: TimeInterval) {
     guard sample.count > 0, hasViewport else { return }
     let before = camera
-    let wasArmed = isPullArmed
     if phase != .touching || sample.count != lastCount {
       beginOrRebase(sample)
     }
@@ -222,28 +256,21 @@ public final class MovementController: CameraSource {
       centre[axis] = RubberBand.apply(raw, in: range, scale: zoom, limit: MovementTuning.bandTravel(extent: vp[axis]))
     }
     camera = Camera(centre: centre, zoom: zoom, viewport: vp)
-    lastTouchTime = time
-    if bottomOvershoot >= pullThreshold {
-      if pullPastSince == nil { pullPastSince = time }
-    } else {
-      pullPastSince = nil
-    }
-    // A resting finger does not redraw anything (unless the pull hint changes).
-    if camera != before || isPullArmed != wasArmed { notify() }
+    // A resting finger does not redraw anything.
+    if camera != before { notify() }
+    touchObservers.notify { $0.movement(self, didApplyTouchesAt: time) }
   }
 
-  /// All fingers lifted. Starts momentum and spring-back; adds a page if a pull is armed.
+  /// All fingers lifted. Starts momentum and spring-back.
   public func touchesEnded(at time: TimeInterval) {
     guard phase == .touching else { return }
     let v = tracker.velocity(at: time)
     velocity = Vec2(-v.x, -v.y) / camera.zoom
     coasting = [velocity.x != 0, velocity.y != 0]
     zoomFocus = lastCentroid
-    let request = pullArmed(at: time)
-    pullPastSince = nil
     lastCount = 0
     enterFree(at: time)
-    if request { delegate?.movementControllerDidRequestNewPage(self) }
+    touchObservers.notify { $0.movement(self, didEndTouchesAt: time, cancelled: false) }
     notify()
   }
 
@@ -252,9 +279,9 @@ public final class MovementController: CameraSource {
     guard phase == .touching else { return }
     velocity = .zero
     zoomFocus = lastCentroid
-    pullPastSince = nil
     lastCount = 0
     enterFree(at: time)
+    touchObservers.notify { $0.movement(self, didEndTouchesAt: time, cancelled: true) }
     notify()
   }
 
@@ -288,8 +315,8 @@ public final class MovementController: CameraSource {
   /// where the camera will rest (see `ZoomBounce`). Momentum is dropped, as UIScrollView does.
   private func startZoomBounceIfNeeded() {
     guard limits.clampZoom(camera.zoom) != camera.zoom else { return }
-    bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits)
-    glideTarget = nil
+    bounce = ZoomBounce(from: camera, focus: zoomFocus, limits: limits, destination: nil)
+    clearGlide()
     velocity = .zero
     coasting = [false, false]
   }
@@ -300,10 +327,9 @@ public final class MovementController: CameraSource {
     velocity = .zero
     coasting = [false, false]
     bounce = nil
-    glideTarget = nil
+    clearGlide()
     lastStep = nil
     tracker.reset()
-    pullPastSince = nil
 
     let zoom = camera.zoom
     let logRange = Interval(log(limits.minZoom), log(limits.maxZoom))
@@ -311,6 +337,9 @@ public final class MovementController: CameraSource {
     baseSpread = s.spread
     let vp = camera.viewport
     let ranges = limits.centreRanges(zoom: zoom)
+    // Sideways, one finger bands like two at every zoom, as step 1 (d18a6ded) does: the page at the
+    // 0.65 fit is narrower than the screen, and the owner judged that movement good. (Step 2's O2 pinned
+    // the page sideways where it was exactly screen-wide, which was the fit before the 0.65 fit.)
     let rawCentre = Vec2(
       RubberBand.remove(camera.centre.x, in: ranges.x, scale: zoom, limit: MovementTuning.bandTravel(extent: vp.x)),
       RubberBand.remove(camera.centre.y, in: ranges.y, scale: zoom, limit: MovementTuning.bandTravel(extent: vp.y)))
@@ -329,6 +358,7 @@ public final class MovementController: CameraSource {
       // The zoom bounce owns the whole camera until it lands.
       camera = b.advance(camera, by: dt)
       bounce = b.isDone ? nil : b
+      if b.isDone { clearGlide() }
       settleIfDone()
       return
     }
@@ -377,7 +407,7 @@ public final class MovementController: CameraSource {
       let d = (camera.centre - glide) * z
       if abs(d.x) < Self.restDistance && abs(d.y) < Self.restDistance && simd_length(velocity) * z < Self.restSpeed {
         camera.centre = glide
-        glideTarget = nil
+        clearGlide()
         velocity = .zero
       }
     } else {
@@ -421,12 +451,19 @@ struct ZoomBounce {
   private var velocity = 0.0
   private(set) var isDone = false
 
-  init(from camera: Camera, focus: Vec2, limits: CameraLimits) {
+  /// `destination`: where the centre should rest (a glide), instead of where the pinch point puts it.
+  /// `zoom`: where the zoom should land, if not the nearest limit (a bounce to the fit re-aimed
+  /// at a new fit after a resize).
+  init(from camera: Camera, focus: Vec2, limits: CameraLimits, destination: Vec2?, zoom: Double? = nil) {
     focusView = focus
     focusPoint = camera.notebookPoint(fromView: focus)
-    targetZoom = limits.clampZoom(camera.zoom)
+    targetZoom = zoom.map { limits.clampZoom($0) } ?? limits.clampZoom(camera.zoom)
     let unclamped = camera.zoomed(to: targetZoom, about: focus)
-    target = limits.clamp(unclamped)
+    if let destination {
+      target = limits.clamp(Camera(centre: destination, zoom: targetZoom, viewport: camera.viewport))
+    } else {
+      target = limits.clamp(unclamped)
+    }
     correction = target.centre - unclamped.centre
     startOffset = log(camera.zoom / targetZoom)
     offset = startOffset

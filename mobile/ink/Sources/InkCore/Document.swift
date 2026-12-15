@@ -93,6 +93,8 @@ public struct Page: Equatable {
 
 public enum DocumentChange: Equatable {
   case pageAdded(index: Int)
+  /// The whole notebook was swapped (another file was loaded).
+  case pagesReplaced
   /// A page's background changed (its template was switched); the layout is the same.
   case pageChanged(index: Int)
 }
@@ -123,6 +125,14 @@ public final class Document {
 
   public convenience init(pageCount: Int, template: PaperTemplate = .grid) {
     self.init(pageCount: pageCount, template: template.pageTemplate)
+  }
+
+  /// Swaps the whole notebook (loading a file). An empty list keeps one page of the new-page template: a notebook always has one.
+  /// `newPageTemplate` (when given) becomes the template of pages added next.
+  public func replacePages(_ new: [Page], newPageTemplate template: PageTemplate? = nil) {
+    if let template { newPageTemplate = template }
+    pages = new.isEmpty ? [Page(background: .template(newPageTemplate))] : new
+    observers.notify { $0.document(self, didChange: .pagesReplaced) }
   }
 
   /// Appends a page of `newPageTemplate` and tells the observers.

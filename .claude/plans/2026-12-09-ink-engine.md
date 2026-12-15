@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (plan + step 1, page movement) reviewed and on the owner's iPad; owner feedback 2026-12-10 (default size, page templates; then round 2: snappier movement, section 10) written, not yet built or run; a reviewer builds and measures it; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR) reviewed on simulators; PR 2 (step 1 follow-ups + content on pages) built, fixed and measured by a reviewer on simulators (see §11), not yet on the iPad; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -38,12 +38,16 @@ constant tables were taken from it; every shader here is written fresh.
 
 ```
 InkCore    pure Swift (Foundation + simd; no UIKit, no Metal). Document and page model, notebook layout,
-           Camera, CameraLimits, movement physics (MovementController), frame statistics, diagnostics.
+           Camera, CameraLimits, the MovementDriver seam and its physics (MovementController), PullToAdd,
+           strokes (Stroke, StrokeStore, SpatialGrid, StrokeGeometry), the notebook file (NotebookArchive),
+           sample content (generator, calibration), frame statistics, diagnostics.
            `swift test` runs its XCTests on the Mac in seconds.
-InkRender  Metal. Shaders, MetalContext, page-layer renderers behind one protocol, NotebookRenderer.
+InkRender  Metal. Shaders (paper, ink), MetalContext, page-layer renderers behind one protocol (paper
+           layers, the stroke layer), per-page GPU stroke buffers, NotebookRenderer.
            Knows InkCore. Knows no UIKit.
-InkUI      UIKit (compiled only where UIKit exists). Metal-backed view, finger recognizer, display link,
-           NotebookViewController, pull-to-add hint, debug HUD, test readout. Knows InkCore + InkRender.
+InkUI      UIKit (compiled only where UIKit exists). Metal-backed view, finger recognizer,
+           RenderCoordinator (display link, needs-render flag, frame statistics),
+           NotebookViewController (wiring only), pull-to-add hint, debug HUD, test readout. Knows InkCore + InkRender.
 ravenink   the host app: SwiftUI shell, launch flags, Debug HUD toggle. Knows InkUI (+ InkCore).
 ```
 Later steps add targets only when a layer earns it: `InkInput` (touch/Pencil samples to stroke points),
@@ -76,13 +80,23 @@ screen centre for free.
 | `NotebookLayout` (value) | Core | page frames in notebook space, content rect, binary-search `visibleFrames(in:)` |
 | `Camera` (value), `CameraLimits` (value) | Core | the camera; zoom range (fit..6x fit) and, per zoom, the allowed centre range per axis (a single point when the content is narrower than the screen) |
 | `CameraSource` + `CameraObserver` | Core | anything that produces cameras; the renderer, HUD and pull hint depend on this, not on the physics |
+| `MovementDriver` (protocol) | Core | what turns fingers into camera motion: camera, phase, step, touches, bottom overshoot, viewport, layout, glide; `MovementController` is one implementation, a scripted driver in the tests another, a `UIScrollView`-backed one possible |
 | `MovementController` | Core | fingers in, camera out: the physics driver (see 5) |
-| `NotebookSession` | Core | wires document, layout and controller; the only object that knows all three |
+| `PullToAdd` | Core | pull past the last page and release: reads the driver's overshoot and touch callbacks, asks its delegate for a page |
+| `NotebookSession` | Core | wires document, layout, driver and pull-to-add; the only object that knows all of them |
+| `Stroke`, `StrokeNode`, `QuadraticSegment`, `InkColor`, `StrokeChain` | Core | ink in page units: a chain of quadratic segments whose nodes carry (x, y, radius) |
+| `StrokeStore`, `PageStrokes`, `StrokeChange`, `StrokeStoreObserver` | Core | strokes by `PageID` (never inside `Page`), per-page change notification, incremental changes for the pen, bulk ones for the eraser and lasso |
+| `SpatialGrid` | Core | per-page uniform grid over segments: culling now, hit-testing later |
+| `StrokeGeometry` | Core | the distance and coverage maths of the shader, in Double: the shader's reference and the hit-test of steps 4-5 |
+| `NotebookArchive`, `NotebookFile` | Core | the versioned page-unit file |
+| `HandwritingGenerator`, `CalibrationContent`, `SampleContent` | Core | deterministic sample strokes and the calibration page |
 | `FrameStatistics`, `DiagnosticsSnapshot` | Core | fps, worst frame, dropped; the flat `key=value` readout |
 | `PageLayerRenderer` (protocol) | Render | one drawable aspect of a page: `encode(frame, into encoder)` |
-| `PageLayerFactory` (protocol) | Render | `makeRenderer(for paper:)`: the layer stack of a page |
+| `PageLayerFactory` (protocol) | Render | `makeRenderer(for paper:)`: the layer stack of a page; `StrokeLayerFactory` decorates any factory with the stroke layer |
+| `StrokeLayerDecorator`, `StrokeRenderResources`, `PageStrokeBuffers` | Render | the ink layer; the shared pipelines, per-page buffer cache and statistics; the GPU side of one page |
 | `NotebookRenderer` | Render | visible pages x their layers over the ground colour, for one camera |
-| `NotebookViewController`, `MovementGestureRecognizer`, `RenderLoop` | UI | host, touch input, the sleeping display link |
+| `RenderCoordinator`, `RenderLoop` | UI | the sleeping display link, the needs-render flag, frame statistics; observes camera, document and stroke store |
+| `NotebookViewController`, `MovementGestureRecognizer` | UI | wiring, touch input |
 
 ## 4. Patterns: where, and where not
 
@@ -125,8 +139,10 @@ and said to overrule with reasons). Reasons:
 What we keep from UIKit: its constants. Rubber band `(1 - 1/(x*0.55/d + 1)) * d`; deceleration 0.998 per
 millisecond (closed form, so frame-rate independent); bounce-back is a critically damped spring (no
 wobble). Feel is tuned by the owner on the iPad; the constants are named values in `Physics.swift` and
-`MovementController`. The seam stays: `CameraSource` is what the renderer reads, so a UIScrollView-backed
-driver can still replace `MovementController` if the owner's iPad says ours feels worse.
+`MovementController`. The seam is real since PR 2 (review O3): the view controller, the session and
+`PullToAdd` depend on `MovementDriver` (which refines `CameraSource`, what the renderer and HUD read), never
+on the controller; `MovementDriverTests` runs a whole session on a scripted driver. A UIScrollView-backed
+driver can replace `MovementController` if the owner's iPad says ours feels worse.
 
 Behaviours (all in `MovementController` + `CameraLimits`): the fit at launch (page 0.65 of the screen's width,
 ravenh's; it was edge to edge, see section 9); zoom range fit to
@@ -157,14 +173,68 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    the global one, with an empty grid page (3 draws per visible page, at most 3 pages visible).
    Risks: the feel of our physics against UIScrollView (constants are guesses); touch-timestamp vs
    display-link time bases (guarded: step clamps dt); main-thread rendering (fine now, revisit at 3).
-2. **Content on pages** (page movement containing content). Adds: the stroke data model in page units
-   (compact column arrays: points, per-node radius), a `StrokeLayer` renderer (decorator over the
-   default stack: strokes under the same page transform), a debug "scatter 5,000 strokes" action, a
-   test-only way to draw with a finger, per-page vertex buffers. iPad test: the same movements with
-   thousands of strokes on pages; strokes never slide against the paper at any frame. Budget: same
-   120 Hz with 5,000 strokes on screen; zoom costs one uniform change (no re-raster); idle 0. Risks:
-   upload and draw cost of many strokes (batching, culling by page and by visible rect; tiles cached
-   only if measurement demands it); precision (handled by subtracting the camera on the CPU).
+2. **Content on pages** (page movement containing content). Written; the numbers below are budgets and
+   claims the reviewer measures.
+   *Model.* A stroke is a chain of quadratic segments in page units; its nodes are (x, y, radius) as
+   Float (12 bytes), end, control, end, control, ..., end, so neighbours share their end node; one node is a
+   dot; colour is 4 bytes; the id is a UInt64. No zoom is anywhere in the data. Strokes live in
+   `StrokeStore`, keyed by `PageID`, never in the `Page` value (review O6): `extend` appends to the live
+   stroke in O(1), `remove`/`replace`/`transform` take a set of ids in one pass and one notification, and a
+   per-page `revision` tells a buffer it is stale. Observers are told per page and per kind of change
+   (`appended`, `extended` are incremental; the rest make the renderer rebuild that page). A per-page
+   `SpatialGrid` (32-unit cells over segment numbers) serves culling now and hit-testing in steps 4-5.
+   *Renderer* (the recommended design, kept): one instanced quad per segment (44-byte instance); the
+   fragment shader finds the distance to the swept circles and covers one device pixel, so ink is exact at
+   every zoom and needs no texture. Round caps and joins are the end circles. Departures and additions, with reasons:
+   (a) *Joins are not drawn twice.* Plain per-segment coverage blended with "over" double-draws the shared
+   node circle, a bead along the edge at every node that changes with zoom (shimmer). Each segment instead
+   draws its start circle A, its body S with 1-(1-A)(1-S)(1-B) = its own coverage, and the end circle B
+   only if it is the stroke's last (a flag), so the shared circle is drawn once. `StrokeGeometry.segmentAlpha`
+   is the CPU twin; a unit test checks that blending a chain equals the stroke's coverage. Limit: nodes
+   closer than about twice the radius overlap three discs and still add up; strokes from the generator and
+   the pen's fitter (step 3) keep nodes further apart than that.
+   (b) *Distance without a cubic formula.* The nearest point is a root of a cubic; Cardano divides by the
+   leading coefficient, which is zero for straight segments, the commonest case. The shader brackets the
+   roots between the roots of the derivative (a quadratic) and bisects, then two Newton steps; no division
+   that can vanish. `StrokeGeometry` is the Double version, checked against brute-force sampling.
+   (c) *Ink is clipped to its page* by the page's antialiased edge (a stroke past the edge does not draw
+   on the shadow or the next page).
+   *One with the page, by construction.* The camera reaches a stroke only through the page uniforms, the
+   same ones and the same pass as the paper under it. The GPU buffers do not contain the camera, so a
+   zoom is one uniform change (no re-raster, no rebuild). The only camera-dependent thing is the culling
+   index list at high zoom, which drops segments whose grid cells are outside the viewport: it cannot change
+   a pixel. No texture cache exists, so nothing can pop in, blur then sharpen or lag a frame; the one
+   place a frame could differ from the paper is a page that has no buffers yet, and then the buffers are
+   built in that same frame (a slow frame, never a frame without ink). Buffers are made for a page when it
+   is drawn, and before that for the pages within one screen of the view, one per frame while moving and one
+   per main-queue hop when the display link goes to sleep, so a page is normally ready before it scrolls in.
+   *GPU memory and updates.* One instance buffer per page, built once, then appended to at its tail
+   (writes never touch instances a frame in flight reads; a rebuild or a new index list is a new buffer);
+   at most 12 pages resident, least recently drawn out first; opening a 200-page notebook builds nothing.
+   Stated memory: about 0.8 MB per 1 000 strokes of nine segments, 0.3 MB for the model, 0.4 MB of GPU buffer, 0.1 MB for
+   the grid and indexes. The HUD and the readout show strokes, segments, instances drawn and GPU bytes.
+   *Content for testing.* `HandwritingGenerator` (deterministic in the seed: lines of cursive-like loops, a
+   pressure-like radius), the Debug "ink" menu (fill this page or every page with 300 / 3 000 / 10 000, the
+   calibration pattern, clear, save, load) and launch flags (`-RAVENINK_STROKES n`, `-RAVENINK_CALIBRATION 1`,
+   `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name`, `-RAVENINK_SEED n`). The calibration page has bars 1, 2, 4
+   and 8 units wide at known places and a ruler (ticks every 10, long ticks every 50) on blank paper.
+   *Persistence format.* `NotebookArchive` (see the doc comment in `NotebookArchive.swift`): "RINK",
+   version (2 since the page templates, section 9.2), per-page framed chunks, strokes as whole columns (ids as delta varints, colours, node counts,
+   then x, y and radius as Float32 columns), CRC-32 trailer; exact round trip, a newer version is refused,
+   damage is an error. Step 2 ships the format, its tests, and save/load of the sample notebook; wiring
+   autosave to the pen is step 3.
+   *Tests.* InkCore unit tests (store operations and notifications, spatial index, archive round trip and
+   version handling, generator determinism, segment bounds, distance and join maths); InkRender tests
+   (the shader compiles, every pipeline builds, a GPU render matches the CPU reference); UI tests
+   (`ContentMatrixTests`): with 3 000 strokes on every page, after pan, pinch, pinch + pan, spring back and
+   rotation, and at fit, 2x and max zoom, a pixel probe finds each calibration bar within 1 px of where the
+   camera predicts and exactly page width x zoom wide; frame budgets with 3 000 strokes a page; 10 000 does not
+   collapse; high zoom draws fewer instances than segments; nothing is drawn while idle; a saved notebook
+   reloads with the same ink. Budget: 120 Hz on the A12X while moving with 3 000 strokes on each visible
+   page, no collapse at 10 000 on a page, 0 frames idle. Risks: fragment cost of dense ink on the A12X
+   (about 4 M covered pixels a page at 3 000 strokes at fit; the reviewer measures GPU time), the Debug
+   build's slow Swift when a page's buffers are built (`-Onone`; a Release build is the fair figure),
+   first-frame hitch for a page that was not prepared in time.
 3. **Pen** (split if too big: 3a input + live stroke + width/pressure, 3b the configuration
    panel). Adds: Pencil input (coalesced and predicted touches, force, altitude, azimuth) into a point
    pipeline; fit to quadratic segments with a radius per node; the segment-SDF shader (instanced quads, 1
@@ -182,6 +252,13 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    `CAMetalLayer.presentsWithTransaction = false` with `maximumDrawableCount = 2`. Measure first: the
    step starts with a latency prototype and the numbers go in the PR. Other risks: stroke fitting quality,
    pressure feel (owner-tuned).
+   *Added by the PR 1 review:* **palm rejection and a pencil-only drawing preference.** A resting palm is a
+   `.direct` touch and would pan the page while the Pencil writes. While a Pencil touch is down, or
+   shortly after one (a short grace), finger pans are suppressed; a touch with a large
+   `majorRadius` is ignored for movement; a setting "draw with Pencil only" (default on) makes fingers only move
+   the page, and off lets a finger write. Needs a physical Pencil and a palm: only the iPad can show it.
+   *Persistence is wired here:* the pen's commands autosave (debounced, off the main thread, atomic write) through
+   `NotebookFile`, and a notebook is opened from disk at launch (see item P below).
 4. **Eraser**. Adds: whole-stroke erase by hit test on the same geometry (spatial grid per page),
    partial erase by geometric split (circle against segment) as an option, thickness in page units,
    `EraseCommand`. iPad test: erase through thousands of strokes; the strokes vanish as the eraser passes
@@ -199,11 +276,32 @@ frame under 1 s.** Every PR ships the HUD numbers and its UI-test gesture matrix
    pinch/drag/resize with the lasso's handles, texture cache with downsampled mips. iPad test: place
    photos, move/resize while zooming, draw on top and underneath. Budget: 20 images per page at 120 Hz;
    decode off the main thread. Risks: memory (mip pyramid, eviction), colour management.
+   *Memory budget (review gap; the iPad Pro 2018 has 4 GB and iOS kills an app near 2 GB of footprint on it):* images
+   decode to at most a screen-resolution-times-two mip level (never the full camera original), the cache
+   holds at most 192 MB of decoded images and evicts least recently drawn, ink buffers stay at their
+   12-page cap, and the HUD shows the total. The reviewer drives memory pressure (many 12 MP photos on
+   20 pages) and reads `phys_footprint`; the app must stay under 1.2 GB.
 7. **PDFs as pages**. Adds: `PaperSpec.pdf(page)` as a paper, rasterised by tile at the zoom in view
    (the one place that re-rasterises, off-thread, with the previous resolution shown until the new tile
    is ready: no flash), import, export. iPad test: import a 50-page PDF, zoom hard, write on it, behaves
    exactly like a page. Budget: no frame over 12 ms while tiles stream in; first page visible in under 500
    ms. Risks: PDFKit raster cost on an A12X, tile seams (overlap + analytic edge).
+   *Memory budget (review gap):* PDF tiles are 512 x 512 px at the zoom in view, at most 96 MB of tiles
+   resident (about 90 tiles), with the previous resolution kept until the new tile is ready, page tiles outside the view
+   and one screen around it evicted first; a 200-page PDF opens without rasterising anything but the
+   first screen; the whole app, ink and images included, stays under the same 1.2 GB footprint.
+
+**Persistence is an explicit item (P).** The owner's seven steps do not contain it; the PR 1 review found that
+the notebook stays in memory through step 7, so anything written in step 3 would be lost on relaunch. It is the
+orchestrator's addition, not the owner's: step 2 ships the versioned page-unit file and its tests (the format is
+in `NotebookArchive.swift`), step 3 wires autosave and open-on-launch, steps 5-7 add their item kinds
+(images and PDFs reference files next to the notebook, not bytes inside it) as new chunk fields or versions. The
+owner decides whether a notebook library, naming and sync with the server (a later, separate question: the
+server's schema is ravenh's) belong in the stack.
+
+**Out of the owner's scope unless he asks:** deleting and reordering pages, and undo for page operations (adding a
+page is the only page operation in the seven steps). The model keeps pages in an ordered list and strokes by
+`PageID`, so both are small later (the store removes a page's strokes in one call).
 
 Open for the owner: whether ravenink replaces ravenh's canvas at the end (stack ends with step 7; a
 migration/import of ravenh notebooks is a later PR, not planned here).
@@ -212,13 +310,15 @@ migration/import of ravenh notebooks is a later PR, not planned here).
 
 `npm run test:ravenink core` (InkCore on the Mac), `npm run test:ravenink` (adds build + UI gesture matrix).
 Launch `-RAVENINK_UI_TEST 1` and read the `ink-readout` label: `zoom fit maxzoom centre viewport content
-pages phase pull frames fps worstMs workMs dropped`; the frame figures cover the last gesture (reset when a
-gesture starts from rest). `-RAVENINK_HUD 1` (or the Debug "hud" button) shows fps, worst frame, work, dropped,
+pages phase pull frames fps worstMs workMs dropped strokes segments drawn gpuBytes`; the frame figures cover the
+last gesture (reset when a gesture starts from rest); the last four are the ink on the pages in view (strokes,
+segments), what was sent to the GPU, and every resident page buffer. Other launch flags: `-RAVENINK_STROKES n`,
+`-RAVENINK_CALIBRATION 1`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name`, `-RAVENINK_SEED n`. `-RAVENINK_HUD 1` (or the Debug "hud" button) shows fps, worst frame, work, dropped,
 zoom, centre live. Frame budgets in the UI tests: 50 ms gap / 25 ms work on the simulator (60 Hz, software
 GPU path), `RAVENINK_FRAME_BUDGET_MS=12 RAVENINK_WORK_BUDGET_MS=5` on the iPad. Idle is checked by the
 readout: `frames` does not change while the phase is idle.
 
-## 8. Left out of step 1, and what is unverified
+## 8. Left out of step 1, and what is unverified (step 1; PR 2's own list is at the end)
 
 Left out: strokes and any input from Pencil, tools, undo, persistence (the notebook is five grid pages
 in memory; the last template picked is the one thing saved, section 9), page reordering, a scroll indicator, a page counter outside the HUD, accessibility, macOS/Catalyst. Unverified, because this PR was written without building or running anything:
@@ -340,7 +440,13 @@ ravenh's pull to add copies the active page's template; this is the brief's "tem
 which is the same thing until a page other than the last is switched.
 Persistence: step 1 has no notebook storage, so the **app default** is saved: `TemplatePreferences`
 (UserDefaults `ravenink.newPageTemplate`, default `grid-dark`, the step-1 look) is what a fresh launch gives
-every page of its notebook. Per-page templates are not saved until step 2 gives the notebook a file.
+every page of a NEW notebook. Per-page templates are saved from step 2 on: `NotebookArchive` **version 2** adds the
+ruling kind 2 (lined), per page a `hasTemplate` byte + the template string, and in the header the new-page template
+string (`Document.newPageTemplate`, restored by `Contents.apply`). A version 1 file (written by step 2 before this
+change) loads each page as a custom paper exactly as saved (what it looked like) and leaves the document's
+new-page template as the app had it (`grid-dark` unless the last pick says otherwise); version 2 pages whose
+template string is empty are custom too. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
+that is generated, never to one that is loaded.
 `-RAVENINK_TEMPLATE <string>` starts every page from a template (tests); a `-RAVENINK_UI_TEST` run never saves.
 The readout gains `template=` (page in the middle) and `newtemplate=`.
 
@@ -374,7 +480,7 @@ is a new case, so a later step with an exhaustive `switch` on it needs a case; t
 6) hard-code A4 numbers (595, 842) and fit = 1 in places and will need the same number updates when this
 merges forward; `-RAVENINK_TEMPLATE` is read at launch only.
 
-## 10. Step 1 owner feedback, round 2 (2026-12-10): "the pages feel too jiggly, make them more snappy and sharp"
+## 9a. Step 1 owner feedback, round 2 (step 1's own PR numbers it 10; here it keeps the step 2 sections' numbers) (2026-12-10): "the pages feel too jiggly, make them more snappy and sharp"
 
 Written without building or running anything; an opus reviewer measures. The owner's words are all there is;
 the reading is the orchestrator's (and mine, the owner may correct it): everything that moves the page after, or
@@ -440,3 +546,52 @@ now bounces 37 pt (was 79); the pinch drift in the clamped zone (above); whether
 whole page (about 11000 pt/s at its fastest) reads as a jump at 120 Hz; the first-frame behaviour when a finger
 lands on a band is by construction, not measured; the later PRs (#151-#155) copy `MovementController` call sites
 and pull-to-add tests with finger travel of 300-330 pt; with the pull measured in finger travel (200 pt) they still arm, but `PullToAdd.threshold` (step 2+) must become the viewport-dependent `MovementTuning.pullThreshold(viewportHeight:)`.
+
+## 10. Left out of step 2, and what is unverified
+
+Left out: drawing (no Pencil or finger input writes ink: step 3), autosave and any automatic save or load (only the
+Debug menu and the launch flags save and load; step 3), tiled or cached ink (deliberately none), page delete and
+reorder, strokes drawn live (the store and the buffers support appending a node at a time, the rendering of a live
+tail with prediction is step 3), a transform matrix per selection (step 5), highlighter blending (transparent ink
+needs the join handling to change), lazy per-page file loading (the format allows it; step 2 loads whole).
+Unverified, because the author of this PR could not build or run anything: compilation of everything in PR 2, the
+MSL (compiled at launch; `StrokeRenderTests` now compiles it on the Mac), the cubic root finding in float (the
+Double version is tested), the join compensation on dense overlapping nodes, 120 Hz and the 12 ms budget on the A12X,
+whether the Debug build's Swift is fast enough to build a page's instances without a visible frame (a Release build
+is the fair figure), the pixel probes' tolerances against a real screenshot's colour handling, the XCUITest menu
+(`ink-menu`; not driven by any test, the flags are), and the new velocity fit's feel against a real finger.
+
+## 11. Step 2 review (simulators, 2026-12-09)
+
+Measured on iPad Pro 11 and iPhone 17 Pro simulators; the iPad itself is still to come. What changed in review:
+- *Debug is optimised.* The package targets build with `-O` in Debug as well (`Package.swift`), because the
+  owner installs Debug builds. Unoptimised Swift took 2.5 ms to build a 3 000-stroke page's instances and
+  18.6 ms for its grid, inside a frame (M-series Mac).
+- *The grid is lazy.* A page drawn whole never builds its spatial grid. The culling list is used only
+  when the view is narrower than half the page. It used to be rebuilt during flings at the fit for no gain.
+- *The distance solves the edge envelope.* It solves G - r r'/2 (exact on the edge for a changing radius),
+  and an exact root at a bisection midpoint is kept.
+- *The movement fixes.*
+  - Lifting one of two fingers at the fit no longer jumps the page sideways.
+  - A rotation during a spring back to the fit lands on the new fit.
+  - *Merge of the step 1 feedback (2026-12-10):* O2 is gone. It kept one finger from moving the page
+    sideways where the page was exactly as wide as the screen, which was the fit before the 0.65 fit; now
+    that zoom is about 1.54x the fit and pinning there was a dip nobody asked for. One finger bands sideways
+    exactly as two at every zoom, as step 1 (d18a6ded) does, whose movement the owner judged good. (ravenh,
+    a UIScrollView with `alwaysBounceHorizontal` off, does not move a narrower page sideways at all.)
+
+Open for step 3:
+- *Overlapping nodes over-blend.* The join compensation over-blends where more than two segments overlap.
+  With nodes 0.2 r apart, edge pixels are up to 0.3-0.44 too bright and the area is up to 6 % too large at
+  2 px/unit; hairpins and zero-length segments reach 0.24. Real Pencil input is that dense. Fix this
+  before the pen ships: either an exact per-stroke union (framebuffer fetch on A11+), or resampling to
+  nodes at least about 2 r apart.
+- *A live stroke cannot use the tail append.* Its last instance keeps the "last segment" flag, so its end
+  circle is drawn twice. Keep the live stroke in its own small buffer and fold it into the page at pen-up.
+- *The store's API is short for steps 4 and 5.*
+  - It cannot splice one stroke into fragments while keeping their place (partial erase).
+  - It cannot insert at an index (undo).
+  - A transform rebuilds the whole page each time. A lasso should draw the moving selection under its
+    own transform, and commit once.
+- *The file is whole.* Loading 200 x 3 000 strokes is 140 MB and takes about 1 s each way on a Mac. Load
+  pages lazily, save per page, and do both off the main thread.
