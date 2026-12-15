@@ -89,7 +89,7 @@ final class LassoTests: InkTestCase {
     var avoid: [CGRect] = []
     if let box = r.selViewBox { avoid.append(box.insetBy(dx: -28, dy: -28)) }
     if menuFrame != .zero { avoid.append(menuFrame.insetBy(dx: -12, dy: -12)) }
-    let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.viewport.height - 60)
+    let bottom = min(r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 787)).y, r.origin.y + r.viewport.height - 60)
     var y = first.y
     while y < bottom {
       let p = CGPoint(x: first.x, y: y)
@@ -100,7 +100,7 @@ final class LassoTests: InkTestCase {
   }
 
   /// The lowest edge of the toolbar's buttons in the top half of the screen (view points).
-  func belowToolbar(_ r: Readout) -> CGFloat { toolbarFrames.map { $0.maxY }.filter { $0 < r.viewport.height / 2 }.max() ?? 0 }
+  func belowToolbar(_ r: Readout) -> CGFloat { r.origin.y }   // the app's rows are above the notebook's view, not over it
 
   /// Page rect `rectInPage` (page units, page 1) moved down just enough that its top is 16 points below the toolbar: on an iPhone at the
   /// 0.65 fit page 1's top 200 units are under the toolbar, and a loop that starts there is the toolbar's, not the lasso's.
@@ -313,7 +313,8 @@ final class LassoTests: InkTestCase {
     var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
     // A horizontal line, drawn with the pen (thickness 3 units), then selected with a loop round it.
     app.buttons["pen-button"].tap()
-    let c = r.screenCentre
+    // The line at page y 450 (below the calibration), not at the screen's middle: on a phone the middle of the view is the page's end, and the doubled area would cross onto the next page.
+    let c = r.viewPoint(of: CGPoint(x: Double(r.centre.x), y: Self.pageTop + 450))
     let half = min(80, r.viewport.width / 8)   // room on the screen for the area to double (an iPhone is 402 points wide)
     let a = CGPoint(x: c.x - half, y: c.y), b = CGPoint(x: c.x + half, y: c.y)
     MultiTouch.perform([path([a, b], over: 0.6)], settle: 0.8)
@@ -336,8 +337,9 @@ final class LassoTests: InkTestCase {
     XCTAssertEqual(r.undo, 2, "the line and the resize")
     // The widths scale with the ink: on the glass, with the selection cleared (a tap on empty paper well below the line).
     let after = try XCTUnwrap(r.selViewBox)
-    tap(CGPoint(x: after.midX, y: min(after.maxY + 200, r.viewport.height - 100)))
+    tap(CGPoint(x: after.midX, y: min(after.maxY + 200, r.origin.y + r.viewport.height - 100)))
     r = try readout(where: { $0.selected == 0 }, "cleared")
+    try waitForStillScreen()
     let thickness1 = try lineThickness(at: CGPoint(x: after.midX, y: after.midY), r)
     XCTAssertEqual(thickness1, thickness0 * factor, accuracy: 1.5, "the line on the glass is \(thickness1) pt thick, \(factor) x \(thickness0)")
   }
@@ -346,11 +348,16 @@ final class LassoTests: InkTestCase {
   func lineThickness(at p: CGPoint, _ r: Readout, around y: Double? = nil) throws -> Double {
     let shot = try screenshot()
     let s = scale(shot, r)
-    let x = Int(Double(p.x) * s), centre = Int((y ?? Double(p.y)) * s)
-    var top = centre, bottom = centre
-    while top > 0, shot.coverage(x, top - 1) > 0.5 { top -= 1 }
-    while bottom < shot.height - 1, shot.coverage(x, bottom + 1) > 0.5 { bottom += 1 }
-    return Double(bottom - top + 1) / s
+    let x = Int(Double(p.x) * s), middle = Int((y ?? Double(p.y)) * s)
+    // The thickest run within a few points of the middle (a line a point off the box's middle, which a phone's small scale makes likely, is still the line).
+    var best = 0
+    for centre in stride(from: middle - Int(4 * s), through: middle + Int(4 * s), by: max(Int(s) / 2, 1)) where centre > 0 && centre < shot.height - 1 {
+      var top = centre, bottom = centre
+      while top > 0, shot.coverage(x, top - 1) > 0.5 { top -= 1 }
+      while bottom < shot.height - 1, shot.coverage(x, bottom + 1) > 0.5 { bottom += 1 }
+      if shot.coverage(x, centre) > 0.5 { best = max(best, bottom - top + 1) }
+    }
+    return Double(best) / s
   }
 
   // MARK: Another page
@@ -560,7 +567,7 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y)], over: 0.6)], settle: 0.8)
     r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
     // "Pencil only" on, as with a Pencil in the hand: fingers move the page, they never draw.
-    app.buttons["pencil-only-toggle"].tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     let zoom = r.zoom, centre = r.centre
     twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 200), times: [0, 0.3], drift: 14, hold: 0.12)
@@ -581,7 +588,7 @@ final class LassoTests: InkTestCase {
     MultiTouch.perform([path([CGPoint(x: c.x - 80, y: c.y), CGPoint(x: c.x + 80, y: c.y + 4)], over: 0.6)], settle: 0.8)
     r = try readout(where: { $0.undo == 1 }, "a stroke was drawn")
     let strokes = r.strokes
-    app.buttons["pencil-only-toggle"].tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     twoFingerTaps(at: CGPoint(x: c.x, y: c.y + 250), times: [0, 0.25], drift: 6, hold: 0.1)
     r = try readout(where: { $0.undo == 0 && $0.raw.contains("undoMs=lift") && !$0.raw.contains("frame:wait") }, "undone and drawn", timeout: 10)
@@ -664,13 +671,13 @@ final class LassoTests: InkTestCase {
     var (r, _) = try selectOnFilledPage(strokes: 600)
     let box = try XCTUnwrap(r.selBox)
     r = try openMenu(r)
-    MultiTouch.pinch(at: CGPoint(x: r.viewport.width * 0.75, y: r.viewport.height * 0.5), from: 80, to: 200, duration: 0.8, settle: 1.4)
+    MultiTouch.pinch(at: CGPoint(x: r.origin.x + r.viewport.width * 0.75, y: r.origin.y + r.viewport.height * 0.5), from: 80, to: 200, duration: 0.8, settle: 1.4)
     r = try readout(where: { $0.phase == "idle" && $0.zoom > r.zoom * 1.3 }, "zoomed in")
     XCTAssertEqual(r.selBox, box, "the selection is the same notebook box")
     XCTAssertFalse(r.menuUp, "the pinch took the menu down, and it does not come back by itself")
     XCTAssertEqual(r.selected, try XCTUnwrap(currentReadout()).selected)
     let shot = try screenshot()
-    if let vb = r.selViewBox, vb.minX > 20, vb.maxX < r.viewport.width - 20 {
+    if let vb = r.selViewBox, vb.minX > r.origin.x + 20, vb.maxX < r.origin.x + r.viewport.width - 20 {
       XCTAssertEqual(try XCTUnwrap(outline(shot, r)).left, Double(vb.minX), accuracy: 14, "the drawn box follows the page through the zoom")
     }
     MultiTouch.twoFingerDrag(from: r.screenCentre, by: CGVector(dx: -80, dy: -120), duration: 0.6, settle: 1.2)
@@ -678,7 +685,7 @@ final class LassoTests: InkTestCase {
     XCTAssertNotEqual(r.centre, CGPoint(x: 0, y: 0))
     XCTAssertEqual(r.selBox, box)
     XCTAssertFalse(r.menuUp, "the pan took it down too: it comes back only with the next tap")
-    if let vb = r.selViewBox, CGRect(origin: .zero, size: r.viewport).insetBy(dx: 40, dy: 120).contains(CGPoint(x: vb.midX, y: vb.midY)) {
+    if let vb = r.selViewBox, CGRect(origin: r.origin, size: r.viewport).insetBy(dx: 40, dy: 120).contains(CGPoint(x: vb.midX, y: vb.midY)) {
       r = try openMenu(r)
       XCTAssertTrue(r.menuUp)
     }
@@ -686,12 +693,12 @@ final class LassoTests: InkTestCase {
 
   func testInPencilOnlyModeAFingerOnTheSelectionMovesItAndElsewhereItStillPansThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
-    app.buttons["pencil-only-toggle"].tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     let b = try XCTUnwrap(r.selViewBox)
     // A finger outside the selection pans (the page moves under it).
     let centre0 = r.centre
-    let outside = CGPoint(x: r.viewport.width * 0.8, y: min(b.maxY + 120, r.viewport.height - 80))
+    let outside = CGPoint(x: r.viewport.width * 0.8, y: min(b.maxY + 120, r.origin.y + r.viewport.height - 80))
     // A pan with a rest before the lift (no fling): at the 0.65 fit the page is short enough that a flick carried the
     // selection off the top of the screen, and the finger meant for it landed above the screen.
     MultiTouch.perform([path([outside, CGPoint(x: outside.x, y: outside.y - 90)], over: 0.4, hold: 0.3)], settle: 1.0)
@@ -715,7 +722,7 @@ final class LassoTests: InkTestCase {
   func testAMenuEntryWorksWhileAnotherFingerRestsOnThePage() throws {
     var (r, _) = try selectOnFilledPage(strokes: 600)
     let total = r.strokes, n = r.selected
-    app.buttons["pencil-only-toggle"].tap()
+    app.toggleFingerDraws()
     r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
     r = try openMenu(r)
     let entry = revealMenuEntry("Delete")
@@ -768,7 +775,7 @@ final class LassoTests: InkTestCase {
     let reopened = try screenshot()
     let s = scale(reopened, r)
     let pageTwo = r.viewPoint(of: CGPoint(x: 0, y: Self.pageTop + 792))
-    let below = CGRect(x: 0, y: Double(pageTwo.y), width: Double(r.viewport.width), height: Double(r.viewport.height))
+    let below = CGRect(x: Double(r.origin.x), y: Double(pageTwo.y), width: Double(r.viewport.width), height: Double(r.viewport.height))
     XCTAssertLessThan(changedOutside(saved, reopened, scale: s, holes: [below, pasteMenu]), 60, "and page 1 looks the same after a relaunch")
   }
 
@@ -781,7 +788,7 @@ final class LassoTests: InkTestCase {
     // (On an iPhone the toolbar sits below the Dynamic Island, down to y 100, over page 1's top 200 units at the 0.65 fit.)
     let tl = r0.viewPoint(of: CGPoint(x: 6, y: max(Self.pageTop + 6, r0.pagePoint(under: CGPoint(x: 0, y: max(64, belowToolbar(r0) + 16))).y)))
     // The bottom edge stays 50 points clear of the screen's edge (the system's home-indicator zone: a finger path through it was not a loop).
-    let br = r0.viewPoint(of: CGPoint(x: 606, y: min(Self.pageTop + 786, r0.pagePoint(under: CGPoint(x: 0, y: r0.viewport.height - 50)).y)))
+    let br = r0.viewPoint(of: CGPoint(x: 606, y: min(Self.pageTop + 786, r0.pagePoint(under: CGPoint(x: 0, y: r0.origin.y + r0.viewport.height - 50)).y)))
     var r = try lasso(CGRect(x: tl.x, y: tl.y, width: br.x - tl.x, height: br.y - tl.y), over: 2.2)
     // Nearly all the strokes the loop could reach (all of them on an iPad; the part of the page below the toolbar on an iPhone).
     let reach = Double(r0.pagePoint(under: br).y - r0.pagePoint(under: tl).y) / 792

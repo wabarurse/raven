@@ -18,6 +18,8 @@ class InkTestCase: XCTestCase {
     var maxZoom = 1.0
     var centre = CGPoint.zero
     var viewport = CGSize.zero
+    /// Where the notebook's view starts on the screen (the app's rows sit above it): view points plus this are screen points.
+    var origin = CGPoint.zero
     var content = CGSize.zero
     var pages = 0
     var phase = ""
@@ -134,6 +136,7 @@ class InkTestCase: XCTestCase {
         case "footprintMB": footprintMB = Double(kv[1]) ?? 0
         case "imported": imported = Int(kv[1]) ?? 0
         case "importFailures": importFailures = Int(kv[1]) ?? 0
+        case "origin": if let p = pair(",") { origin = CGPoint(x: p.0, y: p.1) }
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
         case "content": if let p = pair("x") { content = CGSize(width: p.0, height: p.1) }
         case "pages": pages = Int(kv[1]) ?? 0
@@ -148,14 +151,14 @@ class InkTestCase: XCTestCase {
       }
     }
 
-    /// Where the page point `p` is on screen (view points).
+    /// Where the page point `p` is on screen (screen points: the view's own plus where the view starts).
     func viewPoint(of p: CGPoint) -> CGPoint {
-      CGPoint(x: (p.x - centre.x) * zoom + viewport.width / 2, y: (p.y - centre.y) * zoom + viewport.height / 2)
+      CGPoint(x: (p.x - centre.x) * zoom + viewport.width / 2 + origin.x, y: (p.y - centre.y) * zoom + viewport.height / 2 + origin.y)
     }
 
-    /// The page point under the view point `v`.
+    /// The page point under the screen point `v`.
     func pagePoint(under v: CGPoint) -> CGPoint {
-      CGPoint(x: (v.x - viewport.width / 2) / zoom + centre.x, y: (v.y - viewport.height / 2) / zoom + centre.y)
+      CGPoint(x: (v.x - origin.x - viewport.width / 2) / zoom + centre.x, y: (v.y - origin.y - viewport.height / 2) / zoom + centre.y)
     }
 
     /// The eraser's ring is up (a finger or Pencil is erasing).
@@ -181,7 +184,7 @@ class InkTestCase: XCTestCase {
     }
     var tool: String { raw.split(separator: " ").first { $0.hasPrefix("tool=") }.map { String($0.dropFirst(5)) } ?? "" }
     var pageMidX: Double { content.width / 2 }
-    var screenCentre: CGPoint { CGPoint(x: viewport.width / 2, y: viewport.height / 2) }
+    var screenCentre: CGPoint { CGPoint(x: origin.x + viewport.width / 2, y: origin.y + viewport.height / 2) }
   }
 
   var app: XCUIApplication!
@@ -214,6 +217,8 @@ class InkTestCase: XCTestCase {
     repeat {
       if label.exists, let r = Readout(label.label) {
         last = r
+        chromeBottom = Double(r.origin.y)
+        viewWidth = Double(r.viewport.width)
         if predicate(r), let p = previous, p.raw == r.raw { return r }
         previous = r
       }
@@ -303,8 +308,14 @@ class InkTestCase: XCTestCase {
     }
   }
 
-  func differingPixels(_ a: Pixels, _ b: Pixels, belowRow top: Int, tolerance: Int = 1) -> Int {
+  /// The app's rows end at this screen y (the notebook's view starts there) and the view is this wide: from the last readout read. A comparison of
+  /// two pictures of the page skips them (the undo button's state changes between pictures).
+  var chromeBottom = 0.0
+  var viewWidth = 1.0
+
+  func differingPixels(_ a: Pixels, _ b: Pixels, belowRow requested: Int, tolerance: Int = 1) -> Int {
     precondition(a.width == b.width && a.height == b.height)
+    let top = max(requested, Int((chromeBottom + 4) * Double(a.width) / viewWidth))
     var count = 0
     for y in top..<a.height {
       for x in 0..<a.width {
@@ -340,11 +351,76 @@ class InkTestCase: XCTestCase {
       let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
       dx = min(max(dx, -0.6 * vw), 0.6 * vw)
       dy = min(max(dy, -0.6 * vh), 0.6 * vh)
-      let from = CGPoint(x: vw / 2 - dx / 2, y: vh / 2 - dy / 2)
+      let from = CGPoint(x: r.origin.x + vw / 2 - dx / 2, y: r.origin.y + vh / 2 - dy / 2)
       slowDrag(from: from, to: CGPoint(x: from.x + dx, y: from.y + dy), settle: 0.9)
       r = try atRest("aligned")
     }
     return r
   }
 
+}
+
+extension XCUIApplication {
+  /// An element of a menu or a sheet by its label (what a SwiftUI menu entry is called is up to the system: button, menu item).
+  func entry(_ label: String) -> XCUIElement {
+    descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR identifier == %@", label, label)).firstMatch
+  }
+
+  /// The notebook's menu: the title in the header (on a phone, the front tab's title). Rename, Draw with finger, Settings, Sync now, Debug.
+  func openNotebookMenu() {
+    let title = descendants(matching: .any)["title-button"].firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 8), "the notebook's menu button")
+    title.tap()
+  }
+
+  /// Flips "Draw with finger" in the notebook's menu.
+  func toggleFingerDraws() {
+    openNotebookMenu()
+    let item = entry("Draw with finger")
+    XCTAssertTrue(item.waitForExistence(timeout: 5), "the finger switch is in the notebook's menu")
+    item.tap()
+  }
+
+  /// A long press on the header's new-page button opens its choices; this taps one ("Template" opens a second menu: `then` taps its entry).
+  func newPageChoice(_ label: String, then second: String? = nil) {
+    let button = buttons["add-page-button"]
+    XCTAssertTrue(button.waitForExistence(timeout: 8), "the new-page button")
+    button.press(forDuration: 1.0)
+    // (Case sensitive: the tool row's "image" button is not the menu's "Image".)
+    let item = descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", label, label)).firstMatch
+    XCTAssertTrue(item.waitForExistence(timeout: 5), "the new-page menu offers \(label)")
+    item.tap()
+    if let second {
+      let next = descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", second, second)).firstMatch
+      XCTAssertTrue(next.waitForExistence(timeout: 5), "and then \(second)")
+      next.tap()
+    }
+  }
+
+  func importPDFViaMenu() { newPageChoice("PDF") }
+  func scanViaMenu() { newPageChoice("Scan") }
+
+  /// Scrolls the tool row (it scrolls sideways on a phone) until `element` is on the screen, then returns it. A no-op where it already is.
+  @discardableResult
+  func revealInToolRow(_ element: XCUIElement) -> XCUIElement {
+    let window = windows.firstMatch.frame
+    for _ in 0..<6 {
+      let f = element.frame
+      // The scrolling part starts right of the tools (pen, eraser, lasso, image stay put): a size or a swatch left of that is under them, hidden.
+      let image = buttons["image-button"]
+      let left = image.exists && abs(image.frame.midY - f.midY) < 30 && element.identifier != "image-button" && !["pen-button", "eraser-button", "lasso-button"].contains(element.identifier)
+        ? image.frame.maxX + 8 : window.minX + 4
+      if f.minX >= left && f.maxX <= window.maxX - 4 { break }
+      let y = f.midY
+      let start = windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+      // Drag by what is missing (plus a margin), starting right of the tools, which stay put outside the row's scroll view; a fixed long drag overshot
+      // the narrow scrolling part on a phone back and forth.
+      let shift = f.maxX > window.maxX - 4 ? -(f.maxX - (window.maxX - 16)) : (left + 12 - f.minX)
+      let from = shift < 0 ? window.width * 0.9 : max(left + 8, window.width * 0.55)
+      let to = min(max(from + shift, left + 4), window.width - 2)
+      start.withOffset(CGVector(dx: from, dy: y)).press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: to, dy: y)), withVelocity: 200, thenHoldForDuration: 0.3)
+      Thread.sleep(forTimeInterval: 0.5)
+    }
+    return element
+  }
 }

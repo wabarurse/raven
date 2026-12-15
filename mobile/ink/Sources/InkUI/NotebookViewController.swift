@@ -27,6 +27,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public let tools: ToolController
   private let options: InkLaunchOptions
   private let context: InkNotebookContext
+  /// The app's own chrome (the SwiftUI navigation, tab and tool rows) sits above this view instead of over it: nothing of the notebook needs to
+  /// stay clear of a toolbar, and the page-template button is the chrome's.
+  private let embedded: Bool
+  /// Called on the main thread after each completed autosave (the library keeps the notebook's page count and paper colour).
+  public var onSaved: (() -> Void)?
 
   /// The cheap latency wins, switchable from the debug menu. Applied at once.
   public var latencyPolicy = LatencyPolicy.lowLatency {
@@ -45,6 +50,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// PDFs into the notebook as pages (the document picker, "open in", a test's generated PDF).
   private var pdfImport: PDFImportController?
   private var pendingPDFURLs: [URL] = []
+  /// Scanned pages handed over before the view has loaded (a scan added from the library to a notebook that is still opening).
+  private var pendingScans: [(pages: [ScannedPage], done: ((Bool) -> Void)?)] = []
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
@@ -75,12 +82,20 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var coordinator: RenderCoordinator?
   private var hudTimer: Timer?
   private var lastReadout: TimeInterval = 0
+  /// When the app began bringing this notebook to the front (a tab tapped: the notebook that was in front saved first), `CACurrentMediaTime`.
+  /// The readout's `openMs` runs from then to this notebook's first drawn frame; `closeMs` is the part the previous notebook's save took.
+  public var openStartedAt: CFTimeInterval?
+  public var previousCloseMs: Double = 0
+  private var firstFrameMs: Double?
+  /// The block observer of the pasteboard (removed in deinit: the app makes a controller per tab it brings to the front).
+  private var pasteboardObserver: NSObjectProtocol?
   private var placedStart = false
   private var idleWork: IdleWork?
   private var pencilAdapter: PencilInteractionAdapter?
 
-  public init(context: InkNotebookContext) {
+  public init(context: InkNotebookContext, embedded: Bool = false) {
     self.context = context
+    self.embedded = embedded
     options = context.options
     strokes = context.strokes
     content = context.content
@@ -112,7 +127,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics, selection: selection)
     tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool.map { ToolID($0) } ?? .pen)
     super.init(nibName: nil, bundle: nil)
+    Self.alive += 1
   }
+
+  /// Notebook screens alive in the process (main thread): the app keeps only the front tab's, so the PDF cache's budget and the strokes in
+  /// memory are one notebook's. The readout's `controllers`.
+  public private(set) static var alive = 0
 
   public required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -156,9 +176,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     menuController.host = self
     renderer?.onContentReady = { [weak self] in self?.coordinator?.setNeedsRender() }
     insertion = ImageInsertionController(selection: selectionController, assets: context.assets, options: options, host: self)
+    insertion?.pageHandler = { [weak self] data in self?.importImagePage(data) }
     pdfImport = PDFImportController(document: session.document, commands: commands, assets: context.assets, options: options, host: self)
     for url in pendingPDFURLs { pdfImport?.open(url: url) }
     pendingPDFURLs = []
+    for scan in pendingScans { importScannedPages(scan.pages, done: scan.done) }
+    pendingScans = []
     insertion?.photos.prefetch()
     self.coordinator = coordinator
 
@@ -183,7 +206,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     adapter.install(on: metalView)
     pencilAdapter = adapter
     applyLatencyPolicy()
-    NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshReadout() }
+    pasteboardObserver = NotificationCenter.default.addObserver(forName: UIPasteboard.changedNotification, object: nil, queue: .main) { [weak self] _ in self?.refreshReadout() }
     NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
@@ -230,7 +253,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.addSubview(pictureChrome)
     metalView.addSubview(affordance)
     metalView.addSubview(hud)
-    hud.frame.origin = CGPoint(x: 12, y: 44)
     setHUDVisible(options.hud)
 
     readout.font = .systemFont(ofSize: 6)
@@ -301,6 +323,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     super.viewDidLayoutSubviews()
     // Bottom left: the pen toolbar owns the top left and the debug controls the right.
     let insets = view.safeAreaInsets
+    picker.isHidden = embedded
+    // The HUD (a few numbers, bottom right, never over the tool rows): its corner follows the view.
+    hud.anchor(in: view.bounds, insets: insets)
     picker.frame = CGRect(x: 12 + insets.left, y: view.bounds.height - insets.bottom - 34 - 12, width: 40, height: 34)
   }
 
@@ -324,6 +349,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public override var prefersHomeIndicatorAutoHidden: Bool { true }
 
   deinit {
+    Self.alive -= 1
+    if let pasteboardObserver { NotificationCenter.default.removeObserver(pasteboardObserver) }
     hudTimer?.invalidate()
     coordinator?.invalidate()
     NotificationCenter.default.removeObserver(self)
@@ -358,6 +385,118 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     let pages = session.document.pages
     let index = session.currentPageIndex
     picker.setShown(pages.indices.contains(index) ? pages[index].background.template : nil)
+  }
+
+  // MARK: The chrome's calls (the page template, the pages)
+
+  /// The template of the page in the middle of the screen (nil for a page that has none: a PDF page).
+  public var currentTemplate: PageTemplate? { currentPage.background.template }
+
+  /// The template tool's choice (what the picker did): the page in the middle and the pages added from now on take it.
+  public func applyTemplate(_ template: PageTemplate) { pick(template) }
+
+  /// The page in the middle of the screen, 0-based.
+  public var currentPageIndex: Int { min(session.currentPageIndex, max(session.document.pages.count - 1, 0)) }
+
+  /// Adds a page after the page in the middle and brings it to the top of the screen; one undo step. Its paper is `template`, or (nil) a copy of the page in the
+  /// middle's (a PDF or scanned page's successor gets the notebook's default). A chosen template also becomes the default for pages added next.
+  @discardableResult
+  public func addPageAfterCurrent(template: PageTemplate? = nil) -> Page? {
+    guard !tools.isBusy else { return nil }
+    selectionController.flush()
+    let document = session.document
+    let at = currentPageIndex + 1
+    let page = document.makeNewPage(after: currentPageIndex, template: template)
+    commands.perform(AddPageCommand(document: document, page: page, at: at))
+    if let template { document.setNewPageTemplate(template) }
+    scroll(toPage: at)
+    return page
+  }
+
+  /// The new-page menu's "Image" when there is no photo strip (a test's generated picture): the picture is made the background of a page at once.
+  public func presentImagePickerForPage() { insertion?.present(asPage: true) }
+
+  /// A recent photo of the strip made a page.
+  public func insertRecentPhotoAsPage(id: String) { insertion?.insertRecent(id: id, asPage: true) }
+
+  /// A picture as a PAGE: its background, not an object on a page (nothing to select, move, crop or erase; ink goes over it). Shrunk to the scans' cap
+  /// and made a one-page PDF off the main thread, then imported through the PDF path: a page after the one in view, one undo step, the file kept once by its hash.
+  func importImagePage(_ data: Data) {
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      do {
+        let pdf = try ImagePagePDF.makePDF(imageData: data)
+        DispatchQueue.main.async { self?.pdfImport?.importData(pdf) { [weak self] inserted in if inserted { self?.saveNow() } } }
+      } catch {
+        DispatchQueue.main.async { self?.pdfShowFailure("\(error)") }
+      }
+    }
+  }
+
+  /// The ids of the notebook's pages, in order.
+  public var pageIDs: [PageID] { session.document.pages.map { $0.id } }
+
+  /// Copies of these pages right after their originals, with their ink and pictures; one undo step.
+  @discardableResult
+  public func duplicatePages(ids: Set<PageID>) -> Bool {
+    guard !tools.isBusy, let command = DuplicatePagesCommand(document: session.document, ids: ids, content: content) else { return false }
+    selectionController.flush()
+    commands.perform(command)
+    return true
+  }
+
+  /// These pages to the end of ANOTHER notebook, with their ink, pictures and assets, and out of this one (one undo step: it takes them out of the other
+  /// again). False, and nothing changed, when the other notebook cannot take them.
+  @discardableResult
+  public func movePages(ids: Set<PageID>, to destination: PageTransferDestination) -> Bool {
+    guard !tools.isBusy, let command = MovePagesToNotebookCommand(document: session.document, ids: ids, content: content, assets: context.assets, destination: destination) else { return false }
+    selectionController.flush()
+    // The saved copy of this notebook first: the pages' ink and pictures are read from memory, but their files (a page this notebook never opened) are on disk.
+    saveNow()
+    guard (try? command.transfer()) != nil else { return false }
+    commands.perform(command)
+    return true
+  }
+
+  /// Deletes pages (one undo step; at least one page always stays). The selection is put down first, so nothing stays selected on a page that went.
+  @discardableResult
+  public func deletePages(ids: Set<PageID>) -> Bool {
+    guard !tools.isBusy, let command = DeletePagesCommand(document: session.document, ids: ids) else { return false }
+    selectionController.flush()
+    commands.perform(command)
+    return true
+  }
+
+  /// Moves a page to a new place in the notebook (one undo step).
+  @discardableResult
+  public func movePage(from: Int, to: Int) -> Bool {
+    guard !tools.isBusy, let command = MovePageCommand(document: session.document, from: from, to: to) else { return false }
+    selectionController.flush()
+    commands.perform(command)
+    return true
+  }
+
+  /// Glides so the page `index` is at the top of the screen.
+  public func scroll(toPage index: Int) {
+    guard session.layout.frames.indices.contains(index) else { return }
+    session.movement.glide(toTopOf: session.layout.frames[index])
+    coordinator?.setNeedsRender()
+  }
+
+  /// Everything of the notebook is on disk (a stroke in progress is committed first): before the notebook closes, its pages are drawn
+  /// for the overview, or it is sent to the server.
+  public func prepareToClose() {
+    stylusQueue.drain()
+    tools.stylusCancelled(.appResigned)
+    selectionController.flush()
+    saveNow()
+  }
+
+  /// Another notebook comes to the front and this one is dropped (saved first: `prepareToClose`). SwiftUI keeps the screen it took down
+  /// until the next switch (measured: two notebook screens alive after every switch, never more), so what this one holds of the GPU goes now:
+  /// its PDF rasters (up to the cache's 160 MB) and picture textures. The ink's buffers go with the controller.
+  public func releaseForClose() {
+    renderer?.imageResources?.textureCache.purge()
+    renderer?.pdfResources?.releaseAll()
   }
 
   // MARK: Content (sample strokes, calibration, files)
@@ -463,7 +602,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func startPersistence() {
     guard let storage = context.storage else { return }
     let saver = Autosaver(storage: storage, document: session.document, store: strokes, images: images)
-    saver.onSaved = { [weak self] in self?.refreshReadout() }
+    saver.onSaved = { [weak self] in
+      self?.refreshReadout()
+      self?.onSaved?()
+    }
     autosaver = saver
   }
 
@@ -525,6 +667,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   private func frameTicked(drew: Bool, frameStart: CFTimeInterval) {
     updateAffordance()
+    if drew, firstFrameMs == nil, let started = openStartedAt {
+      firstFrameMs = (CACurrentMediaTime() - started) * 1000
+      refreshReadout()
+    }
     if let t = undoTimes, t.drawn == nil, drew {
       undoTimes?.drawn = frameStart
       refreshReadout()
@@ -598,7 +744,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private func penReadout() -> String {
     let c = penConfiguration.configuration
     func f(_ v: Double) -> String { String(format: "%.2f", v) }
+    // Where the notebook's view sits in the window: the app's own rows are above it, and a test turns view points into screen points with it.
+    let origin = metalView.convert(CGPoint.zero, to: nil)
     return [
+      "origin=\(f(Double(origin.x))),\(f(Double(origin.y)))",
       "pen=\(f(c.thickness))/\(f(c.pressureSensitivity))/\(f(c.tipSharpness))/\(String(format: "%02X%02X%02X", c.color.red, c.color.green, c.color.blue))",
       "pencilOnly=\(preferences.drawWithPencilOnly ? 1 : 0)",
       "touchRadius=\(String(format: "%.1f", arbiter.statistics.largestRadius))",
@@ -632,6 +781,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
       "undoMs=\(undoTimesText)",
       "boardURL=\(UIPasteboard.general.hasURLs ? 1 : 0)",
+      "openMs=\(firstFrameMs.map { String(format: "%.1f", $0) } ?? "none")",
+      "closeMs=\(String(format: "%.1f", previousCloseMs))",
+      "memMB=\(ProcessMemory.footprintBytes() / 1_048_576)",
+      "controllers=\(Self.alive)",
     ].joined(separator: " ")
   }
 
@@ -663,6 +816,29 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
   /// A PDF file another app handed over ("open in", the share sheet): its pages go after the page in the middle of the view. (One that arrives
   /// before the view has loaded, a cold launch from "open in", waits for it.)
+  /// Scanned pages (the document camera's, or kept ones from the library) become pages after the page in the middle of the view: one PDF of them is built off
+  /// the main thread and goes through the PDF import (the file kept once by its hash in the notebook's assets, the pages drawn like PDF pages, one undo step).
+  /// `done` runs on the main queue once the pages are in the notebook AND written to its file (true), or when they could not be added (false): the scan
+  /// inbox lets go of a scan only then, so a scan is never in neither place.
+  public func importScannedPages(_ pages: [ScannedPage], done: ((Bool) -> Void)? = nil) {
+    guard !pages.isEmpty else { done?(false); return }
+    guard let pdfImport else { pendingScans.append((pages, done)); return }
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      do {
+        let data = try ScanPDFBuilder.makePDF(pages)
+        DispatchQueue.main.async {
+          pdfImport.importData(data) { [weak self] inserted in
+            guard inserted, let self else { done?(false); return }
+            self.saveNow()
+            done?(self.autosaver == nil || self.autosaver?.lastError == nil)
+          }
+        }
+      } catch {
+        DispatchQueue.main.async { self?.pdfShowFailure("\(error)"); done?(false) }
+      }
+    }
+  }
+
   public func importPDF(at url: URL) {
     guard let pdfImport else { pendingPDFURLs.append(url); return }
     pdfImport.open(url: url)

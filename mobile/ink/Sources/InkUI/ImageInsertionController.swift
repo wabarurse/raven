@@ -35,6 +35,10 @@ final class ImageInsertionController: NSObject, PHPickerViewControllerDelegate {
   private(set) var failures = 0
   private(set) var lastFailure: String?
   private var generated = 0
+  /// Takes a picture that is to be a PAGE (the new-page menu's "Image"): its bytes, as the source gave them. Set by the view controller.
+  var pageHandler: ((Data) -> Void)?
+  /// The system picker that is up was opened for a page, not for a picture on the page.
+  private var pickingForPage = false
   /// The image tool's strip of the newest photos (the real library, or a generated one in a UI test).
   let photos: RecentPhotosModel
 
@@ -55,25 +59,31 @@ final class ImageInsertionController: NSObject, PHPickerViewControllerDelegate {
   /// The toolbar's "image" button opens the image tool's popover (the newest photos and the gallery), except in a run that inserts generated pictures.
   var opensTool: Bool { options.testImageSize == nil }
 
-  /// A recent photo of the strip: inserted like a picked one.
-  func insertRecent(id: String) {
+  /// A recent photo of the strip: inserted like a picked one, or (`asPage`) made a page of its own.
+  func insertRecent(id: String, asPage: Bool = false) {
     photos.imageData(for: id) { [weak self] data in
       guard let data else { self?.fail("the photo could not be loaded"); return }
-      self?.insert(data, at: nil)
+      self?.deliver(data, asPage: asPage)
     }
   }
 
+  /// A picture from any source goes on a page or becomes one.
+  private func deliver(_ data: Data, asPage: Bool) {
+    if asPage { pageHandler?(data) } else { insert(data, at: nil) }
+  }
+
   /// "gallery": the system's photo picker (any photo; no Photos permission), or a generated picture when a test run says so.
-  func present() {
+  func present(asPage: Bool = false) {
     if let size = options.testImageSize {
       generated += 1
       let seed = generated, queue = queue
       queue.async { [weak self] in
         guard let data = GeneratedImage.png(width: size.width, height: size.height, seed: seed) else { return }
-        DispatchQueue.main.async { self?.insert(data, at: nil) }
+        DispatchQueue.main.async { self?.deliver(data, asPage: asPage) }
       }
       return
     }
+    pickingForPage = asPage
     var configuration = PHPickerConfiguration()
     configuration.filter = .images
     configuration.selectionLimit = 1
@@ -94,12 +104,14 @@ final class ImageInsertionController: NSObject, PHPickerViewControllerDelegate {
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     picker.dismiss(animated: true)
+    let asPage = pickingForPage
+    pickingForPage = false
     guard let provider = results.first?.itemProvider, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) else { return }
     // The file as the library has it (HEIC, JPEG, PNG), not a re-encoded UIImage.
     provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] data, error in
       DispatchQueue.main.async {
         guard let data else { self?.fail("the picture could not be loaded: \(error?.localizedDescription ?? "no data")"); return }
-        self?.insert(data, at: nil)
+        self?.deliver(data, asPage: asPage)
       }
     }
   }

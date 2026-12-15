@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; PR 6 (images, with the step 5 follow-ups) written without building, reviewed on simulators (§18, §19); the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; PR 6 (images, with the step 5 follow-ups) written without building, reviewed on simulators (§18, §19); the stack is seven engine PRs, one per owner step, plus PR 8 (the app around the engine: library, notebook chrome, page panel, settings, notebook store, sync client, the `inknotes` server resource; section 24); owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -1505,7 +1505,167 @@ in the scroll test, nothing evictable because everything was pinned or drawn).
 **Measured** (iPhone 17 Pro simulator, the 50-page PDF, 12 steady drags = 27 pages, `testASteadyScrollThroughAPDF...`): before: peak 223.8 MB (a second run 234.6), white frames 5, rasters 31, evictions 31, the 50-page test 201.5 MB at rest
 against 167.8 MB allowed; after: peak 156.4 MB, white frames 0, rasters 31, evictions 4, 39 textures resident, the 50-page test passes. Rasters per page that comes in are unchanged (31 for 27 pages and the look-ahead).
 
-## 24. Step 6 owner feedback (2026-12-12, on #155): an X to remove, a hold for the menu, crop
+## 24. PR 8: the app around the engine (library, notebook chrome, page panel, settings, store, sync)
+
+Owner, 2026-12-11: "can you you build pr 8 with all the ui and backend around the engine", the UI being the owner-approved mockup, design G ("Mono"): black, white and neutral
+greys only, selected = white; 120-180 ms transform/opacity, no bounce; and "remove the border from the notebook previews, ... the page colors arent black, they are like dark
+gray or white". Written by the author (sonnet) on top of step 7 (`0086bc75`) without an iPad; the opus reviewer builds, tests and measures next.
+
+### Layers (one way: a layer knows only the ones above it)
+
+```
+InkCore     + Pages/PageCommands.swift (AddPageCommand, DeletePagesCommand, MovePageCommand), Document.makeNewPage / movePage, the autosave and the package
+            learn deleted and reordered pages
+InkRender   + PagePreviewRenderer: a page of a SAVED notebook (read from its package, no live session) through the engine's own renderer into a PNG
+InkLibrary  NEW, pure Swift (Foundation + CryptoKit + Security), `swift test` on the Mac. NotebookLibrary (index + one package per notebook), LegacyMigration,
+            OpenTabs (+ TabPersistence), SyncSettings (+ TokenStore: Keychain / memory), InkApi (+ ApiTransport: URLSession / a fake), SyncEngine, SyncCoordinator
+InkUI       NotebookViewController learns `embedded` (the app's rows sit ABOVE its view, not over it), the page calls (add/delete/move/scroll), `prepareToClose`,
+            `onSaved`; InkNotebookContext.open(notebookURL:) opens a library notebook
+ravenink    SwiftUI only: App/ (AppEnvironment, AppModel = observer of the library, the tabs and the sync; NotebookScreenModel = observer of one open notebook;
+            PreviewService = covers and thumbnails: background queue, PNG cache, memory cache), Screens/ (Library, Notebook, Settings, RootView), Theme/ (Mono, Icons)
+```
+Patterns: observer (`NotebookLibraryObserver`, `OpenTabsObserver`, `SyncStatusObserver`, `SyncSettingsObserver`; the screens never poll), factory (the engine's `PageLayerFactory`
+draws the covers too; `AppEnvironment.make` builds everything from the launch flags), strategy/seam (`ApiTransport`: the real URLSession, or the tests' fake server; `TokenStore`;
+`TabPersistence`; `PagePreviewing` is the renderer behind a protocol-shaped function), command (add / delete / move page are undo steps), decorator (`FlatButtonStyle`,
+the engine's paper decorators under the covers). UI code never calls HTTP: it writes the library (a record + the package, autosaved as before); the sync engine reads the library.
+
+### The notebook store
+
+`Documents/ink-library/index.json` (one record per notebook: id, title, created/edited, bookmark, page count, paper tone, "has a PDF", opened-at, deleted-at, the sync mark) and
+`Documents/ink-library/notebooks/<uuid>.inkbook` (the existing `NotebookPackage`, unchanged format, version 5). The index is rewritten atomically after each change and is never
+replaced when it cannot be read (the app shows the error). Covers: the first page drawn by `PagePreviewRenderer` on its real paper colour into `Caches/ink-previews/`, keyed by the
+notebook's last edit (so a stale one is never shown and an unchanged one never redrawn), with the paper colour as the placeholder; no border, no shadow (a test reads the edge pixels).
+Migration: on the first launch `Documents/notebook.inkbook` (the test notebook of the engine's PRs) is MOVED into the library as "Notebook"; once (the index remembers it ran); a notebook that does not read stays where it is and is tried again next launch). A package in `notebooks/` that the index does not list
+(a crash between the move and the index write, or a failed index write) is listed again at launch as "Recovered notebook" (review fix.
+
+### Deleting and reordering pages (storage)
+
+`DeletePagesCommand` keeps the pages and reads their ink into memory first (a page the notebook never opened has its strokes only in its file); undo inserts the same pages at their
+indices. The save drops the files of pages the manifest no longer lists (after writing the manifest, so a crash leaves a stray file the next save removes) and writes the files of
+pages that come back by undo again (`.pagesInserted` marks them dirty). Reorder is the manifest's order only. `Document.removePages` tells one run of neighbours at a time (last first).
+
+### Sync: the protocol and the server
+
+New server resource `backend/internal/inknotes` (migration `0020_ink_notebooks`, table `ink_notebooks`; the hnotes tables are NOT touched, ravenh cannot see an ink notebook).
+Every route is under `/api`, so `RequireAPIToken` guards all of them, the blob reads too. `updated_at` and `sync_revision` are stamped by triggers; `edited_at` is the DEVICE's clock
+(what last-writer-wins compares). Every list query filters `deleted_at IS NULL`; the one deliberate exception is the pull's tombstone query, which reads only id, revision and
+edited_at of deleted rows, so an offline device learns a notebook is gone. The pull waits for pushes in flight (`LOCK TABLE … IN SHARE MODE`, as the notes sync) and reads up to the revision it hands out, in one
+transaction: a sequence is not commit order, and a cursor past an uncommitted write would skip it for good (review fix).
+
+| route | |
+|---|---|
+| `POST /api/inknotes/sync/push` | metadata of changed notebooks (title, bookmark, page count, paper tone, SHA-256 of the manifest, of every page file, names of the assets, `baseRevision`, `editedAt`, `deleted`); answers per notebook `applied` or `rejected` (+ the server's row) |
+| `GET /api/inknotes/sync/pull?since=<revision>` / `.../snapshot` | live notebooks with revision > since, tombstones, the new cursor / every live notebook |
+| `PUT` / `GET /api/inknotes/{id}/blobs/manifest/{sha256}` `page/{uuid}/{sha256}` `asset/{sha256}` `cover` | the bytes, by canonical key `inknotes/<id>/…`; every blob but the cover is named by its content and the PUT checks the SHA-256 (review fix: a losing or interrupted push never replaces a file the row lists); PUT touches no row (blobs first, then the push) |
+
+Last-writer-wins per notebook (`inknotes.Decide`): no row, create; the device's `baseRevision` equals the stored revision, it wins; otherwise the later `editedAt` wins (a tie goes to
+the server), either way a conflict. The loser is never thrown away: the device keeps its version as "<title> (conflict copy)" (a new notebook that goes up in the same run), and says
+so (a banner, and the settings). Review fix: that holds both ways. When THIS device's later edit wins over a version it never saw, that version is
+kept too: the pull's copy of it, or, when the push itself wins the conflict, the row the server hands back in `server` (the replaced row; its blobs
+stay, named by content); either becomes "<title> (conflict copy)" and goes up in the same run. Edit vs delete follows the same clocks. A notebook open for editing is never replaced under the pen: it is taken after it is closed (the cursor stays
+behind it). Upload sends only the files whose hash changed since the last upload (assets once, named by content); a download goes into a staging directory, every file checked
+against its hash, and replaces the package only when complete (pages and assets this device already has are linked, not fetched again). Triggers: the library changing (4 s quiet), the
+app coming to the front, "sync now", 30 s after something is still unsent. Nothing is deployed or migrated: the app's status says "this server has no ink notebooks yet" (a 404 on the
+routes) until the owner deploys, and "api token rejected" on a 401. The default address is production (`AppConfig.defaultServerUrl` as ravenh); a test run has NO server unless
+`RAVEN_TEST_API_URL` (a loopback URL) is given, and uses a throwaway library, a memory token and a suite of its own.
+
+### The screens (design G)
+
+Library: header (title, search, settings, round +), sections all / bookmarked / recent / PDFs with counts, the sync chip, a grid of covers (title, "n pages · date", sync icon),
+long-press menu (rename, bookmark, delete: asks first). Notebook: navigation row (back, pages | title ⌄ = rename | undo, redo, bookmark, add page, more), tab row (equal widths,
+x closes, white underline on the front one, persisted between launches; opening a notebook adds or focuses its tab), tool row centred (pen, eraser, lasso, image, pdf, page template with
+a white underline on the selected tool; three widths and the ink colours with a white ring for the pen, three sizes for the eraser, nothing for the lasso; "+" adds a colour, long press
+removes one; the finger/Pencil switch at the end), the pen's popover on the second tap (colours, widths, thickness, pressure, sharpness, a preview), the eraser's, the "n of m" pill, the
+page panel (thumbnails drawn by the engine, tap to jump, select + delete, drag to reorder, "+"). "More" holds settings, sync now, and in Debug builds the ink / latency / HUD menus.
+Settings: server address, API token (Keychain), sync now, the status and the unread conflicts.
+
+### Choices made without the owner
+
+1. The server resource is NEW (`inknotes`), not hnotes: ravenh reads hnotes, a ravenink notebook there would break it. Page-level blobs, notebook-level last-writer-wins.
+2. The loser of a conflict is kept as a copy, not dropped (raven's own rule for notes).
+3. Covers and thumbnails are drawn by the engine from the saved package (the same renderer as the screen), not a separate cheap picture.
+4. One notebook open at a time (the front tab); the others are saved and rebuilt when their tab is tapped (their camera position is not kept).
+5. A finger/Pencil switch stays in the tool row (it is a setting the owner and the UI tests flip often), as a hand icon.
+6. The default server is production (like ravenh); a device build before the owner deploys shows the "no ink notebooks yet" status and keeps working locally.
+7. "open in" for a PDF with no notebook open makes a new notebook named after the file.
+8. Colours: white, orange, red, blue, pink, green (red kept for the UI tests' swatch id); widths 1.0 / 2.2 / 4.5 page units; eraser 8 / 18 / 40.
+
+### Left out (tools the engine lacks, and cheap things not done)
+
+Highlighter, shapes, text, laser, elements/stickers, the zoom window: no engine behind them. Search in the notebook and share/export are hidden (search needs text; export of a
+notebook as a PDF is not built). No per-page sync (the whole notebook is one last-writer-wins unit; only the transfer is per file), no end-to-end encryption (plan 2026-11-15), no
+rename of pages, no folders, no page overview as a full-screen grid (the panel is the overview), no camera position kept per notebook, no cover upload (a device draws its own),
+no iCloud. The conflict banner shows one notice at a time.
+
+### Tests
+
+`swift test`: InkCoreTests (+ PageCommandTests: add/delete/move, undo, the file after a saved deletion, a page never opened), InkLibraryTests (library, sections and search, migration, tabs,
+settings, wire format as the Go server writes it, two devices through a fake of the server: create, receive, only changed files go up, rename/bookmark/delete travel, the later edit wins,
+conflict copies, edit vs delete both ways, an open notebook deferred, wrong token, no routes, offline, an interrupted download changes nothing), InkRenderTests (+ PagePreviewTests: the
+cover is the page to the edge with no border). `npm run test:ravenink:sync`: the same client against the REAL Go API on a throwaway Postgres + MinIO (needs Docker). Go: `inknotes` (decision
+table, validation, blob keys, two devices over HTTP behind the token on every route, a real PostgreSQL when TEST_DATABASE_URL is set) and the migration 0020 test. UI tests:
+AppUITests (library, tabs, rename, bookmark, delete, search, relaunch, pages add/delete/reorder with undo, the tool row, settings); the engine's own UI tests now run in the app's chrome
+(the readout carries the view's `origin`).
+
+### What only the iPad can show
+
+The feel of the chrome with the Pencil (nothing of the notebook sits under a toolbar now, so a stroke can start anywhere in the view), the cover wall's load with 30 notebooks, the
+time to switch tabs with a big notebook (a save and a rebuild), the drag-to-reorder of the page panel with a finger, the colour picker's "+" over the system well, memory with the
+previews cached, and a sync against the owner's server after he deploys it.
+
+### Review after the merges of steps 5-7 into PR 8 (2026-12-12, round 2)
+
+- The app's shell replaced step 7's floating toolbar; nothing of it is lost: pen (colour, widths, thickness, pressure, sharpness), eraser
+  (size, mode), lasso, image (photo strip popover on the tool row's image button), pdf, undo/redo (navigation row), finger/Pencil switch,
+  Debug menus (sample content, paste, latency, HUD). The union-fetch A/B stays a launch flag (`-RAVENINK_UNION_FETCH 0`).
+- A paste of a picture, its lasso move and a two-finger undo all go through the CommandStack; the autosave writes them and `onSaved`
+  marks the notebook for the sync. `RealServerTests` has a test of exactly that against the real Go API (bar: 4 passed).
+- Fixed: on a phone with four tabs (100 points each) a tap on a tab's title closed it (the touch went to the x beside it); the title is
+  its own tap target now (`TabCostTests.testATapOnATabBringsItsNotebookToTheFront`).
+- Tab switch, measured (`TabCostTests`: 3 notebooks of 5 pages x 3000 strokes + one of a 50-page PDF, a line drawn before each switch):
+  iPhone 17 Pro simulator 29-64 ms from the tap's reconcile to the new notebook's first frame (the save of the one left 1-9 ms of it),
+  footprint 52-76 MB. Only the front notebook is built; SwiftUI keeps the previous notebook's screen until the next switch (always 2
+  alive, never more), so a switch now lets go of its PDF rasters and picture textures at once (`releaseForClose`). The PDF cache's
+  160 MB budget is per notebook screen, i.e. app-wide in practice (one alive; the stale one holds none).
+- The native edit menu at the top of the view goes below the area (it never covers the area nor leaves the screen); the photo strip
+  opens under its button and fits an iPhone (`PlacementTests`). Covers draw pictures under ink and PDF pages (`PagePreviewTests`).
+
+## 25. PR 8: page scanning (owner 2026-12-12: "yes add it to pr8")
+
+Ported from ravenh's scanning (branch `ravenh-pen-zoom-eraser-touch`, `Scans/`: `ScanSource`, `DocumentCameraSource`, `ScanStore`, the "+ scan" button; its decision: "is there a way to
+scan handwritten pages ... add a scanned pages section", "a button on the tool bar to import a scanned page"). Written by the author without a device; no real camera was used.
+
+**Layers.** InkCore (pure): `ScanSource` (protocol), `ScannedPage` (JPEG bytes + pixel size), `ScanError` (no camera, camera refused, busy), `ScanLimits` (2200 px, 0.85). InkLibrary (pure):
+`ScanStore` + `ScanItem` (the pool: `<library>/scans/<uuid>.jpg` + `index.json`, observer, an unreadable index rebuilt from the images, never read as "no scans"). InkRender:
+`ScanImageEncoder` (CGImage to the capped JPEG), `ScanPDFBuilder` (scans to a PDF). InkUI: `DocumentCameraSource` (VisionKit `VNDocumentCameraViewController`, camera access checked first),
+`GeneratedScanSource` (UI tests), `ScanSources.makeDefault` (the factory), `NotebookViewController.importScannedPages`. App: `ScansModel` (observer of the store, thumbnails), the tool-row
+button, the library section and sheet.
+
+**Choices.**
+1. *A scan page is a PDF page.* The scans of one session are built into ONE PDF (the JPEG embedded as it is, CoreGraphics passes its DCT bytes through; the page's shorter side 612 pt, the
+   other in the scan's proportion) and imported through the existing PDF path: the file kept once by its hash in the notebook's assets, pages = `.pdf(PDFPageRef)`, rasterised by tile at the
+   zoom in view, the same cache and memory budget, ink / eraser / lasso / pictures on top, one undo step (`InsertPagesCommand`). So there is no new page-background kind and NO FORMAT
+   VERSION: a notebook with scans reads in every build that reads step 7. (Reusing the PDF raster path was chosen over a JPEG page kind: no new renderer, no new storage.)
+2. *Stored scans* are JPEG 0.85 with the long side capped at 2200 px (ravenh's numbers), kept on this device only (`ScanStore`); every scan the camera returns is kept, whether it went into a
+   notebook or not.
+3. *Sync*: a scan that became a page syncs with its notebook as the PDF asset, a content-named blob through the existing inknotes push/pull. NO backend change, no migration. The scanned-pages
+   pool itself is not synced (orchestrator default; the owner was not asked).
+4. *Library*: a fifth section "Scanned pages" (covers, newest session first, no border; a "Scan" button where there is a camera). A tap opens a sheet: "Add to notebook" (the open notebooks, or a
+   new one) and "Delete" (asks first; pages made from it keep their own copy). A new notebook keeps its blank first page (the scans come after it).
+5. *Camera*: `NSCameraUsageDescription` in Info.plist; refused or restricted access shows "Camera access is off. Allow it for ravenink in Settings > Privacy & Security > Camera"; a device
+   without a camera (the simulator) has no scan button at all, and the section says scanning needs a camera. `-RAVENINK_FAKE_SCANS 1|unsupported|denied` gives a test run a generated scanner (two
+   pages a scan, one portrait, one landscape), a camera-less device, or a refused camera.
+6. A notebook with scans counts as one with a PDF page (the "PDFs" section lists it).
+
+**Tests.** `swift test`: ScanPagesTests (the encoder's cap and JPEG, the PDF's page sizes by proportion, the JPEG not recompressed, import as pages with one undo, the page drawn in the scan's colours),
+ScanStoreTests (order, persistence, delete, orphans, a damaged index, observers, a scanned page syncing through the fake server). `npm run test:ravenink:sync`: a scanned page's notebook through the REAL
+Go API (5 tests now). UI (`ScanUITests`, iPad and iPhone): the scan button makes two pages after the current one, one undo and redo; every scan is in the section; add to a new notebook; add to an open
+one; delete asks; no camera = no button; a refused camera says how to allow it.
+
+**Only a device can show:** the real document camera, the permission prompt and the refusal, a 20-page session's memory and speed, the sharpness of a scan at full zoom (a 2200 px side on a 612 pt page is
+3.6 px a point: sharp to about 3.6x the fit), a scan of a photographed page's colours.
+
+## 26. Step 6 owner feedback (2026-12-12, on #155): an X to remove, a hold for the menu, crop
 
 Owner: "when an image is selected, there should be an x button to remove it from the page. also if i long hold an image, it has the same options as long holding a selected lasso area + a crop feature." Then: the picture's menu is Cut, Copy, Delete, Duplicate, **Share**, Deselect, **Crop** (no Take Screenshot); Share opens the system share sheet directly with the picture itself, anchored to it, no preview.
 
@@ -1517,8 +1677,98 @@ Owner: "when an image is selected, there should be an x button to remove it from
 6. **Tests**: swift `CropTests` (crop math, item geometry, archive round trip, version 1 files, the controller's remove / crop / cancel / undo, the menu lists); UI `CropTests` (iPad and iPhone: X, hold + menu entries, Share sheet without preview, the area menu keeps Take Screenshot, drag-a-corner crop with pixel checks and undo, Cancel, two-finger undo cancels, crop survives a relaunch). The old picture-screenshot UI test went (a picture is shared, not screenshotted).
 7. **Unverified**: the hold and the X with a real finger and Pencil on the iPad; Share's sheet targets (AirDrop, Save Image) with a real library.
 
-## 25. Owner bug (2026-12-12, #155): "switching pen colors turns the app completely unresponsive"
+## 27. Owner bug (2026-12-12, #155): "switching pen colors turns the app completely unresponsive"
 
 **Root cause (measured):** the pen popover's system `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (`Color.inkColor`, `RavenInkApp.swift`, since step 3, 6cfa42c9). The picker hands over **extended sRGB** (`kCGColorSpaceExtendedSRGB`, logged from the binding on the simulator), and a saturated pick on a wide-gamut screen has components outside 0...1: Display P3 green is (-0.512, 1.018, -0.311), red (1.093, -0.227, -0.150), measured with `UIColor(Color(.displayP3, ...)).getRed`. `UInt8(-130)` is a fatal error ("Double value cannot be converted to UInt8 because the result would be less than UInt8.min", reproduced: exit 133, SIGTRAP), so the app stops dead, and under Xcode it stays frozen on that line: "unresponsive". Swatches (hex, in range) never hit it; the simulator's sRGB screen gave only in-range values, so the picker alone never reproduced it there. Every build since step 3 has it (#152 on); it is not a regression of the lasso, images or crop work. No deadlock, loop or stuck arbiter was found: 8 swatches x 4 rounds, the picker's spectrum and sliders, and tool changes and drawing after it all stayed responsive (UI `PenColorTests`).
 
 **Fix:** `InkColor(extendedRed:green:blue:)` (InkCore) clamps to 0...1 and maps non-finite to 0; the binding uses it. **Tests:** swift `InkColorTests` (the measured P3 values); UI `PenColorTests.testAWideGamutPickDoesNotCrashTheApp` (launch flag `-RAVENINK_TEST_P3_PICK 1` runs the same conversion on Display P3 green; before the fix the app crashed at launch there), plus the swatch hammer, the picker, and "toolbar and page answer after switching colours".
+
+### Review round 3 (2026-12-12): step 7's picture work merged into PR 8, and the scanning reviewed
+
+- Merged 7 (e22517e5): the picture's X, the 0.5 s hold menu (Cut/Copy/Delete/Duplicate/Share/Deselect/Crop), the non-destructive crop
+  (page files: item tag 3; files without it load with whole pictures; an older reader stops at the tag) and the wide-gamut colour fix. The
+  app's own colour conversion (the pen popover's well and the tool row's "+", `Color.inkColor` in NotebookScreenModel.swift) still had the
+  trapping `UInt8(_:)`; it goes through `InkColor(extendedRed:)` now. No other Double→UInt8 colour conversion in the app, the library or the sync.
+- Real-server test carries a crop to the second device; `ScanPictureTests`: a picture on a scanned page held, cropped, shared, and after a
+  round trip through another tab still cropped and removed by its X.
+- Scanning: the document camera's delegate encoded every page on the main thread (VisionKit calls it there): now a queue of its own, one
+  page at a time. Pool deletion never touches notebooks (a page holds its own PDF asset in the notebook's package). The generated PDF syncs as
+  a content-named asset like any PDF; conflicts are the notebook's (last writer wins + conflict copy). An undone scan import leaves its PDF
+  asset in the package (synced once; no GC, as for PDFs and pictures).
+
+## 26. PR 8: the owner's feedback after the first iPad run (2026-12-13, on 766086a8)
+
+Owner's words, in short: sizes configurable and only two; a better page overview with export; no "..." button; tools that do not move and no hand icon; the photo strip must not cover the page; scanning
+in the library with a choice of notebook; template, scan and PDF move to the new-page button (tool row: pen, eraser, lasso, image); library tabs Notebooks and Bookmarked only; a filled bookmark; a larger
+bolder title, lower; a cleaned-up HUD with a header toggle. Done as follows (every item has a UI test on iPad and iPhone, `FeedbackUITests` and the updated `AppUITests` / `ScanUITests`).
+
+1. **Sizes.** Two presets each for the pen (1.0, 2.2) and the eraser (8, 18). A tap on an unselected one selects it; a tap on the selected one opens a popover with a slider that edits THAT preset
+   (pen 0.1-5 page units, linear, as the pen popover's thickness; eraser 3-150, logarithmic) and the tool follows it; saved per tool (`ToolPresets`, `ravenink.sizes.v1`). `SizePresets` (InkLibrary, tested) turns
+   an earlier build's three stored sizes into two: the one in hand and the nearest other. The colours keep the swatch pattern (up to 8).
+2. **Page overview** (header grid button, a full-screen cover): Close / Pages / Select; 4 columns (2 on a phone) of thumbnails drawn by the engine, the page number under each, the current page ringed in white
+   (design G: white, not Goodnotes' blue), a chevron menu per page (Copy, Duplicate, Export PDF/Images, Delete), a dashed "+" tile (tap = quick new page, long press = the new-page choices), drag to reorder, tap a
+   thumbnail to go to it. Select mode: Select All / "n selected" / Done, check badges, an action bar: Copy (the pages as pictures on the pasteboard), Duplicate (a copy right after each, ink and pictures
+   included, new ids), Export (PDF or images), Move (to ANOTHER notebook since §27; drag in the grid reorders within the notebook), Trash (asks first). Rotate is not built (a page's size would change under its ink). Favourites,
+   Outlines and Mark as Seen are skipped. Every change is one undo step (`DuplicatePagesCommand`, `MovePagesToNotebookCommand` (§27), `DeletePagesCommand`, `MovePageCommand`).
+   **Export** (`PageExporter`, InkRender): each page drawn by the engine's renderer from the saved package at 2.5 px a page unit, as one PNG per page or all pages in one PDF, through the system share sheet, for the
+   chosen pages or (header share button, shown when the notebook is in the library) the whole notebook. The ink is raster in the PDF, not vector (vector ink would need the stroke outlines as paths: not built);
+   PDF and scanned pages are drawn into the picture with their ink, so they are raster too.
+3. **"..." removed.** What it held moved to the notebook's menu: the title in the header (on a phone, the front tab's title) opens Rename, "Draw with finger" (the finger/Pencil switch, which also left the tool
+   row, with the hand icon), Settings, Sync now and (Debug builds only) the engine's Debug menus. The library keeps Settings in its header.
+4. **Tool row.** Pen, eraser, lasso, image in four fixed slots; the sizes and the colours live in areas of fixed width that fade in and out, so nothing shifts (a test compares the frames).
+5. **Photo strip.** (Replaced in §27: no row of its own.) The image button opened a row of the chrome under the tool row.
+6. **Scanning.** The tool-row scan button is gone (the new-page menu has Scan). The library header has a scan button: the scanner, then a sheet asks which notebook (an open or any notebook, or a new one) the pages
+   are added to. The "Scanned pages" library section is gone. **The pool survives as an inbox**: every scan is kept in the scan inbox (the same `ScanStore`, JPEG 0.85, 2200 px) until it is added to a notebook (then its file
+   goes: the notebook holds its own copy) or discarded (asks first), so nothing scanned is lost on the way. The library's scan button shows a dot and a "Scans waiting" entry while there are any.
+7. **New page.** The header's new-page button: a tap = a page after the one in view with that page's paper (a PDF or scanned page gives the notebook's default template); a long press = Blank page like this one /
+   Template (the four) / Image (a page, then the photo picker, the picture on it) / PDF / Scan, each making page(s) after the current one, one undo step. A chosen template also becomes the default for pages added
+   next (pull to add keeps using the notebook's default, not a copy of the last page).
+8. **Library tabs:** Notebooks and Bookmarked. **9. Bookmark:** `bookmark` outline, filled when set (header). **10. Title:** 17 pt bold, in a 64 pt row that starts 10 pt down. **11. HUD:** fps and the worst frame, the
+   pen's touch-to-glass latency while there is any, memory; 11 pt, 45 % black, bottom right, never touchable; the header's gauge button shows and hides it, remembered, off at first.
+
+**Tests.** `swift test` 552 (new: duplicate/move-together/new-page-paper commands, `PageExporter` PNG and PDF, `SizePresets`), UI on iPad and iPhone (see the PR).
+
+## 27. PR 8: owner feedback round 2 (2026-12-13, on 2ac0e129): the photos in the tool row, Move to another notebook
+
+Owner's words: "images load on the side not under"; "the move in the page selection page is to another notebook, not within the notebook".
+
+1. **Photos in the tool row.** The image button no longer opens a row of its own: the 5 recent photos and the Gallery button take the place of the sizes and colours in the SAME row (the area of fixed width the sizes
+   and colours fade in and out of). Square 44 pt thumbnails with rounded corners, the height of the row's buttons; the page is not moved or covered (a test compares the page pill's frame) and the four tools keep
+   their slots. On a phone the area scrolls sideways like the sizes and colours. A tap on a thumbnail inserts it (as before) and the photos go; there is no close button: any other tool in hand (a tap on pen,
+   eraser or lasso, or the tool changing by itself) closes them. **One underline:** the image button is a tool of the row, not of the engine, so while its photos are shown the underline is the image button's
+   alone and the engine's tool (lasso, in the owner's screenshot) shows none; `selected` is `tool == active && !photosShown`.
+2. **Move = to another notebook.** The overview's action bar "Move" opens a picker of the OTHER notebooks of the library (the open one is not offered) and "New notebook". The selected pages go to the end of the
+   chosen notebook, in their order: `MovePagesToNotebookCommand` (InkCore, one undo step; the "move to the start / end" command and `Document.applyOrder` are gone, reordering is the drag in the grid). The other notebook
+   is reached through `PageTransferDestination` (InkCore protocol; InkLibrary's `NotebookPageDestination` writes the pages straight into the target's package with the engine's own `NotebookStorage`):
+   strokes (new stroke ids of the target, groups kept), pictures with their crop, PDF and scanned backgrounds, and the assets they name (copied by hash from this notebook's `assets/` unless the target has them),
+   then `library.noteSaved`, which makes the target a local change (dirty, edit clock) for the sync, and updates its page count, cover and PDFs flag. This notebook's own autosave marks it dirty as for any change.
+   The part that can fail runs first (`transfer()`): a refused move changes nothing here and says so. **Undo** puts the pages back here in their places and takes them out of the target (its pages and files);
+   redo moves them again. A move to "New notebook" makes the notebook with exactly the moved pages (title "Moved pages", no blank page) and its undo deletes it again (redo makes a new one).
+   **Guard (my choice):** moving every page leaves this notebook one blank page of its paper rules (a notebook always has one; asking was the alternative); undo takes that page out again.
+   The target is never open (one notebook is, the one the pages leave). A notice "Moved 2 pages to Maths" shows for 4 s in the overview. Not built: moving to a notebook on another device (the sync does it), a per-page sync.
+
+**Tests.** `PageCommandTests` (move with ink, picture crop, undo/redo, all pages, a refused move), `NotebookPageDestinationTests` (pages land at the end with ink, picture, crop, PDF page and the bytes of both assets;
+dirty for the sync; twice does not double; discard; a new notebook holds exactly the pages and undo deletes it; a vanished target refuses), UI on iPad and iPhone: `FeedbackUITests` (photos in the row: page and tools
+unmoved, square thumbnails at the row's height, one underline, another tool closes them; a thumbnail inserts; Gallery opens the system picker), `PlacementTests` (every thumbnail and Gallery reachable),
+`AppUITests` (Move to another notebook with counts in both, undo and redo; to a new notebook; undoing that one removes it. A notebook's undo stack ends when another notebook comes to the front, so redo after a visit to the library is not a UI test: the unit tests cover it).
+
+## 28. PR 8: owner feedback round 3 (2026-12-13, on 3aec8c87): "+page image means the image is the page"
+
+Owner's words: "+page image, means the image is the page not an image on top of a page".
+
+The new-page menu's **Image** now makes a page whose BACKGROUND is the picked picture; the old "blank page, then a movable picture on it" is gone (the image TOOL still puts a picture object on a page).
+- **Road:** the PDF/scan page path, no format change (package version 5 stays). `ImagePagePDF` (InkRender): the picture is decoded straight to the scans' cap (ImageIO thumbnail, 2200 px long side, orientation applied, never the full
+  bitmap), JPEG 0.85 opaque (`ScanImageEncoder`), and made the one page of a PDF WRITTEN BY HAND (catalog, pages, page, DCT image stream), not by CoreGraphics: CoreGraphics stamps a date and a random id, so the same
+  picture would be a new asset every time; by hand the bytes depend on the picture alone, so the asset (named by the SHA-256 of the PDF, like every PDF and scan) is stored and synced once however many pages show it. Imported by
+  `PDFImportController.importData`: a `.pdf` background page after the page in view, one undo step (`InsertPagesCommand`), the camera glides to it. All off the main thread.
+- **Page size:** as wide as a notebook page (612) and as tall as the picture's proportion (a landscape picture is 612 x 408, not wider); the height is capped at 3200 and floored at 100 (a taller or flatter picture keeps its
+  proportion at another width instead of being cut or stretched). The picture fills the page edge to edge.
+- **Behaviour:** like a PDF or scanned page, the picture is nothing the tools can reach (no selection, move, crop; the lasso and the eraser never touch it); ink goes over it; the overview thumbnail, the library cover and
+  the PNG/PDF export draw it (`PagePreviewRenderer`, `PageExporter` already draw PDF backgrounds). Old notebooks are unaffected (no page kind was added).
+- **Sources:** the menu's Image opens the tool row's photo strip in a "page mode" (a word "New page from" at its start; the same 5 recent photos and Gallery, `NotebookScreenModel.photoStrip = .page`); a thumbnail or the
+  Gallery (the system picker) then makes the page instead of putting the photo on the page. Without a strip (a test run with `-RAVENINK_TEST_IMAGE`) the generated picture is made a page at once.
+- **Not done:** a picture is stored as a JPEG (a PNG with transparency is flattened on white, as scans are); no per-page "replace the picture".
+
+**Tests.** `ImagePageTests` (InkRender: page 612 wide, proportions, tall/flat caps, a 4400 px picture shrunk and a JPEG stream, the same picture = the same asset and two pages share one file, background page with no picture
+object and one undo, drawn in the picture's colours to the corner), `ImagePageSyncTests` (InkLibrary: the asset is one content-named file the sync lists), `PagePreviewTests` (thumbnail and PNG export show it),
+UI on iPad and iPhone `ImagePageUITests` (a recent photo through the strip's page mode: a page, no picture object, no selection, one undo; the generated-picture path and the page's size; the image tool still puts an object).

@@ -52,7 +52,11 @@ final class CropTests: InkTestCase {
   private func at(_ box: CGRect, _ fx: CGFloat, _ fy: CGFloat) -> CGPoint { CGPoint(x: box.minX + fx * box.width, y: box.minY + fy * box.height) }
 
   private func clearSelection(_ r: Readout, _ box: CGRect) throws -> Readout {
-    tap(CGPoint(x: r.viewport.width / 2, y: min(box.maxY + 160, r.viewport.height - 90)))
+    // Empty paper well clear of the picture, inside the notebook's view (screen points: the app's rows are above the view): below it when there
+    // is room, else above it.
+    let bottom = r.origin.y + r.viewport.height
+    let y = box.maxY + 160 < bottom - 60 ? box.maxY + 160 : max(box.minY - 60, r.origin.y + 20)
+    tap(CGPoint(x: r.origin.x + r.viewport.width / 2, y: y))
     return try readout(where: { $0.selected == 0 }, "cleared")
   }
 

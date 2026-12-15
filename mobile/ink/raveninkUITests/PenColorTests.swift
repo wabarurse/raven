@@ -8,7 +8,8 @@ final class PenColorTests: InkTestCase {
     var r = try launch(extra: Self.blank)
     app.buttons["pen-button"].tap()
     XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5))
-    let hexes = ["F3F3F3", "FF6B5E", "FFB340", "FFE066", "6BDB7C", "56B8FF", "9C86FF", "FF85C8"]
+    // The app's swatches (ToolPresets.defaultColours).
+    let hexes = ["F3F3F3", "F7B382", "FF6B5E", "56B8FF", "FF85C8", "6BDB7C"]
     for round in 0..<4 {
       for hex in hexes {
         app.buttons["pen-swatch-\(hex)"].tap()

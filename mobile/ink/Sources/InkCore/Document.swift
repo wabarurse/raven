@@ -101,8 +101,10 @@ public enum DocumentChange: Equatable {
   case newPageTemplateChanged
   /// `count` pages went in at `index` (an imported PDF); the pages after them moved down.
   case pagesInserted(index: Int, count: Int)
-  /// `count` pages that were at `index` went out (the undo of an import).
+  /// `count` pages that were at `index` went out (the undo of an import; a deletion removes one run at a time, last run first).
   case pagesRemoved(index: Int, count: Int)
+  /// The page at `from` now sits at `to` (the page overview's reorder).
+  case pageMoved(from: Int, to: Int)
 }
 
 /// Observer protocol for document changes: the view re-lays-out and redraws, a page counter updates.
@@ -141,12 +143,28 @@ public final class Document {
     observers.notify { $0.document(self, didChange: .pagesReplaced) }
   }
 
+  /// A new page, not in the notebook yet (the header's "new page" puts it in through a command, so it can be undone). Its paper is `template` when
+  /// given, else the template of the page before `index` (the last page when nil: a quick new page is a copy of the page above), else, when that page
+  /// has none (a PDF or scanned page), `newPageTemplate`. The size follows the page before unless that is a PDF page: a page added after a PDF page is
+  /// an ordinary page (Letter), not another page of the PDF's size.
+  public func makeNewPage(after index: Int? = nil, template: PageTemplate? = nil) -> Page {
+    let before = index.flatMap { pages.indices.contains($0) ? pages[$0] : nil } ?? pages.last
+    let size = before.flatMap { $0.background.isPDF ? nil : $0.size } ?? PageSize.standard
+    return Page(size: size, background: .template(template ?? before?.background.template ?? newPageTemplate))
+  }
+
+  /// Makes `template` the one pages added next get (pull to add, a PDF page's successor), and tells the observers so a save keeps it.
+  public func setNewPageTemplate(_ template: PageTemplate) {
+    guard newPageTemplate != template else { return }
+    newPageTemplate = template
+    observers.notify { $0.document(self, didChange: .newPageTemplateChanged) }
+  }
+
   /// Appends a page of `newPageTemplate` and tells the observers.
   @discardableResult
   public func addPage() -> Page {
-    // A page pulled in after a PDF page is an ordinary page (Letter, the new-page template), not another page of the PDF's size.
-    let size = pages.last.flatMap { $0.background.isPDF ? nil : $0.size } ?? PageSize.standard
-    let page = Page(size: size, background: .template(newPageTemplate))
+    // (Pull to add: the notebook's default template, not a copy of the last page's paper.)
+    let page = makeNewPage(template: newPageTemplate)
     pages.append(page)
     let index = pages.count - 1
     observers.notify { $0.document(self, didChange: .pageAdded(index: index)) }
@@ -184,8 +202,27 @@ public final class Document {
   public func removePages(ids: Set<PageID>) -> (index: Int, count: Int)? {
     let doomed = pages.indices.filter { ids.contains(pages[$0].id) }
     guard let first = doomed.first, doomed.count < pages.count else { return nil }
-    pages.removeAll { ids.contains($0.id) }
-    observers.notify { $0.document(self, didChange: .pagesRemoved(index: first, count: doomed.count)) }
+    // One notification per run of neighbours, the last run first (so every index told is still right when it is read).
+    var runs: [(index: Int, count: Int)] = []
+    for index in doomed {
+      if let last = runs.last, last.index + last.count == index { runs[runs.count - 1].count += 1 } else { runs.append((index, 1)) }
+    }
+    for run in runs.reversed() {
+      pages.removeSubrange(run.index..<(run.index + run.count))
+      observers.notify { $0.document(self, didChange: .pagesRemoved(index: run.index, count: run.count)) }
+    }
     return (first, doomed.count)
+  }
+
+  /// Moves the page at `from` so it sits at `to` (both clamped to the notebook); false when nothing moved.
+  @discardableResult
+  public func movePage(from: Int, to: Int) -> Bool {
+    guard pages.indices.contains(from) else { return false }
+    let target = min(max(to, 0), pages.count - 1)
+    guard target != from else { return false }
+    let page = pages.remove(at: from)
+    pages.insert(page, at: target)
+    observers.notify { $0.document(self, didChange: .pageMoved(from: from, to: target)) }
+    return true
   }
 }

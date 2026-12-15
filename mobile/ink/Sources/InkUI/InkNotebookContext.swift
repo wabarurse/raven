@@ -28,6 +28,8 @@ public struct InkNotebookContext {
 
   public static let defaultNotebookName = "notebook"
   static let testSuite = "ravenink.uitest"
+  /// The test run's settings were wiped at this launch (`-RAVENINK_FRESH`).
+  private static var freshSettingsWiped = false
 
   public static func documentsURL(_ name: String) -> URL {
     FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
@@ -35,13 +37,18 @@ public struct InkNotebookContext {
 
   public static func notebookURL(_ name: String) -> URL { documentsURL(name + ".inkbook") }
 
-  public static func open(options: InkLaunchOptions = .current) -> InkNotebookContext {
+  /// `notebookURL` is the package of a library notebook (the app opens one notebook after another; each is its own context): it is opened (or
+  /// created) there whatever the launch flags say about persistence, and never deleted by `-RAVENINK_FRESH`.
+  public static func open(options: InkLaunchOptions = .current, notebookURL: URL? = nil) -> InkNotebookContext {
     // A test run keeps its settings in a suite of their own (wiped by FRESH or when it keeps no notebook), so a
     // test never inherits the owner's pen and the owner never inherits a test's.
-    let persistence = options.persistence
+    let persistence: InkLaunchOptions.Persistence = notebookURL == nil ? options.persistence : .named("library")
     var defaults = UserDefaults.standard
     if options.uiTest, let suite = UserDefaults(suiteName: testSuite) {
-      if options.fresh || persistence == .none { suite.removePersistentDomain(forName: testSuite) }
+      // FRESH wipes them once per launch: the app opens a context per notebook (each tab), and a wipe at every open had each tab start with
+      // the default pen and "pencil only" again, whatever the run set in the tab before.
+      if (options.fresh && !freshSettingsWiped) || persistence == .none { suite.removePersistentDomain(forName: testSuite) }
+      if options.fresh { freshSettingsWiped = true }
       defaults = suite
     }
     let configuration = PenConfigurationStore(defaults: defaults)
@@ -63,8 +70,8 @@ public struct InkNotebookContext {
     case .standard, .named:
       let name: String
       if case .named(let n) = persistence { name = n } else { name = defaultNotebookName }
-      let url = notebookURL(name)
-      if options.fresh { try? FileManager.default.removeItem(at: url) }
+      let url = notebookURL ?? Self.notebookURL(name)
+      if options.fresh && notebookURL == nil { try? FileManager.default.removeItem(at: url) }
       do {
         let opened = try NotebookStorage.open(at: url, makePages: { document.pages }, newPageTemplate: document.newPageTemplate)
         document = Document(pages: opened.pages)

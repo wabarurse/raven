@@ -1,0 +1,226 @@
+import SwiftUI
+import InkCore
+import InkLibrary
+import InkUI
+
+struct TabItem: Identifiable, Equatable {
+  let id: UUID
+  let title: String
+}
+
+/// The notebooks that must not be replaced by the sync (the one open for editing). Read from the sync's thread, written from the main one.
+final class BusyNotebooks {
+  private let lock = NSLock()
+  private var ids: Set<UUID> = []
+  func set(_ new: Set<UUID>) { lock.lock(); ids = new; lock.unlock() }
+  func contains(_ id: UUID) -> Bool { lock.lock(); defer { lock.unlock() }; return ids.contains(id) }
+}
+
+/// The app's one view model: the library, the tabs, the notebook in front, the sync's status. The screens read what it publishes and call its methods;
+/// none of them touches the library's files or the network. Observer of the library, the tabs and the sync.
+final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserver, SyncStatusObserver {
+  let options: InkLaunchOptions
+  let library: NotebookLibrary
+  let tabs: OpenTabs
+  let settings: SyncSettings
+  let sync: SyncCoordinator
+  let previews: PreviewService
+  let presets: ToolPresets
+  let scans: ScansModel
+  let export: PageExportModel
+  private let defaults: UserDefaults
+  private static let hudKey = "ravenink.hud"
+  /// A test run without a library: one scratch notebook, nothing kept (the engine's UI tests).
+  let scratch: Bool
+  private let busy = BusyNotebooks()
+  private static let scratchID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+
+  @Published private(set) var records: [NotebookRecord] = []
+  @Published private(set) var tabItems: [TabItem] = []
+  @Published private(set) var active: NotebookScreenModel?
+  @Published private(set) var syncStatus: SyncStatus
+  @Published private(set) var notices: [SyncNotice] = []
+  @Published var showSettings = false
+  @Published var showPages = false
+  /// The scan inbox sheet (scans waiting for a notebook).
+  @Published var showScanInbox = false
+  /// The performance HUD in the notebook (the header's gauge button; remembered between launches, off at first).
+  @Published private(set) var hud: Bool
+
+  init(environment env: AppEnvironment) {
+    options = env.options
+    library = env.library
+    tabs = env.tabs
+    settings = env.settings
+    previews = env.previews
+    presets = env.presets
+    scans = env.scans
+    export = env.export
+    defaults = env.defaults
+    hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)
+    scratch = env.scratch
+    let busy = self.busy
+    sync = SyncCoordinator(
+      library: env.library, settings: env.settings,
+      engine: { SyncEngine(library: env.library, api: InkApi(settings: env.settings), isBusy: { busy.contains($0) }) })
+    syncStatus = sync.status
+    library.observers.add(self)
+    tabs.observers.add(self)
+    sync.observers.add(self)
+    if scratch { tabs.open(Self.scratchID) }
+    refresh()
+    reconcile()
+    // A test run drives the sync itself (or has none); the app syncs at launch and when it comes to the front.
+    if !options.uiTest { sync.requestSync(after: 1.5) }
+    if options.uiTest { sync.setAutomatic(false) }
+  }
+
+  // MARK: Observers
+
+  func libraryDidChange(_ library: NotebookLibrary) { refresh() }
+  func openTabsDidChange(_ tabs: OpenTabs) { refresh(); reconcile() }
+  func syncStatusDidChange(_ coordinator: SyncCoordinator) {
+    syncStatus = coordinator.status
+    notices = coordinator.notices
+  }
+
+  private func refresh() {
+    guard !scratch else {
+      tabItems = [TabItem(id: Self.scratchID, title: "Notebook")]
+      return
+    }
+    records = library.records
+    let existing = Set(records.map { $0.id })
+    if tabs.open.contains(where: { !existing.contains($0) }) { tabs.prune(keeping: existing); return }
+    tabItems = tabs.open.compactMap { id in library.record(id).map { TabItem(id: id, title: $0.title) } }
+  }
+
+  /// Makes the notebook in front the one the tabs say: saves and drops the one that was, builds the one that is.
+  private func reconcile() {
+    let wanted = tabs.active
+    guard wanted != active?.id else { return }
+    let started = CACurrentMediaTime()
+    if let old = active {
+      old.retire()
+      showPages = false
+    }
+    let closeMs = (CACurrentMediaTime() - started) * 1000
+    active = nil
+    busy.set([])
+    guard let wanted else { return }
+    let context: InkNotebookContext
+    if scratch {
+      context = InkNotebookContext.open(options: options)
+    } else {
+      guard library.record(wanted) != nil else { tabs.close(wanted); return }
+      library.markOpened(wanted)
+      context = InkNotebookContext.open(options: options, notebookURL: library.packageURL(wanted))
+    }
+    let library = library
+    let model = NotebookScreenModel(id: wanted, context: context) { [weak library, document = context.document] in
+      guard let library, library.record(wanted) != nil else { return }
+      library.noteSaved(wanted, summary: NotebookSummary(pages: document.pages))
+    }
+    model.controller.openStartedAt = started
+    model.controller.previousCloseMs = closeMs
+    busy.set([wanted])
+    active = model
+  }
+
+  // MARK: Library actions
+
+  func open(_ id: UUID) { tabs.open(id) }
+
+  /// Another notebook of the library as the page overview's "Move" sees it (its package is written straight, nothing is opened).
+  func destination(for notebook: UUID) -> PageTransferDestination { NotebookPageDestination(library: library, target: .existing(notebook)) }
+
+  /// A notebook the moved pages make (made when they arrive, gone again when the move is undone).
+  func newNotebookDestination(template: PageTemplate) -> PageTransferDestination { NotebookPageDestination(library: library, target: .newNotebook(title: "Moved pages", template: template)) }
+
+  func showLibrary() { tabs.showLibrary() }
+  func closeTab(_ id: UUID) { tabs.close(id) }
+
+  @discardableResult
+  func newNotebook() -> UUID? {
+    guard !scratch, let record = try? library.create(title: "Untitled", template: TemplatePreferences().template) else { return nil }
+    tabs.open(record.id)
+    return record.id
+  }
+
+  func rename(_ id: UUID, to title: String) { library.rename(id, to: title) }
+  func toggleBookmark(_ id: UUID) { if let r = library.record(id) { library.setBookmarked(id, !r.bookmarked) } }
+
+  func delete(_ id: UUID) {
+    tabs.close(id)
+    library.delete(id)
+    previews.forget(notebook: id)
+  }
+
+  func title(of id: UUID) -> String { scratch ? "Notebook" : (library.record(id)?.title ?? "Untitled") }
+  func isBookmarked(_ id: UUID) -> Bool { library.record(id)?.bookmarked ?? false }
+
+  // MARK: Scans
+
+  enum ScanTarget {
+    case notebook(UUID)
+    case new
+  }
+
+  /// The header's "new page > Scan": the scanner, then the pages it returns become pages after the one in view (and leave the scan inbox).
+  @MainActor func scanIntoFrontNotebook() {
+    guard let model = active else { return }
+    Task { @MainActor in
+      let result = await scans.scan()
+      guard !result.pages.isEmpty else { return }
+      guard active?.id == model.id else { showScanInbox = true; return }   // the notebook changed under the camera: the scans wait in the inbox
+      let scans = scans
+      model.controller.importScannedPages(result.pages) { added in if added { scans.appended(result.items) } }
+    }
+  }
+
+  /// The library's scan button: the scanner, then a sheet asks which notebook the pages go to (or a new one). They stay in the inbox until they are added.
+  @MainActor func scanFromLibrary() {
+    Task { @MainActor in
+      let result = await scans.scan()
+      if !result.items.isEmpty { showScanInbox = true }
+    }
+  }
+
+  /// "Add to notebook": scans become pages of a notebook (opened if it is not, and brought to the front) or of a new one, then leave the inbox.
+  @MainActor func addScans(_ chosen: [ScanItem], to target: ScanTarget) {
+    let pages = scans.pages(for: chosen)
+    guard !pages.isEmpty else { scans.notice = "These scans could not be read."; return }
+    switch target {
+    case .notebook(let id): open(id)
+    case .new: guard newNotebook() != nil else { return }
+    }
+    let scans = scans
+    // The scans leave the inbox once the pages are in the notebook's file (a failed import or a crash before the save keeps them there).
+    active?.controller.importScannedPages(pages) { added in if added { scans.appended(chosen) } }
+  }
+
+  func toggleHUD() {
+    hud.toggle()
+    defaults.set(hud, forKey: Self.hudKey)
+  }
+
+  // MARK: Sync
+
+  func syncNow() { sync.syncNow() }
+  func dismissNotice(_ id: UUID) { sync.dismissNotice(id) }
+
+  /// The app left the foreground: the notebook in front is saved now.
+  func saveAll() { active?.close() }
+
+  func appBecameActive() { if !options.uiTest { sync.syncNow() } }
+
+  // MARK: PDFs handed over by another app ("open in")
+
+  func openPDF(_ url: URL) {
+    guard url.pathExtension.lowercased() == "pdf" else { return }
+    if let active { active.controller.importPDF(at: url); return }
+    guard !scratch, let id = newNotebook() else { return }
+    library.rename(id, to: url.deletingPathExtension().lastPathComponent)
+    active?.controller.importPDF(at: url)
+  }
+}

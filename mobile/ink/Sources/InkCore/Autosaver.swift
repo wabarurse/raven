@@ -73,9 +73,14 @@ public final class Autosaver: StrokeStoreObserver, ImageStoreObserver, DocumentO
 
   public func document(_ document: Document, didChange change: DocumentChange) {
     switch change {
-    case .pageAdded, .pageChanged, .newPageTemplateChanged, .pagesInserted, .pagesRemoved:
-      // The manifest holds every page (its template or PDF page) and the template of pages added next.
+    case .pageAdded, .pageChanged, .newPageTemplateChanged, .pagesRemoved, .pageMoved:
+      // The manifest holds every page (its template or PDF page), their order, and the template of pages added next.
       manifestDirty = true
+    case .pagesInserted(let index, let count):
+      manifestDirty = true
+      // Pages that come back (the undo of a deletion) have no file any more (a save drops the files of pages the manifest no longer lists):
+      // they are written again, with what the stores still hold of them.
+      for page in document.pages[index..<min(index + count, document.pages.count)] where !store.unreadablePages.contains(page.id) { dirty.insert(page.id) }
     case .pagesReplaced:
       manifestDirty = true
       for page in document.pages where !store.unreadablePages.contains(page.id) { dirty.insert(page.id) }

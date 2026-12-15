@@ -37,7 +37,7 @@ final class PDFTests: InkTestCase {
   /// The pdf button, then until the pages are in, the view has settled on the first of them and its raster has landed.
   @discardableResult
   func importPDF(pages n: Int, timeout: TimeInterval = 40) throws -> Readout {
-    app.buttons["pdf-button"].tap()
+    app.importPDFViaMenu()
     return try readout(
       where: { (self.field($0, "pdfPagesImported") ?? 0) >= Double(n) && self.quiet($0) && (self.field($0, "pdfTextures") ?? 0) >= 1 && (self.field($0, "pdfPages") ?? 0) >= 1 },
       "\(n) pages are in and drawn", timeout: timeout)
@@ -78,7 +78,7 @@ final class PDFTests: InkTestCase {
 
   func testTheToolbarHasAPDFButtonAndTheImportPutsThePagesAfterThePageInView() throws {
     var r = try launch(pages: 3, extra: ["-RAVENINK_TEST_PDF", "3"])
-    XCTAssertTrue(app.buttons["pdf-button"].exists, "the toolbar has a pdf button")
+    XCTAssertTrue(app.buttons["add-page-button"].exists, "the header has the new-page button (its menu has PDF)")
     XCTAssertEqual(r.pages, 3)
     // The page in the middle of the view (three Letter pages, 18 apart, from 20): the first on an iPad at the fit, the second on an iPhone
     // (the whole notebook is in view there).
@@ -145,7 +145,7 @@ final class PDFTests: InkTestCase {
 
   func testAPasswordProtectedPDFIsRefusedWithAMessageAndNothingChanges() throws {
     var r = try launch(pages: 2, extra: ["-RAVENINK_TEST_PDF", "encrypted"])
-    app.buttons["pdf-button"].tap()
+    app.importPDFViaMenu()
     let alert = app.alerts.firstMatch
     XCTAssertTrue(alert.waitForExistence(timeout: 15), "a message says what is wrong")
     XCTAssertTrue(alert.staticTexts.allElementsBoundByIndex.contains { $0.label.lowercased().contains("password") }, "and why: \(alert.debugDescription)")
@@ -159,7 +159,7 @@ final class PDFTests: InkTestCase {
 
   func testBytesThatAreNoPDFAreRefusedToo() throws {
     var r = try launch(pages: 2, extra: ["-RAVENINK_TEST_PDF", "broken"])
-    app.buttons["pdf-button"].tap()
+    app.importPDFViaMenu()
     XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 15))
     app.alerts.firstMatch.buttons.firstMatch.tap()
     r = try readout(where: { self.field($0, "pdfImportFailures") == 1 }, "counted")
@@ -271,7 +271,7 @@ final class PDFTests: InkTestCase {
     // Into the PDF page's middle (page 2 of the notebook), wherever it is on the screen (an iPhone at the fit shows both pages, and the middle
     // of the screen is on page 1).
     let middleOfPDF = onGlass(r, page: CGPoint(x: 0, y: 20 + 792 + 18), CGPoint(x: 306, y: 396))
-    let at = CGPoint(x: middleOfPDF.x, y: min(max(middleOfPDF.y, r.viewport.height * 0.3), r.viewport.height * 0.8))
+    let at = CGPoint(x: middleOfPDF.x, y: min(max(middleOfPDF.y, r.origin.y + r.viewport.height * 0.3), r.origin.y + r.viewport.height * 0.8))
     MultiTouch.pinch(at: at, from: 60, to: 300, duration: 0.9, settle: 1.6)
     r = try readout(where: { self.quiet($0) && $0.zoom > atFit * 3 && (self.field($0, "pdfTiles") ?? 0) >= 1 }, "zoomed in and the tiles have landed", timeout: 40)
     assertSmooth(r, "pinch into a PDF page")
@@ -456,12 +456,12 @@ final class PDFTests: InkTestCase {
     XCTAssertEqual(r.assetFiles, 1, "one file, fifty pages")
     // Fling down through the pages.
     for _ in 0..<5 {
-      var f = MultiTouch.Finger(start: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.85), lift: 0)
-      f.move(to: CGPoint(x: r.viewport.width / 2, y: r.viewport.height * 0.15), over: 0.12)
+      var f = MultiTouch.Finger(start: CGPoint(x: r.viewport.width / 2, y: r.origin.y + r.viewport.height * 0.85), lift: 0)
+      f.move(to: CGPoint(x: r.viewport.width / 2, y: r.origin.y + r.viewport.height * 0.15), over: 0.12)
       MultiTouch.perform([f], settle: 1.2)
     }
     r = try readout(where: { self.quiet($0) && (self.field($0, "pdfPages") ?? 0) >= 1 }, "settled on a page, drawn", timeout: 40)
-    XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024)
+    XCTAssertLessThanOrEqual(field(r, "pdfBytes") ?? 0, 160 * 1024 * 1024, r.raw)
     XCTAssertLessThanOrEqual(field(r, "pdfPeakBytes") ?? 0, 160 * 1024 * 1024, "never over the budget at any moment (the peak since launch)")
     XCTAssertEqual(field(r, "pdfFailures"), 0)
     try waitForStillScreen()

@@ -5,6 +5,7 @@
   "scripts": {
     "test:ravenh": "node mobile/hnotes/scripts/test.mjs",
     "test:ravenink": "node mobile/ink/scripts/test.mjs",
+    "test:ravenink:sync": "node mobile/ink/scripts/sync-roundtrip.mjs",
     "test:ravennotes": "node mobile/notes/scripts/test.mjs",
     "test:ravennotes:sync": "node mobile/notes/scripts/sync-roundtrip.mjs",
     "test:tui": "cd tui && bun test",

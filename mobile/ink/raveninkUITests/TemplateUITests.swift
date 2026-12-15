@@ -55,14 +55,10 @@ final class TemplateUITests: XCTestCase {
     throw NSError(domain: "InkTemplates", code: 1, userInfo: [NSLocalizedDescriptionKey: what])
   }
 
-  /// Opens the picker and chooses `label` ("grid light", ...).
+  /// The header's new-page menu > Template > `label` ("grid light", ...): a page after the current one with that paper, which also becomes the paper of pages
+  /// added next. (The tool row's template picker is gone: a template is chosen for a NEW page.)
   func pick(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-    let picker = app.buttons["template-picker"]
-    XCTAssertTrue(picker.waitForExistence(timeout: 5), "the template picker is on screen", file: file, line: line)
-    picker.tap()
-    let item = app.buttons[label].firstMatch
-    XCTAssertTrue(item.waitForExistence(timeout: 5), "the picker lists \(label)", file: file, line: line)
-    item.tap()
+    app.newPageChoice("Template", then: label.capitalized)
   }
 
   /// Gray levels (0...255) of the app's screenshot, row by row; `scale` pixels per view point.
@@ -108,12 +104,12 @@ final class TemplateUITests: XCTestCase {
   /// View y of horizontal ruling line `k` of page `page` (page index from 0).
   func lineViewY(_ r: Readout, page: Int, k: Int) -> Double {
     let y = Self.topPadding + Double(page) * (Self.pageHeight + Self.pageGap) + Double(k) * Self.pitch
-    return (y - Double(r.centre.y)) * r.zoom + Double(r.viewport.height) / 2
+    return (y - Double(r.centre.y)) * r.zoom + Double(r.viewport.height) / 2 + Double(r.origin.y)
   }
 
   func lineViewX(_ r: Readout, k: Int) -> Double {
     // Page units start at the page's left edge (the readout's centre x is 306 at the fit).
-    (Double(k) * Self.pitch - Double(r.centre.x)) * r.zoom + Double(r.viewport.width) / 2
+    (Double(k) * Self.pitch - Double(r.centre.x)) * r.zoom + Double(r.viewport.width) / 2 + Double(r.origin.x)
   }
 
   /// The ruling line nearest the screen's middle: (k, view y) for page 0, and a column between two
@@ -147,7 +143,7 @@ final class TemplateUITests: XCTestCase {
 
     // Grid light, at the opening zoom: the horizontal line k sits at its page-unit position.
     pick("grid light")
-    let grid = try readout(where: { self.field($0, "template") == "grid" && $0.phase == "idle" }, "the page takes the grid template")
+    let grid = try readout(where: { self.field($0, "template") == "grid" && $0.phase == "idle" && $0.pages == 4 }, "a page with the grid template is added and shown")
     XCTAssertEqual(field(grid, "newtemplate"), "grid", "and so do pages added from now on")
     let fit = grid.zoom
     var shot = try Shot(app, viewport: grid.viewport)
@@ -173,16 +169,19 @@ final class TemplateUITests: XCTestCase {
     XCTAssertEqual(across.position, p.x, accuracy: 1.0, "line \(p.j) is at its page-unit position, x = \(p.x)")
   }
 
-  func testThePickerOffersRavenhsFourTemplates() throws {
+  func testTheNewPageMenuOffersRavenhsFourTemplates() throws {
     _ = try launch(template: "blank")
-    let picker = app.buttons["template-picker"]
-    XCTAssertTrue(picker.waitForExistence(timeout: 5))
-    picker.tap()
-    for label in ["blank light", "grid light", "blank dark", "grid dark"] {
-      XCTAssertTrue(app.buttons[label].firstMatch.waitForExistence(timeout: 5), "the picker lists \(label)")
+    let button = app.buttons["add-page-button"]
+    XCTAssertTrue(button.waitForExistence(timeout: 5))
+    button.press(forDuration: 1.0)
+    let template = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Template'")).firstMatch
+    XCTAssertTrue(template.waitForExistence(timeout: 5), "the menu has Template")
+    template.tap()
+    for label in ["Blank Light", "Grid Light", "Blank Dark", "Grid Dark"] {
+      XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch.waitForExistence(timeout: 5), "the menu lists \(label)")
     }
-    XCTAssertFalse(app.buttons["lined light"].exists, "lined is not offered (ravenh hides it)")
-    XCTAssertFalse(app.buttons["lined dark"].exists, "lined is not offered (ravenh hides it)")
+    XCTAssertFalse(app.buttons["Lined Light"].exists, "lined is not offered (ravenh hides it)")
+    XCTAssertFalse(app.buttons["Lined Dark"].exists, "lined is not offered (ravenh hides it)")
   }
 
   func testLinedHasHorizontalRulesOnlyAndDarkIsDark() throws {
@@ -229,28 +228,24 @@ final class TemplateUITests: XCTestCase {
 
   func testPullToAddUsesTheTemplateLastPicked() throws {
     _ = try launch(template: "blank", pages: 3)
-    // The pick sets the page in the middle of the screen (page 0 on an iPad, 1 on an iPhone) and
-    // the new-page template; the last page (2) stays blank.
+    // A template picked from the new-page menu makes a page of it (a fourth, grid dark) and is the one pages added next get.
     pick("grid dark")
-    _ = try readout(where: { self.field($0, "newtemplate") == "grid-dark" && $0.phase == "idle" }, "the new-page template is grid dark")
+    _ = try readout(where: { self.field($0, "newtemplate") == "grid-dark" && $0.pages == 4 && $0.phase == "idle" }, "a grid dark page is added and is the new-page template")
     let end = try scrollToTheEnd()
-    XCTAssertEqual(end.pages, 3, "no page added on the way down")
+    XCTAssertEqual(end.pages, 4, "no page added on the way down")
     let between = (Double(Int(306 / Self.pitch)) + 0.5) * Self.pitch
-    let lastPageTop = Self.topPadding + 2 * (Self.pageHeight + Self.pageGap)
-    var shot = try Shot(app, viewport: end.viewport)
-    XCTAssertEqual(gray(shot, end, pageX: between, notebookY: lastPageTop + Self.pageHeight - 2.5 * Self.pitch), 255, accuracy: 3, "the last page is still blank light")
-    // Pull past the end and hold: a fourth page, in the template last picked, not the last page's.
+    // Pull past the end and hold: a fifth page, in the template last picked.
     let x = end.viewport.width / 2
     var pull = MultiTouch.Finger(start: CGPoint(x: x, y: end.viewport.height * 0.8), lift: 0)
     pull.move(to: CGPoint(x: x, y: end.viewport.height * 0.8 - 320), over: 0.8)
     pull.hold(until: 1.3)
     MultiTouch.perform([pull], settle: 0.5)
-    let added = try readout(where: { $0.pages == 4 && $0.phase == "idle" }, "a fourth page is added", timeout: 12)
+    let added = try readout(where: { $0.pages == 5 && $0.phase == "idle" }, "a fifth page is added", timeout: 12)
     // The new page is in view after the glide: sample its paper between two ruling lines.
-    let newTop = Self.topPadding + 3 * (Self.pageHeight + Self.pageGap)
+    let newTop = Self.topPadding + 4 * (Self.pageHeight + Self.pageGap)
     let visibleTop = Double(added.centre.y) - Double(added.viewport.height) / 2 / added.zoom
     let k = Double(Int((max(newTop, visibleTop) - newTop) / Self.pitch) + 1)
-    shot = try Shot(app, viewport: added.viewport)
+    let shot = try Shot(app, viewport: added.viewport)
     XCTAssertEqual(gray(shot, added, pageX: between, notebookY: newTop + (k + 0.5) * Self.pitch), 0x2B, accuracy: 3, "the new page is grid dark, the template last picked")
   }
 }
