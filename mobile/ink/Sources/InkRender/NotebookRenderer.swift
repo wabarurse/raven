@@ -15,6 +15,9 @@ public final class NotebookRenderer {
   private var stacks: [PaperSpec: PageLayerRenderer] = [:]
   private let ground: RGBA
   private let content: PageContentResources?
+  private let ringRenderer: CursorRingRenderer
+  /// A tool's ring to draw over the pages (the eraser's area), if it has one up.
+  public var cursor: ToolCursor?
   /// View points beyond the screen edge still drawn, so a page's shadow does not pop in.
   private let overscan = 40.0
 
@@ -29,6 +32,7 @@ public final class NotebookRenderer {
     self.factory = factory ?? DefaultPageLayerFactory(context: context)
     self.content = content
     self.ground = ground
+    ringRenderer = try CursorRingRenderer(context: context)
     // Build the pipelines for the stock papers now, not in the middle of the first pan.
     for template in PageTemplate.all { _ = try layers(for: template.paper(pageWidth: PageSize.standard.x)) }
   }
@@ -54,6 +58,11 @@ public final class NotebookRenderer {
     guard let content else { return false }
     return content.prepare(neighbourIDs(scene: scene, camera: camera))
   }
+
+  /// Frees the dead instances of one page (strokes erased or cut), if some page has enough of them. True if it did. The
+  /// caller does this only when nothing is moving and no stroke is in progress: it costs a rewrite of one page's buffer.
+  @discardableResult
+  public func compactWhenIdle() -> Bool { content?.compactOnePage() ?? false }
 
   /// The pages within one screen height of the view, nearest the view first.
   private func neighbourIDs(scene: NotebookScene, camera: Camera) -> [PageID] {
@@ -142,6 +151,8 @@ public final class NotebookRenderer {
       let inPage = Rect(origin: visible.origin - frame.rect.origin, size: visible.size)
       stack.encode(PageRenderFrame(page: page, geometry: geometry, visibleRect: inPage), into: encoder)
     }
+    // The tool's ring last: over the ink, through the camera that drew the pages.
+    if let ring = cursor?.ring { ringRenderer.encode(ring, camera: camera, pixelsPerPoint: base.pixelsPerPoint, into: encoder) }
     encoder.endEncoding()
     return true
   }

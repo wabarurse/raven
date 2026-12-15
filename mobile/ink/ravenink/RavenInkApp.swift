@@ -23,9 +23,11 @@ struct RavenInkApp: App {
 /// What the toolbar shows and changes: the pen in hand, undo and redo, the Pencil-only switch. It watches the
 /// same objects the notebook view controller uses (they are built once, in `InkNotebookContext`), and the
 /// controller reaches back to it only through them.
-final class InkAppModel: ObservableObject, PenConfigurationObserver, CommandStackObserver, InkPreferencesObserver {
+final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfigurationObserver, CommandStackObserver, InkPreferencesObserver, ToolControllerObserver {
   let context = InkNotebookContext.open()
   @Published private(set) var configuration: PenConfiguration
+  @Published private(set) var eraser: EraserConfiguration
+  @Published private(set) var activeTool = "pen"
   @Published private(set) var canUndo = false
   @Published private(set) var canRedo = false
   @Published private(set) var pencilOnly: Bool
@@ -34,8 +36,11 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, CommandStac
 
   init() {
     configuration = context.configuration.configuration
+    eraser = context.eraser.configuration
+    activeTool = context.options.tool ?? "pen"
     pencilOnly = context.preferences.drawWithPencilOnly
     context.configuration.observers.add(self)
+    context.eraser.observers.add(self)
     context.commands.observers.add(self)
     context.preferences.observers.add(self)
     // A test's stand-in for a saturated pick in the system colour picker on a wide-gamut screen (Display P3 green: extended sRGB -0.51, 1.02, -0.31):
@@ -44,6 +49,11 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, CommandStac
   }
 
   func penConfigurationDidChange(_ store: PenConfigurationStore) { configuration = store.configuration }
+
+  func eraserConfigurationDidChange(_ store: EraserConfigurationStore) { eraser = store.configuration }
+
+  /// The tool changed (a toolbar button, or the Pencil's double tap).
+  func toolControllerDidSelect(_ controller: ToolController) { activeTool = controller.active.identifier }
 
   func commandStackDidChange(_ stack: CommandStack) {
     canUndo = stack.canUndo
@@ -56,6 +66,9 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, CommandStac
   func setSensitivity(_ v: Double) { context.configuration.configuration.pressureSensitivity = v }
   func setSharpness(_ v: Double) { context.configuration.configuration.tipSharpness = v }
   func setColor(_ color: InkColor) { context.configuration.configuration.color = color }
+  func setEraserSize(_ v: Double) { context.eraser.configuration.size = v }
+  func setEraserMode(_ mode: EraserMode) { context.eraser.configuration.mode = mode }
+  func selectTool(_ identifier: String) { controller?.selectTool(identifier) }
   func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
   func undo() { controller?.undo() }
   func redo() { controller?.redo() }
@@ -80,6 +93,7 @@ private struct NotebookHost: View {
   @ObservedObject var model: InkAppModel
   @State private var hud = InkLaunchOptions.current.hud
   @State private var showPen = false
+  @State private var showEraser = false
   @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
@@ -97,15 +111,33 @@ private struct NotebookHost: View {
 
   private var toolbar: some View {
     HStack(spacing: 8) {
-      Button { showPen.toggle() } label: {
+      // A tool button selects the tool; tapping the tool in hand again opens its settings.
+      Button {
+        if model.activeTool == "pen" { showPen.toggle() } else { model.selectTool("pen") }
+      } label: {
         HStack(spacing: 5) {
           Image(systemName: "pencil.tip")
-          Text("pen")
-        }.modifier(CapsuleLabel(active: showPen))
+          if sizeClass != .compact { Text("pen") }
+        }.modifier(CapsuleLabel(active: model.activeTool == "pen"))
       }
-      .accessibilityIdentifier("pen-button")
+      .accessibilityIdentifier("pen-button").accessibilityLabel("pen")
+      .accessibilityValue(model.activeTool == "pen" ? "selected" : "")
       .popover(isPresented: $showPen, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
         PenSettings(model: model)
+          .presentationCompactAdaptation(.popover)
+      }
+      Button {
+        if model.activeTool == "eraser" { showEraser.toggle() } else { model.selectTool("eraser") }
+      } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "eraser")
+          if sizeClass != .compact { Text("eraser") }
+        }.modifier(CapsuleLabel(active: model.activeTool == "eraser"))
+      }
+      .accessibilityIdentifier("eraser-button").accessibilityLabel("eraser")
+      .accessibilityValue(model.activeTool == "eraser" ? "selected" : "")
+      .popover(isPresented: $showEraser, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+        EraserSettings(model: model)
           .presentationCompactAdaptation(.popover)
       }
       Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").modifier(CapsuleLabel()) }
@@ -168,6 +200,41 @@ private struct NotebookHost: View {
   #endif
 }
 
+/// The eraser's popover: its size (the diameter in page units, logarithmic like the pen's thickness) and what it takes away.
+private struct EraserSettings: View {
+  @ObservedObject var model: InkAppModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          Text("size")
+          Spacer()
+          Text(String(format: "%.1f", model.eraser.size)).foregroundStyle(.secondary)
+        }
+        .font(.system(size: 12, design: .monospaced))
+        Slider(
+          value: Binding(get: { EraserConfiguration.sizeScale.position(of: model.eraser.size) }, set: { model.setEraserSize(EraserConfiguration.sizeScale.value(at: $0)) }),
+          in: 0...1)
+          .accessibilityIdentifier("eraser-size")
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Text("erases").font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
+        Picker("erases", selection: Binding(get: { model.eraser.mode }, set: { model.setEraserMode($0) })) {
+          Text("precise").tag(EraserMode.precise)
+          Text("stroke").tag(EraserMode.stroke)
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("eraser-mode")
+        Text(model.eraser.mode == .precise ? "cuts the ink under the ring; the rest of the stroke stays" : "removes every stroke the ring touches")
+          .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      }
+    }
+    .padding(18)
+    .frame(width: 340)
+  }
+}
+
 /// The pen's popover: thickness (page units), pressure sensitivity, tip sharpness, colour.
 private struct PenSettings: View {
   @ObservedObject var model: InkAppModel
@@ -176,7 +243,7 @@ private struct PenSettings: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
-      slider("thickness", value: model.configuration.thickness, range: PenConfiguration.thicknessRange, format: "%.1f", id: "pen-thickness") { model.setThickness($0) }
+      scaledSlider("thickness", value: model.configuration.thickness, scale: PenConfiguration.thicknessScale, format: "%.1f", id: "pen-thickness") { model.setThickness($0) }
       slider("pressure sensitivity", value: model.configuration.pressureSensitivity, range: 0...1, format: "%.2f", id: "pen-pressure") { model.setSensitivity($0) }
       slider("tip sharpness", value: model.configuration.tipSharpness, range: 0...1, format: "%.2f", id: "pen-sharpness") { model.setSharpness($0) }
       VStack(alignment: .leading, spacing: 8) {
@@ -197,6 +264,20 @@ private struct PenSettings: View {
     }
     .padding(18)
     .frame(width: 340)
+  }
+
+  /// A slider whose position maps to the setting through a scale (thickness: logarithmic).
+  private func scaledSlider(_ title: String, value: Double, scale: SliderScale, format: String, id: String, set: @escaping (Double) -> Void) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        Text(title)
+        Spacer()
+        Text(String(format: format, value)).foregroundStyle(.secondary)
+      }
+      .font(.system(size: 12, design: .monospaced))
+      Slider(value: Binding(get: { scale.position(of: value) }, set: { set(scale.value(at: $0)) }), in: 0...1)
+        .accessibilityIdentifier(id)
+    }
   }
 
   private func slider(_ title: String, value: Double, range: ClosedRange<Double>, format: String, id: String, set: @escaping (Double) -> Void) -> some View {
@@ -237,6 +318,7 @@ private struct NotebookRepresentable: UIViewControllerRepresentable {
   func makeUIViewController(context: Context) -> NotebookViewController {
     let controller = NotebookViewController(context: model.context)
     model.controller = controller
+    controller.tools.observers.add(model)
     return controller
   }
 

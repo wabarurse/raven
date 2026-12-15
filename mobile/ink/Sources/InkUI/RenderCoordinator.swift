@@ -10,7 +10,7 @@ import InkCore
 /// on screen calls `setNeedsRender()` (the camera, the document and, from step 2, the stroke
 /// store, are observed here); each tick advances the movement driver to the frame's target time,
 /// draws if needed, and goes back to sleep once nothing moves and nothing is pending.
-public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeStoreObserver {
+public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeStoreObserver, ToolCursorObserver {
   /// Draws one frame for the camera; false means nothing could be drawn into (no drawable yet), so
   /// the frame stays pending.
   public typealias Draw = (Camera) -> Bool
@@ -30,6 +30,9 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
   /// the samples that arrived since the last frame here, so the frame shows the newest. Whatever it changes
   /// (the live stroke) wakes this coordinator through the stroke store's observer, in the same tick.
   public var onFrameStart: ((_ link: CADisplayLink) -> Void)?
+  /// Called with the frame's `targetTimestamp` just before the movement driver is stepped and with nil right after:
+  /// the cameras the step makes reach the glass at that time (the camera recorder stamps them with it).
+  public var cameraStamp: ((_ time: TimeInterval?) -> Void)?
 
   public init(movement: MovementDriver, document: Document, strokes: StrokeStore, draw: @escaping Draw) {
     self.movement = movement
@@ -63,6 +66,9 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
     setNeedsRender()
   }
 
+  /// A tool's ring appeared, moved or went: a frame draws it.
+  public func toolCursorDidChange(_ cursor: ToolCursor) { setNeedsRender() }
+
   // MARK: Statistics
 
   /// One display slot: 1/120 on ProMotion, 1/60 elsewhere.
@@ -87,7 +93,9 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
 
   private func tick(_ link: CADisplayLink) {
     let started = CACurrentMediaTime()
+    cameraStamp?(link.targetTimestamp)
     movement.step(at: link.targetTimestamp)
+    cameraStamp?(nil)
     onFrameStart?(link)
 
     var drew = false

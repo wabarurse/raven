@@ -19,6 +19,8 @@ import InkCore
 ///                            generated-content run keeps nothing on disk
 ///   -RAVENINK_FRESH 1        delete that notebook and the test settings before opening
 ///   -RAVENINK_PENCIL_ONLY 0  start with "draw with Pencil only" off (a finger draws; two fingers move)
+///   -RAVENINK_ERASER "k=v,..." the eraser in hand: size (page units, the diameter), mode (precise or stroke)
+///   -RAVENINK_TOOL eraser    start with this tool in hand (pen is the default)
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -37,6 +39,8 @@ public struct InkLaunchOptions: Equatable {
   public var fresh = false
   public var pencilOnly: Bool?
   public var penSettings: [String: String] = [:]
+  public var eraserSettings: [String: String] = [:]
+  public var tool: String?
   public var template: String?
 
   public init() {}
@@ -71,12 +75,17 @@ public struct InkLaunchOptions: Equatable {
     notebookName = defaults.string(forKey: "RAVENINK_NOTEBOOK")
     fresh = defaults.bool(forKey: "RAVENINK_FRESH")
     if defaults.object(forKey: "RAVENINK_PENCIL_ONLY") != nil { pencilOnly = defaults.bool(forKey: "RAVENINK_PENCIL_ONLY") }
-    if let pen = defaults.string(forKey: "RAVENINK_PEN") {
-      for part in pen.split(separator: ",") {
+    func settings(_ key: String) -> [String: String] {
+      var out: [String: String] = [:]
+      for part in (defaults.string(forKey: key) ?? "").split(separator: ",") {
         let kv = part.split(separator: "=", maxSplits: 1).map(String.init)
-        if kv.count == 2 { penSettings[kv[0]] = kv[1] }
+        if kv.count == 2 { out[kv[0]] = kv[1] }
       }
+      return out
     }
+    penSettings = settings("RAVENINK_PEN")
+    eraserSettings = settings("RAVENINK_ERASER")
+    tool = defaults.string(forKey: "RAVENINK_TOOL")
     template = defaults.string(forKey: "RAVENINK_TEMPLATE")
   }
 

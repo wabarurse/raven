@@ -17,6 +17,8 @@ final class StylusGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver {
   private var tracked: UITouch?
   private var trackedKind = StylusKind.pencil
   private var down: Set<ObjectIdentifier> = []
+  /// The Pencil touched down (at the event's time): the page stops coasting at once, not a frame later.
+  var onPencilDown: ((TimeInterval) -> Void)?
 
   init(arbiter: TouchArbiter, queue: StylusInputQueue) {
     self.arbiter = arbiter
@@ -37,6 +39,7 @@ final class StylusGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver {
       let id = Self.id(touch)
       if touch.type == .pencil {
         arbiter.pencilBegan(id, at: event.timestamp)
+        onPencilDown?(event.timestamp)
         if tracked == nil { begin(touch, kind: .pencil, event: event) }
       } else {
         let role = arbiter.fingerBegan(id, majorRadius: Double(touch.majorRadius), at: event.timestamp)

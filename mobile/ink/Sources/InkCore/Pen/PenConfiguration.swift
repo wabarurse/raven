@@ -11,6 +11,9 @@ public struct PenConfiguration: Equatable, Codable {
   public var tipSharpness: Double
 
   public static let thicknessRange = 0.1...5.0
+  /// The thickness slider. Linear: on 0.1...5 the 1-3 units most writing uses already have 41 % of the travel (a logarithmic
+  /// scale, which step 4 used for the old 0.4...16, would give them 28 % and spend 59 % on hairlines under 1).
+  public static let thicknessScale = SliderScale.linear(thicknessRange)
   public static let `default` = PenConfiguration(thickness: 2.2, colorPacked: InkColor(hex: 0xF3F3F3).packed, pressureSensitivity: 0.5, tipSharpness: 0.35)
 
   public init(thickness: Double, colorPacked: UInt32, pressureSensitivity: Double, tipSharpness: Double) {

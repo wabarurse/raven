@@ -352,17 +352,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
   limits, the `MovementDriver` seam with its physics (`MovementController`) and `PullToAdd`, strokes
-  (`Stroke`, `StrokeStore`, `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`, v2), sample
+  (`Stroke`, `StrokeStore`, `StrokeEdit`, `StrokeEditComposer` (a gesture's frame edits folded into one undo edit per page), `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`, v2), sample
   content, frame statistics, and (step 3) the pen: `Pen/` (`StrokeBuilder`, `PressureCurve` + decorators, `TipTaper`,
-  `PenConfiguration`, `CameraHistory`), `Tools/` (`Tool`, `ToolController`, `PenTool`, `CommandStack`, `TouchArbiter`,
-  `PenPathStatistics`, `LatencyPolicy`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
+  `PenConfiguration`, `SliderScale`, `CameraHistory`), `Tools/` (`Tool`, `ToolController`, `PenTool`, `EraserTool`, `CommandStack`,
+  `EraseCommand`, `TouchArbiter`, `PenPathStatistics`, `LatencyPolicy`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
+  `EraserConfiguration`, `ToolCursor`, `EraserStatistics`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
   template offscreen with the Mac's GPU against a CPU reference.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow and the stroke layer),
   per-page GPU stroke buffers. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
   link, needs-render flag, frame statistics), `NotebookViewController` (wiring only), the Metal-backed view,
   the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
-  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen popover, undo, redo, pencil-only),
+  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen and eraser buttons with their popovers, undo, redo, pencil-only),
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
 - The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
   542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), min zoom = the fit, max
@@ -374,8 +375,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left in step 1, bottom left from step 3 on, where the pen toolbar is top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
   in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
   the app default (`ravenink.newPageTemplate`, UserDefaults) seeds NEW notebooks only; a notebook file (`NotebookArchive`
-  v2) stores every page's template string and the new-page template, and a v1 file loads its pages as custom
-  papers as saved and leaves the new-page template alone. The ground behind
+  v2) stores every page's template string and the new-page template, and a v1 file's pages whose paper is a template's
+  come back as that template (any other paper stays custom) and its new-page template is left alone. The ground behind
   pages is #222224 whatever the template. Plan section 9 has the numbers.
 - The coordinate rule: all model data is in page units; zoom and pan live only in `Camera` (centre in
   notebook space + zoom), applied at draw time and never baked into data. Never write a screen-point
@@ -419,6 +420,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   ahead of the view; `Autosaver` saves dirty pages off the main thread). Add fields at the end of a page chunk or bump the
   version, never reuse. The stroke builder (`StrokeBuilder`) is deterministic and incremental; its constants are
   named in the file and stated in the plan (§6 step 3). Pen thickness is in page units, never times the zoom.
+- Edits and the eraser (step 4; plan §13). Every change of a page's stroke list is a `StrokeEdit` (changes ascending, non-overlapping,
+  indices of the list before it; `inverse` gives the undo): `StrokeStore.splice` (a stroke replaced by its pieces in its z place),
+  `insert(at:)`, `remove`, `replace`, `transform`, `apply(edit)` for undo and redo. `PageStrokes` keeps a z key per stroke (no position
+  table to renumber), a grid keyed by stroke updated in place, and a journal of the edits applied; the GPU mirror
+  (`PageStrokeBuffers`) replays the journal at the start of the frame that draws the page (atomic: a frame shows the page before an edit or
+  after it): new strokes are written at the tail of the instance buffer, removed ones are dead (drawn by nothing) until idle compaction, and an
+  edited page draws through a z-ordered index list. Never rewrite an instance in place and never add a code path that rebuilds a page for an
+  edit (`rebuilds` in the readout and HUD must not move while erasing). The eraser (`EraserTool`, a `Tool`; touch arbitration unchanged)
+  erases at touch-down and along the capsule between coalesced samples, never with predicted samples; its size is a diameter in PAGE units,
+  never times the zoom; `EraserCutter` cuts strokes by de Casteljau (same curve, same radius profile, round caps tangent to the eraser) or, in
+  stroke mode, removes touched strokes; `ToolCursor` holds the ring (page units, drawn by `CursorRingRenderer` through the camera); a
+  gesture is one `EraseCommand`. Do not scan a page to find strokes: ask the grid.
 - Sample content: the Debug "ink" menu in the app and the launch flags fill pages with generated handwriting
   and the calibration pattern (bars 1, 2, 4, 8 units wide, a ruler); `ContentMatrixTests` probes pixels
   against the camera with them.
@@ -429,9 +442,11 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `-RAVENINK_SEED n`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name` (the flat generation 1 file),
   `-RAVENINK_NOTEBOOK name` (the notebook directory Documents/name.inkbook; a test run or a generated-content run keeps
   nothing on disk unless it is given), `-RAVENINK_FRESH 1`, `-RAVENINK_PENCIL_ONLY 0` (a finger draws; two move),
-  `-RAVENINK_PEN "thickness=3,sensitivity=0,sharpness=0,color=FFFFFF"`. The readout also carries `pen=`, `pencilOnly`, `undo`,
-  `redo`, `saves`, `penCpuMs`, `penWorstCpuMs`, `touchToPresentMs`. The HUD (fps, worst frame, dropped,
-  zoom, centre, ink counts, touch-to-present, samples per frame, pen CPU) has a Debug-only toggle in the app, next to the "ink"
+  `-RAVENINK_PEN "thickness=3,sensitivity=0,sharpness=0,color=FFFFFF"`, `-RAVENINK_ERASER "size=20,mode=precise|stroke"`,
+  `-RAVENINK_TOOL eraser`. The fill and calibration flags apply only to a notebook the run creates, never to one already saved. The readout also carries `pen=`, `pencilOnly`, `undo`,
+  `redo`, `saves`, `penCpuMs`, `penWorstCpuMs`, `touchToPresentMs`, `tool`, `eraser=size/mode`, `ring`, `eraserCpuMs`, `eraserCut`,
+  `eraserRemoved`, `eraserFragments`, `eraserCandidates`, `dead`, `rebuilds`, `compactions`, `edits`, `held`. The HUD (fps, worst frame, dropped,
+  zoom, centre, ink counts, touch-to-present, samples per frame, pen CPU, eraser CPU and counts, GPU edits) has a Debug-only toggle in the app, next to the "ink"
   sample-content menu and the "latency" menu (predicted touches, frame-start consumption, drawable count).
 - Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,
   `RAVENINK_FRAME_BUDGET_MS` / `RAVENINK_WORK_BUDGET_MS`: 50 / 25 on the simulator, use 12 / 5 on an iPad Pro).

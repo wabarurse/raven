@@ -32,8 +32,15 @@ public struct CameraHistory {
 
 /// Feeds a `CameraHistory` from a camera source (the movement driver), stamping each change with the
 /// clock of the touch timestamps.
+///
+/// A camera the movement driver produces in a display tick (momentum, a spring, a glide) reaches the glass at the
+/// frame's `targetTimestamp`, which is about one frame after the tick starts: the owner sets `stampOverride` to that
+/// time around the step, so a sample is placed with the camera the user saw it under, not one frame too new.
+/// A camera set by a finger is stamped with the clock (no finger moves the page while the Pencil is down).
 public final class CameraRecorder: CameraObserver {
   public private(set) var history = CameraHistory()
+  /// When set, every camera change is stamped with this time instead of the clock's.
+  public var stampOverride: TimeInterval?
   private let clock: () -> TimeInterval
   private weak var source: CameraSource?
 
@@ -44,7 +51,7 @@ public final class CameraRecorder: CameraObserver {
     source.cameraObservers.add(self)
   }
 
-  public func cameraDidChange(_ source: CameraSource) { history.record(source.camera, at: clock()) }
+  public func cameraDidChange(_ source: CameraSource) { history.record(source.camera, at: stampOverride ?? clock()) }
 
   /// The camera for a sample made at `time`.
   public func camera(at time: TimeInterval) -> Camera { history.camera(at: time) ?? source?.camera ?? Camera(centre: .zero, zoom: 1, viewport: .zero) }

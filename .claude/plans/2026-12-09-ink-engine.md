@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR) and PR 2 (content on pages) reviewed on simulators (§11), not yet on the iPad; PR 3 (the pen, with the step 2 follow-ups F1, F2, F4, F5, F6) written, not built or run by its author (§12), awaiting its reviewer; the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages) and PR 3 (the pen) reviewed on simulators (§11, §13), not yet on the iPad; PR 4 (the eraser, with the step 3 follow-ups and F3) written, not built or run by its author (§14), awaiting its reviewer; the stack is exactly seven PRs, one per owner step; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -768,6 +768,126 @@ well as the position (pressure is quadratic over a span of up to 24 units on a s
 strokes is lost if the app dies between its page file and the manifest; the thickness slider is linear 0.1-5; `ContentMatrixTests.testInkStaysOnThePageAfterEveryMovement` fails about half the runs after rotating, on the
 step 2 head too (simulator screenshot timing).
 
-## 14. Owner bug found at step 6 (2026-12-12): a saturated pick in the system colour picker trapped (fix ported to step 3)
+## 14. Step 4 as built (the eraser), and what is unverified
 
-The pen popover's `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (`Color.inkColor`, `RavenInkApp.swift`, since 6cfa42c9). The picker hands over extended sRGB; a saturated pick on a wide-gamut (Display P3) screen has components outside 0...1 (P3 green is -0.512, 1.018, -0.311), and `UInt8(-130)` is a fatal error: the app stops dead ("completely unresponsive" on the owner's iPad under Xcode). Fix (the same as step 6's fb09b194): `InkColor(extendedRed:green:blue:)` clamps to 0...1 and maps non-finite to 0; the binding uses it. Tests: swift `InkColorTests`, UI `PenColorTests` (`-RAVENINK_TEST_P3_PICK 1` runs the same conversion on Display P3 green at launch).
+Written without building or running anything (no `swift build`, no tests, no simulator). The author ran `swiftc -parse` and, because it builds
+nothing, `swiftc -typecheck` on InkCore, InkCore + InkRender + their tests (as one module) and the whole app against the iOS simulator SDK: every file
+type-checks. No test was run. Every number below is a design value or a claim for the reviewer to measure.
+
+### The step 3 follow-ups (commits titled "ink step 3 follow-up")
+
+- **A Pencil on a coasting page.** `MovementDriver.stopMomentum()` (a no-op by default; `MovementController` ends a fling's momentum and the free phase
+  unless a spring, a bounce or a glide is on its way somewhere fixed). `StylusGestureRecognizer.onPencilDown` calls it at the touch's own time, not a frame
+  later. `CameraRecorder` stamps cameras the movement step makes with the frame's `targetTimestamp` (`RenderCoordinator.cameraStamp` brackets the step);
+  a camera a finger sets keeps the clock's time (no finger moves the page while the Pencil is down).
+- **Radius bound in the fit.** A span grows only while the radius its quadratic draws at every interior sample is within `radiusTolerance` (6 % of the neutral
+  radius, at least 0.01 units) of the radius the sample asks for (`StrokeBuilder.radiusError`, checked on the span as it will be emitted, cut at the tapers); a span
+  that fails closes one sample earlier. Cost: a few more nodes where the pressure varies; the pen CPU budget (1 ms per batch) is for the reviewer to re-measure.
+- **Storage.** `NotebookStorage` lists `pages/` when it opens: a page is read if the manifest count OR a file says it has strokes (a page that went from
+  none to some and died before the manifest keeps its strokes); a file removed before the manifest reads as empty. `Autosaver` never writes a page the store
+  could not read (`unreadablePages`): its edits stay in memory, `heldBackPages` and `held=` in the readout say so, the damaged file is left for the owner.
+- **Thickness slider** goes through `SliderScale`: logarithmic on the old 0.4...16 (1-3 units took 30 % of the travel), linear since step 3 trimmed the range to 0.1...5 (1-3 units have 41 % of a linear slider, 28 % of a logarithmic one; the same slider the owner approved on step 3). The eraser's size (3...150) keeps the logarithmic scale. **Launch flags** (fill,
+  calibration) apply only when the run created the notebook (`NotebookStorage.wasCreated`).
+- **F3.** See "Edits" below.
+
+### Edits (F3): store, grid, journal, GPU
+
+- `StrokeEdit`: changes ascending and non-overlapping (touching ones merge), each "these strokes at this index of the list before the edit are replaced by
+  those". A splice is `[original] -> pieces`; an insert is `[] -> strokes`; a removal `strokes -> []`; a replacement or transform `old -> new` with the same
+  id. `inverse` swaps the sides and re-bases the indices; `fits` checks it against the list (an undo against a page that moved on applies nothing and says so).
+- `PageStrokes`: no position table. Each stroke has a z key (Int64, strictly increasing, 2^24 apart when appended; strokes inserted between two others are
+  spread in the gap; when a gap runs out, one pass renumbers). `index(of:)` is a binary search over the keys. The grid is keyed by stroke (the low 32 bits of
+  the id) and an edit adds and removes the strokes it touched. An edit with up to 6 changes moves the list's tail once per change; more are one merging pass.
+  The cost of an edit: the strokes touched, plus a memory move of the stroke and key arrays (about 0.3 MB at 10 000 strokes). It is not O(1), and the plan
+  says so: it is the strokes touched times the move, never a rebuild of the indexes or the grid (`gridBuilds` stays 1; tested).
+- A journal of the applied edits (kept: 512) with a sequence number and an epoch (a clear starts the epoch over). `StrokeChange.spliced` announces edits that
+  are not removals, replacements or transforms; every change is in the journal.
+- GPU (`PageStrokeBuffers`): the instance buffer is append-only; `runs` (start, count per stroke, parallel to the page's strokes) say where each stroke is.
+  At the start of a frame that draws the page the mirror replays the journal: a stroke that comes in is written at the tail, one that goes out is dropped from
+  `runs` (its instances are dead). The page draws every instance in order while only appends happened (`isPristine`), else through an index list in z-order
+  (a ring of 4 buffers rewritten when the page changed; the same vertex code), so a piece lands exactly where the stroke it replaces was. At high zoom the window
+  list is built from the grid's strokes in z-order. **No frame can show half an edit**: all pending edits are applied inside `update`, before the page's draw is
+  encoded, on the one thread that encodes frames, and the eraser runs in `onFrameStart` (before the tick's draw), so the frame after a sample shows the strokes
+  gone and their pieces there. **Dead instances** are freed by compaction (a rewrite into a new buffer, same strokes, same order, same pixels) only when the
+  display is idle and no gesture is in progress, when at least 2048 are dead and a quarter of the live ones (or 65 536), one page per idle hop. The stroke token of
+  the union shader now comes from the stroke's id, not its place, so pieces and undone strokes keep it.
+- Counters in the HUD and readout: `rebuilds` (whole-page builds; an eraser gesture must not move it), `edits`, `dead`, `compactions`.
+
+### The eraser
+
+- **Tool.** `EraserTool` is a `Tool` made by `ToolFactory`; the input path is unchanged. Touch arbitration is unchanged: the Pencil erases, a finger erases only
+  with "pencil only" off, two fingers move the page. A finger touch of under 0.15 s and 3 points that a second finger interrupts (the first finger of a pinch) is
+  taken back, as the pen drops it. `UIPencilInteraction` (double tap; squeeze on iOS 17.5+) follows the system's preferred action: switch to the eraser (and back
+  on the next), switch to the previous tool, anything else ignored (orchestrator's addition; `ToolController.perform(_:)` is the seam, tested without UIKit).
+- **What it erases.** At touch-down the disc under the ring; then, for every real coalesced sample, the capsule between it and the one before (a fast move leaves no
+  gap); predicted samples are never erased with and the ring stays on the newest real sample. All the samples of a frame are cut against each page their bounds reach
+  in one `StrokeStore.splice`. Candidates come from the grid (cells touched by the capsules' bounds; strokes' grid bounds already include their radius).
+- **Size** is a diameter in page units (3 to 150, default 18, logarithmic slider, persisted in `ravenink.eraser.v1`); it is never multiplied by the zoom, the camera
+  of each sample's time only places the sample. **Precise** (default: the orchestrator's choice) and **stroke** modes are a segmented control in the popover.
+- **Ring.** `ToolCursor` holds centre and radius in page units; `CursorRingRenderer` draws it in the same pass after the pages, through the same camera: a faint tint
+  inside a light ring whose OUTER edge is the erased area's edge (half coverage at exactly radius x zoom device pixels), with a dark halo outside it. It appears with
+  the first frame after touch-down and goes at lift or an interruption.
+- **The cut (`EraserCutter`).** The circle of the ink at parameter t meets the capsule (radius R, axis a-b) exactly when f(t) = distance(c(t), axis) - R - r(t) < 0:
+  the ink inflated by the eraser's radius, compared by sign near the edge (review F4). Per quadratic segment f is sampled (spacing from R, the radius and the graze
+  depth so no dip deeper than the graze is missed) and each sign change bisected to 1e-9 in t; spans merge across segments. Stated bounds: **the pieces hold no ink
+  inside the capsule** (each kept circle lies outside it, the cut end's cap tangent to its edge), and **ink is removed beyond the capsule only along one stroke radius of
+  centre line at each cut** (plus a dropped sliver). A piece is the same quadratics over the kept parameters by de Casteljau on (x, y, radius) together: whole segments
+  keep their original nodes bit for bit, the radius profile (pressure, taper) is exactly the original's. **A cut through a taper** leaves the radius the taper had there:
+  a round end of that radius; the piece that holds an original tip keeps its taper. **Rules:** a stroke the eraser reaches by less than the graze (0.4 view points / zoom,
+  clamped 0.02-0.3 units: at most 0.4 px of ink stays inside the ring) is left alone, not cut (no sliver, no hairline gap); a piece whose centre line is shorter than
+  max(0.4 units, half its largest radius) is dropped; a dot is a circle; stroke mode removes a stroke the capsule reaches by more than the graze.
+- **Undo.** One `EraseCommand` per gesture (touch-down to lift) holding the frame-sized edits in order; `perform` at lift does not re-apply. Undo applies the inverses in
+  reverse (exact original strokes, ids, z-order), redo applies them again. Cost: one `StrokeStore.apply` per frame's edit (a few hundred for a long gesture; the unit test
+  prints it). Autosave sees every edit (the autosaver's default branch).
+- **Numbers on screen.** `eraserCpuMs` (mean per batch since touch-down), `eraserWorstCpuMs`, `eraserCandidates` (the last batch), `eraserCut`, `eraserRemoved`,
+  `eraserFragments`, `tool`, `eraser=size/mode`, `ring`.
+
+### What the iPad must show
+
+The ring's look and lag on the glass at 120 Hz with a real Pencil (it follows the newest real sample, so it sits one frame behind the tip at most); whether erasing
+across 10 000 strokes on the A12X keeps the pen path budget (the Mac figure is in the unit test's output; the A12X is about three times slower); the memory move per edit
+on 10 000 strokes; the double tap and squeeze actions; palm rules with the eraser; the look of cut ends (round caps tangent to the ring) and of the graze rule; fill cost
+of the index-list path against the plain path at 10 000 strokes.
+
+### Left out of step 4, and every unsure spot
+
+Left out: lasso (step 5); a "pixel" eraser that shrinks ink instead of cutting its centre line; erasing images; a gesture-level composed undo record (undo applies each
+frame's edit); eraser size shown as a number on the ring.
+
+Unverified (nothing was built or run): that every line of Swift and MSL behaves (type-checked only); `UIPencilInteraction`'s delegate calls and the two preferred-action
+properties on the installed SDK (they type-check); the shape of `UIPencilInteraction.Squeeze`; the ring's pixel diameter on the simulator within 3.5 px; that the 6 % radius bound
+keeps the pen path under 1 ms; that `swift test`'s 10 000-stroke eraser cost is under 1 ms (the test asserts it); the UI tests' pixel and timing assumptions (the
+screenshot taken during a hold, the inner 60 % band, the popover's segmented control found by `segmentedControls["eraser-mode"]`, closing a popover by a tap at the
+screen's corner); the sample interval the synthesizer plays; the guess that the rotation flake in `ContentMatrixTests` comes from no frame being drawn after a layout
+that changes only the drawable size (`viewportChanged` now asks for one: speculative, nothing in the code proves it); `StrokeBuilder.radiusError` on corners with a taper cut.
+
+## 15. Step 4 review (simulators, 2026-12-09)
+
+Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5) and the Mac GPU; no iPad, no Pencil. §14 stands as written except
+where this section corrects it (undo, the rotation flake).
+
+- **Builds.** Package, app, tests built as written (no compile error). One step-3 test still expected only the pen from the factory.
+- **Undo is now one folded edit per page** (`StrokeEditComposer`): the gesture's frame edits are folded at lift (originals keep their z keys,
+  pieces get keys inside their stroke's gap, so originals and survivors fall into runs between untouched strokes; binary search over the
+  keys places each run; the result is checked with `fits`, and a page whose keys were renumbered during the gesture keeps its edits one by
+  one). 10 000 strokes, a 459-frame gesture: undo 14 ms plus a page rebuild (the 480 edits overflowed the 512-entry journal) became
+  0.7 ms (store) + 0.6 ms (mirror), no rebuild; lift pays 0.7 ms (Mac, -O). Tested over 12 random gestures that cross a page edge and scrub.
+- **The rotation flake** (ContentMatrix, since PR 2) was the test: the readout reports landscape when the app lays out, and the system then
+  animates the window for about half a second; a screenshot in that time shows the app's (correct) last frame rotated by the compositor.
+  Evidence: 0.48 s after the readout said landscape, frame count 62, bars missing; 0.55 s later, still frame 62, every bar 0.0 px from the
+  camera (6 runs). The test now waits for a still screen. The speculative `viewportChanged` frame request was reverted.
+- **The grid** of the pages in view is built at the idle moment (it was built by the first eraser touch: 1.4 ms Mac, about 10 ms on an A12X).
+- **Measured.** Same-frame removal (engine level, 3 000 and 10 000 strokes, every frame rendered and read back): no ink deeper than graze +
+  1.5 px inside the swept area in any frame, the mirror equal to a fresh build byte for byte in every frame, nothing reappears; outside
+  the swept area plus two stroke radii at most 2/255 differs (pieces get their own union tokens). In the app (finger, 3 000 and 10 000
+  strokes, whole drawable read back each frame): the same, plus the ring is drawn in every frame from touch-down and gone in the frame after
+  lift, and the first frame after a still touch-down already shows the disc erased. Band width on the page 22.000 units (size 20 + 2 r) at
+  zoom 0.9, fit, 2x, 8.4, 11.8. Eraser CPU per batch at 300 / 3 000 / 10 000 strokes (Mac -O): mean 0.008 / 0.030 / 0.077 ms, worst 0.07 /
+  0.39 / 1.0 ms; mirror and draw plan 0.005 / 0.043 / 0.141 ms per frame (the z-order list is rebuilt from the runs, O(live instances), in each
+  edited frame). Compaction runs at idle: 0.3-0.8 ms per page. Pen per batch 2.4 us (1.5 us at step 3) with the 6 % radius bound; pressure
+  detail on a 60-unit straight line: 7 nodes before, 15-83 now, and the width range follows the force.
+- **Open for the author / the iPad.** See the review notebook page; the A12X figures are estimates (about three times the Mac).
+
+## 16. Owner bug found at step 6 (2026-12-12): a saturated pick in the system colour picker trapped (fix from step 3, merged forward)
+
+The pen popover's `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (since step 3, 6cfa42c9). The picker hands over extended sRGB; a saturated pick on a wide-gamut (Display P3) screen has components outside 0...1 (P3 green is -0.512, 1.018, -0.311), and `UInt8(-130)` is a fatal error: the app stops dead. Fix: `InkColor(extendedRed:green:blue:)` clamps to 0...1 and maps non-finite to 0. Tests: swift `InkColorTests`, UI `PenColorTests`.

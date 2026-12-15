@@ -116,6 +116,59 @@ enum ShaderSource {
   /// fragment shader. See `ShaderSource+Strokes.swift`.
   static let strokes = common + strokeBody
 
+  /// A tool's ring on the page (the eraser's area): a quad around the centre, the ring and its halo analytic in device
+  /// pixels. Its own uniforms: it needs no page.
+  static let cursor = """
+  #include <metal_stdlib>
+  using namespace metal;
+
+  // Mirrors RingUniforms in CursorRingRenderer.swift field for field (32 bytes).
+  struct RingUniforms {
+    float2 centre;           // view points
+    float2 viewport;         // view points
+    float radius;            // view points: the edge of the area (radius in page units times the zoom)
+    float pixelsPerPoint;
+    float pad0;
+    float pad1;
+  };
+
+  struct RingOut {
+    float4 position [[position]];
+    float2 offset;           // view points from the centre
+  };
+
+  vertex RingOut cursorRingVertex(uint vid [[vertex_id]], constant RingUniforms &u [[buffer(0)]]) {
+    float2 corner = float2(float(vid & 1u), float(vid >> 1)) * 2.0 - 1.0;
+    float reach = u.radius + 5.0;
+    float2 offset = corner * reach;
+    float2 view = u.centre + offset;
+    RingOut out;
+    out.position = float4(view.x / u.viewport.x * 2.0 - 1.0, 1.0 - view.y / u.viewport.y * 2.0, 0.0, 1.0);
+    out.offset = offset;
+    return out;
+  }
+
+  // The area is a faint tint inside a light ring whose OUTER edge is the area's edge (half coverage at exactly radius x zoom
+  // device pixels from the centre), with a dark halo just outside it so the ring shows on paper and on ink alike.
+  fragment float4 cursorRingFragment(RingOut in [[stage_in]], constant RingUniforms &u [[buffer(0)]]) {
+    float d = length(in.offset) * u.pixelsPerPoint;
+    float r = u.radius * u.pixelsPerPoint;
+    float inside = clamp(0.5 - (d - r), 0.0, 1.0);
+    float band = inside * clamp(0.5 + (d - (r - 2.0)), 0.0, 1.0);
+    float halo = clamp(0.5 - (d - (r + 1.5)), 0.0, 1.0) * clamp(0.5 + (d - r), 0.0, 1.0);
+    float tint = 0.06 * inside;
+    float3 rgb = float3(tint);
+    float a = tint;
+    float lightAlpha = 0.92 * band;
+    rgb = float3(lightAlpha) + rgb * (1.0 - lightAlpha);
+    a = lightAlpha + a * (1.0 - lightAlpha);
+    float haloAlpha = 0.5 * halo;
+    rgb = rgb * (1.0 - haloAlpha);
+    a = haloAlpha + a * (1.0 - haloAlpha);
+    return float4(rgb, a);
+  }
+  """
+
   /// Every source the context compiles, in order.
-  static let all = [pages, strokes]
+  static let all = [pages, strokes, cursor]
 }

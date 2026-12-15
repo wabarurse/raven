@@ -310,6 +310,55 @@ final class StrokeBuilderTests: XCTestCase {
     }
   }
 
+  /// The radius of a chain along a straight horizontal line at page x (inverting the segment's x(t) by bisection).
+  func radius(atX x: Double, of nodes: [StrokeNode]) -> Double? {
+    let stroke = Stroke(id: StrokeID(1), color: InkColor(hex: 0), nodes: nodes)
+    for seg in stroke.segments {
+      let x0 = seg.a.point.x, x1 = seg.c.point.x
+      guard x >= min(x0, x1) - 1e-9, x <= max(x0, x1) + 1e-9 else { continue }
+      var lo = 0.0, hi = 1.0
+      for _ in 0..<50 {
+        let mid = (lo + hi) / 2
+        if (seg.point(at: mid).x < x) == (x1 > x0) { lo = mid } else { hi = mid }
+      }
+      return seg.radius(at: (lo + hi) / 2)
+    }
+    return nil
+  }
+
+  func testThePressureDetailSurvivesOnALongStraightLine() {
+    // A press that wavers every 7 units along a 40-unit straight line. A span may run 24 units, and a quadratic
+    // radius over it flattens the waver: the fit now bounds the radius error as it bounds the line's.
+    let samples = stream(count: 600, force: { t in 0.25 + 0.2 * sin(t * 40 / 7 * 2 * .pi) }) { t in Vec2(5 + 40 * t, 20) }
+    var s = settings(sensitivity: 1, sharpness: 0)
+    let bounded = build(samples, s)
+    let bound = s.radiusTolerance
+    var reference = s
+    reference.radiusTolerance = 1e-5
+    let exact = build(samples, reference)
+    s.radiusTolerance = .infinity
+    let unbounded = build(samples, s)
+
+    func worst(_ nodes: [StrokeNode]) -> Double {
+      var w = 0.0
+      for k in 0...120 {
+        let x = 8 + 29.0 * Double(k) / 120
+        if let a = radius(atX: x, of: nodes), let b = radius(atX: x, of: exact) { w = max(w, abs(a - b)) }
+      }
+      return w
+    }
+    XCTAssertLessThanOrEqual(worst(bounded), 1.6 * bound, "the radius is within the stated bound of the per-sample radius")
+    XCTAssertGreaterThan(worst(unbounded), 3 * worst(bounded), "without the bound the waver is flattened (this test bites)")
+    XCTAssertGreaterThan(bounded.count, unbounded.count, "the detail costs nodes")
+    XCTAssertLessThan(bounded.count, exact.count / 2, "but far fewer than one per sample")
+  }
+
+  func testTheRadiusToleranceFollowsTheThicknessWithAFloor() {
+    XCTAssertEqual(settings(thickness: 4).radiusTolerance, 0.12, accuracy: 1e-12)
+    XCTAssertEqual(settings(thickness: 0.4).radiusTolerance, 0.012, accuracy: 1e-12)
+    XCTAssertEqual(StrokeBuilderSettings(thickness: 0.1, taper: TipTaper(sharpness: 0, thickness: 0.1), curve: PressureCurveFactory.make(sensitivity: 0), tolerance: 0.1).radiusTolerance, 0.01, accuracy: 1e-12)
+  }
+
   func testAPressWithALittleMovementIsADotNotASpeck() {
     // A tap is a round dot; the same tap with a few hundredths of a unit of movement must not shrink to the tapered
     // speck a two-taper stroke of no length would be.

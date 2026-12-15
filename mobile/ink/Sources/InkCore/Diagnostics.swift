@@ -12,6 +12,12 @@ public struct ContentStatistics: Equatable {
   public var residentPages = 0
   /// Segments of the live stroke drawn this frame (included in `instancesDrawn`).
   public var liveSegments = 0
+  /// Instances in the page buffers that nothing draws any more (strokes erased or cut), until the idle compaction frees them.
+  public var deadInstances = 0
+  /// Whole-page buffer builds since launch (the first of each page; an edit never causes one), compactions, edits replayed.
+  public var rebuilds = 0
+  public var compactions = 0
+  public var editsApplied = 0
   /// Strokes are composited as the exact union of their segments (framebuffer fetch; off on the iOS Simulator).
   public var exactUnion = false
 
@@ -29,12 +35,12 @@ public struct DiagnosticsSnapshot: Equatable {
   public var frame: FrameSnapshot
   public var content: ContentStatistics
   public var pen: PenPathSnapshot
+  public var eraser: EraserSnapshot
   /// The template string of the page nearest the screen centre, and of pages added next.
   public var template: String
   public var newPageTemplate: String
 
-  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot,
-              content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, template: String = "", newPageTemplate: String = "") {
+  public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty, template: String = "", newPageTemplate: String = "") {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
@@ -43,6 +49,7 @@ public struct DiagnosticsSnapshot: Equatable {
     self.frame = frame
     self.content = content
     self.pen = pen
+    self.eraser = eraser
     self.template = template
     self.newPageTemplate = newPageTemplate
   }
@@ -76,6 +83,17 @@ public struct DiagnosticsSnapshot: Equatable {
       "penSamples=\(f(pen.samplesPerFrame, 1))",
       "penPredicted=\(pen.predicted)",
       "touchToPresentMs=\(f(pen.meanTouchToPresentMs, 1))",
+      "dead=\(content.deadInstances)",
+      "rebuilds=\(content.rebuilds)",
+      "compactions=\(content.compactions)",
+      "edits=\(content.editsApplied)",
+      "eraserBatches=\(eraser.batches)",
+      "eraserCpuMs=\(f(eraser.cpuMs, 3))",
+      "eraserWorstCpuMs=\(f(eraser.worstCpuMs, 3))",
+      "eraserCandidates=\(eraser.candidates)",
+      "eraserCut=\(eraser.cut)",
+      "eraserRemoved=\(eraser.removed)",
+      "eraserFragments=\(eraser.fragments)",
       "template=\(template.isEmpty ? "-" : template)",
       "newtemplate=\(newPageTemplate.isEmpty ? "-" : newPageTemplate)",
     ].joined(separator: " ")

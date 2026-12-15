@@ -45,10 +45,16 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
 
   public var hasUnsavedChanges: Bool { !dirty.isEmpty || manifestDirty }
 
+  /// Pages whose file could not be read and that were edited since: their edits live in memory only. The damaged
+  /// file is never replaced (writing the page would overwrite what might still be recovered with the little drawn
+  /// since), so the owner can find it, and the readout and the HUD say how many there are.
+  public private(set) var heldBackPages: Set<PageID> = []
+
   public func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange) {
     switch change {
     case .live, .loaded: return
     default:
+      if store.unreadablePages.contains(page) { heldBackPages.insert(page); return }
       dirty.insert(page)
       touched()
     }
@@ -61,7 +67,7 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
       manifestDirty = true
     case .pagesReplaced:
       manifestDirty = true
-      for page in document.pages { dirty.insert(page.id) }
+      for page in document.pages where !store.unreadablePages.contains(page.id) { dirty.insert(page.id) }
     }
     touched()
   }
@@ -84,7 +90,7 @@ public final class Autosaver: StrokeStoreObserver, DocumentObserver {
     let pages = document.pages
     let newPageTemplate = document.newPageTemplate
     var snapshots: [PageID: [Stroke]] = [:]
-    for id in dirty { snapshots[id] = store.strokes(on: id)?.strokes ?? [] }
+    for id in dirty where !store.unreadablePages.contains(id) { snapshots[id] = store.strokes(on: id)?.strokes ?? [] }
     dirty.removeAll()
     manifestDirty = false
     firstDirty = nil

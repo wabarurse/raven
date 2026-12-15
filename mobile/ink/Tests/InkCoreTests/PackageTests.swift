@@ -153,6 +153,67 @@ final class PackageTests: XCTestCase {
     XCTAssertGreaterThan(lazy.strokeCount(on: pages[1].id), 0, "the other pages are fine")
   }
 
+  func testAPageThatWentFromNoStrokesToSomeSurvivesACrashBeforeTheManifest() throws {
+    let (doc, store) = makeNotebook()
+    _ = try save(doc, store)   // page 3 (index 2) is empty: no file, manifest count 0
+    let empty = doc.pages[2]
+    XCTAssertFalse(FileManager.default.fileExists(atPath: pageFile(empty).path))
+    // The app dies after the page file of the first stroke is written and before the manifest.
+    let stroke = Stroke(id: StrokeID(9_000), color: InkColor(hex: 0xFFFFFF), nodes: [StrokeNode(x: 10, y: 10, r: 2)])
+    let directoryURL = pageFile(empty).deletingLastPathComponent()
+    try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+    try NotebookPackage.encodePageFile(empty, strokes: [stroke]).write(to: pageFile(empty), options: .atomic)
+
+    let (storage, pages) = try NotebookStorage.open(at: directory, makePages: { [] })
+    XCTAssertTrue(storage.hasStrokes(on: pages[2].id), "the file says the page has strokes though the manifest does not")
+    let reopened = StrokeStore()
+    reopened.attach(source: storage)
+    reopened.ensureLoaded(pages[2].id)
+    XCTAssertEqual(reopened.strokes(on: pages[2].id)?.strokes, [stroke])
+    XCTAssertTrue(reopened.unreadablePages.isEmpty)
+  }
+
+  func testAPageWhoseFileWasRemovedBeforeTheManifestReadsAsEmpty() throws {
+    let (doc, store) = makeNotebook()
+    _ = try save(doc, store)
+    try FileManager.default.removeItem(at: pageFile(doc.pages[0]))   // erased empty, died before the manifest
+    let (storage, pages) = try NotebookStorage.open(at: directory, makePages: { [] })
+    let reopened = StrokeStore()
+    reopened.attach(source: storage)
+    reopened.ensureLoaded(pages[0].id)
+    XCTAssertEqual(reopened.strokeCount(on: pages[0].id), 0)
+    XCTAssertTrue(reopened.unreadablePages.isEmpty, "that is not damage")
+  }
+
+  func testAnUnreadablePageIsNeverOverwrittenByTheNextEdit() throws {
+    let (doc, store) = makeNotebook()
+    _ = try save(doc, store)
+    let junk = Data("junk".utf8)
+    try junk.write(to: pageFile(doc.pages[0]))
+    let (storage, pages) = try NotebookStorage.open(at: directory, makePages: { [] })
+    let live = StrokeStore()
+    live.attach(source: storage)
+    let document = Document(pages: pages)
+    let saver = Autosaver(storage: storage, document: document, store: live, delay: 60, maximumDelay: 60)
+    live.ensureLoaded(pages[0].id)
+    XCTAssertEqual(live.unreadablePages, [pages[0].id])
+
+    live.append(Stroke(id: live.makeStrokeID(), color: InkColor(hex: 1), nodes: [StrokeNode(x: 3, y: 3, r: 1)]), to: pages[0].id)
+    live.append(Stroke(id: live.makeStrokeID(), color: InkColor(hex: 1), nodes: [StrokeNode(x: 4, y: 4, r: 1)]), to: pages[1].id)
+    saver.flush()
+    saver.waitUntilWritten()
+    XCTAssertEqual(try Data(contentsOf: pageFile(pages[0])), junk, "the damaged file is still there, untouched")
+    XCTAssertEqual(saver.heldBackPages, [pages[0].id])
+    XCTAssertEqual(try storage.readStrokes(for: pages[1].id).count, store.strokeCount(on: pages[1].id) + 1, "other pages are saved as usual")
+  }
+
+  func testOnlyTheOpenThatCreatesANotebookSaysSo() throws {
+    let (first, _) = try NotebookStorage.open(at: directory, makePages: { Document(pageCount: 2).pages })
+    XCTAssertTrue(first.wasCreated, "launch flags may fill a notebook this open created")
+    let (again, _) = try NotebookStorage.open(at: directory, makePages: { Document(pageCount: 9).pages })
+    XCTAssertFalse(again.wasCreated, "and never one that was already there")
+  }
+
   func testAMissingNotebookIsCreatedAndAStrayFileIsRefused() throws {
     let (storage, pages) = try NotebookStorage.open(at: directory, makePages: { Document(pageCount: 2).pages })
     XCTAssertEqual(pages.count, 2)

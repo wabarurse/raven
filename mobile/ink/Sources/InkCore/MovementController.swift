@@ -285,6 +285,20 @@ public final class MovementController: MovementDriver {
     notify()
   }
 
+  /// The Pencil came down on a coasting page: the fling's momentum ends here (and with it the free phase, unless a
+  /// spring, a bounce or a glide is still on its way to a fixed place). Fingers are not affected (they have their
+  /// own path: a touch already takes over from wherever the camera is).
+  public func stopMomentum() {
+    guard phase == .free else { return }
+    coasting = [false, false]
+    if bounce == nil && glideTarget == nil {
+      // What is left of the velocity is an edge spring's: it restarts from rest, which a critically damped spring
+      // reaches without a wobble.
+      velocity = .zero
+    }
+    settleIfDone()
+  }
+
   // MARK: Time
 
   /// Advances momentum, springs and glides to `time`. Call once per display frame while

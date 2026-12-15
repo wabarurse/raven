@@ -13,6 +13,10 @@ public struct InkNotebookContext {
   public let storage: NotebookStorage?
   public let commands: CommandStack
   public let configuration: PenConfigurationStore
+  public let eraser: EraserConfigurationStore
+  /// What the tools show on the page (the eraser's ring), and the eraser's numbers.
+  public let cursor = ToolCursor()
+  public let eraserStatistics = EraserStatistics()
   public let preferences: InkPreferences
   /// Why the notebook on disk could not be opened (the app then runs on an empty notebook and keeps nothing), if so.
   public let openError: String?
@@ -36,9 +40,11 @@ public struct InkNotebookContext {
       defaults = suite
     }
     let configuration = PenConfigurationStore(defaults: defaults)
+    let eraser = EraserConfigurationStore(defaults: defaults)
     let preferences = InkPreferences(defaults: defaults)
     if let pencilOnly = options.pencilOnly { preferences.drawWithPencilOnly = pencilOnly }
     applyPen(options.penSettings, to: configuration)
+    applyEraser(options.eraserSettings, to: eraser)
 
     var storage: NotebookStorage?
     var failure: String?
@@ -69,7 +75,15 @@ public struct InkNotebookContext {
     }
     return InkNotebookContext(
       options: options, document: document, strokes: strokes, storage: storage, commands: CommandStack(store: strokes),
-      configuration: configuration, preferences: preferences, openError: failure)
+      configuration: configuration, eraser: eraser, preferences: preferences, openError: failure)
+  }
+
+  static func applyEraser(_ settings: [String: String], to store: EraserConfigurationStore) {
+    guard !settings.isEmpty else { return }
+    var c = store.configuration
+    if let v = settings["size"].flatMap(Double.init) { c.size = v }
+    if let mode = settings["mode"].flatMap(EraserMode.init(rawValue:)) { c.mode = mode }
+    store.configuration = c
   }
 
   static func applyPen(_ settings: [String: String], to store: PenConfigurationStore) {

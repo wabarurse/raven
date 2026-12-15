@@ -10,17 +10,20 @@ public protocol PageContentResources: AnyObject {
   func endFrame()
   /// Builds what the pages in `ids` will need, at most one page per call; true if it built one.
   @discardableResult func prepare(_ ids: [PageID]) -> Bool
+  /// Rewrites the buffers of one page whose instances are mostly dead (strokes erased or cut): the same pixels in less memory.
+  /// For the idle moment only; true if it rewrote one.
+  @discardableResult func compactOnePage() -> Bool
   var statistics: ContentStatistics { get }
 }
 
 /// The ink renderer's shared state: the pipelines, and one `PageStrokeBuffers` per page that has
 /// been drawn recently, created the first time the page is in (or near) view and never for pages
-/// that are not (opening a 200-page notebook builds nothing). It listens to the `StrokeStore`, so a
-/// change on a page marks only that page's buffers.
+/// that are not (opening a 200-page notebook builds nothing). Each page's buffers follow its edit journal when a frame
+/// is about to draw it, so a change on a page costs that page's strokes touched and nothing for the others.
 ///
 /// Memory: about 0.4 MB of GPU buffer per 1 000 strokes of nine segments (44 bytes a segment, plus
 /// 25 % growth room), at most `maximumResidentPages` pages at a time, least recently drawn out first.
-public final class StrokeRenderResources: PageContentResources, StrokeStoreObserver {
+public final class StrokeRenderResources: PageContentResources {
   public static let maximumResidentPages = 12
 
   private let device: MTLDevice
@@ -29,6 +32,7 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   let listedSegments: MTLRenderPipelineState
   private var pages: [PageID: PageStrokeBuffers] = [:]
   private let liveBuffer: LiveStrokeBuffer
+  private let counters = BufferCounters()
   private var frame: UInt64 = 0
   private var drawing = ContentStatistics()
   public private(set) var statistics = ContentStatistics()
@@ -39,26 +43,13 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
     allSegments = try context.pipeline(vertex: "strokeSegmentVertex", fragment: "strokeSegmentFragment", writesUnion: true)
     listedSegments = try context.pipeline(vertex: "strokeSegmentIndexedVertex", fragment: "strokeSegmentFragment", writesUnion: true)
     liveBuffer = LiveStrokeBuffer(device: context.device)
-    store.observers.add(self)
   }
 
-  // MARK: Store changes
-
-  public func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange) {
-    guard let buffers = pages[page] else { return }
-    switch change {
-    case .live:
-      break   // the live stroke has its own buffer, never the page's
-    case .appended, .loaded:
-      break   // written at the tail by the next `update`
-    case .extended(let index, let nodesBefore):
-      // A live stroke grows at the tail of the page. A dot turning into a chain changes its own
-      // instance, and a stroke in the middle shifts everything after it: rebuild those.
-      if nodesBefore == 1 || index != (store.strokes(on: page)?.count ?? 0) - 1 { buffers.isStale = true }
-    default:
-      buffers.isStale = true
-    }
-  }
+  /// Whole-page builds so far (the first build of each page, a restart after a clear), compactions and edits replayed: a
+  /// test or the HUD can see that an eraser stroke rebuilt nothing.
+  public var rebuildCount: Int { counters.rebuilds }
+  public var compactionCount: Int { counters.compactions }
+  public var editsAppliedCount: Int { counters.editsApplied }
 
   // MARK: Frames
 
@@ -74,6 +65,10 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
     }
     drawing.residentPages = pages.count
     drawing.gpuBytes = pages.values.reduce(0) { $0 + $1.gpuBytes }
+    drawing.deadInstances = pages.values.reduce(0) { $0 + $1.deadInstances }
+    drawing.rebuilds = counters.rebuilds
+    drawing.compactions = counters.compactions
+    drawing.editsApplied = counters.editsApplied
     statistics = drawing
   }
 
@@ -84,10 +79,20 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
     for id in ids {
       guard store.isLoaded(id), let strokes = store.strokes(on: id), strokes.count > 0 else { continue }
       if let existing = pages[id], !existing.isStale, existing.instances != nil { continue }
-      let buffers = pages[id] ?? PageStrokeBuffers(device: device)
+      let buffers = pages[id] ?? PageStrokeBuffers(device: device, counters: counters)
       pages[id] = buffers
       buffers.update(from: strokes)
       buffers.lastUsedFrame = frame
+      return true
+    }
+    return false
+  }
+
+  @discardableResult
+  public func compactOnePage() -> Bool {
+    for (id, buffers) in pages where buffers.wantsCompaction {
+      guard let strokes = store.strokes(on: id) else { continue }
+      buffers.compact(from: strokes)
       return true
     }
     return false
@@ -124,25 +129,22 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   }
 
   private func encodeCommitted(_ strokes: PageStrokes, page: Page, geometry: PageUniforms, visible: Rect, into encoder: MTLRenderCommandEncoder) {
-    let buffers = pages[page.id] ?? PageStrokeBuffers(device: device)
+    let buffers = pages[page.id] ?? PageStrokeBuffers(device: device, counters: counters)
     pages[page.id] = buffers
-    buffers.update(from: strokes)
     buffers.lastUsedFrame = frame
+    let plan = buffers.drawPlan(for: strokes, pageSize: page.size, visible: visible)
     drawing.strokes += strokes.count
-    drawing.segments += buffers.instanceCount
-    guard let instances = buffers.instances, buffers.instanceCount > 0 else { return }
+    drawing.segments += buffers.liveInstanceCount
+    guard let instances = buffers.instances, plan.count > 0 else { return }
 
     var uniforms = geometry
-    let listed = buffers.window(for: strokes, pageSize: page.size, visible: visible)
-    let count = listed ? buffers.indexCount : buffers.instanceCount
-    guard count > 0 else { return }
-    encoder.setRenderPipelineState(listed ? listedSegments : allSegments)
+    encoder.setRenderPipelineState(plan.listed ? listedSegments : allSegments)
     encoder.setVertexBytes(&uniforms, length: MemoryLayout<PageUniforms>.stride, index: 0)
     encoder.setFragmentBytes(&uniforms, length: MemoryLayout<PageUniforms>.stride, index: 0)
     encoder.setVertexBuffer(instances, offset: 0, index: 1)
-    if listed { encoder.setVertexBuffer(buffers.index, offset: 0, index: 2) }
-    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count)
-    drawing.instancesDrawn += count
+    if plan.listed { encoder.setVertexBuffer(plan.indices, offset: 0, index: 2) }
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: plan.count)
+    drawing.instancesDrawn += plan.count
   }
 }
 

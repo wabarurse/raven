@@ -53,11 +53,11 @@ public final class NotebookSession: PullToAddDelegate, DocumentObserver {
     document.setTemplate(template, forPageAt: currentPageIndex)
   }
 
-  public func diagnostics(frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty) -> DiagnosticsSnapshot {
+  public func diagnostics(frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, eraser: EraserSnapshot = .empty) -> DiagnosticsSnapshot {
     let current = document.pages.indices.contains(currentPageIndex) ? document.pages[currentPageIndex].background.templateString : nil
     return DiagnosticsSnapshot(
       camera: movement.camera, limits: movement.limits, pageCount: document.pages.count,
-      phase: movement.phase, pull: pull.progress, frame: frame, content: content, pen: pen,
+      phase: movement.phase, pull: pull.progress, frame: frame, content: content, pen: pen, eraser: eraser,
       template: current ?? "custom", newPageTemplate: document.newPageTemplate.string)
   }
 }

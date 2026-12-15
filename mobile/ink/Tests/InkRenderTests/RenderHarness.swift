@@ -15,9 +15,11 @@ enum RenderHarness {
   }
 
   /// A square page of `page` units drawn at `pixelsPerUnit` device pixels per unit, white ink on black.
-  static func render(context: MetalContext, store: StrokeStore, page: Page, pixelsPerUnit: Int) throws -> Image {
+  /// `resources` lets a test keep the GPU buffers between renders (what an edit must update in place); `visible` is the part of
+  /// the page the layer may cull to (the whole page by default).
+  static func render(context: MetalContext, store: StrokeStore, page: Page, pixelsPerUnit: Int, resources existing: StrokeRenderResources? = nil, visible: Rect? = nil) throws -> Image {
     guard context.device.hasUnifiedMemory else { throw XCTSkip("readback below assumes unified memory") }
-    let resources = try StrokeRenderResources(context: context, store: store)
+    let resources = try existing ?? StrokeRenderResources(context: context, store: store)
     let pixels = Int(page.size.x) * pixelsPerUnit
     let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: pixels, height: pixels, mipmapped: false)
     descriptor.usage = .renderTarget
@@ -32,7 +34,7 @@ enum RenderHarness {
     uniforms.scale = 1
     uniforms.pixelsPerPoint = Float(pixelsPerUnit)
     resources.beginFrame()
-    resources.encode(page: page, geometry: uniforms, visible: Rect(origin: .zero, size: page.size), into: encoder)
+    resources.encode(page: page, geometry: uniforms, visible: visible ?? Rect(origin: .zero, size: page.size), into: encoder)
     resources.endFrame()
     encoder.endEncoding()
     commands.commit()

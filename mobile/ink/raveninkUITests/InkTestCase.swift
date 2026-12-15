@@ -37,6 +37,16 @@ class InkTestCase: XCTestCase {
     var redo = 0
     var saves = 0
     var pen = ""
+    var eraserBatches = 0
+    var eraserCpuMs = 0.0
+    var eraserWorstCpuMs = 0.0
+    var eraserCut = 0
+    var eraserRemoved = 0
+    var eraserFragments = 0
+    var dead = 0
+    var rebuilds = 0
+    var edits = 0
+    var eraserSetting = ""
     var raw = ""
 
     init?(_ label: String) {
@@ -65,6 +75,16 @@ class InkTestCase: XCTestCase {
         case "redo": redo = Int(kv[1]) ?? 0
         case "saves": saves = Int(kv[1]) ?? 0
         case "pen": pen = kv[1]
+        case "eraser": eraserSetting = kv[1]
+        case "eraserBatches": eraserBatches = Int(kv[1]) ?? 0
+        case "eraserCpuMs": eraserCpuMs = Double(kv[1]) ?? 0
+        case "eraserWorstCpuMs": eraserWorstCpuMs = Double(kv[1]) ?? 0
+        case "eraserCut": eraserCut = Int(kv[1]) ?? 0
+        case "eraserRemoved": eraserRemoved = Int(kv[1]) ?? 0
+        case "eraserFragments": eraserFragments = Int(kv[1]) ?? 0
+        case "dead": dead = Int(kv[1]) ?? 0
+        case "rebuilds": rebuilds = Int(kv[1]) ?? 0
+        case "edits": edits = Int(kv[1]) ?? 0
         case "viewport": if let p = pair("x") { viewport = CGSize(width: p.0, height: p.1) }
         case "content": if let p = pair("x") { content = CGSize(width: p.0, height: p.1) }
         case "pages": pages = Int(kv[1]) ?? 0
@@ -89,6 +109,9 @@ class InkTestCase: XCTestCase {
       CGPoint(x: (v.x - viewport.width / 2) / zoom + centre.x, y: (v.y - viewport.height / 2) / zoom + centre.y)
     }
 
+    /// The eraser's ring is up (a finger or Pencil is erasing).
+    var ringUp: Bool { raw.contains("ring=1") }
+    var tool: String { raw.split(separator: " ").first { $0.hasPrefix("tool=") }.map { String($0.dropFirst(5)) } ?? "" }
     var pageMidX: Double { content.width / 2 }
     var screenCentre: CGPoint { CGPoint(x: viewport.width / 2, y: viewport.height / 2) }
   }
@@ -194,6 +217,34 @@ class InkTestCase: XCTestCase {
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
     return Pixels(width: w, height: h, data: data)
+  }
+
+  /// Waits until two screenshots a moment apart are the same (at most `timeout` seconds). The readout reports a rotation as soon
+  /// as the app lays out for it, but the system then animates the window into place for about half a second: a screenshot
+  /// in that time shows the app's (unchanged, correct) last frame rotated and scaled by the compositor, not what the user sees
+  /// when it ends. (Measured on the iPad simulator: 0.48 s after the readout said landscape the frame count had not moved and
+  /// the bars were missing from the screenshot; 0.55 s later, still the same frame, every bar was within 0.0 px of the camera.)
+  func waitForStillScreen(timeout: TimeInterval = 4) throws {
+    let deadline = Date().addingTimeInterval(timeout)
+    var previous = try screenshot()
+    while Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.25)
+      let next = try screenshot()
+      if next.width == previous.width && next.height == previous.height && next.data == previous.data { return }
+      previous = next
+    }
+  }
+
+  func differingPixels(_ a: Pixels, _ b: Pixels, belowRow top: Int, tolerance: Int = 1) -> Int {
+    precondition(a.width == b.width && a.height == b.height)
+    var count = 0
+    for y in top..<a.height {
+      for x in 0..<a.width {
+        let i = (y * a.width + x) * 4
+        if abs(Int(a.data[i]) - Int(b.data[i])) > tolerance || abs(Int(a.data[i + 1]) - Int(b.data[i + 1])) > tolerance || abs(Int(a.data[i + 2]) - Int(b.data[i + 2])) > tolerance { count += 1 }
+      }
+    }
+    return count
   }
 
   /// Half the length of a horizontal test line through the screen centre: 150 points where the page is wide enough on

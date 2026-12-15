@@ -23,6 +23,10 @@ public protocol MovementDriver: CameraSource {
   func touchesEnded(at time: TimeInterval)
   func touchesCancelled(at time: TimeInterval)
   func step(at time: TimeInterval)
+  /// A Pencil landed: a page that is coasting on its momentum stops where it is, so the ink goes where the
+  /// tip touched. A spring back from an edge or a zoom bounce, or a glide, still finishes (they end somewhere
+  /// fixed and the camera history places the samples). A no-op for a driver with no momentum.
+  func stopMomentum()
 
   /// The view changed size (rotation, split view).
   func setViewport(_ size: Vec2)
@@ -37,4 +41,5 @@ public protocol MovementDriver: CameraSource {
 
 extension MovementDriver {
   public var isAnimating: Bool { phase == .free }
+  public func stopMomentum() {}
 }

@@ -298,6 +298,26 @@ final class InputRulesTests: XCTestCase {
     XCTAssertEqual(recorder.camera(at: 11.5), moved)
   }
 
+  func testACameraMadeInATickIsStampedWithTheFramesTargetTime() {
+    let driver = ScriptedDriver(layout: NotebookLayout(pages: [Page()]), viewport: Vec2(834, 1194))
+    var now = 10.0
+    let recorder = CameraRecorder(source: driver, clock: { now })
+    let opening = driver.camera
+    let moved = Camera(centre: opening.centre + Vec2(0, 5), zoom: opening.zoom, viewport: opening.viewport)
+    // The tick starts at 10.000, the frame reaches the glass at 10.0083 (one 120 Hz slot later).
+    now = 10.000
+    recorder.stampOverride = 10.0083
+    driver.show(moved)
+    recorder.stampOverride = nil
+    XCTAssertEqual(recorder.camera(at: 10.004), opening, "a sample made before the frame was on the glass is placed under the old camera")
+    XCTAssertEqual(recorder.camera(at: 10.0083), moved)
+    // Without the override (a camera set by a finger) the clock is used.
+    let again = Camera(centre: opening.centre + Vec2(0, 9), zoom: opening.zoom, viewport: opening.viewport)
+    now = 10.5
+    driver.show(again)
+    XCTAssertEqual(recorder.camera(at: 10.5), again)
+  }
+
   // MARK: Statistics and the latency policy
 
   func testPenPathStatistics() {
