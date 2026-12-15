@@ -33,7 +33,12 @@ public final class Selection {
   }
 
   public var count: Int { sets.reduce(0) { $0 + $1.count } }
+  /// The smallest factor a resize may scale the whole selection by: the most restrictive of its sets (at most 1).
+  public var smallestScale: Double { sets.map { $0.smallestScale }.max() ?? 1 }
   public var strokeSets: [StrokeSet] { sets.compactMap { $0 as? StrokeSet } }
+  public var imageSets: [ImageSet] { sets.compactMap { $0 as? ImageSet } }
+  /// The images the selection holds.
+  public var imageCount: Int { imageSets.reduce(0) { $0 + $1.count } }
   /// Instances the selection layer draws for it.
   public var segmentCount: Int { strokeSets.reduce(0) { $0 + $1.segmentCount } }
 }
@@ -45,8 +50,8 @@ public protocol SelectionObserver: AnyObject {
 /// The selection as everyone who shows it sees it: the tool changes it, the renderer draws it, the menu and the HUD follow it. An
 /// observable value holder (the same shape as `ToolCursor`): it holds no rule and does no work.
 ///
-/// A selection is **shown in place** (the strokes stay in the page, its outline and corner handles are drawn over them) until the user starts to move
-/// it; from then it is **lifted**: its strokes are hidden from their page's draw list and drawn by the selection layer with `transform`,
+/// A selection is **shown in place** (the items stay in the page, its outline and corner handles are drawn over them) until the user starts to move
+/// it; from then it is **lifted**: its items are hidden from their page (each kind's own draw list) and drawn by that kind's lifted layer with `transform`,
 /// on the page under its middle (`targetPage`, shifted by `targetOffset`, the source page's origin minus the target's). Nothing is
 /// committed while it is lifted; the drop commits it (`SelectionController`) and hands the state a new, shown-in-place selection.
 public final class SelectionState {
@@ -58,6 +63,8 @@ public final class SelectionState {
   public private(set) var targetOffset = Vec2.zero
   /// The options menu is up (a tap inside the selected area shows it, a second tap, a tap outside or any change of the selection hides it).
   public private(set) var menuVisible = false
+  /// A picture being cropped (its window is dragged; nothing is committed until Done).
+  public private(set) var cropSession: CropSession?
   /// A place on the notebook where "paste" is on offer (a tap on empty paper while the clipboard has ink).
   public private(set) var pasteOffer: Vec2?
   /// Counts selections made (any change of what is selected).
@@ -70,7 +77,8 @@ public final class SelectionState {
   public private(set) var layerBase = Similarity2D.identity
   /// Counts changes of what is hidden (page draw lists follow it, a set comparison per frame would be O(strokes)).
   public private(set) var hiddenRevision = 0
-  public private(set) var hiddenIDs: Set<StrokeID> = []
+  /// What the lift hides from its page, per kind of item (the raw ids of the items of each kind; each kind's layer reads its own).
+  public private(set) var hiddenItems: [PageItemKind: Set<UInt64>] = [:]
   public private(set) var hiddenPage: PageID?
   public let observers = ObserverList<SelectionObserver>()
 
@@ -81,8 +89,11 @@ public final class SelectionState {
   /// The strokes the selection layer draws, in z-order (bottom first).
   public var layerStrokes: [Stroke] { selection?.strokeSets.flatMap { $0.strokes } ?? [] }
 
-  /// The ids the page `page` leaves out of its draw list now.
-  public func hidden(on page: PageID) -> Set<StrokeID> { hiddenPage == page ? hiddenIDs : [] }
+  /// The items of `kind` that the page `page` leaves out of what it draws now (raw ids; the kind's layer knows its own id type).
+  public func hidden(_ kind: PageItemKind, on page: PageID) -> Set<UInt64> { hiddenPage == page ? hiddenItems[kind] ?? [] : [] }
+
+  /// The strokes the page leaves out of its draw list now.
+  public func hidden(on page: PageID) -> Set<StrokeID> { Set(hidden(.strokes, on: page).map { StrokeID($0) }) }
 
   // MARK: Changes (the controller and the tool make them)
 
@@ -102,12 +113,33 @@ public final class SelectionState {
     notify()
   }
 
+  public func startCrop(_ session: CropSession) {
+    cropSession = session
+    menuVisible = false
+    notify()
+  }
+
+  public func setCrop(_ crop: CropRect) {
+    guard let cropSession else { return }
+    let before = cropSession.working
+    cropSession.set(crop)
+    if cropSession.working != before { notify() }
+  }
+
+  public func endCrop() {
+    guard cropSession != nil else { return }
+    cropSession = nil
+    notify()
+  }
+
   /// The selection leaves its page's draw list for the selection layer (same pixels: the layer draws it with the identity).
   public func lift() {
     guard let selection, !isLifted else { return }
     isLifted = true
     hiddenPage = selection.page
-    hiddenIDs = Set(selection.strokeSets.flatMap { $0.ids })
+    var hidden: [PageItemKind: Set<UInt64>] = [:]
+    for set in selection.sets { hidden[set.kind, default: []].formUnion(set.rawIDs) }
+    hiddenItems = hidden
     hiddenRevision += 1
     notify()
   }
@@ -150,8 +182,8 @@ public final class SelectionState {
   }
 
   private func unhide() {
-    guard !hiddenIDs.isEmpty || hiddenPage != nil else { return }
-    hiddenIDs = []
+    guard !hiddenItems.isEmpty || hiddenPage != nil else { return }
+    hiddenItems = [:]
     hiddenPage = nil
     hiddenRevision += 1
   }
@@ -162,6 +194,8 @@ public final class SelectionState {
 /// The lasso's numbers for the HUD and the test readout.
 public struct SelectionSnapshot: Equatable {
   public var selected: Int
+  /// How many of the selected items are images.
+  public var images = 0
   public var layerInstances: Int
   /// Page units of the page the selection is on, and that page's top-left in the notebook (so a test can find the box on the glass).
   public var box: Rect?
@@ -178,7 +212,7 @@ public struct SelectionSnapshot: Equatable {
   public var candidates: Int
 
   public static let empty = SelectionSnapshot(
-    selected: 0, layerInstances: 0, box: nil, boxOrigin: .zero, lifted: false, selectMs: 0, liftMs: 0, dropMs: 0, dragMs: 0, dragWorstMs: 0, drops: 0,
+    selected: 0, images: 0, layerInstances: 0, box: nil, boxOrigin: .zero, lifted: false, selectMs: 0, liftMs: 0, dropMs: 0, dragMs: 0, dragWorstMs: 0, drops: 0,
     candidates: 0)
 }
 
@@ -218,7 +252,7 @@ public final class SelectionStatistics {
   public func snapshot(of state: SelectionState, layout: NotebookLayout) -> SelectionSnapshot {
     let origin = state.selection.flatMap { s in layout.frames.first { $0.id == s.page }?.rect.origin } ?? .zero
     return SelectionSnapshot(
-      selected: state.selection?.count ?? 0, layerInstances: state.isLifted ? state.selection?.segmentCount ?? 0 : 0, box: state.selection?.area, boxOrigin: origin,
+      selected: state.selection?.count ?? 0, images: state.selection?.imageCount ?? 0, layerInstances: state.isLifted ? (state.selection?.segmentCount ?? 0) + (state.selection?.imageCount ?? 0) : 0, box: state.selection?.area, boxOrigin: origin,
       lifted: state.isLifted, selectMs: selectMs, liftMs: liftMs, dropMs: dropMs, dragMs: dragMs, dragWorstMs: dragWorstMs, drops: drops, candidates: candidates)
   }
 }

@@ -102,24 +102,32 @@ public struct SelectionGesture: Equatable {
     case rotate
   }
 
+  /// The least a resize ever scales by in one drag (an absolute floor; a selection's own floor, `smallestScale`, is usually higher).
   public static let minimumScale = 0.05
   public static let maximumScale = 40.0
+  /// What a selection may shrink to: its longer side stays at least this many page units, and its thinnest stroke at least this radius
+  /// (below that Float loses the shape: a 50-times shrunk selection came back 0.7 units off when grown again).
+  public static let minimumBoxSide = 2.0
+  public static let minimumRadius = 0.05
 
   public let kind: Kind
   public let base: Rect
   /// Where the touch began, page units.
   public let start: Vec2
+  /// The smallest factor a resize may reach (the selection's `smallestScale`).
+  public let smallestScale: Double
 
-  public init(kind: Kind, base: Rect, start: Vec2) {
+  public init(kind: Kind, base: Rect, start: Vec2, smallestScale: Double = SelectionGesture.minimumScale) {
     self.kind = kind
     self.base = base
     self.start = start
+    self.smallestScale = max(smallestScale, Self.minimumScale)
   }
 
-  public init?(handle: SelectionHandle, base: Rect, start: Vec2) {
+  public init?(handle: SelectionHandle, base: Rect, start: Vec2, smallestScale: Double = SelectionGesture.minimumScale) {
     switch handle {
-    case .body: self.init(kind: .move, base: base, start: start)
-    case .corner(let i): self.init(kind: .resize(corner: i), base: base, start: start)
+    case .body: self.init(kind: .move, base: base, start: start, smallestScale: smallestScale)
+    case .corner(let i): self.init(kind: .resize(corner: i), base: base, start: start, smallestScale: smallestScale)
     }
   }
 
@@ -136,7 +144,7 @@ public struct SelectionGesture: Equatable {
       let length2 = simd_dot(diagonal, diagonal)
       guard length2 > 1e-12 else { return .identity }
       let p = point - (start - grabbed)
-      let s = min(max(simd_dot(p - anchor, diagonal) / length2, Self.minimumScale), Self.maximumScale)
+      let s = min(max(simd_dot(p - anchor, diagonal) / length2, smallestScale), Self.maximumScale)
       return .scale(s, about: anchor)
     case .rotate:
       let mid = base.mid

@@ -9,6 +9,11 @@ public struct InkNotebookContext {
   public let options: InkLaunchOptions
   public let document: Document
   public let strokes: StrokeStore
+  /// What the pages hold: the strokes and the images (the one context the tools, the commands and the renderer share).
+  public let content: NotebookContent
+  public var images: ImageStore { content.images }
+  /// The bytes of the notebook's images (files named by their hash in the notebook's directory; memory when nothing is kept).
+  public let assets: AssetStore
   /// The notebook's file; nil when nothing is kept (a test run, generated content, or a file that could not be opened).
   public let storage: NotebookStorage?
   public let commands: CommandStack
@@ -50,6 +55,8 @@ public struct InkNotebookContext {
     var failure: String?
     var document = options.makeDocument()
     let strokes = StrokeStore()
+    let images = ImageStore()
+    var assets: AssetStore = MemoryAssetStore()
     switch persistence {
     case .none:
       break
@@ -65,16 +72,20 @@ public struct InkNotebookContext {
         // -RAVENINK_TEMPLATE) seeds only a notebook that has none (new, or written before manifests kept one).
         document.newPageTemplate = opened.storage.newPageTemplate ?? options.initialTemplate()
         strokes.attach(source: opened.storage)
+        images.attach(source: opened.storage)
+        assets = DirectoryAssetStore(notebook: url)
         storage = opened.storage
       } catch let problem {
         // Never replace a notebook that cannot be read: run on an empty one and keep nothing.
         storage = nil
+        assets = MemoryAssetStore()
         document = options.makeDocument()
         failure = "could not open the notebook \(name): \(problem)"
       }
     }
+    let content = NotebookContent(strokes: strokes, images: images)
     return InkNotebookContext(
-      options: options, document: document, strokes: strokes, storage: storage, commands: CommandStack(store: strokes),
+      options: options, document: document, strokes: strokes, content: content, assets: assets, storage: storage, commands: CommandStack(content: content),
       configuration: configuration, eraser: eraser, preferences: preferences, openError: failure)
   }
 

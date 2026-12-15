@@ -19,6 +19,7 @@ final class PenColorTests: InkTestCase {
 
   func testTheSystemColourPickerCanBeUsedAndTheAppStaysResponsive() throws {
     var r = try launch(extra: Self.blank)
+    try XCTSkipIf(r.viewport.width < 700, "the picker is a popover on an iPad and a sheet on an iPhone: driven on the iPad")
     app.buttons["pen-button"].tap()
     XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5))
     let picker = app.descendants(matching: .any)["pen-color-picker"]
@@ -33,7 +34,7 @@ final class PenColorTests: InkTestCase {
     }
     r = try readout(where: { $0.pen != "" }, "responsive after the spectrum")
     try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/picker1.png"))
-    // The sliders (a spectrum tap near the picker's edge can close it where the popover is smaller: open it again).
+    // The sliders (a spectrum tap near the picker's edge can close it where the popover is smaller, as on the iPad Pro 11: open it again).
     if !app.buttons["Sliders"].waitForExistence(timeout: 3) {
       if !app.sliders["pen-thickness"].exists { app.buttons["pen-button"].tap() }
       app.descendants(matching: .any)["pen-color-picker"].tap()
@@ -57,6 +58,7 @@ extension PenColorTests {
   /// After colours were switched (swatches and the system picker) the toolbar and the page still answer.
   func testAfterSwitchingColoursToolbarAndPageStillAnswer() throws {
     var r = try launch(extra: Self.blank)
+    try XCTSkipIf(r.viewport.width < 700, "the picker is a popover on an iPad and a sheet on an iPhone: driven on the iPad")
     for round in 0..<3 {
       app.buttons["pen-button"].tap()
       XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5), "round \(round): the pen popover")
@@ -73,12 +75,12 @@ extension PenColorTests {
         usleep(600_000)
       }
       XCTAssertFalse(app.sliders["pen-thickness"].exists, "round \(round): the popover went away after \(tries) taps")
-      // (Step 3 has only the pen: the toolbar's answer is the pen popover opening and closing again.)
+      app.buttons["lasso-button"].tap()
+      r = try readout(where: { $0.tool == "lasso" }, "round \(round): the toolbar answers")
       app.buttons["pen-button"].tap()
-      XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5), "round \(round): the toolbar answers")
-      app.buttons["pen-button"].tap()
+      r = try readout(where: { $0.tool == "pen" }, "round \(round): back to the pen")
+      app.buttons["pen-button"].tap()   // closes the popover the pen button opens when the pen is in hand
       usleep(600_000)
-      r = try readout(where: { _ in true }, "round \(round): the readout answers")
       let c = r.screenCentre
       var f = MultiTouch.Finger(start: CGPoint(x: c.x - 60, y: c.y), lift: 0)
       f.move(to: CGPoint(x: c.x + 60, y: c.y + 30), over: 0.4)

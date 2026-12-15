@@ -18,10 +18,44 @@ public struct ContentStatistics: Equatable {
   public var rebuilds = 0
   public var compactions = 0
   public var editsApplied = 0
+  /// Images drawn this frame (the pages in view), how many of them stood in a placeholder because their texture was not ready, the textures
+  /// resident and their bytes (mips included), decodes under way, and the milliseconds the last decode took.
+  public var images = 0
+  public var imagePlaceholders = 0
+  public var imageTextures = 0
+  public var imageBytes = 0
+  public var imagePending = 0
+  public var imageDecodeMs = 0.0
+  /// The notebook's image files (distinct pictures) and their bytes on disk, images in the notebook, and the app's memory footprint in bytes.
+  public var assetFiles = 0
+  public var assetBytes = 0
+  public var imagesInNotebook = 0
+  public var footprintBytes = 0
   /// Strokes are composited as the exact union of their segments (framebuffer fetch; off on the iOS Simulator).
   public var exactUnion = false
 
   public init() {}
+
+  /// The sum of what two kinds of content report (the images and the ink): every count adds; the union flag is the renderer's.
+  public mutating func add(_ other: ContentStatistics) {
+    strokes += other.strokes
+    segments += other.segments
+    instancesDrawn += other.instancesDrawn
+    gpuBytes += other.gpuBytes
+    residentPages = max(residentPages, other.residentPages)
+    liveSegments += other.liveSegments
+    deadInstances += other.deadInstances
+    rebuilds += other.rebuilds
+    compactions += other.compactions
+    editsApplied += other.editsApplied
+    exactUnion = exactUnion || other.exactUnion
+    images += other.images
+    imagePlaceholders += other.imagePlaceholders
+    imageTextures += other.imageTextures
+    imageBytes += other.imageBytes
+    imagePending += other.imagePending
+    imageDecodeMs = max(imageDecodeMs, other.imageDecodeMs)
+  }
 }
 
 /// A flat, parseable line of everything a reviewer or a UI test wants to read: camera, notebook,
@@ -78,6 +112,16 @@ public struct DiagnosticsSnapshot: Equatable {
       "drawn=\(content.instancesDrawn)",
       "gpuBytes=\(content.gpuBytes)",
       "union=\(content.exactUnion ? 1 : 0)",
+      "images=\(content.images)",
+      "imgPlaceholders=\(content.imagePlaceholders)",
+      "imgTextures=\(content.imageTextures)",
+      "imgBytes=\(content.imageBytes)",
+      "imgPending=\(content.imagePending)",
+      "imgDecodeMs=\(f(content.imageDecodeMs, 1))",
+      "assetFiles=\(content.assetFiles)",
+      "assetBytes=\(content.assetBytes)",
+      "imagesTotal=\(content.imagesInNotebook)",
+      "footprintMB=\(f(Double(content.footprintBytes) / 1_048_576, 1))",
       "live=\(content.liveSegments)",
       "penFrames=\(pen.frames)",
       "penCpuMs=\(f(pen.cpuMs, 3))",
@@ -97,6 +141,7 @@ public struct DiagnosticsSnapshot: Equatable {
       "eraserRemoved=\(eraser.removed)",
       "eraserFragments=\(eraser.fragments)",
       "selected=\(selection.selected)",
+      "selImages=\(selection.images)",
       "selLifted=\(selection.lifted ? 1 : 0)",
       "selLayer=\(selection.layerInstances)",
       "selBox=\(selection.box.map { "\(f($0.minX + selection.boxOrigin.x, 2)),\(f($0.minY + selection.boxOrigin.y, 2)),\(f($0.width, 2)),\(f($0.height, 2))" } ?? "none")",

@@ -1,6 +1,5 @@
 #if canImport(UIKit)
 import UIKit
-import simd
 import InkCore
 import InkRender
 
@@ -15,6 +14,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public let session: NotebookSession
   /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
   public let strokes: StrokeStore
+  /// What the pages hold (strokes and images), and the images alone.
+  public let content: NotebookContent
+  public var images: ImageStore { content.images }
   /// Undo and redo (the toolbar's).
   public let commands: CommandStack
   /// The pen in hand (the toolbar's).
@@ -37,7 +39,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private let toolCursor: ToolCursor
   /// The lasso's selection: its state (drawn by the renderer, followed by the menu and the HUD) and what it does to the notebook.
   public let selectionController: SelectionController
-  private let editMenu = SelectionEditMenu()
+  private let menuController: SelectionMenuController
+  /// Pictures onto pages (the photo picker, the pasteboard, a test's generated picture).
+  private var insertion: ImageInsertionController?
   /// Holding a finger on the page offers "paste" (as ravenh does): recognized beside the page's pan and pinch, never instead of them.
   /// Two fingers tapping twice: undo, in every tool.
   private let undoTap: TwoFingerDoubleTapRecognizer
@@ -47,14 +51,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   private var undoTimes: (event: TimeInterval, recognised: TimeInterval, undoMs: Double, drawn: TimeInterval?)?
   private let pasteHold = UILongPressGestureRecognizer()
   private var pasteHoldOrigin: CGPoint?
-  /// The camera when the paste menu came up: a page that moves from there takes it down.
-  private var pasteCamera: (centre: Vec2, zoom: Double)?
-  private var lastShot = "none"
-  /// The screenshot flow's milliseconds (render, preview up, encode, write, sheet made, sheet presented): the readout and the numbers a review prints.
-  private var lastShotMs = "none"
-  /// The screenshot sheet while it is up.
-  private var screenshotSheet: ScreenshotViewController?
-  private var screenshotTimes: [String: Double] = [:]
+  private var pictureHoldOrigin: CGPoint?
+  /// The X on a selected picture, and the crop's Done and Cancel.
+  private let pictureChrome = PictureChromeView()
 
   private let metalView = MetalNotebookView()
   private let arbiter: TouchArbiter
@@ -81,6 +80,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     self.context = context
     options = context.options
     strokes = context.strokes
+    content = context.content
     commands = context.commands
     penConfiguration = context.configuration
     eraserConfiguration = context.eraser
@@ -98,10 +98,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     stylusGesture = StylusGestureRecognizer(arbiter: arbiter, queue: queue)
     undoTap = TwoFingerDoubleTapRecognizer(arbiter: arbiter)
     cameraRecorder = recorder
-    let selection = SelectionController(store: context.strokes, commands: context.commands, layout: { session.layout })
+    let selection = SelectionController(content: context.content, commands: context.commands, layout: { session.layout })
     selection.clipboard = SystemClipboard()
+    selection.copyQueue = DispatchQueue(label: "ink.clip-archive", qos: .userInitiated)
     selectionController = selection
-    let environment = ToolEnvironment(
+    menuController = SelectionMenuController(selection: selection)
+    var environment = ToolEnvironment(
       store: context.strokes, commands: context.commands, configuration: context.configuration,
       layout: { session.layout }, camera: { time in recorder.camera(at: time) },
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics, selection: selection)
@@ -121,9 +123,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.backgroundColor = UIColor(red: 0x22 / 255.0, green: 0x22 / 255.0, blue: 0x24 / 255.0, alpha: 1)
 
     do {
-      let context = try MetalContext()
+      let context = try MetalContext(unionFetch: options.unionFetch)
       context.configure(metalView.metalLayer)
-      renderer = try NotebookRenderer.inkRenderer(context: context, strokes: strokes)
+      renderer = try NotebookRenderer.contentRenderer(context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets))
       renderer?.cursor = toolCursor
       renderer?.selection = selectionController.state
       if let renderer { idleWork = makeIdleWork(renderer: renderer) }
@@ -131,7 +133,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       showFailure("metal unavailable: \(error)")
     }
 
-    let coordinator = RenderCoordinator(movement: session.movement, document: session.document, strokes: strokes) { [weak self] camera in
+    let coordinator = RenderCoordinator(movement: session.movement, document: session.document, strokes: strokes, images: images) { [weak self] camera in
       guard let self, let renderer = self.renderer else { return false }
       return self.draw(renderer, camera: camera)
     }
@@ -146,14 +148,11 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     toolCursor.observers.add(coordinator)
     selectionController.state.observers.add(coordinator)
     selectionController.state.observers.add(self)
-    selectionController.imageProvider = { [weak self] page, rect in self?.makeImageEncoder(page: page, rect: rect) }
     arbiter.stylusClaim = { [weak self] point, time in self?.tools.claimsTouch(atView: point, time: time) ?? false }
-    editMenu.onPick = { [weak self] item in self?.perform(item) }
-    editMenu.targetRect = { [weak self] mode in
-      guard let self, mode == .selection, let area = self.selectedAreaOnGlass(self.selectionController.state) else { return nil }
-      return area.intersection(self.metalView.bounds)
-    }
-    editMenu.install(on: metalView)
+    menuController.host = self
+    renderer?.onContentReady = { [weak self] in self?.coordinator?.setNeedsRender() }
+    insertion = ImageInsertionController(selection: selectionController, assets: context.assets, options: options, host: self)
+    insertion?.photos.prefetch()
     self.coordinator = coordinator
 
     applyLaunchContent()
@@ -216,6 +215,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     metalView.addSubview(picker)
     refreshPicker()
 
+    pictureChrome.frame = metalView.bounds
+    pictureChrome.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    pictureChrome.onRemove = { [weak self] in self?.removePicture() }
+    pictureChrome.onDone = { [weak self] in self?.finishCrop(commit: true) }
+    pictureChrome.onCancel = { [weak self] in self?.finishCrop(commit: false) }
+    metalView.addSubview(pictureChrome)
     metalView.addSubview(affordance)
     metalView.addSubview(hud)
     hud.frame.origin = CGPoint(x: 12, y: 44)
@@ -242,7 +247,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// the canvas.)
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
     guard let view = touch.view else { return true }
-    return !view.isDescendant(of: picker)
+    return !view.isDescendant(of: picker) && !pictureChrome.owns(view)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {
@@ -259,7 +264,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func toolControllerDidSelect(_ controller: ToolController) { refreshReadout() }
 
   public func selectionDidChange(_ state: SelectionState) {
-    updateMenu()
+    menuController.update()
     refreshReadout()
   }
 
@@ -296,6 +301,13 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     super.viewDidAppear(animated)
     let fps = view.window?.windowScene?.screen.maximumFramesPerSecond ?? 60
     coordinator?.setMaximumFramesPerSecond(fps)
+    coordinator?.setNeedsRender()
+  }
+
+  /// Memory is short: the images' textures go (they are decoded again from their files when a frame needs them), the ink's buffers stay.
+  public override func didReceiveMemoryWarning() {
+    super.didReceiveMemoryWarning()
+    renderer?.imageResources?.textureCache.purge()
     coordinator?.setNeedsRender()
   }
 
@@ -371,17 +383,20 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func clearAllStrokes() {
     commands.clear()
     // Page by page (a page not read yet is read first), so every page announces its change and is saved.
-    for page in session.document.pages { strokes.removeAll(on: page.id) }
+    for page in session.document.pages {
+      strokes.removeAll(on: page.id)
+      images.removeAll(on: page.id)
+    }
   }
 
   public static func documentsURL(_ name: String) -> URL { InkNotebookContext.documentsURL(name) }
 
   public func saveNotebook(named name: String = "notebook.rink") throws {
-    try NotebookFile.save(document: session.document, strokes: strokes, to: Self.documentsURL(name))
+    try NotebookFile.save(document: session.document, strokes: strokes, images: images, to: Self.documentsURL(name))
   }
 
   public func loadNotebook(named name: String = "notebook.rink") throws {
-    try NotebookFile.load(from: Self.documentsURL(name)).apply(to: session.document, strokes: strokes)
+    try NotebookFile.load(from: Self.documentsURL(name)).apply(to: session.document, strokes: strokes, images: images)
     commands.clear()
   }
 
@@ -391,11 +406,17 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public func undo() {
     guard !tools.isBusy else { return }
     selectionController.flush()
+    // Cropping: the undo takes back the crop in progress (nothing was committed yet), not the step before it.
+    if selectionController.state.cropSession != nil {
+      selectionController.cancelCrop()
+      coordinator?.setNeedsRender()
+      return
+    }
     commands.undo()
   }
 
   public func redo() {
-    guard !tools.isBusy else { return }
+    guard !tools.isBusy, selectionController.state.cropSession == nil else { return }
     selectionController.flush()
     commands.redo()
   }
@@ -432,7 +453,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// Opens the autosave once the launch content is in place (generated content is not saved unless the page changes).
   private func startPersistence() {
     guard let storage = context.storage else { return }
-    let saver = Autosaver(storage: storage, document: session.document, store: strokes)
+    let saver = Autosaver(storage: storage, document: session.document, store: strokes, images: images)
     saver.onSaved = { [weak self] in self?.refreshReadout() }
     autosaver = saver
   }
@@ -499,12 +520,44 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       undoTimes?.drawn = frameStart
       refreshReadout()
     }
-    updateMenu()
+    menuController.update()
     refreshPicker()
+    refreshPictureChrome()
     if drew && options.uiTest && frameStart - lastReadout > 0.1 {
       refreshReadout()
       lastReadout = frameStart
     }
+  }
+
+  /// The X at the selected picture's corner and the crop's buttons follow the model and the camera.
+  private func refreshPictureChrome() {
+    let state = selectionController.state
+    var handles: [CGPoint] = []
+    if state.cropSession == nil, !state.isLifted, selectionController.singlePicture != nil, let selection = state.selection,
+       let frame = selectionController.frame(of: selection.page) {
+      // The selection's resize handles on the glass (top-left first): the X sits just outside the top-left one and never takes a touch meant
+      // for any of them.
+      handles = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).viewCorners(session.movement.camera).map { CGPoint(x: $0.x, y: $0.y) }
+    }
+    pictureChrome.update(handles: handles, cropping: state.cropSession != nil)
+  }
+
+  private func removePicture() {
+    if selectionController.removeSelectedPicture() { coordinator?.setNeedsRender() }
+    refreshPictureChrome()
+    refreshReadout()
+  }
+
+  private func finishCrop(commit: Bool) {
+    if commit { selectionController.commitCrop() } else { selectionController.cancelCrop() }
+    coordinator?.setNeedsRender()
+    refreshPictureChrome()
+    refreshReadout()
+  }
+
+  /// Crop mode (the menu's "Crop", a test's entry): the picture shows whole, dimmed, with the window to drag.
+  public func beginCropOfSelectedPicture() {
+    if selectionController.beginCrop() { coordinator?.setNeedsRender(); refreshPictureChrome() }
   }
 
   private func updateAffordance() {
@@ -519,8 +572,14 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   // MARK: Diagnostics
 
   private func diagnostics() -> DiagnosticsSnapshot {
-    session.diagnostics(
-      frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: renderer?.contentStatistics ?? ContentStatistics(),
+    var stats = renderer?.contentStatistics ?? ContentStatistics()
+    let files = context.assets.statistics
+    stats.assetFiles = files.files
+    stats.assetBytes = files.bytes
+    stats.imagesInNotebook = images.totalCount
+    stats.footprintBytes = ProcessMemory.footprintBytes()
+    return session.diagnostics(
+      frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: stats,
       pen: penStatistics.snapshot, eraser: eraserStatistics.snapshot,
       selection: selectionController.statistics.snapshot(of: selectionController.state, layout: session.layout))
   }
@@ -544,16 +603,29 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "eraser=\(f(eraserConfiguration.configuration.size))/\(eraserConfiguration.configuration.mode.rawValue)",
       "ring=\(toolCursor.ring == nil ? 0 : 1)",
       "loop=\(toolCursor.loop == nil ? 0 : 1)",
-      "clip=\(selectionController.clipboard.hasInk ? 1 : 0)",
+      "clip=\(selectionController.hasClip ? 1 : 0)",
       "pasteOffer=\(selectionController.state.pasteOffer == nil ? 0 : 1)",
-      "menu=\(editMenu.isUp ? 1 : 0)",
-      "shot=\(lastShot)",
-      "shotMs=\(lastShotMs)",
-      "shotPreview=\(screenshotSheet == nil ? 0 : 1)",
+      "menu=\(menuController.isVisible ? 1 : 0)",
+      "shot=\(menuController.lastShot)",
+      "cropping=\(selectionController.state.cropSession == nil ? 0 : 1)",
+      "crop=\(cropText)",
+      "shared=\(menuController.sharedPicture ? 1 : 0)",
+      "imported=\(insertion?.imported ?? 0)",
+      "importMs=\(f(insertion?.lastImportMs ?? 0))",
+      "importFailures=\(insertion?.failures ?? 0)",
+      "shotMs=\(menuController.lastShotMs)",
+      "shotPreview=\(menuController.isPreviewUp ? 1 : 0)",
       "boardImage=\(UIPasteboard.general.hasImages ? 1 : 0)",
       "undoMs=\(undoTimesText)",
       "boardURL=\(UIPasteboard.general.hasURLs ? 1 : 0)",
     ].joined(separator: " ")
+  }
+
+  /// The crop of the selected picture (or the one being cropped), "x0:y0:x1:y1" in fractions of the whole picture; "none" when no single picture.
+  private var cropText: String {
+    let crop = selectionController.state.cropSession?.working ?? selectionController.singlePicture?.crop
+    guard let crop else { return "none" }
+    return String(format: "%.3f:%.3f:%.3f:%.3f", crop.x0, crop.y0, crop.x1, crop.y1)
   }
 
   private func refreshReadout() {
@@ -569,44 +641,17 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     hud.update(d, pageNumber: page, touches: arbiter.statistics, palmRadii: (arbiter.palmRadius, arbiter.pinchPalmRadius))
   }
 
-  // MARK: The selection's menu, the clipboard, the screenshot
+  /// The toolbar's "image" button: the photo picker (a generated picture in a test run).
+  public func presentImagePicker() { insertion?.present() }
 
-  /// A system dismissal (a tap elsewhere) is taken as the user's "away" after this long: the lasso tool reads the same tap and decides for
-  /// itself (inside the area it hides the menu, outside it clears the selection), and the model must not be changed under it.
-  private static let menuDismissGrace = 0.25
+  /// The image tool: the newest photos (prefetched when the notebook opened), shown in the toolbar's popover.
+  public var recentPhotos: RecentPhotosModel? { insertion?.photos }
+  /// The image button opens that popover, except in a run that inserts generated pictures (then it inserts one).
+  public var imageButtonOpensTool: Bool { insertion?.opensTool ?? false }
+  public func insertRecentPhoto(id: String) { insertion?.insertRecent(id: id) }
 
-  /// Brings the native menu up or takes it down to match what is wanted (`SelectionMenuItem.wanted`: the selection's menu after a tap inside
-  /// its area, "paste" after a hold on empty paper with ink on the clipboard). The selection's menu comes up only when everything is still;
-  /// it goes away, and stays away until the next tap, when the page moves (pan, pinch, fling), the selection is lifted or a touch is on the
-  /// tool. The paste menu comes up under the finger that holds (the page may be "touched" by it) and goes away when the page moves from
-  /// where it was, when the finger travels (`pasteHoldChanged`) or when anything else is tapped.
-  private func updateMenu() {
-    let state = selectionController.state
-    let camera = session.movement.camera
-    let still = session.movement.phase == .idle && !tools.isBusy && !state.isLifted && !selectionController.hasPendingDrop
-    let wanted = SelectionMenuItem.wanted(state, clipboardHasInk: selectionController.clipboard.hasInk)
-    if let shown = editMenu.mode, shown != wanted { editMenu.dismiss() }   // the model moved on: a tap hid it, the selection changed
-    if wanted != .paste { pasteCamera = nil }
-    guard let wanted else { return }
-    var ok = still
-    if wanted == .paste {
-      let moved = pasteCamera.map { simd_distance($0.centre, camera.centre) * camera.zoom > 2 || abs($0.zoom - camera.zoom) > 1e-6 } ?? false
-      ok = !moved && !state.isLifted && !selectionController.hasPendingDrop
-    }
-    if editMenu.mode == wanted {
-      if !ok {
-        editMenu.dismiss()
-        forgetMenu(wanted)
-      } else if !editMenu.isUp, CACurrentMediaTime() - editMenu.dismissedAt > Self.menuDismissGrace {
-        editMenu.dismiss()   // the system took it down (a tap on a toolbar button, ...): it does not come back by itself
-        forgetMenu(wanted)
-      }
-      return
-    }
-    guard ok, let source = menuSource(for: wanted) else { return }
-    if wanted == .paste { pasteCamera = (camera.centre, camera.zoom) }
-    editMenu.present(wanted, at: source)
-  }
+  /// A picture on the system pasteboard, at the middle of the view.
+  public func pasteImageAtViewCentre() { insertion?.pasteFromPasteboard() }
 
   /// A finger held on the page (`PasteHold`): "paste" is offered at the held point; it goes away when the finger travels on.
   @objc private func pasteHoldChanged(_ gesture: UILongPressGestureRecognizer) {
@@ -614,13 +659,21 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     switch gesture.state {
     case .began:
       let here = Vec2(Double(point.x), Double(point.y))
+      // A picture under the finger (lasso in hand): selected, its menu up (a 0.5 s hold, as on a lasso area).
+      if PasteHold.allowsPictureHold(arbiter: arbiter, at: ProcessInfo.processInfo.systemUptime, tool: tools.active.identifier),
+         (tools.active as? LassoTool)?.holdPicture(atView: here) == true {
+        pictureHoldOrigin = point
+        menuController.update()
+        return
+      }
       let allowed = PasteHold.allows(
         arbiter: arbiter, at: ProcessInfo.processInfo.systemUptime, tool: tools.active.identifier, toolBusy: tools.isBusy,
-        selectionUp: selectionController.selection != nil, clipboardHasInk: selectionController.clipboard.hasInk)
+        selectionUp: selectionController.selection != nil, clipboardHasInk: selectionController.hasClip)
       guard allowed else { return }
       pasteHoldOrigin = point
       selectionController.offerPasteHeld(at: session.movement.camera.notebookPoint(fromView: here))
     case .changed:
+      if let origin = pictureHoldOrigin, PasteHold.hasMoved(from: Vec2(Double(origin.x), Double(origin.y)), to: Vec2(Double(point.x), Double(point.y))) { pictureHoldOrigin = nil }
       guard let origin = pasteHoldOrigin, PasteHold.hasMoved(from: Vec2(Double(origin.x), Double(origin.y)), to: Vec2(Double(point.x), Double(point.y))) else { return }
       pasteHoldOrigin = nil
       // The finger has become a drag: with the lasso it is now a loop, and its lift must select what it went round.
@@ -628,132 +681,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       if selectionController.state.selection == nil { selectionController.state.offerPaste(at: nil) }
     default:
       pasteHoldOrigin = nil
+      pictureHoldOrigin = nil
     }
-  }
-
-  /// The model says the menu is not wanted any more.
-  private func forgetMenu(_ mode: SelectionMenuMode) {
-    switch mode {
-    case .selection: selectionController.hideMenu()
-    case .paste: selectionController.state.offerPaste(at: nil)
-    }
-  }
-
-  /// Where the menu's arrow points, in the canvas's points: the top centre of the selected area (the menu sits above it; the system flips it
-  /// below when there is no room), or the place of the hold that offered "paste".
-  private func menuSource(for mode: SelectionMenuMode) -> CGPoint? {
-    let state = selectionController.state
-    let camera = session.movement.camera
-    let bounds = metalView.bounds.insetBy(dx: 8, dy: 8)
-    var point: CGPoint
-    switch mode {
-    case .selection:
-      guard let rect = selectedAreaOnGlass(state) else { return nil }
-      point = CGPoint(x: rect.midX, y: rect.minY)
-    case .paste:
-      guard let offer = state.pasteOffer else { return nil }
-      let view = camera.viewPoint(fromNotebook: offer)
-      point = CGPoint(x: view.x, y: view.y)
-    }
-    point.x = min(max(point.x, bounds.minX), bounds.maxX)
-    point.y = min(max(point.y, bounds.minY), bounds.maxY)
-    return point
-  }
-
-  /// The selected area's bounds on the glass.
-  private func selectedAreaOnGlass(_ state: SelectionState) -> CGRect? {
-    guard let selection = state.selection, let frame = selectionController.frame(of: selection.page) else { return nil }
-    let corners = SelectionGeometry(selection: selection, pageOrigin: frame.rect.origin).viewCorners(session.movement.camera)
-    guard let minX = corners.map({ $0.x }).min(), let maxX = corners.map({ $0.x }).max(), let minY = corners.map({ $0.y }).min(), let maxY = corners.map({ $0.y }).max() else { return nil }
-    return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-  }
-
-  /// What the user picked in the menu.
-  private func perform(_ item: SelectionMenuItem) {
-    // Not while a drop is waiting for its commit or a touch is moving the selection (the menu is dismissed then; a late pick is stale).
-    guard !tools.isBusy, !selectionController.state.isLifted, !selectionController.hasPendingDrop else { return }
-    if item == .screenshot { takeScreenshot() }
-    selectionController.perform(item)
-    updateMenu()
-    refreshReadout()
   }
 
   /// Pastes the clipboard at the middle of the view, on the page under it (the Debug menu's, and a keyboard shortcut's, entry).
-  public func pasteAtViewCentre() {
-    selectionController.paste(at: session.movement.camera.centre)
-    updateMenu()
-    refreshReadout()
-  }
-
-  /// Device pixels to a page unit for a picture of a selection: 3, as much as the iPad's 2.8 at the fit zoom, but never a side over 4096 pixels.
-  static func imageScale(for box: Rect) -> Double { min(3.0, 4096 / max(box.width, box.height, 1)) }
-
-  /// `rect` of `page` padded a little and clipped to the page: the part a picture of a selected area shows.
-  private func screenshotBox(page: PageID, rect: Rect) -> Rect {
-    let padded = rect.insetBy(dx: -6, dy: -6)
-    let size = selectionController.frame(of: page)?.rect.size ?? Vec2(padded.maxX, padded.maxY)
-    let lo = Vec2(max(padded.minX, 0), max(padded.minY, 0)), hi = Vec2(min(padded.maxX, size.x), min(padded.maxY, size.y))
-    return Rect(x: lo.x, y: lo.y, width: max(hi.x - lo.x, 0), height: max(hi.y - lo.y, 0))
-  }
-
-  /// The GPU part of a picture of `rect` of `page` now (the renderer, the same one the screen uses); the closure encodes the PNG on any queue.
-  private func makeImageEncoder(page: PageID, rect: Rect) -> (() -> Data?)? {
-    guard let renderer else { return nil }
-    // The scale is chosen for the part that is drawn (the box clipped to its page): a selection grown past the page's edge would
-    // otherwise get a coarser picture than its visible part needs.
-    let box = screenshotBox(page: page, rect: rect)
-    guard let image = renderer.renderRegion(scene: session.scene, page: page, rect: box, pixelsPerUnit: Self.imageScale(for: box)) else { return nil }
-    lastShot = "\(image.width)x\(image.height)"
-    return { PNGEncoder.encode(image) }
-  }
-
-  // MARK: The screenshot: a form sheet with Cancel and Share (the flow of Goodnotes)
-
-  /// Take Screenshot: the selected area's bounding box, paper and ruling included, drawn at the pixels the screen shows it with (capped:
-  /// `ScreenshotPlan`) and put on a native form sheet AT ONCE (`ScreenshotViewController`); the PNG is encoded and written off the main thread
-  /// meanwhile (`ScreenshotJob`). Cancel only takes the sheet down (the selection stays); Share opens the system share sheet from the share
-  /// button (it has Copy, Save Image, ...). The sheet saves through the system: this app asks for no Photos permission.
-  private func takeScreenshot() {
-    guard screenshotSheet == nil, let renderer, let selection = selectionController.selection else { return }
-    let t0 = CACurrentMediaTime()
-    let box = screenshotBox(page: selection.page, rect: selection.area)
-    let screenScale = Double(view.window?.screen.scale ?? view.traitCollection.displayScale)
-    let ppu = ScreenshotPlan.pixelsPerUnit(areaSize: Vec2(box.width, box.height), zoom: session.movement.camera.zoom, screenScale: screenScale)
-    guard let image = renderer.renderRegion(scene: session.scene, page: selection.page, rect: box, pixelsPerUnit: ppu),
-          let cg = PNGEncoder.cgImage(image) else { return }
-    lastShot = "\(image.width)x\(image.height)"
-    let t1 = CACurrentMediaTime()
-    let job = ScreenshotJob(image)
-    let sheet = ScreenshotViewController(image: UIImage(cgImage: cg), job: job)
-    sheet.onDismissed = { [weak self, weak sheet] in
-      guard let self, self.screenshotSheet === sheet else { return }
-      self.screenshotSheet = nil
-      self.refreshReadout()
-    }
-    sheet.onSharePresented = { [weak self] ms in
-      self?.screenshotTimes["share"] = ms
-      self?.refreshShotTimes()
-    }
-    screenshotSheet = sheet
-    screenshotTimes = ["render": (t1 - t0) * 1000]
-    present(sheet.inNavigationController(), animated: true) { [weak self] in
-      self?.screenshotTimes["shown"] = (CACurrentMediaTime() - t0) * 1000
-      self?.refreshShotTimes()
-    }
-    screenshotTimes["present"] = (CACurrentMediaTime() - t0) * 1000
-    refreshShotTimes()
-    job.whenReady { [weak self] _ in
-      self?.screenshotTimes["encode"] = job.encodeMs
-      self?.screenshotTimes["write"] = job.writeMs
-      self?.refreshShotTimes()
-    }
-  }
-
-  private func refreshShotTimes() {
-    let order = ["render", "present", "shown", "encode", "write", "share"]
-    lastShotMs = order.compactMap { key in screenshotTimes[key].map { "\(key):\(Int($0.rounded()))" } }.joined(separator: ",")
-    refreshReadout()
-  }
+  public func pasteAtViewCentre() { menuController.pasteAtViewCentre() }
 
   private func showFailure(_ message: String) {
     let label = UILabel()
@@ -769,5 +702,35 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       label.centerYAnchor.constraint(equalTo: metalView.centerYAnchor),
     ])
   }
+}
+
+// MARK: The selection menu's host
+
+extension NotebookViewController: SelectionMenuController.Host {
+  var menuContainer: UIView { metalView }
+  var menuCamera: Camera { session.movement.camera }
+  var menuToolIsBusy: Bool { tools.isBusy }
+  var menuIsStill: Bool { session.movement.phase == .idle && !tools.isBusy }
+
+  func menuPicture(page: PageID, rect: Rect, pixelsPerUnit: Double) -> NotebookRenderer.PendingImage? {
+    renderer?.submitRegion(scene: session.scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)
+  }
+
+  var menuScreenScale: Double { Double(view.window?.screen.scale ?? view.traitCollection.displayScale) }
+
+  func menuPresent(_ controller: UIViewController, animated: Bool, completion: (() -> Void)?) { present(controller, animated: animated, completion: completion) }
+
+  func menuDidAct() { refreshReadout() }
+  func menuPictureData(for asset: AssetID) -> Data? { try? context.assets.data(for: asset) }
+
+}
+
+// MARK: The image insertion's host
+
+extension NotebookViewController: ImageInsertionController.Host {
+  var insertionCentre: Vec2 { session.movement.camera.centre }
+  func insertionPresent(_ controller: UIViewController) { present(controller, animated: true) }
+  func insertionDidChange() { menuController.update(); refreshReadout() }
+  func insertionSelectLasso() { tools.select(.lasso) }
 }
 #endif

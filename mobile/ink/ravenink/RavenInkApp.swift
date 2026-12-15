@@ -70,6 +70,11 @@ final class InkAppModel: ObservableObject, PenConfigurationObserver, EraserConfi
   func setEraserMode(_ mode: EraserMode) { context.eraser.configuration.mode = mode }
   func selectTool(_ identifier: ToolID) { controller?.selectTool(identifier) }
   func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
+  /// The gallery: the system's photo picker (a generated picture in a test run that inserts those).
+  func insertImage() { controller?.presentImagePicker() }
+  var imageButtonOpensTool: Bool { controller?.imageButtonOpensTool ?? false }
+  var recentPhotos: RecentPhotosModel? { controller?.recentPhotos }
+  func insertRecentPhoto(_ id: String) { controller?.insertRecentPhoto(id: id) }
   func undo() { controller?.undo() }
   func redo() { controller?.redo() }
 }
@@ -88,12 +93,68 @@ private struct CapsuleLabel: ViewModifier {
   }
 }
 
+/// The image tool's popover, as ravenh's: the newest photos (prefetched when the notebook opened, so they are there when it opens), tap one to
+/// put it on the page; "gallery" opens the system's photo picker for any photo (it needs no access). Denied access leaves only the gallery,
+/// limited access adds "choose photos". The first time it opens it asks for access.
+private struct ImageToolPopover: View {
+  @ObservedObject var photos: RecentPhotosModel
+  let insert: (String) -> Void
+  let gallery: () -> Void
+  /// The thumbnails' side: 72 points, 58 on a phone (five of 72 made the popover 416 points wide, wider than an iPhone 17 Pro's 402: its left
+  /// edge was cut off).
+  let side: CGFloat
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("recent photos").font(.system(size: 12, weight: .medium, design: .monospaced))
+      if photos.access.canRead || photos.access == .notDetermined {
+        HStack(spacing: 6) {
+          ForEach(photos.items) { item in
+            Button { insert(item.id) } label: {
+              Image(uiImage: item.thumbnail).resizable().scaledToFill()
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+            }
+            .accessibilityIdentifier("recent-photo").accessibilityLabel("insert recent photo")
+          }
+          // Placeholders hold the strip's size while the first load runs.
+          ForEach(photos.items.count..<RecentPhotosModel.count, id: \.self) { _ in
+            RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.08)).frame(width: side, height: side)
+              .overlay { if photos.loading { ProgressView() } }
+              .accessibilityHidden(true)
+          }
+        }
+        if photos.access.canRead && !photos.loading && photos.items.isEmpty {
+          Text(photos.access == .limited ? "no photos selected for ravenink." : "no photos in your library yet.")
+            .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+        }
+      } else {
+        Text("photos access is off: pick from the gallery, or allow access in settings.")
+          .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("photos-denied")
+      }
+      HStack(spacing: 16) {
+        Button(action: gallery) { Label("gallery", systemImage: "photo.on.rectangle").frame(minHeight: 36) }
+          .accessibilityIdentifier("photo-gallery-button")
+        if photos.access == .limited {
+          Button("choose photos") { photos.manageLimitedSelection() }.accessibilityIdentifier("photos-manage-limited")
+        }
+      }
+    }
+    .padding(16)
+    .frame(width: side * CGFloat(RecentPhotosModel.count) + 6 * CGFloat(RecentPhotosModel.count - 1) + 32, alignment: .leading)
+    .onAppear { photos.prepareForPicker() }
+  }
+}
+
 /// The notebook, the pen toolbar (always), and, in Debug builds, the HUD switch, the sample-content menu and the latency menu.
 private struct NotebookHost: View {
   @ObservedObject var model: InkAppModel
   @State private var hud = InkLaunchOptions.current.hud
   @State private var showPen = false
   @State private var showEraser = false
+  @State private var showImages = false
   @Environment(\.horizontalSizeClass) private var sizeClass
 
   var body: some View {
@@ -110,7 +171,8 @@ private struct NotebookHost: View {
   }
 
   private var toolbar: some View {
-    HStack(spacing: 8) {
+    // Tighter on a phone: with the image button the row is within a few points of the screen's width.
+    HStack(spacing: sizeClass == .compact ? 5 : 8) {
       // A tool button selects the tool; tapping the tool in hand again opens its settings.
       Button {
         if model.activeTool == "pen" { showPen.toggle() } else { model.selectTool("pen") }
@@ -148,6 +210,27 @@ private struct NotebookHost: View {
       }
       .accessibilityIdentifier("lasso-button").accessibilityLabel("lasso")
       .accessibilityValue(model.activeTool == "lasso" ? "selected" : "")
+      // Opens the photo picker (no Photos permission: the system hands over only the picture the user picks); a test run inserts a
+      // generated picture instead (-RAVENINK_TEST_IMAGE). The picture lands in the middle of the view, selected.
+      Button {
+        if model.imageButtonOpensTool { showImages.toggle() } else { model.insertImage() }
+      } label: {
+        HStack(spacing: 5) {
+          Image(systemName: "photo")
+          if sizeClass != .compact { Text("image") }
+        }.modifier(CapsuleLabel())
+      }
+      .accessibilityIdentifier("image-button").accessibilityLabel("image")
+      .popover(isPresented: $showImages, attachmentAnchor: .rect(.bounds), arrowEdge: .top) {
+        if let photos = model.recentPhotos {
+          ImageToolPopover(
+            photos: photos,
+            insert: { id in showImages = false; model.insertRecentPhoto(id) },
+            gallery: { showImages = false; model.insertImage() },
+            side: sizeClass == .compact ? 58 : RecentPhotosModel.thumbnailSide)
+            .presentationCompactAdaptation(.popover)
+        }
+      }
       Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").modifier(CapsuleLabel()) }
         .disabled(!model.canUndo).opacity(model.canUndo ? 1 : 0.4)
         .accessibilityIdentifier("undo-button").accessibilityLabel("undo")
@@ -179,6 +262,7 @@ private struct NotebookHost: View {
         }
         Section("notebook") {
           Button("paste at the middle of the view") { model.controller?.pasteAtViewCentre() }
+          Button("paste a picture from the pasteboard") { model.controller?.pasteImageAtViewCentre() }
           Button("clear all strokes") { model.controller?.clearAllStrokes() }
           Button("save to Documents") { try? model.controller?.saveNotebook() }
           Button("load from Documents") { try? model.controller?.loadNotebook() }

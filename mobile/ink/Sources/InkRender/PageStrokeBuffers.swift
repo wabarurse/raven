@@ -333,11 +333,12 @@ final class PageStrokeBuffers {
   /// Leaves `ids` out of the draw list (the selection layer draws them), or puts them back (an empty set). The page's own
   /// strokes keep their instances: nothing is written, nothing is moved in the instance buffer.
   /// `revision` (the selection state's count of changes of what is hidden) lets a frame that has nothing new skip the set comparison.
-  func setHidden(_ ids: Set<StrokeID>, revision: Int? = nil) {
+  func setHidden(_ ids: @autoclosure () -> Set<StrokeID>, revision: Int? = nil) {
     if let revision, revision == hiddenSource { return }
     hiddenSource = revision ?? Int.min
-    guard ids != hidden else { return }
-    hidden = ids
+    let new = ids()
+    guard new != hidden else { return }
+    hidden = new
     hiddenRevision += 1
     orderValid = false
     window = nil

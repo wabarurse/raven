@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; PR 6 (images, with the step 5 follow-ups) written without building, reviewed on simulators (§18, §19); the stack is exactly seven PRs, one per owner step; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -444,7 +444,19 @@ it every grid page of an old notebook came back custom, measured on files writte
 b0c9d664 builds). Step 3's notebook directory (`NotebookPackage`) goes to **version 3** the same way: manifest and
 page files carry payload version 2 and the manifest the new-page template; a version 2 package reads as above, and its
 new-page template is nil (the launch default, `TemplatePreferences`, seeds it). `DocumentChange.newPageTemplateChanged`
-exists so that a pick that changes only the template of pages added next is saved too. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
+exists so that a pick that changes only the template of pages added next is saved too.
+
+**Version mapping once the images (step 6, section 18) are merged in.** Both changes had been numbered 2 for the single file and 3 for
+the notebook directory in their own PRs, so the merged build writes **single file 3** and **directory 4** and tells the two older
+meanings of 2 and 3 apart by looking: a canonical template string after the page count (file) or after the next stroke id (manifest)
+is the templates' layout, its absence the images' (a version 3 page file is tried as payload 2 strictly, every byte accounted for, then as 1).
+| file | directory | what it has | read as |
+|---|---|---|---|
+| 1 | 2 | papers only (PRs 3-5 before the templates) | papers that are a template's become that template; no images; no new-page template |
+| 2 (templates) | 3 (templates) | template strings, lined, the new-page template; no images | as stored |
+| 2' (images) | 3' (images) | image counts / tag 2; no template strings | papers recognised as above; images; no new-page template |
+| 3 | 4 | both | as stored |
+The first save of an older notebook writes the pages it touches and the manifest in version 4; page files it did not touch stay in their own version. The launch default and `-RAVENINK_TEMPLATE` apply only to a notebook
 that is generated, never to one that is loaded.
 `-RAVENINK_TEMPLATE <string>` starts every page from a template (tests); a `-RAVENINK_UI_TEST` run never saves.
 The readout gains `template=` (page in the middle) and `newtemplate=`.
@@ -1171,6 +1183,170 @@ Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GP
 - **Open for the author / the iPad.** See the review notebook page (step 6 seams, minimum size, the box of a thin line, copy of 10 000 strokes on
   the main thread, the deferred commit landing in a frame).
 
-## 18. Owner bug found at step 6 (2026-12-12): a saturated pick in the system colour picker trapped (fix from step 3, merged forward)
+## 18. Step 6 as built (images), and what is unverified
 
-The pen popover's `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (since step 3, 6cfa42c9). The picker hands over extended sRGB; a saturated pick on a wide-gamut (Display P3) screen has components outside 0...1 (P3 green is -0.512, 1.018, -0.311), and `UInt8(-130)` is a fatal error: the app stops dead. Fix: `InkColor(extendedRed:green:blue:)` clamps to 0...1 and maps non-finite to 0. Tests: swift `InkColorTests`, UI `PenColorTests`.
+Owner: "6. images on pages. same behavior as a stroke on a paper, is a property of the page, strokes can exist on top of it. resizing and moving should feel seamless".
+Written without building, running a test or starting a simulator. What was run: `swiftc -emit-module` on InkCore and InkRender (macOS SDK, `-enable-testing`), InkUI, the app and the UI tests (iOS simulator SDK), `-typecheck` of the two
+unit-test targets; the three Metal sources of the page layers, the ink and the images were compiled with the system's runtime compiler (`MTLDevice.makeLibrary(source:)`, both `INK_UNION_FETCH` values; `xcrun metal` is not installed here:
+"missing Metal Toolchain") and the two image pipelines were made on the Mac's device with the app's attachment setup. Nothing was drawn, and no test was run.
+
+### The step 5 follow-ups (commits titled "ink step 5 follow-up")
+
+1. **Page items take a `PageContent`** (`Items/PageContent.swift`): `relocated`, `removal`, `pasted`, the handlers' `items(inside:)` / `item(at:)`, `CommandContext` and `SelectionController` read the notebook through a protocol (`strokes`; images join
+   it in the same PR). `NotebookContent` is the app's; `CommandStack(store:)` / `SelectionController(store:)` remain as conveniences for stroke-only tests.
+2. **The lifted layer is a per-kind protocol** (`LiftedLayer`: `prepare` / `encode` / counts; `SelectionParticipant` = a kind's resources: selection, `drawsSelection`, the layer) registered with `NotebookRenderer.register`; the renderer prepares and
+   counts every registered layer, hands the selection to every kind and turns the lift off for a picture. `SelectionState` hides per kind (`hiddenItems[kind]`, raw ids; `PageItemSet.rawIDs`); `PageUniforms.applyLift` is the one place the
+   transform uniform is made, for every kind. `CompositePageContent` fans the frame bracket, the preparation and the statistics out. The stroke layer is `StrokeLiftedLayer` (was `SelectionLayer`), unchanged.
+3. **`ZRank`** (`images` 100, `strokes` 200) on every `PageItemHandler`; the registry sorts by it (registration order breaks only ties): a tap asks the top kind first, a loop lists the bottom kind first.
+4. **`SelectionMenuController`** (InkUI) owns the menu view, its placement, the actions, the share sheet and the picture's render behind a small `Host` protocol; `NotebookViewController` only wires it (570 -> about 510 lines with the image wiring added).
+5. Small items: a selection cannot be shrunk below a 2-unit box or a 0.05 radius (`PageItemSet.smallestScale`, `SelectionGesture(smallestScale:)`; an image set's floor is 12 units); a finger that lands on the menu is `TouchRole.menu` and a second
+   finger turns both into a pinch (the recognizer now sees menu touches; the stylus recognizer does not); the rotate handle goes under the box when it would land in the toolbar's strip (`SelectionGeometry.topClearance`: 96 points on a phone,
+   56 on an iPad; `NotebookRenderer.topClearance`, `ToolEnvironment.topClearance`); the archive of a copy is encoded on `copyQueue` (a paste before it lands uses the copy from memory; the newest copy wins) and the picture's GPU work is
+   *submitted* on the main thread and waited for on the encode queue (`NotebookRenderer.submitRegion` / `PendingImage.finish`).
+   Not done: the deferred commit "after the frame" (finding in §17) and the z-order at the lift (owner's call, §17).
+
+### The model
+
+`ImageItem` (InkCore/Images): `ImageID` (random 64-bit, so pages that are not read yet can never collide), `AssetID` (SHA-256 of the file), the picture's shown pixel size (aspect never changes), `center`, `width`, `angle` in page units: a similarity,
+so move, resize about a corner and rotate are `Similarity2D`s (`transformed(by:)`), exactly as ink. `ImageStore` is per page, z = list order (newest on top), lazily read from the page files (`PageImageSource`), observed per page and globally.
+Every change is an `ImageEdit` (the image counterpart of `StrokeEdit`: `inverse`, `fits`, merged touching changes) in an `ImageEditCommand`; `CompositeCommand` is the one undo step of a mixed selection. **z:** images are always under a page's
+ink (the layer order of the page pass, not a number in a list); among images the newest is on top; a moved, resized or turned image comes to the front of the images at the drop (strokes' rule, one level down), undo restores the exact list.
+
+### Rules chosen
+
+- **Selection by a loop:** an image is selected when at least **half its area** is inside the loop (24 x 24 samples over the picture's own axes, so a turned image is judged by its picture, not its box); a loop picks images and strokes together
+  (one selection of two sets). **By a tap:** the topmost *stroke* within reach first (strokes win), else the topmost image whose rectangle holds the point (slack = the tap reach). The plan said "where its alpha is": a transparent corner of a PNG
+  is hit like the rest (reading alpha needs the pixels on the CPU; left out).
+- **Eraser:** never erases images (Goodnotes does the same); strokes over an image erase as usual (tested at tool level). **Pen:** writes on top, unchanged.
+- **Moving a picture under ink moves the picture alone** unless the ink is selected with it; ink stays where it was, over it (UI test). A mixed selection moves, resizes and turns as one (one transform, one undo step).
+- **Size on insert:** the pixels at one unit each, at most 60 % of the page's width and of its height, at least 96 units on the longer side; centred at the middle of the view on the page under it, kept on the page, selected, and **the lasso becomes the
+  tool in hand** (a finger on a selection moves it only when the lasso is in hand; with the pen in hand it would pan the page).
+- **Resize** floor: the longer side of an image set stays at least 12 units.
+
+### Storage and the file
+
+Page file: payload **tag 2** after the strokes' columns and groups (ids, asset, pixel size, centre, width, angle), package version **3** (page files and manifest; the manifest entry gets an image count so a page without images is not read for them).
+Version 2 files (PR 3-5 builds) read unchanged (tested with a v2 page file made byte-compatible by patching the header, with a hand-written v2 manifest, and by saving over them); a PR 5 build opening a version 3 notebook refuses it ("newer than this app reads") rather than dropping images;
+the generation-1 single file (`NotebookArchive`, version 2) carries images too. The strokes' reader skips the images and the images' reader skips the strokes' columns (`NotebookArchive.decodePageContent`). **Image bytes** are in the notebook's directory:
+`assets/<sha-256>.img`, the bytes as imported (HEIC/JPEG/PNG kept as they came), written atomically, once per distinct picture (the same photo twice is one file; a duplicate shares it), verified against its name when read (damage is an error, not a wrong
+picture); no garbage collection of files nothing refers to any more (deleting an image keeps its file for undo; left out). A page file holds strokes and images together, so the autosave saves both whichever was edited and reads the other kind first if it is not
+in memory (never saves a page as empty because its ink was not read yet; tested).
+**Import (off the main thread):** the file is measured with ImageIO (orientation applied); if its longer side is at most **4096 px** it is kept as it is, otherwise it is decoded once at 4096 and kept as that (JPEG 0.9, PNG when it has alpha) and **the original is
+not kept** (4096 is the largest texture there is; a 100-megapixel panorama would cost tens of megabytes on disk and a full-size pass at every decode). Sources: `PHPickerViewController` (no Photos permission, the file as the library has it), the system
+pasteboard (the selection menu's "paste" when the pasteboard holds a picture and no engine clip; `hasImages` never prompts, the read may), a generated picture in a test run (`-RAVENINK_TEST_IMAGE`).
+
+### Rendering and memory
+
+The page pass is now paper (+ ruling, shadow), `ImageLayerDecorator`, `StrokeLayerDecorator`: images are drawn after the paper and before the ink through the same page uniforms, one 4-vertex draw per image (its 32 bytes of numbers as vertex bytes; no buffer),
+clipped to the page and edge-antialiased in device pixels in the shader (`ShaderSource+Images.swift`: `imageQuadVertex`, `imageFragment`, `imagePlaceholderFragment`), under the lifted selection's transform when lifted (the same `transform` uniform the ink reads).
+Dragging an image changes four floats. The lifted images are drawn by `ImageLiftedLayer` above the page's other images and under the ink (so a lifted image is never over unselected ink; the lifted *ink* is over unselected ink, as in §17).
+**Textures** (`ImageTextureCache`): decoded by ImageIO on two background threads, premultiplied BGRA sRGB, uploaded and mipmapped (`generateMipmaps`) on the decode thread, so the main thread swaps a pointer. Tiers 512 / 1024 / 2048 / 4096 px on the longer
+side, never above the picture's own size: the first decode is at most 1024 (review, §19: 63-73 ms for a 12-megapixel JPEG or HEIC on an M5 Pro Mac, so an estimated 0.2-0.4 s of placeholder on an A12X, not "a frame or two"); when the picture is shown larger than its texture the next tier is decoded and replaces it when ready (the old one is drawn until then);
+a texture is never swapped for a smaller one (zooming out keeps the sharp texture; trilinear + anisotropic filtering over the mips does not shimmer). Pages just outside the view get their images' first textures at the idle moment (`prepare`).
+**Budget: 192 MB of textures** (mips included; a 4096 x 3072 picture is 67 MB, 2048 x 1536 17 MB, 1024 x 768 4 MB) of the plan's 1.2 GB footprint ceiling on an iPad that iOS kills near 2 GB; least recently drawn evicted at the end of a frame, never what the frame drew;
+an upgrade that cannot fit even with every older texture gone asks for the next tier down; a memory warning purges every texture (they are decoded again on demand). The HUD and the readout show the images on view, placeholders, textures, bytes, decodes pending, the
+last decode's milliseconds, files and bytes on disk, the app's `phys_footprint`. **"Evicted with the page LRU"** was read as least-recently-drawn across all textures (not tied to the 12-page cap of the ink buffers): simpler, and the same effect.
+A **placeholder** (a flat colour with the picture's own outline) stands in until a texture exists; ink drawn on top is drawn at once, so nothing pops in over blank paper.
+
+### Tests written (none run)
+
+InkCore: `PageContentTests`, `ItemZRankTests`, `HiddenPerKindTests`, `ShrinkFloorTests`, `MenuFingerTests`, `RotateHandleClearanceTests`, `CopyOffMainTests`, `ImageModelTests` (frame, similarity, edits, store, lazy load, placement), `ImageSelectionTests` (insert, taps and
+loops, area rule incl. a turned image, moves with z-order and exact undo, resize and rotate, a mixed selection as one command, cross-page, hidden while lifted, the actions, the clip archive and the old-build skip, the eraser), `ImageFileTests` (payload round trip,
+version 2 files and manifests, damage, newer versions, autosave, image-only pages, never saving a page without its unread ink, assets by hash). InkRender: `ImageRenderTests` (the picture against a CPU reference at 0.5, 1 and 4 px a unit, turned, area and antialiasing,
+ink over an image in both insertion orders and translucent ink, the lifted image against the CPU-moved one, hidden once and drawn once, a mixed lift, the clip to the page, the placeholder and its replacement, a failed decode, the screenshot, the copy's submitted picture),
+`ImageCacheTests` (tiers, upgrade without downgrade, the budget, eviction, an unaffordable tier, ImageIO decode sizes and orientation, import's 4096 rule). UI (`ImageTests`, a finger and `-RAVENINK_TEST_IMAGE`): insert, two inserts, a drag looked at while it rests, ink over a moved
+picture, pen and eraser on a picture, corner resize, rotate with undo, undo and redo of insert/move/resize, the actions, the screenshot, a pinch, a relaunch, twenty 3000 x 2000 pictures (footprint under 1.2 GB, textures within the budget).
+Changed existing tests: `PackageTests` (the "newer version" is now `currentVersion + 1`), `ClipboardTests` (the fake item and the pastes take a `PageContent`).
+
+### What only the iPad can show
+
+Dragging and pinching with a 12-megapixel photo and with 20 of them on a page at 120 Hz on an A12X (the draw is a handful of calls; the GPU cost of a textured quad with trilinear/anisotropic sampling over a screen-sized picture is the number to read); the decode time of a
+4096-pixel tier on the A12X and whether the 1024-pixel placeholder-to-texture swap or the 2048/4096 upgrade is visible when zooming; HEIC from the real library (orientation, wide colour: the decode converts to sRGB, so Display P3 photos lose gamut); the photo picker's
+look and the paste prompt for another app's picture; memory under real pressure (the footprint at 20 large pictures; the memory-warning purge); sharpness at 6x zoom against the 4096 cap; the 60 % size and the middle-of-view placement by feel; the rotate handle's new place near the toolbar.
+
+### Left out of step 6, and every unsure spot
+
+Left out: PDFs (step 7; `PaperSpec` is still fill + ruling, the page background is the seam), cropping, flipping, opacity, z-order commands (bring to front / send back), a tap that respects alpha, garbage collection of unreferenced asset files, a picture in the clipboard
+archive that outlives its notebook, multi-selection of pictures on two pages, drag and drop of a picture from another app, a Live Photo's motion, GIF animation (the first frame is shown), exporting a page with its images as PDF.
+Unverified (the author ran nothing): that anything builds beyond type-checking and runs; the shader's output (it compiles and its pipelines are made; its maths was checked by reading: the lifted branch, the AA ramp, the clip, the mip sampling); that the `PatternPixelSource` tests'
+tolerances (7 units from an edge or a quadrant boundary, 3/255) hold on the GPU's trilinear/anisotropic filter at 0.5 px a unit; bilinear sampling of the texture in non-linear (gamma) space (mips are averaged in sRGB values, slightly dark for fine detail: an sRGB texture format would
+average in linear light and need the output converted); that `texture.replace` on a `.shared` texture and `generateMipmaps` on a decode thread are as fast as assumed and safe while the render thread draws other textures (they are different objects; the queue is shared); that
+`UIPasteboard.hasImages` never prompts; `PHPickerResult` + `loadDataRepresentation(forTypeIdentifier: public.image)` gives the original HEIC/JPEG bytes (with `preferredAssetRepresentationMode = .current`); the toolbar's width on an iPhone with one more button (spacing
+was tightened to 5 points, the row is within a few points of the screen); that a finger on the selection's menu followed by a second finger on the page begins a pinch with no flicker of the selection (the arbiter test proves the roles, not the recognizers); `ImageSelectionTests`' numbers
+(sampling positions of the half-area rule were worked out by hand); the UI tests' pixel probes (palette colours within 45/255 of the screenshot's, the dot, fractions of the box), their timing (looks 0.1 s into rests), `rigidShare` thresholds (0.93 / 0.95), the memory test's duration (20 generated
+3000 x 2000 pictures), and that every `-RAVENINK_TEST_IMAGE` insert has a different seed (the file is stored once per distinct picture: two equal inserts would show `assetFiles` 1).
+
+## 19. Step 6 review (simulators, 2026-12-10)
+
+Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GPU (M5 Pro) and a Release-simulator trace build; no iPad, no Pencil.
+§18 stands as written except where this section corrects it.
+
+- **Builds.** Package, shaders, app, UI tests and the Debug device build compiled as written. Four unit tests were wrong (three lifted-image render
+  tests rendered through `renderRegion`, which leaves the selection out by design; the archive's "newer version" was the new current one).
+- **Fixed in the review.** (1) A picture added to a page with ink, then a crash or a jetsam kill between the page file and the manifest: the manifest
+  said "no images", so the page showed none and its next save dropped the picture; a page file at least as new as the manifest is now read for
+  images. (2) The texture budget: upgrades under way and the textures the rest of the frame draws now count (four pictures in one frame started four
+  4096 tiers; the twenty-picture UI test ended at 294 MB on the 192 MB budget; both within it now). (3) A HEIC-only picture on the pasteboard was
+  never offered for pasting. (4) Test support and tests: generated pictures repeated every four inserts (twenty inserts were four files); the lasso
+  tests counted the new image button's glyph as ink; a picture dragged down crossed an iPhone's page edge; the pasteboard leaked between tests.
+  New UI tests: a pinch whose first finger lands on the menu zooms through the real recognizers (delete not fired, nothing moved); a PNG, a JPEG and a
+  HEIC pasted from the pasteboard where the tap was.
+- **Correction to §18, the placeholder.** The first decode of a 12-megapixel JPEG or HEIC at the 1024 tier takes 63-73 ms on an M5 Pro Mac (a 4096
+  tier 76-100 ms): an estimated 0.2-0.4 s of flat placeholder on an A12X after an insert, a relaunch or an eviction, not "a frame or two".
+- **Measured** (numbers in the review notebook page): every frame of the app read back against an offscreen reference built from the items moved on
+  the CPU, while inserting, drawing over, lassoing a picture with ink, dragging, dropping and dragging again at once, resizing, turning, pinching with
+  the selection up, undoing, moving a picture alone from under ink, dragging it to the next page, zooming to the maximum (tiers 1024 -> 2048 -> 4096
+  swapped during the pinch) and relaunching (placeholders under ink in the first frame): 0 pixels over 8/255 in 698 frames, worst 1/255. The quad
+  against a CPU reference from the picture's own pixels: photo-like content within 4-12/255 (mean under 1) up to the decoded resolution; a 1-pixel
+  black and white checker shows 128 where linear light gives 188 (mips averaged in sRGB values); no shimmer below the fit, mild (mean 6/255 per
+  quarter-pixel step) on that worst case at the fit. Copy of 10 000 strokes: 0.02-0.12 ms on the main thread. PR 2-5 probes unchanged; files of PR 3, 4
+  and 5 builds open identical and re-save; the PR 5 code refuses a version 3 notebook and leaves it untouched.
+- **Open for the author / the iPad / step 7.** See the review notebook page (a quick first tier, gamma-space mips, re-hashing a file on every decode,
+  asset garbage collection, the memory-warning purge of textures in view, and the seams a PDF background needs: a background in `PaperSpec` and the
+  page header with a version bump, a texture key per PDF page and tiles past 4096 pixels).
+
+
+## 20. Step 6 owner feedback (2026-12-12, on e9a207dc): layering, the photo strip, the lasso on pictures, paste of a picture
+
+Owner on the iPad: "inserted images go above strokes, then you can draw over them again"; "you should preload the first 5 images and theres an option to pick from your gallery"; "you can move the images
+around by hand (select the image) if you are on the lasso". His step-6 spec: "images on pages. same behavior as a stroke on a paper, is a property of the page, strokes can exist on top of it".
+
+1. **Layering: a picture is under ALL ink of its page, always.** The page pass is paper, ruling, shadow, THEN the page's pictures (`ImageLayerDecorator`), THEN the ink (`StrokeLayerDecorator` wraps the picture layer: committed
+   ink, the lifted ink, the stroke being drawn): not a number in a list, the order of the layers. I could not reproduce "pictures go above ink" on the simulator in any path: a new picture over existing writing leaves the writing
+   on top (UI test `testExistingInkStaysOverANewlyInsertedPictureAndAfterItMovesAndAnUndo`: ink pixels over the picture's colours after the insert, after a move by hand and after the undo), the render tests already
+   compose ink over a picture whichever was added first, a lifted picture stays under the ink, and the screenshot uses the same pass. (The generated test picture has a WHITE frame and the test ink is white: ink over the frame
+   is faint by construction; a photo does not have that.) The orchestrator's suspect was the exact-union ink shader (framebuffer fetch: it reads `[[color(1)]]`, the union attachment, a separate R32Uint
+   target the pictures never write, so it cannot read a picture's colour or alpha) which a device runs and the simulator does not. Tested on this Mac, whose Apple GPU runs the same fetch variant
+   (`MetalContext(unionFetch:)` now builds either on purpose; `InkOverPictureVariantsTests`, both variants): opaque ink inserted before or after a picture is the ink's colour over it exactly as over paper; translucent ink over a picture
+   is the ink over the picture by its own opacity, once, even where the stroke overlaps itself (fetch); a stroke that starts on a picture and leaves it is as visible on it as off it. All pass, so the union logic is not the
+   cause. The one thing a device does that no test here can: the union attachment is MEMORYLESS (tile memory, cleared at the pass start, never stored) on an iOS device and a private texture elsewhere. To tell on the glass,
+   `-RAVENINK_UNION_FETCH 0` makes the shaders without fetch on a device (the simulator's rendering); if the iPad shows the picture above the ink with fetch and not with `0`, the memoryless union is the place to look.
+2. **The image tool is ravenh's.** `RecentPhotosProvider` (InkCore, pure, tested with a fake library: `RecentPhotosTests`) over a `PhotoLibrarySource`: PhotoKit's newest five images (thumbnails 72 pt, JPEG bytes decoded once by the
+   SwiftUI model) PREFETCHED when the notebook opens if access was granted already, NEVER prompting then; the first open of the tool asks (`NSPhotoLibraryUsageDescription` is in the Info.plist); denied leaves the
+   gallery entry and a line saying why; limited adds "choose photos" (the system's limited-library sheet); a change of the library reloads the strip; a stale load never overwrites a newer one. The toolbar's image button opens a
+   popover with the strip and a "gallery" entry (the system's `PHPickerViewController`, any photo, no access needed; the existing import path). Tapping a thumbnail inserts that photo as today (import off the main thread, one undo
+   step "image"). `-RAVENINK_FAKE_PHOTOS 1|limited|denied|ask` stands in for the library in UI tests (`-RAVENINK_TEST_IMAGE` still makes the button insert a generated picture at once).
+3. **The lasso on pictures** (`LassoTool`, `SelectionController.selectImage`): a touch that lands on a picture that is not under the current selection is the picture's: finger or Pencil, also one finger in pencil-only mode
+   (`claimsTouch`); a drag selects and moves it in ONE gesture (the pick happens at the first movement past the slop, so a pinch whose first finger lands on a picture selects nothing), one undo step per move or resize; a tap
+   only selects it (outline = the picture's own, handles on its bounds; no menu; the next tap inside brings the native menu). **Choice:** a touch-down on a picture is the picture's even where ink is written over it (Goodnotes'
+   tap on an image selects the image); to pick ink over a picture draw a loop that starts on empty paper or off the pictures. A loop round a picture takes the picture and the ink (unchanged).
+4. **Paste of a picture** is the paste hold of step 5 over the pasteboard's picture (PNG, JPEG, HEIC: `contains(pasteboardTypes:)`/`hasImages`, no prompt until the paste): it lands at the held point as a page picture sized as an
+   imported one, selected, one undo step, and ink on the clipboard pastes ink first. A screenshot copied from the share sheet is a picture on the pasteboard, so it pastes here (UI test `testAScreenshotCopiedFromTheShareSheetIsPastedAsAPageImage`).
+
+## 21. Step 6 owner feedback (2026-12-12, on #155): an X to remove, a hold for the menu, crop
+
+Owner: "when an image is selected, there should be an x button to remove it from the page. also if i long hold an image, it has the same options as long holding a selected lasso area + a crop feature." Then: the picture's menu is Cut, Copy, Delete, Duplicate, **Share**, Deselect, **Crop** (no Take Screenshot); Share opens the system share sheet directly with the picture itself, anchored to it, no preview.
+
+1. **The X** (`PictureChromeView`, UI): a 30 pt disc (44 pt target) centred on the top-left corner of a selected SINGLE picture (`SelectionController.singlePicture`), following the camera each frame; hidden while it is lifted (dragged) or cropped. Tap = `removeSelectedPicture`: one undo step "delete image". A picture selected together with ink or other pictures has no X (its menu's Delete is the way).
+2. **The hold** (`PasteHold.allowsPictureHold`, `LassoTool.holdPicture`, `SelectionController.holdPicture`): the same 0.5 s / 10 pt finger hold that offers paste. With the lasso in hand, one finger, no Pencil at work, a hold on a picture selects it and brings the native menu up (a hold inside a selection of several things only opens that selection's menu). The lift of that finger does not toggle the menu (`heldPicture`, as `heldOffer` for paste). A short tap still only selects (menu on the next tap).
+3. **The menu** (`SelectionMenuItem.items(for:singlePicture:)`): a single picture gets Cut, Copy, Delete, Duplicate, Share, Deselect, Crop; every other selection keeps Take Screenshot and has no Share or Crop. **Share** (`PictureShare.swift`): a `UIActivityViewController` presented at once (a thumbnail placeholder), anchored to the picture on the glass; the item is made off the main thread when an activity asks: the original file's bytes (its own extension) when the picture is whole, else the cropped pixels as a PNG (orientation applied; nothing of the page, no ink).
+4. **Crop is non-destructive**: `ImageItem.crop` (`CropRect`, fractions of the whole picture, whole by default). `width`, `height`, `corners`, `bounds`, hit tests and every transform are those of the SHOWN part, so a cropped picture is selected, moved and resized as the rectangle it looks like; `cropped(to:)` keeps the part that shows exactly where it is on the page (cropping in cuts the edges off, widening again brings them back where they were). The renderer maps the quad's uv onto the crop (`ImageParams.uvRect`, 48 bytes; the texture is always the whole picture). Archive: item tag 3 (with crop; tag 2 stays what it was), `ImageClip` version 2 (version 1 loads whole), so a crop persists, is copied, cut and pasted with the picture. Min side of a crop: 8 % of the picture.
+5. **Crop mode** (`CropSession`, `CropGeometry`, `CropDrag`, `LassoTool` crop mode, `PictureChromeView`): "Crop" in the menu shows the WHOLE picture dimmed (35 %) with the window bright over it, a dashed frame with eight handles (corners, edge middles; the inside pans the window) and Cancel / Done at the bottom. A finger on a handle (or inside the window) is the crop's; anywhere else it still moves the page (pinch to zoom in on a corner works). **Done** = one undo step "crop image" (nothing when unchanged); **Cancel** drops the session; a tool change cancels. **Undo** (the toolbar's or two fingers tapping twice) while cropping cancels the crop and nothing else (the step before it stays); redo is ignored then. The selection menu is not offered while cropping.
+6. **Tests**: swift `CropTests` (crop math, item geometry, archive round trip, version 1 files, the controller's remove / crop / cancel / undo, the menu lists); UI `CropTests` (iPad and iPhone: X, hold + menu entries, Share sheet without preview, the area menu keeps Take Screenshot, drag-a-corner crop with pixel checks and undo, Cancel, two-finger undo cancels, crop survives a relaunch). The old picture-screenshot UI test went (a picture is shared, not screenshotted).
+7. **Unverified**: the hold and the X with a real finger and Pencil on the iPad; Share's sheet targets (AirDrop, Save Image) with a real library.
+
+## 22. Owner bug (2026-12-12, #155): "switching pen colors turns the app completely unresponsive"
+
+**Root cause (measured):** the pen popover's system `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (`Color.inkColor`, `RavenInkApp.swift`, since step 3, 6cfa42c9). The picker hands over **extended sRGB** (`kCGColorSpaceExtendedSRGB`, logged from the binding on the simulator), and a saturated pick on a wide-gamut screen has components outside 0...1: Display P3 green is (-0.512, 1.018, -0.311), red (1.093, -0.227, -0.150), measured with `UIColor(Color(.displayP3, ...)).getRed`. `UInt8(-130)` is a fatal error ("Double value cannot be converted to UInt8 because the result would be less than UInt8.min", reproduced: exit 133, SIGTRAP), so the app stops dead, and under Xcode it stays frozen on that line: "unresponsive". Swatches (hex, in range) never hit it; the simulator's sRGB screen gave only in-range values, so the picker alone never reproduced it there. Every build since step 3 has it (#152 on); it is not a regression of the lasso, images or crop work. No deadlock, loop or stuck arbiter was found: 8 swatches x 4 rounds, the picker's spectrum and sliders, and tool changes and drawing after it all stayed responsive (UI `PenColorTests`).
+
+**Fix:** `InkColor(extendedRed:green:blue:)` (InkCore) clamps to 0...1 and maps non-finite to 0; the binding uses it. **Tests:** swift `InkColorTests` (the measured P3 values); UI `PenColorTests.testAWideGamutPickDoesNotCrashTheApp` (launch flag `-RAVENINK_TEST_P3_PICK 1` runs the same conversion on Display P3 green; before the fix the app crashed at launch there), plus the swatch hammer, the picker, and "toolbar and page answer after switching colours".

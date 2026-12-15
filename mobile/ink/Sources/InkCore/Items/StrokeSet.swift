@@ -22,6 +22,19 @@ public final class StrokeSet: PageItemSet {
   }
 
   public var count: Int { strokes.count }
+  public var rawIDs: Set<UInt64> { Set(ids.map { $0.raw }) }
+
+  /// The thinnest radius of any node (for the resize floor), found once.
+  private lazy var thinnestRadius: Double = strokes.reduce(Double.infinity) { low, stroke in stroke.nodes.reduce(low) { min($0, Double($1.r)) } }
+
+  /// A resize may not take the box below `SelectionGesture.minimumBoxSide` on its longer side, nor the thinnest stroke below
+  /// `SelectionGesture.minimumRadius` (a set that is already smaller than either cannot shrink further at all).
+  public var smallestScale: Double {
+    let side = max(bounds.width, bounds.height)
+    var floor = side > 0 ? SelectionGesture.minimumBoxSide / side : 0
+    if thinnestRadius.isFinite, thinnestRadius > 0 { floor = max(floor, SelectionGesture.minimumRadius / thinnestRadius) }
+    return min(floor, 1)
+  }
 
   public static func bounds(of strokes: [Stroke]) -> Rect {
     var box: Rect?
@@ -31,7 +44,8 @@ public final class StrokeSet: PageItemSet {
 
   // MARK: PageItemSet
 
-  public func relocated(by t: Similarity2D, onto target: PageID, store: StrokeStore) -> Relocation? {
+  public func relocated(by t: Similarity2D, onto target: PageID, content: PageContent) -> Relocation? {
+    let store = content.strokes
     guard !strokes.isEmpty else { return nil }
     store.ensureLoaded(page)
     store.ensureLoaded(target)
@@ -51,7 +65,8 @@ public final class StrokeSet: PageItemSet {
     return Relocation(command: TransformCommand(name: "move", steps: steps), result: StrokeSet(page: target, strokes: moved, bounds: box))
   }
 
-  public func removal(store: StrokeStore) -> Command? {
+  public func removal(content: PageContent) -> Command? {
+    let store = content.strokes
     store.ensureLoaded(page)
     guard let source = store.strokes(on: page) else { return nil }
     let edit = source.removeEdit(ids)
@@ -129,7 +144,8 @@ public struct StrokeClip: ClipItem {
     return StrokeClip(strokes: strokes)
   }
 
-  public func pasted(onto page: PageID, offset: Vec2, store: StrokeStore) -> Relocation? {
+  public func pasted(onto page: PageID, offset: Vec2, content: PageContent) -> Relocation? {
+    let store = content.strokes
     guard !strokes.isEmpty else { return nil }
     store.ensureLoaded(page)
     let move = Similarity2D.translation(offset)
@@ -149,16 +165,19 @@ public struct StrokeClip: ClipItem {
 /// The stroke kind's handler: the loop and the tap find strokes through the page's spatial grid.
 public struct StrokeItemHandler: PageItemHandler {
   public let kind = PageItemKind.strokes
+  public let zRank = ZRank.strokes
   public init() {}
 
-  public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, store: StrokeStore) -> PageItemSet? {
+  public func items(inside mask: LassoMask, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet? {
+    let store = content.strokes
     store.ensureLoaded(page)
     guard let strokes = store.strokes(on: page) else { return nil }
     let picked = StrokeSelector.strokes(in: strokes, pageSize: pageSize, mask: mask)
     return picked.isEmpty ? nil : StrokeSet(page: page, strokes: picked)
   }
 
-  public func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, store: StrokeStore) -> PageItemSet? {
+  public func item(at point: Vec2, reach: Double, on page: PageID, pageSize: Vec2, content: PageContent) -> PageItemSet? {
+    let store = content.strokes
     store.ensureLoaded(page)
     guard let strokes = store.strokes(on: page), let hit = StrokeSelector.stroke(at: point, reach: reach, in: strokes, pageSize: pageSize) else { return nil }
     return StrokeSet(page: page, strokes: [hit])

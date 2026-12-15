@@ -60,8 +60,9 @@ final class ArchiveTests: XCTestCase {
     let (doc, store) = makeNotebook()
     var data = NotebookArchive.encode(document: doc, strokes: store)
     // A newer version is refused as such (and its checksum is not even looked at).
-    data[4] = UInt8(NotebookArchive.currentVersion + 1)
-    XCTAssertThrowsError(try NotebookArchive.decode(data)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(NotebookArchive.currentVersion + 1)) }
+    let newer = NotebookArchive.currentVersion + 1
+    data[4] = UInt8(newer)
+    XCTAssertThrowsError(try NotebookArchive.decode(data)) { XCTAssertEqual($0 as? NotebookArchive.Failure, .unsupportedVersion(newer)) }
     data[4] = 0
     XCTAssertThrowsError(try NotebookArchive.decode(data))
   }

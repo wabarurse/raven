@@ -357,15 +357,15 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `PenConfiguration`, `SliderScale`, `CameraHistory`), `Tools/` (`Tool`, `ToolID`, `ToolController`, `PenTool`, `EraserTool`, `LassoTool`, `CommandStack`,
   `EraseCommand`, `StrokeEditCommand` + `TransformCommand` / `DeleteCommand` / `PasteCommand` / `CompositeCommand`, `TouchArbiter`, `PenPathStatistics`, `LatencyPolicy`), (step 5) the lasso: `Items/` (`PageItemSet` / `ClipItem` /
   `PageItemHandler` + `PageItemRegistry` = the abstraction of things on a page, `StrokeSet`, `Similarity2D`, `LassoMask`, `StrokeSelector`, `Selection` + `SelectionState` (what the renderer, menu and HUD observe), `SelectionGeometry` +
-  `SelectionGesture`, `SelectionController`, `ClipboardArchive` + `ClipboardStore`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
+  `SelectionGesture`, `SelectionController`, `ClipboardArchive` + `ClipboardStore`, `PageContent`), (step 6) `Images/` (`ImageItem`, `ImageStore`, `ImageEdit`, `ImageSet`, `ImageClip`, `ImageItemHandler`, `ImagePlacement`, `AssetStore`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
   `EraserConfiguration`, `ToolCursor`, `EraserStatistics`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
   template offscreen with the Mac's GPU against a CPU reference.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
-  `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow and the stroke layer),
-  per-page GPU stroke buffers. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
-  link, needs-render flag, frame statistics), `NotebookViewController` (wiring only: `IdleWork` + its `IdleTask`s, `PencilInteractionAdapter`), `SelectionMenuView`, `SystemClipboard`, the Metal-backed view,
+  `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow, the image layer and the stroke layer),
+  per-page GPU stroke buffers, `LiftedLayer` per kind, `ImageTextureCache`, `ImageDecoder` / `ImageImporter`. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
+  link, needs-render flag, frame statistics), `NotebookViewController` (wiring only: `IdleWork` + its `IdleTask`s, `PencilInteractionAdapter`), `SelectionMenuController` (the menu, the share sheet, the picture of a selection) + `SelectionMenuView`, `ImageInsertionController`, `SystemClipboard`, the Metal-backed view,
   the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
-  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen, eraser (popovers) and lasso buttons, undo, redo, pencil-only),
+  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen, eraser (popovers), lasso and image buttons, undo, redo, pencil-only),
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
 - The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
   542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), min zoom = the fit, max
@@ -437,11 +437,23 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - The lasso (step 5; plan §15). `LassoTool` (a `Tool`; the arbiter asks `claimsTouch` so one finger on the selection moves it even in pencil-only mode) draws a loop in page units (`ToolCursor.loop`),
   selects strokes with at least half their length inside (`StrokeSelector`, non-zero winding bitmap `LassoMask`), or one stroke by a tap, and grabs the box and handles (`SelectionGeometry`: corner = uniform resize about the opposite
   corner, the handle above = rotate, body = move; one `Similarity2D`, radii scale with it). **Nothing is committed per frame**: lifting hides the selected ids from their page's draw list (`PageStrokeBuffers.setHidden`) and the
-  `SelectionLayer` (own instance buffer, built at idle) draws them through the stroke pipeline with `PageUniforms.transform`; the drop is ONE edit and one `TransformCommand`, committed by `SelectionController.flush` right after
+  each kind's `LiftedLayer` (registered with the renderer, prepared at idle; the strokes' own instance buffer) draws them through the kind's pipeline with the ONE `PageUniforms.transform`; the drop is ONE edit and one `TransformCommand`, committed by `SelectionController.flush` right after
   the frame that shows the last position (every entry point flushes first), strokes on top of the target page (the page under the selection's middle). Never put a per-frame store edit, a page rebuild or a layer rebuild into a drag.
-  Selection, hit-testing, transform, clipboard and screenshot work on `PageItemSet` / `ClipItem` (an image is another kind: a handler, a set, a clip item and a layer), never on strokes directly. Clipboard: the engine's archive
+  Selection, hit-testing, transform, clipboard and screenshot work on `PageItemSet` / `ClipItem` (an image is another kind: a handler, a set, a clip item and a layer), never on strokes directly; every item API takes a `PageContent` (the strokes and the images), never a store. Clipboard: the engine's archive
   ("RCLP", versioned) on the system pasteboard plus a PNG; screenshot: `NotebookRenderer.renderRegion` at 3 px a unit to the share sheet, no Photos permission. The draw list of an edited page is persistent and patched in place
   (`PageStrokeBuffers.order`, tested against a fresh build); pieces of one stroke share its union group (`Stroke.group`, in the file); a finger's first erase is held for 3 points or 0.15 s.
+- Images (step 6; plan §18). An `ImageItem` is a property of a PAGE (`ImageStore`, keyed by `PageID`, z = list order, newest on top; images are always under the page's ink): a file's `AssetID` (SHA-256), its pixel size (the aspect never changes) and a
+  similarity in page units (centre, width, angle). Every change is an `ImageEdit` (`inverse` = undo) inside an `ImageEditCommand`; selecting, moving, resizing, turning, cut/copy/paste/duplicate/delete go through the SAME `SelectionState`,
+  `SelectionController`, `Similarity2D` and `CompositeCommand` as strokes (`ImageSet`, `ImageClip`, `ImageItemHandler`; `ZRank`: strokes above images decide taps and the order of a loop's sets, never registration order). A loop selects an image
+  when at least half its AREA is inside (`ImageSelector`, 24 x 24 samples); a tap picks the topmost image only where no stroke is hit. The eraser never touches images. The pixels are files, not page data: `assets/<sha-256>.img` in the notebook
+  directory (`DirectoryAssetStore`, atomic, verified on read; `MemoryAssetStore` when nothing is kept), the original bytes as imported unless the longer side is over 4096 px (`ImageImporter`: re-encoded at 4096, JPEG 0.9 or PNG with alpha). The page file
+  (package version 4: the page templates' version 3 and the images' own version 3 merged; every older one reads, see `StorageVersionTests`) holds only ids, sizes and transforms (payload tag 2, `NotebookArchive`, single file version 3); the manifest counts a page's images and holds the new-page template; `Autosaver` saves a page's strokes AND images together.
+  Rendering: `ImageRenderResources` draws one textured quad per image (`imageQuadVertex`/`imageFragment`, ShaderSource+Images.swift) in the page's pass after the paper and before the ink (decorator order: paper, `ImageLayerDecorator`,
+  `StrokeLayerDecorator`), clipped to the page and edge-antialiased in device pixels, through the same uniforms; the lifted images are drawn by `ImageLiftedLayer` with `PageUniforms.applyLift` (one transform for every kind). Textures
+  (`ImageTextureCache`): decoded off the main thread by ImageIO at 512/1024/2048/4096 px (first at most 1024, upgraded when the image is shown larger, never downgraded), mipmapped, trilinear + anisotropic, 192 MB budget, least recently
+  drawn evicted, upgrades that cannot fit ask for the next tier down; a flat placeholder with the image's own outline stands in until a texture exists. Do not decode on the main thread, do not rebuild anything because the zoom changed,
+  do not draw an image anywhere but in the page pass. Insert: toolbar `image` (SF Symbol `photo`) -> `PHPickerViewController` (no Photos permission) or the pasteboard (the selection menu's "paste", `pasteImage`), via `ImageInsertionController`;
+  placed by `ImagePlacement` (60 % of the page width at most) at the middle of the view as the new selection with the lasso in hand.
 - Sample content: the Debug "ink" menu in the app and the launch flags fill pages with generated handwriting
   and the calibration pattern (bars 1, 2, 4, 8 units wide, a ruler); `ContentMatrixTests` probes pixels
   against the camera with them.
@@ -453,9 +465,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `-RAVENINK_NOTEBOOK name` (the notebook directory Documents/name.inkbook; a test run or a generated-content run keeps
   nothing on disk unless it is given), `-RAVENINK_FRESH 1`, `-RAVENINK_PENCIL_ONLY 0` (a finger draws; two move),
   `-RAVENINK_PEN "thickness=3,sensitivity=0,sharpness=0,color=FFFFFF"`, `-RAVENINK_ERASER "size=20,mode=precise|stroke"`,
-  `-RAVENINK_TOOL eraser|lasso|pen`. The fill and calibration flags apply only to a notebook the run creates, never to one already saved. The readout also carries `pen=`, `pencilOnly`, `undo`,
+  `-RAVENINK_TOOL eraser|lasso|pen`, `-RAVENINK_TEST_IMAGE WxH` (the image button inserts a generated picture instead of opening the photo picker). The fill and calibration flags apply only to a notebook the run creates, never to one already saved. The readout also carries `pen=`, `pencilOnly`, `undo`,
   `redo`, `saves`, `penCpuMs`, `penWorstCpuMs`, `touchToPresentMs`, `tool`, `eraser=size/mode`, `ring`, `eraserCpuMs`, `eraserCut`,
-  `eraserRemoved`, `eraserFragments`, `eraserCandidates`, `dead`, `rebuilds`, `compactions`, `edits`, `held`, and the lasso's `selected`, `selLifted`, `selLayer`, `selBox`, `selectMs`, `liftMs`, `dragMs`, `dragWorstMs`, `dropMs`, `drops`, `loop`, `clip`, `pasteOffer`, `menu`, `shot`. The HUD (fps, worst frame, dropped,
+  `eraserRemoved`, `eraserFragments`, `eraserCandidates`, `dead`, `rebuilds`, `compactions`, `edits`, `held`, and the lasso's `selected`, `selLifted`, `selLayer`, `selBox`, `selectMs`, `liftMs`, `dragMs`, `dragWorstMs`, `dropMs`, `drops`, `loop`, `clip`, `pasteOffer`, `menu`, `shot`, and the images': `images`, `imgPlaceholders`, `imgTextures`, `imgBytes`, `imgPending`, `imgDecodeMs`, `imagesTotal`, `selImages`, `assetFiles`, `assetBytes`, `footprintMB`, `imported`, `importMs`, `importFailures`. The HUD (fps, worst frame, dropped,
   zoom, centre, ink counts, touch-to-present, samples per frame, pen CPU, eraser CPU and counts, GPU edits) has a Debug-only toggle in the app, next to the "ink"
   sample-content menu and the "latency" menu (predicted touches, frame-start consumption, drawable count).
 - Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,

@@ -24,39 +24,6 @@ final class LassoTests: InkTestCase {
 
   // MARK: Helpers
 
-  /// The titles of the system edit menu's entries (Apple's native floating bar: the lasso's options and "paste").
-  static let menuTitles = ["Cut", "Copy", "Delete", "Duplicate", "Take Screenshot", "Deselect", "Paste"]
-
-  /// An entry of the native menu, found by its title whatever the system calls the element (menu item or button).
-  func menuEntry(_ title: String) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR identifier == %@", title, title)).firstMatch
-  }
-
-  /// The native menu's frame (view points): the union of the entries on show; zero when none is.
-  var menuFrame: CGRect {
-    Self.menuTitles.map { menuEntry($0) }.filter { $0.exists }.map { $0.frame }.reduce(CGRect.null) { $0.union($1) }.nilIfNull ?? .zero
-  }
-
-  /// Taps an entry of the native menu, paging through its "›" (Forward) overflow when the bar cannot show it.
-  func tapMenuEntry(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
-    revealMenuEntry(title, file: file, line: line).tap()
-  }
-
-  /// An entry of the native menu on show, paging through its "›" (Forward) overflow when the bar cannot show it.
-  @discardableResult
-  func revealMenuEntry(_ title: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-    let entry = menuEntry(title)
-    var pages = 0
-    while !entry.waitForExistence(timeout: 2) && pages < 4 {
-      let more = app.buttons["Forward"]   // the bar's "›" (its accessibility label)
-      guard more.exists else { break }
-      more.tap()
-      pages += 1
-    }
-    XCTAssertTrue(entry.exists, "\(title) is in the native menu", file: file, line: line)
-    return entry
-  }
-
   func path(_ points: [CGPoint], over duration: TimeInterval, hold: TimeInterval = 0) -> MultiTouch.Finger {
     var f = MultiTouch.Finger(start: points[0], lift: 0)
     let step = duration / Double(max(points.count - 1, 1))
@@ -108,7 +75,7 @@ final class LassoTests: InkTestCase {
 
   /// The toolbar's buttons (their frames, view points): left out of picture comparisons (undo turns on and off) and of taps.
   var toolbarFrames: [CGRect] {
-    ["pen-button", "eraser-button", "lasso-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
+    ["pen-button", "eraser-button", "lasso-button", "image-button", "undo-button", "redo-button", "pencil-only-toggle", "ink-menu", "latency-menu", "hud-toggle"]
       .map { app.buttons[$0] }.filter { $0.exists }.map { $0.frame.insetBy(dx: -6, dy: -6) }
   }
 
@@ -164,12 +131,14 @@ final class LassoTests: InkTestCase {
   }
 
   /// Of the pixels that show ink in `a` inside `area`, the share that show ink in `b` when moved by (dx, dy) device pixels.
-  func movedInkMatches(_ a: Pixels, _ b: Pixels, in area: (x0: Int, y0: Int, x1: Int, y1: Int), dx: Int, dy: Int) -> Double {
+  /// `covered`: device-pixel rectangles (the toolbar's buttons) whose white glyphs are not ink, on either picture.
+  func movedInkMatches(_ a: Pixels, _ b: Pixels, in area: (x0: Int, y0: Int, x1: Int, y1: Int), dx: Int, dy: Int, covered: [CGRect] = []) -> Double {
     var ink = 0, kept = 0
     for y in max(area.y0, 0)..<min(area.y1, a.height) {
       for x in max(area.x0, 0)..<min(area.x1, a.width) where a.coverage(x, y) > 0.8 {
         let bx = x + dx, by = y + dy
         guard bx >= 0, by >= 0, bx < b.width, by < b.height else { continue }
+        if covered.contains(where: { $0.contains(CGPoint(x: x, y: y)) || $0.contains(CGPoint(x: bx, y: by)) }) { continue }
         ink += 1
         if b.coverage(bx, by) > 0.6 { kept += 1 }
       }
@@ -260,7 +229,8 @@ final class LassoTests: InkTestCase {
       XCTAssertGreaterThan(live.selLayer, live.selected, "the selection layer draws its instances (\(live.selLayer) for \(live.selected) strokes)")
       let dx = Int(Double(d.dx * fraction) * s), dy = Int(Double(d.dy * fraction) * s)
       let area = px(box, s)
-      XCTAssertGreaterThan(movedInkMatches(before, shot, in: area, dx: dx, dy: dy), 0.9, "the selection's ink is under the finger's offset (\(fraction))")
+      let buttons = toolbarFrames.map { CGRect(x: $0.minX * s, y: $0.minY * s, width: $0.width * s, height: $0.height * s) }
+      XCTAssertGreaterThan(movedInkMatches(before, shot, in: area, dx: dx, dy: dy, covered: buttons), 0.9, "the selection's ink is under the finger's offset (\(fraction))")
       XCTAssertEqual(live.strokes, r0.strokes, "no stroke missing or doubled in the count")
       let moved = box.offsetBy(dx: d.dx * fraction, dy: d.dy * fraction)
       let changed = changedOutside(before, shot, scale: s, holes: [box.insetBy(dx: -30, dy: -50), moved.insetBy(dx: -30, dy: -50)])
@@ -834,8 +804,4 @@ final class LassoTests: InkTestCase {
   func testDraggingThreeThousandSelectedStrokesKeepsTheFrameBudget() throws { try dragEverything(strokes: 3000, what: "3 000 strokes") }
 
   func testDraggingTenThousandSelectedStrokesKeepsTheFrameBudget() throws { try dragEverything(strokes: 10000, what: "10 000 strokes") }
-}
-
-private extension CGRect {
-  var nilIfNull: CGRect? { isNull ? nil : self }
 }

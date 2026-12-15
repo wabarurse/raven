@@ -17,14 +17,17 @@ public final class NotebookRenderer {
   private let content: PageContentResources?
   private let ringRenderer: CursorRingRenderer
   private let overlayRenderer: OverlayRenderer
-  private var strokeResources: StrokeRenderResources?
+  /// The kinds of content that take part in the lasso's lift (the ink, the images): their resources and lifted layers.
+  private var participants: [SelectionParticipant] = []
   /// A tool's ring (the eraser's area) and loop (the lasso's) to draw over the pages, if it has one up.
   public var cursor: ToolCursor?
-  /// The lasso's selection: the renderer hides its strokes from their page while it is lifted, draws them with its transform, and
-  /// draws the box and handles over the pages.
+  /// The lasso's selection: every registered kind hides its lifted items from their page while it is lifted and draws them with its
+  /// transform; the renderer draws the box and handles over the pages.
   public var selection: SelectionState? {
-    didSet { strokeResources?.selection = selection }
+    didSet { for participant in participants { participant.selection = selection } }
   }
+  /// The lifted layers of the registered kinds, bottom of the page first.
+  public var liftedLayers: [LiftedLayer] { participants.map { $0.liftedLayer } }
   /// View points beyond the screen edge still drawn, so a page's shadow does not pop in.
   private let overscan = 40.0
 
@@ -50,17 +53,53 @@ public final class NotebookRenderer {
     let resources = try StrokeRenderResources(context: context, store: store)
     let factory = StrokeLayerFactory(base: DefaultPageLayerFactory(context: context), resources: resources)
     let renderer = try NotebookRenderer(context: context, factory: factory, content: resources)
-    renderer.strokeResources = resources
+    renderer.register(resources)
     return renderer
   }
 
-  /// Instances the selection layer holds, buffers built and the milliseconds of the last build (the HUD and the tests).
-  /// Builds the selection layer's instances now if the current selection has none (true if it did): the idle moment's work.
+  /// A renderer that draws paper, then the images of `content.images` over it, then its strokes over those. `pixels` is where the images'
+  /// pixels come from (the notebook's asset files in the app, a formula in a test).
+  public static func contentRenderer(
+    context: MetalContext, content: PageContent, pixels: ImagePixelSource, textureBudget: Int = ImageTextureCache.defaultBudget, synchronousImages: Bool = false
+  ) throws -> NotebookRenderer {
+    let ink = try StrokeRenderResources(context: context, store: content.strokes)
+    let pictures = try ImageRenderResources(context: context, images: content.images, pixels: pixels, budget: textureBudget, synchronous: synchronousImages)
+    let layers = StrokeLayerFactory(base: ImageLayerFactory(base: DefaultPageLayerFactory(context: context), resources: pictures), resources: ink)
+    // The images come first in everything that visits the kinds (their pages are prepared before the ink's, as they are drawn before it).
+    let renderer = try NotebookRenderer(context: context, factory: layers, content: CompositePageContent([pictures, ink]))
+    renderer.register(pictures)
+    renderer.register(ink)
+    renderer.imageResources = pictures
+    return renderer
+  }
+
+  /// The images' resources (the texture cache's numbers, the callback for a texture that has arrived), if this renderer draws images.
+  public private(set) var imageResources: ImageRenderResources?
+
+  /// Called on the main queue when something drawn is ready that was not (an image's texture): a frame should be drawn.
+  public var onContentReady: (() -> Void)? {
+    didSet { imageResources?.onNeedsRender = onContentReady }
+  }
+
+  /// Registers a kind of content that takes part in the lift: its lifted layer is prepared at the idle moment and counted in the HUD.
+  /// (The kind's page layer, which draws the page's own items and calls the layer, is in the factory.)
+  public func register(_ participant: SelectionParticipant) {
+    participants.append(participant)
+    participant.selection = selection
+  }
+
+  /// Builds the lifted layers' instances now for the current selection where they have none (true if one did): the idle moment's work.
   @discardableResult
-  public func prepareSelectionLayer() -> Bool { strokeResources?.prepareSelectionLayer() ?? false }
-  public var selectionLayerInstances: Int { strokeResources?.selectionLayerInstances ?? 0 }
-  public var selectionLayerBuilds: Int { strokeResources?.selectionLayerBuilds ?? 0 }
-  public var selectionLayerBuildMs: Double { strokeResources?.selectionLayerBuildMs ?? 0 }
+  public func prepareSelectionLayer() -> Bool {
+    guard let selection else { return false }
+    var built = false
+    for layer in liftedLayers where layer.prepare(for: selection) { built = true }
+    return built
+  }
+  /// What the lifted layers hold, buffers built and the milliseconds of the last builds (the HUD and the tests).
+  public var selectionLayerInstances: Int { liftedLayers.reduce(0) { $0 + $1.instanceCount } }
+  public var selectionLayerBuilds: Int { liftedLayers.reduce(0) { $0 + $1.builds } }
+  public var selectionLayerBuildMs: Double { liftedLayers.reduce(0) { $0 + $1.buildMs } }
 
   /// What the last frame drew (strokes, segments, instances, GPU bytes).
   public var contentStatistics: ContentStatistics {
@@ -193,10 +232,45 @@ public final class NotebookRenderer {
     public let bytes: [UInt8]
   }
 
+  /// A picture submitted to the GPU and not waited for: `finish` (any thread) waits for it and reads the pixels back.
+  public final class PendingImage {
+    public let width: Int
+    public let height: Int
+    private let commands: MTLCommandBuffer
+    private let readback: MTLBuffer
+
+    init(width: Int, height: Int, commands: MTLCommandBuffer, readback: MTLBuffer) {
+      self.width = width
+      self.height = height
+      self.commands = commands
+      self.readback = readback
+    }
+
+    /// Waits for the GPU (a no-op when it is done) and copies the pixels out. Safe on any thread.
+    public func finish() -> RenderedImage {
+      commands.waitUntilCompleted()
+      let count = width * 4 * height
+      let bytes = [UInt8](UnsafeBufferPointer(start: readback.contents().bindMemory(to: UInt8.self, capacity: count), count: count))
+      return RenderedImage(width: width, height: height, bytes: bytes)
+    }
+  }
+
   /// Draws `rect` (page units, clipped to the page) of page `page` offscreen through the same renderer as the screen (paper, ruling, ink, the
   /// same shaders and the same union), `pixelsPerUnit` device pixels to a page unit, on the paper colour with no tool marks and no selection
   /// lifted. The GPU work is waited for; this is called by a user action (a screenshot, a copy), never inside a frame.
   public func renderRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double) -> RenderedImage? {
+    submitRegion(scene: scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit)?.finish()
+  }
+
+  /// The same picture, submitted to the GPU and not waited for: the encoding of the scene (main thread) is all the caller pays; the wait and
+  /// the readback are `PendingImage.finish`, on any thread. Used where the user must not feel a hitch (the copy of a selection).
+  public func submitRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double) -> PendingImage? {
+    submitRegion(scene: scene, page: page, rect: rect, pixelsPerUnit: pixelsPerUnit, showingSelection: false)
+  }
+
+  /// `showingSelection` true draws the lifted selection as the screen does (its items hidden from their page, drawn with the transform):
+  /// the tests' view of a frame without a drawable.
+  func submitRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double, showingSelection: Bool) -> PendingImage? {
     guard let frame = scene.layout.frames.first(where: { $0.id == page }), pixelsPerUnit > 0 else { return nil }
     let pageBox = Rect(origin: .zero, size: frame.rect.size)
     let lo = Vec2(max(rect.minX, 0), max(rect.minY, 0)), hi = Vec2(min(rect.maxX, pageBox.maxX), min(rect.maxY, pageBox.maxY))
@@ -216,9 +290,9 @@ public final class NotebookRenderer {
           let readback = context.device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
           let pass = context.makePass(color: texture, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)),
           let commands = context.queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-    strokeResources?.drawsSelection = false
+    if !showingSelection { for participant in participants { participant.drawsSelection = false } }
     encodeScene(scene: scene, camera: camera, pixelsPerPoint: 1, into: encoder, overlays: false)
-    strokeResources?.drawsSelection = true
+    for participant in participants { participant.drawsSelection = true }
     encoder.endEncoding()
     guard let blit = commands.makeBlitCommandEncoder() else { return nil }
     blit.copy(
@@ -226,9 +300,7 @@ public final class NotebookRenderer {
       to: readback, destinationOffset: 0, destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * height)
     blit.endEncoding()
     commands.commit()
-    commands.waitUntilCompleted()
-    let bytes = [UInt8](UnsafeBufferPointer(start: readback.contents().bindMemory(to: UInt8.self, capacity: rowBytes * height), count: rowBytes * height))
-    return RenderedImage(width: width, height: height, bytes: bytes)
+    return PendingImage(width: width, height: height, commands: commands, readback: readback)
   }
 
   /// With the GPU busy on the frame just committed, get the next page ready (one per frame, never

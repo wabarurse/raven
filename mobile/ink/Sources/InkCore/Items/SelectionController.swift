@@ -20,18 +20,28 @@ public final class SelectionController: CommandStackObserver {
   public let statistics = SelectionStatistics()
   public let registry: PageItemRegistry
   public var clipboard: ClipboardStore
-  /// Renders `rect` of `page` into a PNG for other apps: the GPU part runs when it is called, the returned closure (slow, pure) encodes
-  /// the bytes and may run on any queue. Set by the app; nil: the clipboard gets the archive only.
+  /// Renders `rect` of `page` into a PNG for other apps: the GPU part is submitted when it is called (not waited for), the returned closure
+  /// (slow, pure) waits for it, encodes the bytes and may run on any queue. Set by the app; nil: the clipboard gets the archive only.
   public var imageProvider: ((_ page: PageID, _ rect: Rect) -> (() -> Data?)?)?
+  /// Where the archive of a copy is encoded (10 000 strokes: 19 ms on a Mac, about 60 on an A12X): the app gives a queue so that the tap
+  /// on "copy" does not hitch; nil encodes on the calling thread (the unit tests). The clipboard is written back on the main queue, and a
+  /// paste before that uses the copy straight from memory, so nothing is ever pasted stale.
+  public var copyQueue: DispatchQueue?
+  /// What to do with a picture another app put on the clipboard when the user pastes (the app imports it off the main thread and then
+  /// places it with `place`): the bytes as they were copied, and the notebook point the paste was asked at.
+  public var pasteImage: ((_ data: Data, _ point: Vec2) -> Void)?
   /// Runs `work` soon on the main queue (the app: the next turn; a test: whenever it likes).
   public var schedule: (_ work: @escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
   /// The page-units offset of a duplicate from its original.
   public static let duplicateOffset = Vec2(24, 24)
 
-  private let store: StrokeStore
+  private let content: PageContent
   private let commands: CommandStack
   private let layout: () -> NotebookLayout
   private var pending: Drop?
+  /// A copy whose archive is still being encoded (what a paste uses meanwhile), and which copy is the newest.
+  private var pendingClip: [ClipItem]?
+  private var copyToken = 0
   private var performing = false
   private let encodeQueue = DispatchQueue(label: "ink.clip-image", qos: .utility)
 
@@ -44,10 +54,10 @@ public final class SelectionController: CommandStackObserver {
   }
 
   public init(
-    store: StrokeStore, commands: CommandStack, layout: @escaping () -> NotebookLayout, registry: PageItemRegistry = .standard(),
+    content: PageContent, commands: CommandStack, layout: @escaping () -> NotebookLayout, registry: PageItemRegistry = .standard(),
     clipboard: ClipboardStore = MemoryClipboard(), state: SelectionState = SelectionState()
   ) {
-    self.store = store
+    self.content = content
     self.commands = commands
     self.layout = layout
     self.registry = registry
@@ -56,7 +66,17 @@ public final class SelectionController: CommandStackObserver {
     commands.observers.add(self)
   }
 
+  /// A controller over a notebook that has strokes only (tests of the ink kind, and the tools' default).
+  public convenience init(
+    store: StrokeStore, commands: CommandStack, layout: @escaping () -> NotebookLayout, registry: PageItemRegistry = .standard(),
+    clipboard: ClipboardStore = MemoryClipboard(), state: SelectionState = SelectionState()
+  ) {
+    self.init(content: NotebookContent(strokes: store), commands: commands, layout: layout, registry: registry, clipboard: clipboard, state: state)
+  }
+
   public var selection: Selection? { state.selection }
+  /// Something can be pasted: a copy being written, or ink of this engine on the clipboard.
+  public var hasClip: Bool { pendingClip != nil || clipboard.hasInk || (pasteImage != nil && clipboard.hasImage) }
   public var hasPendingDrop: Bool { pending != nil }
 
   // MARK: Layout helpers
@@ -83,11 +103,46 @@ public final class SelectionController: CommandStackObserver {
     flush()
     let started = ProcessInfo.processInfo.systemUptime
     let mask = LassoMask(loop: points, clip: Rect(x: -8, y: -8, width: frame.rect.width + 16, height: frame.rect.height + 16))
-    let sets = registry.items(inside: mask, on: frame.id, pageSize: frame.rect.size, store: store)
+    let sets = registry.items(inside: mask, on: frame.id, pageSize: frame.rect.size, content: content)
     let made = Selection(page: frame.id, sets: sets, outline: LassoOutline.simplified(points, tolerance: Self.outlineTolerance))
     statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made?.count ?? 0)
     state.select(made)
     return made != nil
+  }
+
+  /// The topmost item under `point` (page units; `reach` of slack) becomes the selection (its box as outline). True if there was one;
+  /// otherwise the selection is cleared. The lasso no longer picks by tapping (the owner's area lasso); kept for the image and paste tests.
+  @discardableResult
+  public func select(tapAt point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    flush()
+    let started = ProcessInfo.processInfo.systemUptime
+    let set = registry.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, content: content)
+    let made = set.flatMap { Selection(page: frame.id, sets: [$0]) }
+    statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made?.count ?? 0)
+    state.select(made)
+    return made != nil
+  }
+
+  /// Whether an image lies under `point` (page units; `reach` of slack) on `frame`'s page: the lasso grabs it with a touch.
+  public func hasImage(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    flush()
+    return registry.handler(for: .images)?.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, content: content) != nil
+  }
+
+  /// The topmost IMAGE under `point` becomes the selection, with its picture's outline as the area (the same selection a loop round it
+  /// makes). Ink is not asked: a touch on a picture is the picture's, whatever is written over it (a loop picks the ink). True if there was
+  /// an image; otherwise nothing changes.
+  @discardableResult
+  public func selectImage(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    flush()
+    let started = ProcessInfo.processInfo.systemUptime
+    guard let set = registry.handler(for: .images)?.item(at: point, reach: reach, on: frame.id, pageSize: frame.rect.size, content: content) as? ImageSet,
+          let image = set.images.first, let made = Selection(page: frame.id, sets: [set], outline: image.corners) else { return false }
+    // Already the selection (a long hold picked it and its menu is up): leave it as it is, the menu included.
+    if singlePicture?.id == image.id, state.selection?.page == frame.id { return true }
+    statistics.recordSelect(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000, candidates: made.count)
+    state.select(made)
+    return true
   }
 
   /// Drops the selection (nothing was changed by selecting it).
@@ -110,12 +165,12 @@ public final class SelectionController: CommandStackObserver {
 
   public func hideMenu() { state.setMenuVisible(false) }
 
-  /// A hold on empty paper (`PasteHold`) offers "paste" at a notebook point, if the clipboard holds ink: a selection that was up goes (the
+  /// A hold on empty paper (`PasteHold`) offers "paste" at a notebook point, if the clipboard holds something to paste (ink, or a picture another app copied): a selection that was up goes (the
   /// paste will make its own). The touch that held is still down; `heldOffer` tells the lasso tool that its lift is not a tap that clears.
   @discardableResult
   public func offerPasteHeld(at point: Vec2) -> Bool {
     flush()
-    guard clipboard.hasInk else { return false }
+    guard hasClip else { return false }
     if state.selection != nil { state.select(nil) }
     state.offerPaste(at: point)
     heldOffer = true
@@ -176,37 +231,52 @@ public final class SelectionController: CommandStackObserver {
     // In the units of the target page: the transform, then the shift between the two pages' origins.
     let moved = drop.target == selection.page ? drop.transform : drop.transform.then(.translation(drop.offset))
     var made: [Relocation] = []
-    for set in selection.sets { if let r = set.relocated(by: moved, onto: drop.target, store: store) { made.append(r) } }
+    for set in selection.sets { if let r = set.relocated(by: moved, onto: drop.target, content: content) { made.append(r) } }
     guard !made.isEmpty else { state.select(selection); return }
-    let command: Command
-    if made.count == 1, let only = made[0].command as? StrokeEditCommand {
-      command = TransformCommand(name: drop.name, steps: only.steps)
-    } else {
-      command = CompositeCommand(name: drop.name, children: made.map { $0.command })
-    }
-    perform(command)
-    // The outline travels with the strokes: the same transform, so the area still holds what it held.
+    perform(made.count == 1 ? Self.renamed(made[0].command, drop.name) : CompositeCommand(name: drop.name, children: made.map { $0.command }))
+    // The outline travels with the items: the same transform, so the area still holds what it held.
     state.drop(replacing: Selection(page: drop.target, sets: made.map { $0.result }, outline: selection.outline.map { moved.apply($0) }), carrying: moved)
     statistics.recordDrop(ms: (ProcessInfo.processInfo.systemUptime - started) * 1000)
   }
 
   // MARK: Actions
 
-  /// Puts the selection on the clipboard: the engine's archive at once, a PNG for other apps when it has been made.
+  /// Puts the selection on the clipboard: the engine's archive (encoded on `copyQueue` when there is one, else at once) and a PNG for
+  /// other apps when it has been made. Only the GPU submission of the PNG and a copy of the sets (values) are on the calling thread.
   @discardableResult
   public func copy() -> Bool {
     flush()
     guard let selection = state.selection else { return false }
-    let archive = ClipboardArchive.encode(selection.sets.map { $0.clipItem() })
-    let change = clipboard.write(archive: archive, image: nil)
-    if let encode = imageProvider?(selection.page, selection.area) {
-      let clipboard = clipboard
-      encodeQueue.async {
-        guard let png = encode() else { return }
-        DispatchQueue.main.async { clipboard.attachImage(png, ifUnchangedSince: change) }
+    let items = selection.sets.map { $0.clipItem() }
+    let provider = imageProvider?(selection.page, selection.area)
+    guard let queue = copyQueue else {
+      let change = clipboard.write(archive: ClipboardArchive.encode(items), image: nil)
+      attachImage(from: provider, after: change)
+      return true
+    }
+    copyToken += 1
+    let token = copyToken
+    pendingClip = items
+    queue.async { [weak self] in
+      let archive = ClipboardArchive.encode(items)
+      DispatchQueue.main.async {
+        guard let self, token == self.copyToken else { return }
+        self.pendingClip = nil
+        let change = self.clipboard.write(archive: archive, image: nil)
+        self.attachImage(from: provider, after: change)
       }
     }
     return true
+  }
+
+  /// The PNG for other apps, encoded off the main thread and attached if nothing was copied meanwhile.
+  private func attachImage(from provider: (() -> Data?)?, after change: Int) {
+    guard let provider else { return }
+    let clipboard = clipboard
+    encodeQueue.async {
+      guard let png = provider() else { return }
+      DispatchQueue.main.async { clipboard.attachImage(png, ifUnchangedSince: change) }
+    }
   }
 
   /// Copy, then delete: one undo step (the delete's).
@@ -217,11 +287,99 @@ public final class SelectionController: CommandStackObserver {
   public func delete(name: String = "delete") -> Bool {
     flush()
     guard let selection = state.selection else { return false }
-    let removals = selection.sets.compactMap { $0.removal(store: store) }
+    let removals = selection.sets.compactMap { $0.removal(content: content) }
     guard !removals.isEmpty else { return false }
     perform(removals.count == 1 ? Self.renamed(removals[0], name) : CompositeCommand(name: name, children: removals))
     state.select(nil)
     return true
+  }
+
+  // MARK: Pictures: remove with the X button, crop
+
+  /// The selected picture when the selection is exactly one (the X button and "Crop" are for it; a selection of ink, or of ink and pictures,
+  /// has neither).
+  public var singlePicture: ImageItem? {
+    guard let selection = state.selection, selection.sets.count == 1, let set = selection.sets.first as? ImageSet, set.images.count == 1 else { return nil }
+    return set.images[0]
+  }
+
+  /// The X button: the selected picture leaves the page, one undo step named "delete image".
+  @discardableResult
+  public func removeSelectedPicture() -> Bool {
+    guard singlePicture != nil else { return false }
+    return delete(name: "delete image")
+  }
+
+  /// A long hold on a picture: it is selected and the options menu comes up at once (the same menu a tap inside a selected area brings, with
+  /// "Crop"). False if no picture is there.
+  @discardableResult
+  public func selectPictureWithMenu(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    guard selectImage(at: point, reach: reach, on: frame) else { return false }
+    state.setMenuVisible(true)
+    return true
+  }
+
+  /// A finger held 0.5 s on a picture (`PasteHold.duration`): the picture is selected and its menu comes up, as for a held lasso area. A hold inside a
+  /// selection of several things only opens that selection's menu. The touch is still down: `heldPicture` tells the lasso tool that its lift is
+  /// not a tap that toggles the menu. False when no picture is there.
+  @discardableResult
+  public func holdPicture(at point: Vec2, reach: Double, on frame: PageFrame) -> Bool {
+    flush()
+    guard state.cropSession == nil, !state.isLifted else { return false }
+    if let selection = state.selection, singlePicture == nil, selection.page == frame.id, LassoOutline.contains(point, in: selection.outline) {
+      state.setMenuVisible(true)
+      heldPicture = true
+      return true
+    }
+    guard selectPictureWithMenu(at: point, reach: reach, on: frame) else { return false }
+    heldPicture = true
+    return true
+  }
+
+  /// Set from `holdPicture` until the next touch begins on the lasso.
+  public private(set) var heldPicture = false
+  public func endHeldPicture() { heldPicture = false }
+
+  /// "Crop": the selected picture enters crop mode (false unless exactly one picture is selected).
+  @discardableResult
+  public func beginCrop() -> Bool {
+    flush()
+    guard state.cropSession == nil, !state.isLifted, let image = singlePicture, let page = state.selection?.page else { return false }
+    state.startCrop(CropSession(page: page, original: image))
+    return true
+  }
+
+  /// The window the user dragged to (clamped); the renderer follows.
+  public func updateCrop(_ crop: CropRect) { state.setCrop(crop) }
+
+  /// Done: the picture shows the working window (one undo step "crop image"; nothing if it did not change) and is selected again.
+  @discardableResult
+  public func commitCrop() -> Bool {
+    flush()
+    guard let session = state.cropSession else { return false }
+    let shown = session.shown
+    defer { state.endCrop() }
+    let list = content.images.images(on: session.page)
+    guard session.changed, let index = list.firstIndex(where: { $0.id == session.original.id }) else {
+      reselect(session.original, on: session.page)
+      return false
+    }
+    let edit = ImageEdit(changes: [.init(index: index, removed: [list[index]], inserted: [shown])])
+    perform(ImageEditCommand(name: "crop image", steps: [.init(page: session.page, edit: edit)]))
+    reselect(shown, on: session.page)
+    return true
+  }
+
+  /// Cancel: the picture is as it was and selected.
+  public func cancelCrop() {
+    guard let session = state.cropSession else { return }
+    state.endCrop()
+    let list = content.images.images(on: session.page)
+    if let current = list.first(where: { $0.id == session.original.id }) { reselect(current, on: session.page) }
+  }
+
+  private func reselect(_ image: ImageItem, on page: PageID) {
+    state.select(Selection(page: page, sets: [ImageSet(page: page, images: [image])], outline: image.corners))
   }
 
   /// A copy of the selection a little way off on the same page, selected.
@@ -235,19 +393,38 @@ public final class SelectionController: CommandStackObserver {
     return insert(items, onto: frame.id, offset: offset, name: "duplicate")
   }
 
-  /// Pastes the clipboard centred on the notebook point `point` (on the page under it, or the nearest), as the new selection. False if
-  /// the clipboard holds nothing this app can paste.
+  /// Pastes the clipboard centred on the notebook point `point` (on the page under it, or the nearest), as the new selection. The engine's
+  /// own copy first (ink and images); failing that, a picture another app copied is handed to `pasteImage`. False if the clipboard holds
+  /// nothing this app can paste.
   @discardableResult
   public func paste(at point: Vec2) -> Bool {
     flush()
-    guard let data = clipboard.readArchive(), let items = try? ClipboardArchive.decode(data, registry: registry),
-          let box = ClipboardArchive.bounds(of: items), let frame = frame(nearest: point) else { return false }
+    let items: [ClipItem]
+    if let waiting = pendingClip {
+      items = waiting
+    } else if let data = clipboard.readArchive(), let decoded = try? ClipboardArchive.decode(data, registry: registry) {
+      items = decoded
+    } else if let pasteImage, clipboard.hasImage, let data = clipboard.readImageData() {
+      pasteImage(data, point)
+      return true
+    } else {
+      return false
+    }
+    return place(items, centredAt: point, name: "paste")
+  }
+
+  /// Puts new items made from `items` (a clip, or an image just imported) centred on the notebook point, on the page under it or the
+  /// nearest, moved the least that keeps them on the page, as the new selection. One undo step named `name`.
+  @discardableResult
+  public func place(_ items: [ClipItem], centredAt point: Vec2, name: String) -> Bool {
+    flush()
+    guard let box = ClipboardArchive.bounds(of: items), let frame = frame(nearest: point) else { return false }
     let offset = Self.placement(box, centre: point - frame.rect.origin, page: frame.rect.size)
-    return insert(items, onto: frame.id, offset: offset, name: "paste")
+    return insert(items, onto: frame.id, offset: offset, name: name)
   }
 
   private func insert(_ items: [ClipItem], onto page: PageID, offset: Vec2, name: String) -> Bool {
-    let made = items.compactMap { $0.pasted(onto: page, offset: offset, store: store) }
+    let made = items.compactMap { $0.pasted(onto: page, offset: offset, content: content) }
     guard !made.isEmpty else { return false }
     perform(made.count == 1 ? Self.renamed(made[0].command, name) : CompositeCommand(name: name, children: made.map { $0.command }))
     state.select(Selection(page: page, sets: made.map { $0.result }))
@@ -262,6 +439,7 @@ public final class SelectionController: CommandStackObserver {
 
   /// Another stack change (undo, redo, a stroke) ends the selection: what it held may be gone or somewhere else.
   public func commandStackDidChange(_ stack: CommandStack) {
+    if !performing, state.cropSession != nil { state.endCrop() }   // an undo (or anything) while cropping: the crop is dropped
     guard !performing, state.selection != nil || state.pasteOffer != nil else { return }
     pending = nil
     state.select(nil)
@@ -280,10 +458,5 @@ public final class SelectionController: CommandStackObserver {
     return offset
   }
 
-  private static func renamed(_ command: Command, _ name: String) -> Command {
-    guard let c = command as? StrokeEditCommand else { return command }
-    if c is DeleteCommand { return DeleteCommand(name: name, steps: c.steps) }
-    if c is PasteCommand { return PasteCommand(name: name, steps: c.steps) }
-    return TransformCommand(name: name, steps: c.steps)
-  }
+  private static func renamed(_ command: Command, _ name: String) -> Command { (command as? RenamableCommand)?.renamed(to: name) ?? command }
 }

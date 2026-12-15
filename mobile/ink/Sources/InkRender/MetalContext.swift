@@ -22,17 +22,21 @@ public final class MetalContext {
     case noDevice
     case noQueue
     case missingFunction(String)
+    case noFramebufferFetch
 
     public var description: String {
       switch self {
       case .noDevice: return "no Metal device"
       case .noQueue: return "could not create a command queue"
       case .missingFunction(let name): return "shader function \(name) not found"
+      case .noFramebufferFetch: return "this GPU cannot read a render target in the fragment shader"
       }
     }
   }
 
-  public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), pixelFormat: MTLPixelFormat = .bgra8Unorm, sources: [String]? = nil) throws {
+  /// `unionFetch`: nil takes framebuffer fetch (the exact per-stroke union) where the GPU can, false makes the shaders without it (what the
+  /// iOS Simulator gets: every segment composites on its own), true insists on it (throws where the GPU cannot). Tests build both.
+  public init(device: MTLDevice? = MTLCreateSystemDefaultDevice(), pixelFormat: MTLPixelFormat = .bgra8Unorm, sources: [String]? = nil, unionFetch: Bool? = nil) throws {
     guard let device else { throw Failure.noDevice }
     guard let queue = device.makeCommandQueue() else { throw Failure.noQueue }
     self.device = device
@@ -42,11 +46,12 @@ public final class MetalContext {
     // fragment shader (the iOS Simulator) gets the same shaders without it.
     let list = sources ?? ShaderSource.all
     // (The simulator compiles the library and refuses only the pipeline, so a pipeline is the test.)
-    if let fetching = try? list.map({ try device.makeLibrary(source: $0, options: Self.options(unionFetch: true)) }),
+    if unionFetch != false, let fetching = try? list.map({ try device.makeLibrary(source: $0, options: Self.options(unionFetch: true)) }),
        Self.canBuildStrokePipeline(device: device, libraries: fetching, pixelFormat: pixelFormat) {
       libraries = fetching
       exactUnion = true
     } else {
+      guard unionFetch != true else { throw Failure.noFramebufferFetch }
       libraries = try list.map { try device.makeLibrary(source: $0, options: Self.options(unionFetch: false)) }
       exactUnion = false
     }

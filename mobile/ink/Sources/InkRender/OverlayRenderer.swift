@@ -91,7 +91,12 @@ public final class OverlayRenderer {
 
     // The selected area: its outline (it moves, turns and scales with the selection) and small quiet handles on the corners of its bounds.
     // The ink itself is drawn as it is: no tint, no box.
-    if let state = selection, let selected = state.selection, let frame = layout.frames.first(where: { $0.id == selected.page }) {
+    if let crop = selection?.cropSession, let frame = layout.frames.first(where: { $0.id == crop.page }) {
+      // Cropping: the window's frame with a handle on each corner and each edge middle (the picture is drawn dimmed around it).
+      let geometry = CropGeometry(session: crop, pageOrigin: frame.rect.origin)
+      closedDashed(geometry.viewCorners(camera))
+      for (i, c) in geometry.viewHandles(camera).enumerated() { disc(c, radius: i < 4 ? 6 : 5, fill: SIMD4<Float>(1, 1, 1, 0.95), outline: accent, width: 1.5) }
+    } else if let state = selection, let selected = state.selection, let frame = layout.frames.first(where: { $0.id == selected.page }) {
       let geometry = SelectionGeometry(selection: selected, transform: state.isLifted ? state.transform : .identity, pageOrigin: frame.rect.origin)
       closedDashed(geometry.viewOutline(camera))
       for c in geometry.viewCorners(camera) { disc(c, radius: 4, fill: SIMD4<Float>(1, 1, 1, 0.9), outline: accent, width: 1.5) }
