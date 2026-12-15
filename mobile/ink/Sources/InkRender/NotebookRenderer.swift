@@ -16,8 +16,15 @@ public final class NotebookRenderer {
   private let ground: RGBA
   private let content: PageContentResources?
   private let ringRenderer: CursorRingRenderer
-  /// A tool's ring to draw over the pages (the eraser's area), if it has one up.
+  private let overlayRenderer: OverlayRenderer
+  private var strokeResources: StrokeRenderResources?
+  /// A tool's ring (the eraser's area) and loop (the lasso's) to draw over the pages, if it has one up.
   public var cursor: ToolCursor?
+  /// The lasso's selection: the renderer hides its strokes from their page while it is lifted, draws them with its transform, and
+  /// draws the box and handles over the pages.
+  public var selection: SelectionState? {
+    didSet { strokeResources?.selection = selection }
+  }
   /// View points beyond the screen edge still drawn, so a page's shadow does not pop in.
   private let overscan = 40.0
 
@@ -33,6 +40,7 @@ public final class NotebookRenderer {
     self.content = content
     self.ground = ground
     ringRenderer = try CursorRingRenderer(context: context)
+    overlayRenderer = try OverlayRenderer(context: context)
     // Build the pipelines for the stock papers now, not in the middle of the first pan.
     for template in PageTemplate.all { _ = try layers(for: template.paper(pageWidth: PageSize.standard.x)) }
   }
@@ -41,8 +49,18 @@ public final class NotebookRenderer {
   public static func inkRenderer(context: MetalContext, strokes store: StrokeStore) throws -> NotebookRenderer {
     let resources = try StrokeRenderResources(context: context, store: store)
     let factory = StrokeLayerFactory(base: DefaultPageLayerFactory(context: context), resources: resources)
-    return try NotebookRenderer(context: context, factory: factory, content: resources)
+    let renderer = try NotebookRenderer(context: context, factory: factory, content: resources)
+    renderer.strokeResources = resources
+    return renderer
   }
+
+  /// Instances the selection layer holds, buffers built and the milliseconds of the last build (the HUD and the tests).
+  /// Builds the selection layer's instances now if the current selection has none (true if it did): the idle moment's work.
+  @discardableResult
+  public func prepareSelectionLayer() -> Bool { strokeResources?.prepareSelectionLayer() ?? false }
+  public var selectionLayerInstances: Int { strokeResources?.selectionLayerInstances ?? 0 }
+  public var selectionLayerBuilds: Int { strokeResources?.selectionLayerBuilds ?? 0 }
+  public var selectionLayerBuildMs: Double { strokeResources?.selectionLayerBuildMs ?? 0 }
 
   /// What the last frame drew (strokes, segments, instances, GPU bytes).
   public var contentStatistics: ContentStatistics {
@@ -134,13 +152,22 @@ public final class NotebookRenderer {
       color: target, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)) else { return false }
     guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
 
+    encodeScene(scene: scene, camera: camera, pixelsPerPoint: Float(pixelsPerPoint), into: encoder, overlays: true)
+    encoder.endEncoding()
+    return true
+  }
+
+  /// The pages in view, each through its layer stack, then (for the screen, not for a screenshot) the tools' marks.
+  /// `overlays` false is a picture (a screenshot, the copy's PNG): no tool marks, and it is not a frame of the screen, so it neither
+  /// starts nor ends the content's frame (the HUD's statistics and the least-recently-drawn eviction stay the screen's).
+  private func encodeScene(scene: NotebookScene, camera: Camera, pixelsPerPoint: Float, into encoder: MTLRenderCommandEncoder, overlays: Bool) {
     var base = PageUniforms()
     base.viewport = simd2f(camera.viewport)
     base.scale = Float(camera.zoom)
-    base.pixelsPerPoint = Float(pixelsPerPoint)
+    base.pixelsPerPoint = pixelsPerPoint
     let margin = overscan / camera.zoom
     let visible = camera.visibleRect.insetBy(dx: -margin, dy: -margin)
-    content?.beginFrame()
+    if overlays { content?.beginFrame() }
     let frames = scene.layout.visibleFrames(in: visible)
     for frame in frames {
       let page = scene.pages[frame.index]
@@ -151,10 +178,57 @@ public final class NotebookRenderer {
       let inPage = Rect(origin: visible.origin - frame.rect.origin, size: visible.size)
       stack.encode(PageRenderFrame(page: page, geometry: geometry, visibleRect: inPage), into: encoder)
     }
+    guard overlays else { return }
     // The tool's ring last: over the ink, through the camera that drew the pages.
-    if let ring = cursor?.ring { ringRenderer.encode(ring, camera: camera, pixelsPerPoint: base.pixelsPerPoint, into: encoder) }
+    if let ring = cursor?.ring { ringRenderer.encode(ring, camera: camera, pixelsPerPoint: pixelsPerPoint, into: encoder) }
+    overlayRenderer.encode(cursor: cursor, selection: selection, layout: scene.layout, camera: camera, pixelsPerPoint: pixelsPerPoint, into: encoder)
+  }
+
+  // MARK: A picture of part of a page
+
+  /// What `renderRegion` makes: BGRA, premultiplied, row after row from the top.
+  public struct RenderedImage {
+    public let width: Int
+    public let height: Int
+    public let bytes: [UInt8]
+  }
+
+  /// Draws `rect` (page units, clipped to the page) of page `page` offscreen through the same renderer as the screen (paper, ruling, ink, the
+  /// same shaders and the same union), `pixelsPerUnit` device pixels to a page unit, on the paper colour with no tool marks and no selection
+  /// lifted. The GPU work is waited for; this is called by a user action (a screenshot, a copy), never inside a frame.
+  public func renderRegion(scene: NotebookScene, page: PageID, rect: Rect, pixelsPerUnit: Double) -> RenderedImage? {
+    guard let frame = scene.layout.frames.first(where: { $0.id == page }), pixelsPerUnit > 0 else { return nil }
+    let pageBox = Rect(origin: .zero, size: frame.rect.size)
+    let lo = Vec2(max(rect.minX, 0), max(rect.minY, 0)), hi = Vec2(min(rect.maxX, pageBox.maxX), min(rect.maxY, pageBox.maxY))
+    guard hi.x > lo.x, hi.y > lo.y else { return nil }
+    let width = max(Int(((hi.x - lo.x) * pixelsPerUnit).rounded()), 1), height = max(Int(((hi.y - lo.y) * pixelsPerUnit).rounded()), 1)
+    guard width <= 8192, height <= 8192 else { return nil }
+    // The camera that puts exactly the region on the texture: one view point per device pixel.
+    let camera = Camera(
+      centre: frame.rect.origin + (lo + hi) / 2, zoom: Double(width) / (hi.x - lo.x), viewport: Vec2(Double(width), Double(height)))
+    // A private render target read back through a blit into a shared buffer: works on every Metal device (a shared-storage render
+    // target needs unified memory, which the iOS Simulator's device does not report, so the screenshot and the copy's PNG did nothing there).
+    let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: context.pixelFormat, width: width, height: height, mipmapped: false)
+    descriptor.usage = .renderTarget
+    descriptor.storageMode = .private
+    let rowBytes = width * 4
+    guard let texture = context.device.makeTexture(descriptor: descriptor),
+          let readback = context.device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
+          let pass = context.makePass(color: texture, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)),
+          let commands = context.queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+    strokeResources?.drawsSelection = false
+    encodeScene(scene: scene, camera: camera, pixelsPerPoint: 1, into: encoder, overlays: false)
+    strokeResources?.drawsSelection = true
     encoder.endEncoding()
-    return true
+    guard let blit = commands.makeBlitCommandEncoder() else { return nil }
+    blit.copy(
+      from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: width, height: height, depth: 1),
+      to: readback, destinationOffset: 0, destinationBytesPerRow: rowBytes, destinationBytesPerImage: rowBytes * height)
+    blit.endEncoding()
+    commands.commit()
+    commands.waitUntilCompleted()
+    let bytes = [UInt8](UnsafeBufferPointer(start: readback.contents().bindMemory(to: UInt8.self, capacity: rowBytes * height), count: rowBytes * height))
+    return RenderedImage(width: width, height: height, bytes: bytes)
   }
 
   /// With the GPU busy on the frame just committed, get the next page ready (one per frame, never

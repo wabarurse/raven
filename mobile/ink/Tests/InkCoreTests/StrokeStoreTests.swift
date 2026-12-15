@@ -511,3 +511,24 @@ final class StrokeStoreTests: XCTestCase {
     XCTAssertEqual(p.gridBuilds, 1)
   }
 }
+
+final class StrokeEditMergeCostTests: XCTestCase {
+  /// A lasso drop of a whole page is one removal per stroke, all touching: they merge into one change in linear time (the merge copied
+  /// the run at every append: 10 000 strokes took 350 ms).
+  func testTenThousandTouchingChangesMergeIntoOneInLinearTime() {
+    let store = StrokeStore()
+    var strokes: [Stroke] = []
+    for i in 0..<10_000 {
+      let x = Double(i % 100), y = Double(i / 100)
+      let a = StrokeNode(Vec2(x, y), radius: 1), b = StrokeNode(Vec2(x + 3, y), radius: 1)
+      strokes.append(Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.line(from: a, to: b)))
+    }
+    let changes = strokes.enumerated().map { StrokeEdit.Change(index: $0.offset, removed: [$0.element], inserted: []) }
+    let started = ProcessInfo.processInfo.systemUptime
+    let edit = StrokeEdit(changes: changes.reversed())
+    let ms = (ProcessInfo.processInfo.systemUptime - started) * 1000
+    XCTAssertEqual(edit.changes.count, 1)
+    XCTAssertEqual(edit.changes[0].removed.map { $0.id }, strokes.map { $0.id })
+    XCTAssertLessThan(ms, 60, "merging 10 000 touching changes took \(ms) ms")
+  }
+}

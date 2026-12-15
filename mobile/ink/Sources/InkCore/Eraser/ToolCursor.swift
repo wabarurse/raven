@@ -21,10 +21,30 @@ public final class ToolCursor {
     }
   }
 
+  /// The lasso's loop while it is being drawn: points of the notebook (page units). Drawn dashed and closed (the last point joins the
+  /// first), through the camera, so it is one with the page.
+  public struct Loop: Equatable {
+    public var points: [Vec2]
+
+    public init(points: [Vec2]) { self.points = points }
+  }
+
   public private(set) var ring: Ring?
+  public private(set) var loop: Loop?
   public let observers = ObserverList<ToolCursorObserver>()
 
   public init() {}
+
+  public func showLoop(_ points: [Vec2]) {
+    loop = Loop(points: points)
+    observers.notify { $0.toolCursorDidChange(self) }
+  }
+
+  public func hideLoop() {
+    guard loop != nil else { return }
+    loop = nil
+    observers.notify { $0.toolCursorDidChange(self) }
+  }
 
   public func show(centre: Vec2, radius: Double) { set(Ring(centre: centre, radius: radius)) }
 

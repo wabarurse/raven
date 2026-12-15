@@ -45,6 +45,9 @@ final class MovementGestureRecognizer: UIGestureRecognizer, MovementTouchFilterD
     }
   }
 
+  /// A two-finger double tap was recognised (by the other recognizer): the fingers still down are not the page's.
+  func suppressMovement(at time: TimeInterval) { filter.suppressUntilIdle(at: time) }
+
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     for touch in touches {
       let id = StylusGestureRecognizer.id(touch)

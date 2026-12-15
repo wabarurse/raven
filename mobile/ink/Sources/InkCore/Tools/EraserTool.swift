@@ -12,10 +12,19 @@ import simd
 /// candidates to the strokes near the swept area; the page is never scanned.
 ///
 /// The whole gesture is one undo step (`EraseCommand`, made at lift). A gesture the system interrupts keeps what it erased (it
-/// is the user's action), except one thing, as for the pen: a finger that was only a touch of a few points and a few
-/// hundredths of a second when a second finger landed (the first finger of a pinch) is taken back.
+/// is the user's action).
+///
+/// **A finger holds its first erasing back** (ink step 4 follow-up). The first finger of a pinch must not cut ink that
+/// the second finger then restores (a 0.15 s flash). The rule: a finger's samples are kept, not erased, until the finger has
+/// moved `PenTool.accidentalTravel` (3 points) or has been down `PenTool.accidentalDuration` (0.15 s), the point from which
+/// a second finger no longer takes the touch back; then everything kept is erased at once (the swept path is not lost), and
+/// from then on each batch erases as it comes. A tap lifts before either: it erases at lift, so a tap-erase shows after the
+/// tap's own length (typically 60 to 120 ms); a finger that rests still erases at 0.15 s (the environment's `schedule`
+/// calls back, so no frame or event is needed); a finger that moves erases in the frame after it passed 3 points (the first
+/// frame or two of a drag). A second finger before then discards what was kept: nothing was ever cut. The ring shows from
+/// touch-down (it is not an edit). The Pencil never holds back: it erases at touch-down.
 public final class EraserTool: Tool {
-  public let identifier = "eraser"
+  public let identifier = ToolID.eraser
   private let environment: ToolEnvironment
 
   private final class Session {
@@ -27,11 +36,15 @@ public final class EraserTool: Tool {
     var travel = 0.0
     var zoom: Double
     var steps: [EraseCommand.Step] = []
+    /// A finger's capsules that wait for the touch to be more than the first finger of a pinch (see the type's note).
+    var held: [EraserCapsule] = []
+    var released: Bool
     /// Per page, the gesture's edits folded into one (what undo applies), in the order the pages were first touched.
     var composers: [StrokeEditComposer] = []
 
     init(kind: StylusKind, startTime: TimeInterval, zoom: Double) {
       self.kind = kind
+      released = kind == .pencil
       self.startTime = startTime
       self.lastTime = startTime
       self.zoom = zoom
@@ -50,8 +63,16 @@ public final class EraserTool: Tool {
     if session != nil { finish() }
     guard let first = batch.samples.first else { return }
     environment.eraserStatistics.reset()
-    session = Session(kind: batch.kind, startTime: first.time, zoom: environment.camera(first.time).zoom)
+    let made = Session(kind: batch.kind, startTime: first.time, zoom: environment.camera(first.time).zoom)
+    session = made
     process(batch.samples)
+    if !made.released {
+      environment.schedule(PenTool.accidentalDuration + 0.01) { [weak self, weak made] in
+        guard let self, let made, self.session === made else { return }
+        made.released = true
+        self.flushHeld(made)
+      }
+    }
   }
 
   public func stylusMoved(_ batch: StylusBatch) {
@@ -60,16 +81,21 @@ public final class EraserTool: Tool {
   }
 
   public func stylusEnded(_ batch: StylusBatch) {
-    guard session != nil else { return }
+    guard let s = session else { return }
     process(batch.samples)
+    s.released = true
+    flushHeld(s)
     finish()
   }
 
   public func stylusCancelled(_ reason: InterruptReason) {
     guard let s = session else { return }
-    if reason == .secondFinger, s.kind == .finger, s.lastTime - s.startTime < PenTool.accidentalDuration, s.travel < PenTool.accidentalTravel {
-      for step in s.steps.reversed() { environment.store.apply(step.edit.inverse, on: step.page) }
-      s.steps.removeAll()
+    if reason == .secondFinger, !s.released {
+      // The first finger of a pinch: nothing was cut, nothing is to be taken back.
+      s.held.removeAll()
+    } else {
+      s.released = true
+      flushHeld(s)
     }
     finish()
   }
@@ -81,7 +107,6 @@ public final class EraserTool: Tool {
   /// Erases along the samples, in one edit per page, and moves the ring to the newest one.
   private func process(_ samples: [ViewSample]) {
     guard let s = session, !samples.isEmpty else { return }
-    let started = ProcessInfo.processInfo.systemUptime
     let configuration = environment.eraser.configuration
     let radius = configuration.radius
     var capsules: [EraserCapsule] = []
@@ -98,8 +123,20 @@ public final class EraserTool: Tool {
       s.lastTime = sample.time
       newest = p
     }
-    let outcome = erase(capsules, rules: EraserRules.rules(zoom: s.zoom), mode: configuration.mode, into: s)
+    s.held += capsules
+    if !s.released, s.travel >= PenTool.accidentalTravel || s.lastTime - s.startTime >= PenTool.accidentalDuration { s.released = true }
+    if s.released { flushHeld(s) }
     if let newest { environment.cursor.show(centre: newest, radius: radius) }
+  }
+
+  /// Erases what the session kept (everything, once it is released), in one edit per page.
+  private func flushHeld(_ s: Session) {
+    guard s.released, !s.held.isEmpty else { return }
+    let started = ProcessInfo.processInfo.systemUptime
+    let configuration = environment.eraser.configuration
+    let capsules = s.held
+    s.held.removeAll()
+    let outcome = erase(capsules, rules: EraserRules.rules(zoom: s.zoom), mode: configuration.mode, into: s)
     environment.eraserStatistics.record(
       cpu: ProcessInfo.processInfo.systemUptime - started, candidates: outcome.candidates, cut: outcome.cut, removed: outcome.removed,
       fragments: outcome.fragments)
@@ -131,7 +168,7 @@ public final class EraserTool: Tool {
           splices.append(StrokeSplice(id: id, fragments: []))
           total.removed += 1
         case .cut(let pieces):
-          let made = pieces.map { Stroke(id: store.makeStrokeID(), color: stroke.color, nodes: $0) }
+          let made = pieces.map { stroke.piece(id: store.makeStrokeID(), nodes: $0) }
           splices.append(StrokeSplice(id: id, fragments: made))
           total.cut += 1
           total.fragments += made.count

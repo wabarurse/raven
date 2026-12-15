@@ -254,3 +254,33 @@ final class PinchReplayTests: XCTestCase {
     XCTAssertEqual(a.role(of: 1), .ignored)
   }
 }
+
+/// Step 5: with the lasso in hand a lone finger on the selection is the lasso's (`stylusClaim`); the pinch fix must hold there too.
+final class PinchOnASelectionReplayTests: XCTestCase {
+  /// The thumb lands on the selection (the lasso claims it), presses flat, then the index lands: a pinch, frame for frame as step 2.
+  func testAPinchStartingOnTheSelectionWithAPressingThumbZoomsAsInStep2() {
+    let t = PinchReplayTests()
+    let fingers = t.pinch(d0: 220, d1: 440, start: 0.1, thumbRadius: { s in s < 0.04 ? 31.2 : 41.6 }, thumbDown: 0, indexDown: 0.08)
+    let claimed = TouchArbiter(pencilOnly: true)
+    claimed.stylusClaim = { _, _ in true }
+    let r2 = t.replay(fingers, mode: .step2, measure: 0.1, 0.7)
+    let now = t.replay(fingers, mode: .now, measure: 0.1, 0.7, arbiter: claimed)
+    print("[pinch replay] on the selection: step2 \(r2.line); now \(now.line)")
+    XCTAssertEqual(now.zoom, r2.zoom, accuracy: 1e-6)
+    XCTAssertLessThan(now.largestError, 2)
+    XCTAssertEqual(now.stuckFrames, 0)
+    XCTAssertEqual(now.cancelled, 0)
+  }
+
+  /// A fingertip alone on the selection is the lasso's; one landing pressed (45) is a palm, as everywhere in step 3, and a second
+  /// finger makes the two a pinch.
+  func testALoneFingerOnTheSelectionFollowsStep3sPalmRule() {
+    let a = TouchArbiter(pencilOnly: true)
+    a.stylusClaim = { _, _ in true }
+    XCTAssertEqual(a.fingerBegan(1, majorRadius: 20.8, at: 1, position: .zero), .stylus)
+    a.fingerEnded(1)
+    XCTAssertEqual(a.fingerBegan(2, majorRadius: 45, at: 2, position: .zero), .ignored)
+    XCTAssertEqual(a.fingerBegan(3, majorRadius: 20.8, at: 2.05, position: .zero), .movement)
+    XCTAssertEqual(a.role(of: 2), .movement, "the pressed thumb joins the pinch (rule 3)")
+  }
+}

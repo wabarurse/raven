@@ -13,7 +13,7 @@ import simd
 /// finger stroke that was only a touch of a few points and a few hundredths of a second when a second finger landed
 /// (the first finger of a pinch) is dropped.
 public final class PenTool: Tool {
-  public let identifier = "pen"
+  public let identifier = ToolID.pen
   private let environment: ToolEnvironment
 
   private final class Active {

@@ -34,10 +34,11 @@ public struct StrokeEdit: Equatable {
     var merged: [Change] = []
     merged.reserveCapacity(sorted.count)
     for change in sorted {
-      if var last = merged.last, last.end == change.index {
-        last.removed += change.removed
-        last.inserted += change.inserted
-        merged[merged.count - 1] = last
+      if merged.last?.end == change.index {
+        // In place: a copy of the last change would copy its arrays at every append (copy on write), O(n²) over a run of n
+        // touching changes (a lasso drop of a whole page: 10 000 one-stroke removals in a row cost 350 ms).
+        merged[merged.count - 1].removed += change.removed
+        merged[merged.count - 1].inserted += change.inserted
       } else {
         merged.append(change)
       }

@@ -1,7 +1,7 @@
 ---
 id: ink-engine
 date: 2026-12-09
-status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages) and PR 3 (the pen) reviewed on simulators (§11, §13), not yet on the iPad; PR 4 (the eraser, with the step 3 follow-ups and F3) written, not built or run by its author (§14), awaiting its reviewer; the stack is exactly seven PRs, one per owner step; owner merges
+status: PR 1 (page movement, with the owner's feedback of 2026-12-10: default size and page templates, section 9, then round 2, snappier movement, section 9a; both merged into every later PR), PR 2 (content on pages), PR 3 (the pen) and PR 4 (the eraser) reviewed on simulators (§11, §13, §15), not yet on the iPad; PR 5 (the lasso, with the step 4 follow-ups) written by its author without building (§16), reviewed on simulators (§17), not yet on the iPad; the stack is exactly seven PRs, one per owner step; owner merges
 builds_on: [feat-ravenh-app, ravenh-goodnotes-feel]
 ---
 
@@ -888,6 +888,289 @@ where this section corrects it (undo, the rotation flake).
   detail on a 60-unit straight line: 7 nodes before, 15-83 now, and the width range follows the force.
 - **Open for the author / the iPad.** See the review notebook page; the A12X figures are estimates (about three times the Mac).
 
-## 16. Owner bug found at step 6 (2026-12-12): a saturated pick in the system colour picker trapped (fix from step 3, merged forward)
+## 16. Step 5 as built (the lasso), and what is unverified
+
+> **Owner feedback of 2026-12-12 changed the lasso's behaviour (§16a):** the selection is an area (the loop closed by a straight line), shown as its dashed outline; no
+> automatic menu (a tap inside the area brings it); a tap never picks a stroke; no rotate handle. Where this section says box, tap-to-pick, rotate handle or automatic menu, §16a wins.
+
+Written without building or running anything: the author ran `swiftc -emit-module` / `-typecheck` on InkCore, InkRender, the three test targets (InkCore, InkRender, the
+UI tests) and InkUI and the app against the iOS simulator SDK, and every file type-checks. No test was run; no shader was compiled (the MSL is compiled at launch and by
+`swift test`); every number below is a design value or a claim for the reviewer to measure.
+
+### The step 4 follow-ups (commits titled "ink step 4 follow-up")
+
+- **The draw list of an edited page is persistent** (`PageStrokeBuffers`). Built from the runs once (the first edit that is not an append), then every edit patches it in place
+  exactly as it patches `runs` (`orderStart` = where each run's first index is in the list): in place per change for up to 6 changes (last change first), one merging pass
+  (chunk copies, no per-element loop over untouched runs) for more. List elements written or removed are the instances of the strokes touched (`orderElementsPatched`, tested
+  exactly against the edit). What is still O(live instances) is two memory moves of 4 bytes an instance: the tail of the list inside a patch, and the copy of the list into the
+  next buffer of the ring (a frame in flight never reads bytes being written): about 18 us at 90 000 instances on a Mac, estimated 60 us on an A12X, against 0.14 ms (0.4 ms) for
+  the element-by-element rebuild before. The window list (zoomed in) is unchanged: it is rebuilt per edited frame from the grid's cells in view.
+- **Pieces share their original's union token.** `Stroke.group` (the id of the stroke it was cut from, or its own id; `Stroke.piece(id:nodes:)`); the instance token comes from
+  the group, so overlapping pieces of a loop are the union of their ink, as the original was (translucent ink shows it in the render test). The group is in the notebook file as an
+  extension of the page payload (tag 1; older readers skip the bytes), so it survives a relaunch.
+- **A finger's first erase is held** until the touch is more than the first finger of a pinch: 3 points of travel or 0.15 s (`PenTool.accidentalTravel` / `accidentalDuration`),
+  then everything kept is erased at once. The rule and its delays: a tap erases at lift (its own length, 60-120 ms); a finger that rests erases at 0.15 s (the tool asks its environment
+  for a callback, `ToolEnvironment.schedule`: no event or frame is needed); a finger that moves erases in the first or second frame after 3 points. A second finger before that
+  discards what was kept: nothing was ever cut, nothing is restored (the old 0.15 s flash is gone). The ring shows from touch-down. The Pencil never holds back.
+- **`NotebookViewController` is wiring again**: `IdleWork` (one piece per main-queue turn, in priority order, over small `IdleTask`s: selection layer, neighbour pages, compaction, grids),
+  `PencilInteractionAdapter` (the UIKit delegate, mapping to `PencilShortcut`), and tools are named by `ToolID` (a typed identifier; string literals still convert;
+  `ToolController.perform(_:eraser:fallback:)` takes `ToolID`s).
+
+### Rules fixed in this step
+
+- **Selection (at lift of the loop).** The loop is on the page under its first sample (page units, drawn dashed and closed through the camera, `ToolCursor.loop`, `OverlayRenderer`); it is
+  filled by the NON-ZERO winding rule into a bitmap (`LassoMask`: about 256 cells across, never finer than a page unit), so a self-crossing loop holds both lobes and a loop drawn twice
+  round still holds its inside. A stroke is selected when **at least half of its centre-line length lies inside** (`StrokeSelector.selectedShare`); each segment counts whole, judged by its
+  middle (long ones by up to four points of it); a dot by its centre. Candidates: the grid's cells under the loop's box, or the whole list when the loop covers a quarter of the page's
+  cells or more (no sort of a huge candidate list). A touch of under 8 points and 0.6 s is a tap: it selects the topmost stroke within 10 view points, else clears the selection and, if the
+  clipboard holds ink, offers "paste" where it landed. Budget 4 ms for 10 000 strokes on a Mac (a unit test asserts it).
+- **Moving.** A touch that starts on the box or a handle (24-point reach, 8 points of slop round the body) grabs it, with the Pencil or one finger, also in pencil-only mode (`Tool.claimsTouch`
+  to the arbiter; a lone finger on the selection is the tool's, a second finger turns both into movement). Nothing happens for the first 3 points (a pinch's first finger lets go having done
+  nothing). Body: translate. Corner: **uniform** scale about the opposite corner, by the finger's position along the diagonal (0.05 to 40). The handle above the top edge: rotate about the middle. All
+  three are one `Similarity2D` (a, b, tx, ty): every node moves by it and **every radius is multiplied by its scale**, so stroke widths scale with the ink and ink stays a similarity transform of
+  itself (exact in the unit tests, incl. radius); rotation falls out of the same four numbers at no extra cost in the store, the shader or the commands. After a drop the box is the axis-aligned
+  box of the result again (a rotated selection's box turns upright). Tapping outside, switching tool, or any undo drops the selection.
+- **z-order.** A moved, resized or rotated selection comes to the FRONT of its page at the drop (what the drag showed); undo puts every stroke back at its old place; a paste and a duplicate are on top.
+  The drop is ONE edit through the store (the selected strokes out in place, their moved versions in at the end, same ids) and one `TransformCommand`; the key of each stroke is renumbered
+  inside the page's gaps as for any insert.
+- **Across pages.** The selection is on one page (the loop's). While dragged, the layer draws it on the page under the selection's middle (`targetPage`; over a gap, the nearest page by y), clipped by
+  that page's edge as all ink is; the box and handles are drawn unclipped, wherever the selection is. At the drop the strokes go to that page in its units (the transform, then the shift between
+  the pages' origins), on top; ink that stuck out of the page is clipped there as everywhere else, so a selection that straddled two pages shows only its part on the target page after the drop
+  (the one visible change a drop can make, and it is what the drag already showed). Undo restores both pages.
+- **Paste.** Centred on the tap point that offered it (or the middle of the view, `pasteAtViewCentre`), on the page under it (nearest page if in a gap), moved the least that keeps the box inside the
+  page when it fits (a box larger than the page is centred on it), as the new selection, new ids, groups kept among the pasted strokes. Duplicate pastes the selection 24 units down and right of itself
+  (clamped the same way) and does not touch the system pasteboard. Cut = copy + delete as one step ("cut"). Each of move, resize, rotate, delete, cut, paste, duplicate is one undo step that restores ids and
+  z-order exactly; the autosaver sees them as any edit.
+
+### The scheme that carries thousands of strokes (nothing is committed per frame)
+
+1. **Hidden set.** `SelectionState` (an observable value, like `ToolCursor`) holds the selection, whether it is lifted, the transform and the target page. While lifted, the selected stroke ids are
+   `hidden(on: page)`; `StrokeRenderResources` gives them to the page's `PageStrokeBuffers.setHidden` (a revision number, no set comparison per frame) and the page's draw list is built from the runs with
+   those positions skipped. Nothing is written in the instance buffer; the page's runs keep the hidden strokes (a lift is a list build once, O(live instances), not per frame). An edit while strokes are hidden
+   (the drop) rebuilds the list once instead of patching.
+2. **Selection layer** (`SelectionLayer`). Its own instance buffer, the same 44-byte records and union tokens as the page's, built once per selection at the idle moment (`SelectionLayerTask`; a lift that comes
+   first builds them in its own frame, never draws without them). It is drawn through the same stroke pipeline after the page's own ink (and under the live stroke) with `PageUniforms.transform` = (a, b, tx, ty):
+   the stroke vertex stage maps every node and scales every radius (a uniform-control branch; the identity every other draw has takes the old path bit for bit). A frame of dragging is one draw call and four
+   floats whatever the number of strokes. The layer is clipped by the target page's edge through the same `edgeCoverage`.
+3. **The drop** is one command; `SelectionController.endDrag` only records it, and `flush` (the next main-queue turn, after the frame that shows the last position, and at the start of every entry point that reads
+   strokes: a touch, undo, copy, the app resigning, claim of a touch) applies it. **No frame can show strokes missing or twice**: the page's draw list and the layer are chosen from one `SelectionState` read inside
+   one `encode`, on the one thread that encodes frames; "lifted" turns the hidden set and the layer on in the same state change, and the drop turns both off in the same state change as the store edit (one main-queue
+   block, no frame between), the mirror replays the edit inside the next frame's `update` before its page is encoded; until the commit runs the layer keeps drawing the selection at its final place, never a blank
+   frame. Lifting with the identity is the page's own picture bit for bit (render test, tolerance 0); a transformed layer equals the strokes transformed on the CPU (tolerance 2/255: float32 on the GPU against
+   Double then Float); the frame after the drop equals the frame before it within the same 2/255 and builds nothing: the layer's instances are kept and the move is carried (`SelectionState.layerBase`), so a lift
+   right after a drop does not rebuild either. Widths and antialiasing cannot change: it is the same shader on the same instances.
+4. **Cost of the drop** (the transform edit through the store, one command, the mirror's replay in the next frame): measured by `dropMs` (HUD, readout) and printed by the 5 000-stroke unit test. A bulk edit (over 1 024
+   strokes) throws the page's grid away instead of removing and inserting each stroke in its cells (a scan of 100 entries a stroke on a dense page, more than a frame), and the idle moment rebuilds it (`GridBuildTask`).
+   Whether the drop plus the mirror's write of 45 000 instances (5 000 strokes) fits a frame on an A12X is for the iPad to say; the commit is already outside the frame that shows the last position.
+
+### The page-item abstraction (how an image joins in step 6)
+
+`PageItemSet` (items of one kind on one page: kind, page, count, bounds, `relocated(by:onto:)` -> a command and the set afterwards, `removal`, `clipItem`), `ClipItem` (a copy off the page: bytes, `pasted(onto:offset:)`),
+`PageItemHandler` (what a loop or a tap selects of its kind; reads a clip item) and the `PageItemRegistry` that the controller asks. `StrokeSet` / `StrokeClip` / `StrokeItemHandler` are the stroke kind. The selection, the
+box and handles, the tool, the commands (`StrokeEditCommand` and `CompositeCommand` as the composite when a selection holds more than one kind), the clipboard archive (items of a kind this build does not know are skipped) and
+the screenshot (a region of the page through the renderer, whatever is in it) never name a stroke. An image adds: an `ImageItemSet` (bounds from its frame, transform changing the frame), its handler in the registry (a
+tap hits the image where its alpha is), an `ImageClipItem`, an image layer drawn under the strokes (hidden from the page while lifted, drawn by the selection layer with the same transform), and nothing else.
+
+### Clipboard and screenshot
+
+- Copy and cut put the strokes on `UIPasteboard` in the engine's archive ("RCLP", version 1, CRC-32, one entry per kind; type `com.twozero.ravenink.ink`; a newer version is refused, never half read) at once, then a PNG
+  next to it for other apps when it has been rendered and encoded (the GPU part runs at the action, the encoding on a utility queue; the PNG is attached only if nothing was copied meanwhile).
+  `hasInk` uses `contains(pasteboardTypes:)`, which never reads the content, so iOS never asks to allow a paste for it.
+- Screenshot: the selection's box plus 6 units, clipped to the page, rendered offscreen by `NotebookRenderer.renderRegion` (paper, ruling, every stroke, no tool marks, a lifted selection ignored) at **3 device pixels
+  to a page unit** (the iPad's fit zoom is 2.8 px a unit), never over 4096 px on a side, to a PNG and the system share sheet (`UIActivityViewController` on a temp file: save to Photos, copy, AirDrop). The app adds no Photos
+  permission and asks for none.
+
+### HUD and readout
+
+`lasso: N selected (lifted), layer M instances; select x ms, lift y, drag mean (worst), drop z ms (drops)`; readout keys `selected`, `selLifted`, `selLayer`, `selBox` (notebook units), `selectMs`, `liftMs`, `dragMs`,
+`dragWorstMs`, `dropMs`, `drops`, `loop`, `clip`, `pasteOffer`, `menu`, `shot`.
+
+### Tests written (none run)
+
+InkCore: `LassoTests` (mask winding, self-crossing, twice round, the half-length rule at 45 % and 55 %, dots, grid against full scan, tap, similarity maths and exact stroke transform incl. radius, 10 000 strokes within 4 ms),
+`SelectionTests` (select, drag commits nothing then one edit, z-order, ids and undo/redo exactness, resize widths, cross-page and gap, delete, cut, copy, paste position and clamp, duplicate, hidden-set invariants,
+the layer carry, the drop of 5 000 of 10 000 strokes), `ClipboardTests`, `LassoToolTests` (loops, taps, grabbing with a finger, slop, second finger, resize and rotate by handles, tool switch, arbiter claim),
+`StrokeGroupTests`, `ToolIDTests`, the eraser tests for the held finger. InkRender: `DrawOrderTests` (the list patched in place equals a fresh list, built once, patches cost the touched instances, hidden strokes),
+`SelectionRenderTests` (identity layer = page, transformed layer = CPU transform, hidden strokes draw nothing, the drop changes no pixel and builds nothing, undo exact, the picture of a region = the reference, the
+overlay's primitives), `PieceUnionTests`. UI (finger, "pencil only" off): `LassoTests` (the loop on a 3 000-stroke page; the drag held at three places: box, ink under the offset, nothing else changed; frame after drop =
+frame before; a handle's resize scales widths; a drop on another page; delete, duplicate, copy, cut, paste with undo and redo of each; the share sheet; pan and zoom with a selection up; pencil-only mode with the finger on and off
+the selection; relaunch; frame budget dragging 3 000 and 10 000 selected strokes).
+
+### What only the iPad can show
+
+Dragging 5 000 to 10 000 strokes at 120 Hz on an A12X (the draw is one call over 45 000 to 90 000 instances: fill cost, not CPU); the drop and the next frame's mirror write on a 5 000-stroke selection; the handles' size and
+reach under a real finger and a real Pencil; the dashed loop's look; whether the menu's place beside the box is where a hand expects it; whether dropping at the 0.15-second hold feels right for the eraser's finger; the
+share sheet and paste between apps (the custom pasteboard type is not declared in Info.plist: it should still travel inside the app, other apps take the PNG).
+
+### Left out of step 5, and every unsure spot
+
+Left out: multi-page selections, snapping, flipping, non-uniform scale, autoscroll while dragging at an edge, select-all, a lasso that selects by touching (a tap picks one stroke), a paste of an image from another app, a colour
+change of the selection, a per-frame readback of the lifted selection (the render tests do it at the engine level; the UI tests look while the finger rests).
+Unverified: that anything builds or runs beyond type-checking; the MSL of the transform branch and of the overlay (compiled at launch); the overlay's look (line widths, dash lengths, halo); `UIButton.Configuration` text attributes
+in the menu; the share sheet's accessibility ids in the UI test (`ActivityListView`); the screenshot helpers' colour matches (the accent outline is found by colour); the claim that the commit after the frame never lands inside
+a frame; that `frame(nearest:)` by y alone picks the right page for a selection dragged sideways beyond the page (pages are stacked vertically and centred, so it does); the cost of the first selection's grid on a page whose
+grid is not built (the idle task builds it); the two-finger behaviour when the second finger lands exactly as a lift begins; `Rect`/`Similarity2D` precision at 10 000 strokes carried through many drops (the layer's carried base is composed in Double
+and rounded to Float once per frame).
+
+## 16a. Step 5 owner feedback (2026-12-12): "the lasso not highlight text, it selects an area (what the hnotes app does), and tapping on the selected area pops up the options"
+
+The owner tested #154 on the iPad (box + handles + rotate handle, the menu up as soon as something was selected, a tap picking one stroke) and asked for ravenh's PencilKit
+lasso / Goodnotes: "if the lasso is not complete attach the two endpoints via a straight line". Built on `ink-engine-5-lasso`:
+
+1. **The selection is an AREA.** The loop the user draws, closed by a straight line from its last point back to its first (`LassoMask` always closed it; it is now also drawn
+   so). The renderer shows the closing segment live (dashed, same halo look as the rest of the loop: `OverlayRenderer.closedDashed`), and at lift exactly that closed shape
+   selects: strokes by the existing **half-length rule** (a stroke is in when at least half of its centre line is inside the area). Kept on purpose: with a hand-drawn loop
+   a stroke that is more than half inside looks inside, and one that is less is cut by the line; the half rule only misses a long stroke that crosses the whole area edge to edge,
+   which is what Goodnotes also leaves out. (Items of other kinds, images in step 6, join through `PageItemHandler.items(inside:)`: nothing changes there.)
+2. **The selection is its outline.** `Selection.outline` is the closed polygon (`LassoOutline.simplified`: the drawn points thinned to 0.5 page units, so a few hundred segments at
+   most) in the page's units; `Selection.area` is its bounding box. A selection that was not drawn (paste, duplicate) has the rectangle round its items. After the lift the
+   outline is drawn dashed (halo + white dashes, the loop's look) and nothing else: no box, the ink is not tinted or highlighted. The outline moves with a lifted selection (the
+   renderer applies the drag's transform to the outline's points), and at the drop the controller transforms the outline with the strokes (`SelectionController.flush`), so the area
+   still holds what it held after a move or a resize; it stays one with the page at every zoom because it is page data through the frame's camera, like the box was.
+3. **No automatic menu; a tap inside the area brings it, as Apple's native edit menu** (owner 2026-12-12: "the action buttons dont work, they should be apple native buttons, look at how
+   the hnotes does it"). `SelectionEditMenu` wraps a `UIEditMenuInteraction` on the canvas, as ravenh's `HnotePageView` does: `presentEditMenu` at the top centre of the area's bounds,
+   `editMenuInteraction(_:menuFor:)` returns one `UIMenu(options: .displayInline)` of `UIAction`s (the horizontal black bar with the automatic "›" overflow): Cut, Copy, Delete
+   (destructive), Duplicate, Take Screenshot, Deselect; on empty paper with ink on the clipboard a separate Paste menu. The entries and the rules are the pure `SelectionMenuItem`
+   (`items(for:)`, `wanted(_:clipboardHasInk:)`, `SelectionController.perform(_:)`: each entry one undo step where it changes the notebook), tested without UIKit. `SelectionState.menuVisible`
+   (off for every new selection, a drop, a clear) is what the tool's tap toggles (a tap that began inside the area flips what it found; under 8 points and 0.6 s, a finger's jitter past the
+   drag slop included); `NotebookViewController.updateMenu` presents the menu when it is wanted and everything is still, and takes it down, and forgets it, when the page moves (pan, pinch,
+   fling), the selection is lifted, a touch is on the tool, or the system dismissed it (a tap elsewhere, after a 0.25 s grace so the tool's own read of that tap is not raced): it comes back
+   only with the next tap. The canvas answers `canPerformAction` false (no stock text action), and the menu's touches are the system's: no recognizer of the canvas sees them.
+   **Why the first build's buttons were dead on the iPad (found by reading, not reproduced: the simulator has no palm):** `SelectionMenuView` ignored a button's tap when
+   `event.allTouches` held more than one touch (a guard added so a pinch finger landing on the menu was not an action). `allTouches` counts every touch on the glass, resting palms and the
+   thumb that holds the iPad included, so with a Pencil in hand or a hand on the screen almost every tap was thrown away; the simulator UI tests have one synthetic finger and passed.
+   The native menu has no such guard to get wrong.
+3a. **Paste is a hold, not a tap** (owner 2026-12-12: "the paste comes from long holding on the page, did you change that too"; ravenh's `handlePasteLongPress`). A
+   `UILongPressGestureRecognizer` on the canvas (finger touches only, 0.5 s, 10 points of travel, `cancelsTouchesInView` off, simultaneous with the page's pan and pinch, so it never
+   blocks them) offers "paste" at the held point when `PasteHold.allows` (pure, tested): ink on the clipboard (`contains(pasteboardTypes:)`, which never triggers the iOS paste
+   prompt), exactly one finger the `TouchArbiter` lets act (a palm, a finger held by the Pencil or its grace, and a pinch's fingers are not it), no selection up
+   (review: see below), and in every tool that is not busy drawing or erasing (the lasso's busy touch is only a loop that has not gone anywhere:
+   `SelectionController.heldOffer` tells it that the lift of the holding finger must not clear what the hold offered; the next touch resets that). The offer takes a selection
+   that was up down (the paste makes its own). The native Paste menu (`SelectionEditMenu`, paste mode) comes up under the finger, goes away when the finger travels more than 10
+   points, when the page moves from where it was (the camera is compared, not the touching phase: a resting finger is "touching" and must not dismiss it), or when anything else is
+   tapped. Paste lands at the held point (`paste(at:)`, `placement`). A tap on empty paper only clears the selection now; `offerPasteIfPossible` is gone.
+4. **Tap-to-pick-one-stroke is gone** (`SelectionController.select(tapAt:)` and the tool's `tapReach` removed; `PageItemHandler.item(at:)` stays, unused by the lasso, for step 6).
+5. **Dragging inside the area moves it** with the Pencil or one finger as before (`claimsTouch`, the palm rules and the "pencil only" claim are unchanged; the body is now the
+   outline, so the empty corner of a round selection's box is not the selection's and a touch there starts a new loop). **Resize** is kept: four small quiet corner handles (4 pt
+   discs, a white fill and a thin accent ring) on the area's bounds, uniform about the opposite corner, one undo step "resize". **Rotate handle removed** from the default look and from
+   the hit test (an invisible handle above the area would eat the touches that start a loop there): `SelectionGesture.rotate` and the transform maths stay and are tested at the
+   controller (`SelectionTests`), no touch asks for it yet. The old tool-level "rotate by the handle" test is gone with the handle. **Screenshot** captures the area's bounding box
+   (`selection.area`, clipped to its page as before); copy's PNG uses the same box.
+5a. **Take Screenshot is Goodnotes' native form sheet: Cancel, "Screenshot", Share** (owner 2026-12-12: "i popped up but i need a preview + share. the share was super super slow", then, with a
+   Goodnotes screenshot as the reference, "the copy share ui is not right"; ravenh's dim-and-card was tried first and replaced). `ScreenshotViewController` in a `UINavigationController`
+   presented `.formSheet` (the system makes it a page sheet on an iPhone and dims and rounds it): a navigation bar with a plain **Cancel** on the left, the bold title **Screenshot**, a
+   share bar button (`square.and.arrow.up`) on the right (an opaque dark grey bar with a white title and the system blue tint, so the title reads on newer systems whose bar is clear over
+   the body), and a light grey body (#EFEFEF) with the picture aspect-fit and centred, 20 pt margins, no border. **No Copy button**: the share sheet has Copy, Save Image, AirDrop... itself.
+   Cancel (or a swipe down) takes the sheet down and keeps the lasso selection. Share opens the system `UIActivityViewController` anchored to the bar button (a popover on an iPad) with the
+   PNG's file; a share that completes takes the screenshot sheet down, one that is cancelled leaves it (a new activity controller is made for the next tap). **Where the time went**
+   (simulator, 3 000 strokes, an area of 590 x 700 units; the first build drew 3 px a unit, 1 807 x 2 135 px): render 12 ms (GPU, main thread), PNG encode 93 ms, file write 1 ms, then
+   `UIActivityViewController` make + present 860 ms, all before anything was shown: 970 ms from the tap to a sheet that was the only feedback. **Now:** the area is drawn at the pixels the
+   screen shows it with (`ScreenshotPlan`: zoom x display scale, at most 3 px a unit and 2 560 px a side: 1 320 x 1 560 px here), the sheet holds the rendered `CGImage` (no encoder in front
+   of it: render 13 ms, `present` called 17 ms after the tap, the system's slide-in done at about 570 ms), the PNG is encoded and written by `ScreenshotJob` on a utility queue meanwhile
+   (55 ms + 1), the share sheet is made while the screenshot sheet loads (1-2 ms: creating it is cheap, presenting is the cost) with a `UIActivityItemProvider`
+   (`ScreenshotShareItem`): a placeholder picture at once and the file when an activity asks, on the system's thread, so nothing waits on the main thread at the tap; it is presented without
+   the slide animation (317 ms from the tap to the share sheet, against 919 ms animated; the system's own sheet load is most of it). Paper, ruling, images and ink come from the same renderer
+   as the screen. The readout carries `shotMs=render:..,present:..,shown:..,encode:..,write:..,share:..` and `shotPreview=`.
+5b. **Two fingers tapping twice = undo** (owner 2026-12-12, "like Goodnotes"), in every tool, no redo gesture. `TwoFingerDoubleTapRecognizer` (a listener beside the pen and movement
+   recognizers: `.direct` touches, never fails, delays or cancels a touch, touches no arbiter state) feeds `TwoFingerDoubleTap` (pure, tested): a TAP is two fingers that land within
+   0.15 s of each other, never more than two, neither palm-sized (the arbiter's palm radius) nor landing while the Pencil is down or in its grace, that move under 12 points and are both
+   up within 0.3 s; the DOUBLE tap is a second tap landing within 0.5 s of the first's end and 120 points of its place. A pinch or pan (it moves), a rest (it stays), a palm, a third
+   finger or the Pencil's hand never complete one, so none can fire on a pinch's start. It leaves no mark and no lasso tap: with "pencil only" off the first finger of the pair starts a
+   stroke or a loop and the second finger's landing drops it as accidental (the existing second-finger rule), so nothing reaches the undo stack before the undo runs; with it on the
+   fingers only move the page. The undo is `NotebookViewController.undo()` (not while a stroke is in progress). No toast: the engine has none.
+5b'. **The double tap is lenient, immediate, leaves no zoom, and the page answers fingers as fast as before** (owner 2026-12-12: "the undo sometime zooms, can you make it more lenient", then on a1b19bf7:
+   "still slow and not responsive"). The first fix held two-finger samples back for up to 0.35 s or 20 points a finger: every pinch and two-finger pan began late and jumped at release. Measured by
+   replay at 120 Hz through the real filter, arbiter and movement controller (`TwoFingerResponseTests`; first frame the camera changed after the fingers began to move): ee87bfb9 8.3 ms (one frame)
+   for pinch, two-finger pan and one-finger pan at every speed; a1b19bf7 308 ms at 60 pt/s, 108 at 200, 42 at 600 (reviewer), 175 / 83 / 42 ms for a pinch at 120 / 250 / 500 pt/s a finger (this
+   author), and an 18-25 point jump at release. **Now no sample is held back at all** (`MovementTouchFilter` is ee87bfb9's plus one method): 8.3 ms at 30-600 pt/s, the camera follows the fingers 1:1 in
+   every frame (largest camera step / finger step 1.00). What the tap's jitter does to the page is put back, not prevented: `GestureCameraMemory` keeps the camera at the start of each movement
+   gesture and when the double tap is recognised `NotebookViewController.undoByDoubleTap` restores the camera of the FIRST tap (if under 2 s old), so no zoom or pan is left behind; and
+   `MovementTouchFilter.suppressUntilIdle` makes the fingers still down move nothing until they are up. **The undo is immediate:** the detector reports the double tap at the FIRST finger's lift of
+   the second tap (both landed, nothing moved far, the touch young), not the second finger's; no recognizer waits for another, nothing delays a touch. Measured on the simulator with 3 000 strokes a page (readout
+   `undoMs`): event to callback 13.8 ms, the undo call 1.9 ms, the next drawn frame starts 2.3 ms after: one stroke's undo is one incremental edit, nothing is re-tessellated. The detector stays lenient (fingers
+   landing up to 150 ms apart, 22 pt drift, 0.35 s a tap, 0.6 s between taps). `TwoFingerTapReplayTests` replay loose double taps (0-110 ms landing skew, 0-19 pt drift) through the filter, the arbiter, the
+   controller, the detector and the camera memory: recognised on the first try, the camera exactly where it was; a pinch still zooms; a rest is no tap; a lone finger pans at once. (While the two taps are
+   going, a jittering pair can flinch the page for a moment; it is put back when the undo fires.)
+5b''. **The double tap right after writing, with a palm on the glass** (owner 2026-12-12, real Pencil, on 6d7f3048: "right after I write it doesn't undo instantly, maybe because of my palm"). Two causes in
+   the detector, both found by replaying the write and the tap (`TwoFingerTapReplayTests`): (a) it took `arbiter.isPencilActive`, which includes the arbiter's 0.4 s GRACE after the Pencil lifts (that
+   grace protects a pinch from the writing hand, and is right for the arbiter), as "the Pencil is down" and threw away every tap within 0.4 s of writing; (b) it counted every touch, so the palm that wrote
+   (a 40-70 point contact, resting from before the fingers land, often still down) was a third finger and broke the pair. Now `TwoFingerDoubleTap` ignores any touch that is palm-sized (at landing or
+   later: a finger whose contact grows to a palm leaves the count and breaks that pair), that landed while the Pencil was DOWN (`TouchArbiter.isPencilDown`), or that has rested longer than a tap
+   (a knuckle or thumb of the hand that holds the iPad); an ignored touch can be down when the fingers tap and can lift in between. The Pencil's grace is no wait: 0 ms after the lift a tap counts. The
+   pinch protection is unchanged (fingers landing within the grace still move nothing: tested). The camera snapshot for the restore is now taken at the first finger of each possible tap (the detector's
+   `onGroupBegan`), not at the movement gesture's start (a palm beside the fingers is a pinch partner to the arbiter, so the movement gesture can span both taps). Replayed: a double tap 0 / 50 / 150 / 300 / 450 / 800 ms after the
+   Pencil lifts, with no palm and with a palm of radius 40, 55 and 70 resting since the stroke, a palm lifting between the taps, a palm landing with the fingers and a resting knuckle: all recognised on
+   the first try, camera exactly where it was.
+5c. **Paste after the share sheet's Copy.** The share sheet's Copy puts an image on the pasteboard (the item is the picture for Copy and Save Image, the written file for the rest;
+   checked in a UI test: `boardImage=1`, `boardURL=0`), but on step 5 there is no image item to paste: the paste hold offers "paste" only for ravenink ink (`ClipboardArchive.typeIdentifier`),
+   so a screenshot copied from the share sheet offered nothing. Step 6 adds the image items and the paste of an image.
+6. **Unchanged:** thousands of strokes carried by one uniform, one undo step per move/resize/cut/paste/delete/duplicate, the clipboard, pinch and pan with a selection up, the
+   save.
+
+Tests. InkCore: `LassoTests` (an open loop closes in mask and outline alike, a figure of eight's outline holds both lobes and thinning keeps the shape, the body is the outline and the
+handles are on its bounds, through a transform), `LassoToolTests` (an open loop selects its closed shape, a tap on a stroke picks nothing, a tap inside shows and hides the menu and
+a tap outside clears, a drag moves the outline with the strokes and hides the menu, a point in the area beside the ink grabs, resize about the opposite corner of the area's bounds,
+no rotate handle), `SelectionTests` (the outline is the closed loop, a paste's is its bounds, the menu belongs to the selection, a rotated and scaled selection carries its outline),
+`SelectionRenderTests` (the loop's closing line, the outline's dashed sides and 4 handles, constant handle size at every zoom, the lifted outline follows its transform). UI:
+`LassoTests` (no menu after the lift, tap in / tap again / tap out, a tap on ink selects nothing, an open loop selects, the menu actions each by tapping the native menu's entries by title after a tap inside, resize by a
+corner, the screenshot's form sheet (Cancel / Screenshot / share on its bar, no Copy button, Cancel keeps the selection, Share opens the activity sheet, the timings on 3 000 strokes), the menu gone after a pinch and a pan and back with the next tap, pencil-only, relaunch); `SelectionMenuTests` (entries, when a menu is wanted, each
+entry's undo), `TwoFingerDoubleTapTests` (what a tap is, the pair, palm / third finger / Pencil / pinch), `ScreenshotPlanTests` (the screen's scale, capped), `PasteHoldTests` (one finger in any tool that is not drawing, never a palm, a second finger or the Pencil, 10 points), `LassoToolTests` (a tap offers no paste, a hold's lift
+keeps its offer, the next tap clears it) and the UI `LassoTests` hold test (a tap offers nothing, a hold on empty paper offers Paste, travel takes it away, a hold on the selection does not,
+Paste lands the ink and undoes).
+
+Review of §16a (opus, 2026-12-12): one change. A corner handle reached 24 view points for the Pencil as for a finger, so a new loop the Pencil started just beside a
+corner (a ring of empty paper round each, most of it outside a round area) resized the old selection instead. The Pencil's reach is now 12 points
+(`SelectionGeometry.pencilHandleReach`, three times the 4-point disc; the tip lands within a point or two), a finger keeps 24 (`claimsTouch` and finger loops);
+the drawing is unchanged. `LassoToolTests.testAPencilLoopStartedBesideACornerHandleDrawsALoopWhileAFingerThereStillGrabsTheHandle` pins it.
+Review of 3a and the native menu (opus, 2026-12-12). A native entry fires while another finger rests on the page (UI `testAMenuEntryWorksWhileAnotherFingerRestsOnThePage`;
+`MultiTouch.Finger.down` lets a finger land later). Two changes to the hold: (1) **no paste hold while a selection is up** (`PasteHold.allows(selectionUp:)`, replacing "not on
+the selected area"): a thumb resting half a second anywhere on the page took the selection and its open menu away (ravenh keeps the selection there; this engine's model
+gives the selection's menu precedence, so the hold is refused instead); a tap outside clears the selection, then a hold offers paste. (2) A finger loop that paused half a
+second (offering paste) and then went on was thrown away at its lift (`heldOffer` stayed set): travel past 10 points now ends the held offer (`endHeldOffer`), so the loop
+selects (`LassoToolTests.testALoopThatPausedLongEnoughToOfferPasteAndThenWentOnStillSelects`). The 3 000-stroke drag failure (worst frame 65 ms, select 28.7 ms instead of
+0.6) came with a load average of 17 from parallel simulator runs: every figure was slow at once; 10 repeat runs on a quieter machine had a worst drag step of 0.6 ms.
+The two iPhone LassoTests failures. (a) A real bug in the menu's placement: with only a source point (top centre of the area) the system flipped the bar
+BELOW that point when the area's top was near the top of the screen (iPhone, under the tool row): the bar covered the area, and a second tap meant for the area hit an
+entry (the selection went). `SelectionEditMenu` now answers `editMenuInteraction(_:targetRectFor:)` with the area on the glass, so the bar sits above or below the
+area, never over it (the UI test asserts it). (b) Test geometry: the hold test's "empty paper" was 12 points from the area's box, inside a finger's 24-point corner
+reach, so the touch grabbed a handle; `emptyPaper` keeps 28 points clear. With "pencil only" off a resting finger beside the selection is a lasso touch whose lift
+clears (as a tap does); while it rests nothing is offered and the selection stays.
+
+## 17. Step 5 review (simulators, 2026-12-10)
+
+Reviewed on iPad Pro 11 (M5) and iPhone 17 Pro simulators (iOS 26.5), the Mac GPU (M5 Pro) and a Release-simulator trace build; no iPad, no Pencil.
+§16 stands as written except where this section corrects it.
+
+- **Builds.** Package, shaders (the transform branch and the overlay compile at first use: every pipeline builds), app and tests built as written.
+  Two unit tests were wrong (the factory list, a loop point compared without rounding); the lasso UI tests had bugs of their own (colour match, look
+  timing, sub-pixel offsets, the overlay over a thin line, loops through the toolbar, empty-paper taps, generated pages never saved).
+- **Fixed in the review.** (1) `StrokeEdit` merged touching changes by copying the run at every append: a drop, delete or cut of a whole page was
+  O(n²) (10 060 strokes: 348 ms, now 3.2 ms on a Mac). (2) A tap on the selection's menu was also a lasso tap on the page under it (delete then
+  selected the stroke under the button); a pinch with one finger on the menu could fire a button. (3) The picture of a region (screenshot, the
+  copy's PNG) used a shared render target, which the simulator's device refuses (nothing happened); it now renders privately and reads back by a
+  blit, and it no longer counts as a screen frame (it overwrote the HUD and could evict pages in view). (4) A touch in the middle of a small
+  selection (a word at the fit) resized it: inside the box a corner reaches a quarter of the shorter side. (5) A resize or a turn could move the
+  selection to the next page (only a move changes the page now). (6) The picture's scale is chosen for the part on the page. (7) A menu button acts only for a lone finger. (8) On an iPhone the menu shows symbols
+  alone when its row is wider than the screen.
+- **Correction to §16, z-order.** Lifting is the page's own picture bit for bit only when nothing unselected lies over the selection: at the lift
+  (after 3 points of travel) the selection is drawn on top, so where a selected stroke was under an unselected one of another colour the picture
+  changes then (10 000 strokes, half selected: 13 161 px at 2 px a unit), not at the drop. The lifted frame equals, bit for bit, the page with the
+  selected strokes moved to the top; the drop then changes nothing (at most 1/255 in about 100 px).
+- **Measured** (numbers in the review notebook page): every frame of the app read back while selecting, lifting, dragging, dropping, dragging
+  again at once, pinching and panning with a selection up (3 000 and 10 000 strokes, whole and part selections): at most 2/255 from a reference
+  rendered from the strokes moved on the CPU, in every frame. Drag CPU per frame does not depend on the count (0.002 ms controller, 0.005 ms
+  encode on a Mac; 0.011-0.017 ms encode, Release simulator); the GPU cost of a lifted selection is that of the same strokes at rest.
+  Lift 1.1 ms (10 000, Mac, the hidden list), layer 0.5 ms / 4 MB; drop 3.2 ms + 1.0 ms mirror replay (10 000, Mac); selection of 10 000 in
+  0.5-0.9 ms. GPU layer vs CPU transform: at most 1/255 for scale and rotation. Undo/redo of every action exact (pixels, ids, order); a property
+  test of 300 random pen, erase, select, move, resize, cut, paste, delete, duplicate, undo and redo steps held every invariant.
+- **The eraser after the follow-ups.** The Pencil erases in its touch-down batch (still tap, resting press, drag; nothing is scheduled for it,
+  tested). A finger with "pencil only" off: a tap erases at lift, a resting finger at 0.16 s, a moving finger after 3 points; a pinch's first finger
+  never cuts. Band 22.000 units at every zoom, same-frame removal at 3 000 and 10 000 strokes and undo identity as in §15; mirror and draw plan per
+  edited frame 0.033 ms mean at 10 000 strokes (0.141 ms before the persistent list). Files of PR 3 and PR 4 builds open identical and re-save
+  byte for byte.
+- **Open for the author / the iPad.** See the review notebook page (step 6 seams, minimum size, the box of a thin line, copy of 10 000 strokes on
+  the main thread, the deferred commit landing in a frame).
+
+## 18. Owner bug found at step 6 (2026-12-12): a saturated pick in the system colour picker trapped (fix from step 3, merged forward)
 
 The pen popover's `ColorPicker` binding converted the picked `Color` with `UInt8((r * 255).rounded())` (since step 3, 6cfa42c9). The picker hands over extended sRGB; a saturated pick on a wide-gamut (Display P3) screen has components outside 0...1 (P3 green is -0.512, 1.018, -0.311), and `UInt8(-130)` is a fatal error: the app stops dead. Fix: `InkColor(extendedRed:green:blue:)` clamps to 0...1 and maps non-finite to 0. Tests: swift `InkColorTests`, UI `PenColorTests`.

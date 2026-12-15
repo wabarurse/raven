@@ -51,8 +51,12 @@ public struct TouchArbiterStatistics: Equatable {
 ///  5. "Draw with Pencil only" (`pencilOnly`, the default): every other finger moves the page.
 ///  6. With it off: a finger alone draws; when a second finger lands, both move the page (a stroke in progress is
 ///     the pen tool's to commit: the recognizer tells it), and they keep moving it until they lift.
+///  7. With it on, a lone finger the tool in hand claims (`stylusClaim`: a finger on the lasso's selection) is the
+///     tool's, not the page's; a second finger landing turns it back into a page mover (rule 2's pinch).
 public final class TouchArbiter {
   public var pencilOnly: Bool
+  /// Whether a lone finger at a view point (at a time) belongs to the tool in hand although "pencil only" is on (rule 7).
+  public var stylusClaim: ((Vec2, TimeInterval) -> Bool)?
   public let grace: TimeInterval
   public let palmRadius: Double
   public let pinchPalmRadius: Double
@@ -97,6 +101,9 @@ public final class TouchArbiter {
 
   public func fingers(with role: TouchRole) -> [Int] { fingersByID.filter { $0.value.role == role }.map { $0.key }.sorted() }
 
+  /// The Pencil is on the glass right now (not its grace afterwards).
+  public var isPencilDown: Bool { !pencilTouches.isEmpty }
+
   /// A Pencil is on the glass, or was a moment ago.
   public func isPencilActive(at time: TimeInterval) -> Bool {
     if !pencilTouches.isEmpty { return true }
@@ -122,7 +129,7 @@ public final class TouchArbiter {
 
   /// A finger landed: its role for now (rules 1-3 may change it while it is down).
   @discardableResult
-  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval) -> TouchRole {
+  public func fingerBegan(_ id: Int, majorRadius: Double, at time: TimeInterval, position: Vec2? = nil) -> TouchRole {
     // Both recognizers see every touch and each reports it: the first report decides, the second reads it back.
     if let known = fingersByID[id] { return known.role }
     if fingersByID.isEmpty { statistics = TouchArbiterStatistics() }
@@ -143,7 +150,8 @@ public final class TouchArbiter {
       return .ignored
     }
     if partners.isEmpty {
-      let role: TouchRole = pencilOnly ? .movement : .stylus
+      var role: TouchRole = pencilOnly ? .movement : .stylus
+      if pencilOnly, let position, stylusClaim?(position, time) == true { role = .stylus }
       fingersByID[id] = Finger(role: role, radius: majorRadius)
       noteMoving()
       return role

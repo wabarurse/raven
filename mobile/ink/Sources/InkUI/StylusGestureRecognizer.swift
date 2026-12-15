@@ -42,7 +42,8 @@ final class StylusGestureRecognizer: UIGestureRecognizer, TouchArbiterObserver {
         onPencilDown?(event.timestamp)
         if tracked == nil { begin(touch, kind: .pencil, event: event) }
       } else {
-        let role = arbiter.fingerBegan(id, majorRadius: Double(touch.majorRadius), at: event.timestamp)
+        let point = touch.location(in: view)
+        let role = arbiter.fingerBegan(id, majorRadius: Double(touch.majorRadius), at: event.timestamp, position: Vec2(Double(point.x), Double(point.y)))
         if role == .stylus, tracked == nil { begin(touch, kind: .finger, event: event) }
       }
     }

@@ -19,12 +19,14 @@ enum MultiTouch {
     /// (point, seconds from the gesture's start) — strictly increasing times.
     var moves: [(CGPoint, TimeInterval)] = []
     var lift: TimeInterval
+    /// When the finger lands, seconds from the gesture's start (a touch that joins one already resting on the glass).
+    var down: TimeInterval = 0
 
     /// A straight move from the last point to `to`, spread over `duration`
     /// seconds in ~60 Hz steps (UIKit sees a smooth drag, not one jump).
     mutating func move(to: CGPoint, over duration: TimeInterval, startingAt: TimeInterval? = nil) {
       let from = moves.last?.0 ?? start
-      let t0 = startingAt ?? moves.last?.1 ?? 0
+      let t0 = startingAt ?? moves.last?.1 ?? down
       let steps = max(2, Int(duration * 60))
       for i in 1...steps {
         let f = CGFloat(i) / CGFloat(steps)
@@ -36,7 +38,7 @@ enum MultiTouch {
     /// Stays put until `until` (the other finger is still moving).
     mutating func hold(until: TimeInterval) {
       let p = moves.last?.0 ?? start
-      let t = moves.last?.1 ?? 0
+      let t = moves.last?.1 ?? down
       if until > t { moves.append((p, until)); lift = max(lift, until) }
     }
   }
@@ -82,7 +84,7 @@ enum MultiTouch {
       return XCTFail("XCPointerEventPath lacks moveToPoint:atOffset: / liftUpAtOffset:", file: file, line: line)
     }
     for finger in fingers {
-      guard let path = construct(pathClass, initPath, { raw, imp in unsafeBitCast(imp, to: InitPath.self)(raw, initPath, finger.start, 0) }) else {
+      guard let path = construct(pathClass, initPath, { raw, imp in unsafeBitCast(imp, to: InitPath.self)(raw, initPath, finger.start, finger.down) }) else {
         return XCTFail("could not create XCPointerEventPath", file: file, line: line)
       }
       for (point, at) in finger.moves { unsafeBitCast(moveImp, to: MoveTo.self)(path, moveSel, point, at) }
