@@ -14,6 +14,12 @@ import InkCore
 ///   -RAVENINK_SEED n         seed of the generated strokes (default 1; page i uses seed + i)
 ///   -RAVENINK_SAVE name      after the content is made, save the notebook to Documents/name
 ///   -RAVENINK_LOAD name      open Documents/name instead of generating content
+///   -RAVENINK_NOTEBOOK name  open (and autosave to) the notebook directory Documents/name.inkbook; without it the
+///                            app uses Documents/notebook.inkbook, except that a test run (-RAVENINK_UI_TEST) or a
+///                            generated-content run keeps nothing on disk
+///   -RAVENINK_FRESH 1        delete that notebook and the test settings before opening
+///   -RAVENINK_PENCIL_ONLY 0  start with "draw with Pencil only" off (a finger draws; two fingers move)
+///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
 ///                            else grid-dark. A UI-test run never saves its picks.
@@ -27,9 +33,26 @@ public struct InkLaunchOptions: Equatable {
   public var seed: UInt64 = 1
   public var saveName: String?
   public var loadName: String?
+  public var notebookName: String?
+  public var fresh = false
+  public var pencilOnly: Bool?
+  public var penSettings: [String: String] = [:]
   public var template: String?
 
   public init() {}
+
+  /// Where the notebook is kept: nowhere (a test or a generated-content run), the default notebook, or a named one.
+  public enum Persistence: Equatable {
+    case none
+    case standard
+    case named(String)
+  }
+
+  public var persistence: Persistence {
+    if let notebookName { return .named(notebookName) }
+    if uiTest || strokesPerPage > 0 || calibration || loadName != nil || saveName != nil { return .none }
+    return .standard
+  }
 
   public static var current: InkLaunchOptions { InkLaunchOptions(defaults: .standard) }
 
@@ -45,6 +68,15 @@ public struct InkLaunchOptions: Equatable {
     if seed > 0 { self.seed = UInt64(seed) }
     saveName = defaults.string(forKey: "RAVENINK_SAVE")
     loadName = defaults.string(forKey: "RAVENINK_LOAD")
+    notebookName = defaults.string(forKey: "RAVENINK_NOTEBOOK")
+    fresh = defaults.bool(forKey: "RAVENINK_FRESH")
+    if defaults.object(forKey: "RAVENINK_PENCIL_ONLY") != nil { pencilOnly = defaults.bool(forKey: "RAVENINK_PENCIL_ONLY") }
+    if let pen = defaults.string(forKey: "RAVENINK_PEN") {
+      for part in pen.split(separator: ",") {
+        let kv = part.split(separator: "=", maxSplits: 1).map(String.init)
+        if kv.count == 2 { penSettings[kv[0]] = kv[1] }
+      }
+    }
     template = defaults.string(forKey: "RAVENINK_TEMPLATE")
   }
 

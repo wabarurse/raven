@@ -107,26 +107,43 @@ final class StrokeTests: XCTestCase {
     XCTAssertEqual(StrokeGeometry.coverage(distance: -0.125, pixelsPerUnit: 2), 0.75, accuracy: 1e-12)
   }
 
-  /// Over-blending the pieces every segment draws gives the stroke's own coverage: no double-drawn
-  /// joins (the bead along the edge at every node that plain per-segment coverage would show).
-  func testBlendingAChainsSegmentsEqualsTheStrokesCoverage() {
+  /// The union of a stroke's segments is the largest coverage of any of them, at every pixel, however
+  /// many overlap there: this is the CPU reference the shader's per-stroke union is tested against.
+  func testStrokeCoverageIsTheLargestSegmentCoverage() {
     var points: [StrokeNode] = []
     for k in 0..<12 { points.append(node(Double(k) * 6, 8 * sin(Double(k) * 0.7), 1.2 + 0.3 * sin(Double(k)))) }
     let stroke = Stroke(id: StrokeID(1), color: InkColor(hex: 0xFFFFFF), nodes: StrokeChain.smooth(points))
     var rng = SplitMix64(seed: 5)
     let pxPerUnit = 6.0
-    var worst = 0.0
-    for _ in 0..<600 {
+    for _ in 0..<400 {
       let p = Vec2(rng.uniform(-3, 70), rng.uniform(-14, 14))
-      var transmittance = 1.0
+      var best = 0.0
       for i in 0..<stroke.segmentCount {
-        let a = StrokeGeometry.segmentAlpha(stroke.segment(i), isLast: i == stroke.segmentCount - 1, isDot: false, at: p, pixelsPerUnit: pxPerUnit)
-        transmittance *= 1 - a
+        best = max(best, StrokeGeometry.coverage(distance: StrokeGeometry.signedDistance(stroke.segment(i), to: p), pixelsPerUnit: pxPerUnit))
       }
-      let blended = 1 - transmittance
-      let truth = StrokeGeometry.coverage(distance: StrokeGeometry.signedDistance(stroke, to: p), pixelsPerUnit: pxPerUnit)
-      worst = max(worst, abs(blended - truth))
+      XCTAssertEqual(StrokeGeometry.coverage(of: stroke, at: p, pixelsPerUnit: pxPerUnit), best, accuracy: 1e-12)
+      XCTAssertEqual(
+        StrokeGeometry.coverage(of: stroke, at: p, pixelsPerUnit: pxPerUnit),
+        StrokeGeometry.coverage(distance: StrokeGeometry.signedDistance(stroke, to: p), pixelsPerUnit: pxPerUnit), accuracy: 1e-12)
     }
-    XCTAssertLessThan(worst, 0.12)
+  }
+
+  /// Dense nodes do not make ink bolder: a chain of nodes 0.2 r apart covers exactly what the
+  /// same path with a few nodes covers (the union does not depend on how many pieces it is cut into).
+  func testCoverageDoesNotDependOnHowFinelyAStraightStrokeIsCut() {
+    let few = Stroke(id: StrokeID(1), color: InkColor(hex: 0), nodes: StrokeChain.line(from: node(0, 0, 1), to: node(20, 0, 1)))
+    var dense: [StrokeNode] = [node(0, 0, 1)]
+    for k in 0..<100 {
+      dense.append(node((Double(k) + 0.5) * 0.2, 0, 1))
+      dense.append(node(Double(k + 1) * 0.2, 0, 1))
+    }
+    let many = Stroke(id: StrokeID(2), color: InkColor(hex: 0), nodes: dense)
+    for y in stride(from: -1.4, through: 1.4, by: 0.07) {
+      for x in stride(from: -1.0, through: 21.0, by: 0.9) {
+        let p = Vec2(x, y)
+        XCTAssertEqual(
+          StrokeGeometry.coverage(of: few, at: p, pixelsPerUnit: 2), StrokeGeometry.coverage(of: many, at: p, pixelsPerUnit: 2), accuracy: 1e-6)
+      }
+    }
   }
 }

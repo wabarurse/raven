@@ -144,41 +144,53 @@ final class ArchiveTests: XCTestCase {
     XCTAssertEqual(target.addPage().background.template, .gridLight)
   }
 
-  /// A version 1 file, written the way step 2 wrote it: no template strings, no lined. Its pages load
-  /// as custom papers exactly as stored, and it leaves the document's new-page template alone.
-  func testAVersion1FileStillLoadsWithoutTemplates() throws {
-    let id = UUID()
-    var page = ByteWriter()
-    withUnsafeBytes(of: id.uuid) { page.bytes(Data($0)) }
-    page.f64(595); page.f64(842)
-    page.u32(InkColor(RGBA(hex: 0x2B2B2B)).packed)
-    page.u8(1)
-    page.f64(15.9); page.f64(0.7)
-    page.u32(InkColor(RGBA(1, 1, 1, 0.17)).packed)
-    page.varint(0)
+  /// A version 1 file, written the way step 2 wrote it: no template strings, no lined. A page whose paper is a
+  /// template's (step 2 wrote grid dark and blank dark only) comes back as that template, any other paper stays
+  /// custom exactly as stored, and the file leaves the document's new-page template alone.
+  func testAVersion1FileStillLoadsAndItsTemplatesAreRecognised() throws {
+    func payload(id: UUID, fill: RGBA, grid: (spacing: Double, lineWidth: Double, color: RGBA)?) -> Data {
+      var page = ByteWriter()
+      withUnsafeBytes(of: id.uuid) { page.bytes(Data($0)) }
+      page.f64(595); page.f64(842)
+      page.u32(InkColor(fill).packed)
+      if let grid {
+        page.u8(1)
+        page.f64(grid.spacing); page.f64(grid.lineWidth)
+        page.u32(InkColor(grid.color).packed)
+      } else {
+        page.u8(0)
+      }
+      page.varint(0)
+      return page.data
+    }
+    let ids = [UUID(), UUID(), UUID(), UUID()]
+    let payloads = [
+      payload(id: ids[0], fill: RGBA(hex: 0x2B2B2B), grid: (595 / 37.4, 0.7, RGBA(hex: 0x4A4A4F))),   // grid dark, as steps 2-5 wrote it
+      payload(id: ids[1], fill: RGBA(hex: 0x2B2B2B), grid: nil),                                    // blank dark
+      payload(id: ids[2], fill: RGBA(hex: 0x123456), grid: nil),                                    // some other paper
+      payload(id: ids[3], fill: RGBA(hex: 0x2B2B2B), grid: (30, 0.7, RGBA(1, 1, 1, 0.17))),         // a grid at another pitch
+    ]
     var file = ByteWriter()
     file.bytes(NotebookArchive.magic)
-    file.u16(1); file.u16(0); file.u32(1)
-    file.u32(UInt32(page.data.count))
-    file.bytes(page.data)
+    file.u16(1); file.u16(0); file.u32(UInt32(payloads.count))
+    for p in payloads { file.u32(UInt32(p.count)); file.bytes(p) }
     file.u32(CRC32.checksum(file.data))
 
     let back = try NotebookArchive.decode(file.data)
-    XCTAssertEqual(back.pages.count, 1)
-    XCTAssertEqual(back.pages[0].id, PageID(id))
-    XCTAssertEqual(back.pages[0].size, Vec2(595, 842), "a page keeps the size it was saved with")
-    XCTAssertNil(back.pages[0].background.template, "no template was stored")
-    XCTAssertEqual(back.pages[0].paper.fill, RGBA(hex: 0x2B2B2B))
-    guard case .grid(let spacing, let lineWidth, _) = back.pages[0].paper.ruling else { return XCTFail("the grid ruling is kept") }
-    XCTAssertEqual(spacing, 15.9)
-    XCTAssertEqual(lineWidth, 0.7)
+    XCTAssertEqual(back.pages.map { $0.id.raw }, ids)
+    XCTAssertEqual(back.pages.map { $0.background.templateString }, ["grid-dark", "dark", nil, nil])
+    XCTAssertEqual(back.pages.map(\.size), Array(repeating: Vec2(595, 842), count: 4), "a page keeps the size it was saved with")
+    XCTAssertEqual(back.pages[0].paper, PageTemplate.gridDark.paper(pageWidth: 595))
+    XCTAssertEqual(back.pages[2].paper.fill, RGBA(hex: 0x123456))
+    guard case .grid(let spacing, _, _) = back.pages[3].paper.ruling else { return XCTFail("the other grid is kept") }
+    XCTAssertEqual(spacing, 30)
     XCTAssertNil(back.newPageTemplate)
 
     let target = Document(pageCount: 1, template: .blankLight)
-    target.newPageTemplate = .gridDark
+    target.newPageTemplate = .gridLight
     back.apply(to: target, strokes: StrokeStore())
     XCTAssertEqual(target.pages, back.pages)
-    XCTAssertEqual(target.newPageTemplate, .gridDark, "the default stays what the app had")
+    XCTAssertEqual(target.newPageTemplate, .gridLight, "a version 1 file leaves the default as the app had it")
   }
 
   func testCRC32KnownValue() {

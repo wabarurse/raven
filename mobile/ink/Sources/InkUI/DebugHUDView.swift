@@ -22,7 +22,7 @@ final class DebugHUDView: UIView {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  func update(_ d: DiagnosticsSnapshot, pageNumber: Int) {
+  func update(_ d: DiagnosticsSnapshot, pageNumber: Int, touches t: TouchArbiterStatistics = TouchArbiterStatistics(), palmRadii: (Double, Double) = (0, 0)) {
     let f = d.frame
     let moving = f.fps > 0
     let line1 = moving
@@ -31,9 +31,14 @@ final class DebugHUDView: UIView {
     let line2 = String(format: "zoom %.3f (fit %.3f)  centre %.1f, %.1f", d.camera.zoom, d.limits.fitZoom, d.camera.centre.x, d.camera.centre.y)
     let line3 = "page \(pageNumber)/\(d.pageCount)  \(d.phase.rawValue)"
     let c = d.content
-    let line4 = String(format: "ink: %d strokes, %d segments on view; drawn %d; gpu %.1f MB", c.strokes, c.segments, c.instancesDrawn, Double(c.gpuBytes) / 1_048_576)
+    let line4 = String(format: "ink: %d strokes, %d segments on view; drawn %d; gpu %.1f MB; union %@", c.strokes, c.segments, c.instancesDrawn, Double(c.gpuBytes) / 1_048_576, c.exactUnion ? "exact" : "off (simulator)")
     let line5 = String(format: "worst frame %.1f ms (run), %.1f ms work", f.maxIntervalMs, f.maxWorkMs)
-    label.text = [line1, line2, line3, line4, line5].joined(separator: "\n")
+    let p = d.pen
+    let line6 = String(format: "pen: touch to present %.1f ms (worst %.1f), %.1f samples/frame, %d predicted", p.meanTouchToPresentMs, p.worstTouchToPresentMs, p.samplesPerFrame, p.predicted)
+    let line7 = String(format: "pen path cpu %.2f ms/frame (worst %.2f), live %d segments", p.cpuMs, p.worstCpuMs, c.liveSegments)
+    // The radii the iPad reports, against the palm sizes (alone / pinching): what the palm rules are tuned on.
+    let line8 = String(format: "touches: largest radius %.1f (palm %.0f alone, %.0f pinching), %d moving, %d palms, %d revived", t.largestRadius, palmRadii.0, palmRadii.1, t.mostMoving, t.palms, t.revived)
+    label.text = [line1, line2, line3, line4, line5, line6, line7, line8].joined(separator: "\n")
     let size = label.sizeThatFits(CGSize(width: 480, height: 200))
     label.frame = CGRect(x: 8, y: 6, width: size.width, height: size.height)
     frame.size = CGSize(width: size.width + 16, height: size.height + 12)

@@ -111,10 +111,15 @@ final class TemplateTests: XCTestCase {
     XCTAssertEqual(doc.pages.map { $0.background.templateString }, ["blank", "lined-dark", "blank"])
     XCTAssertEqual(doc.pages[1].paper, PageTemplate.linedDark.paper(pageWidth: 612))
     XCTAssertEqual(doc.newPageTemplate, .linedDark)
-    XCTAssertEqual(spy.changes, [.pageChanged(index: 1)])
+    // The page changed, and so did the template of pages added next (a saved notebook keeps both).
+    XCTAssertEqual(spy.changes, [.pageChanged(index: 1), .newPageTemplateChanged])
     // The same template again is no change.
     doc.setTemplate(.linedDark, forPageAt: 1)
-    XCTAssertEqual(spy.changes.count, 1)
+    XCTAssertEqual(spy.changes.count, 2)
+    // Only the new-page template changes: page 0 already has the template picked for it.
+    doc.setTemplate(.blankLight, forPageAt: 0)
+    XCTAssertEqual(Array(spy.changes.dropFirst(2)), [.newPageTemplateChanged])
+    XCTAssertEqual(doc.newPageTemplate, .blankLight)
   }
 
   func testPulledInPagesUseTheNewPageTemplate() {
@@ -144,5 +149,14 @@ final class TemplateTests: XCTestCase {
     let readout = DiagnosticsSnapshot.parse(session.diagnostics(frame: FrameStatistics(slot: 1.0 / 60).snapshot(now: 0)).readout)
     XCTAssertEqual(readout["template"], "lined")
     XCTAssertEqual(readout["newtemplate"], "lined")
+  }
+
+  /// Steps 2-5 wrote grid dark's lines in opaque #4A4A4F: such a page is grid dark, and so is ravenh's colour; any other line colour is not.
+  func testOldGridDarkLinesMatchGridDark() {
+    func grid(_ color: RGBA) -> PaperSpec { PaperSpec(fill: RGBA(hex: 0x2B2B2B), ruling: .grid(spacing: 595 / 37.4, lineWidth: 0.7, color: color)) }
+    XCTAssertEqual(PageTemplate.matching(grid(RGBA(hex: 0x4A4A4F)), pageWidth: 595), .gridDark)
+    XCTAssertEqual(PageTemplate.matching(grid(RGBA(1, 1, 1, 0.17)), pageWidth: 595), .gridDark)
+    XCTAssertNil(PageTemplate.matching(grid(RGBA(hex: 0x4A4A50)), pageWidth: 595))
+    XCTAssertNil(PageTemplate.matching(PaperSpec(fill: RGBA(hex: 0xFFFFFF), ruling: .grid(spacing: 595 / 37.4, lineWidth: 0.7, color: RGBA(hex: 0x4A4A4F))), pageWidth: 595), "only grid dark had that line")
   }
 }

@@ -41,7 +41,11 @@ public final class NotebookRenderer {
   }
 
   /// What the last frame drew (strokes, segments, instances, GPU bytes).
-  public var contentStatistics: ContentStatistics { content?.statistics ?? ContentStatistics() }
+  public var contentStatistics: ContentStatistics {
+    var statistics = content?.statistics ?? ContentStatistics()
+    statistics.exactUnion = context.exactUnion
+    return statistics
+  }
 
   /// Gets the pages just outside the view ready, one per call (for the idle moment after a run of
   /// frames): their buffers exist before they scroll in. True if it built one.
@@ -72,12 +76,27 @@ public final class NotebookRenderer {
 
   /// Renders one frame into the layer's next drawable. Returns false if there was nothing to
   /// draw into (no drawable, zero-sized view): the caller keeps its "needs redraw" flag.
+  ///
+  /// `presented` is called when the frame has reached the glass, with the time it did (the clock of
+  /// `CACurrentMediaTime`, which is also the clock of touch timestamps), on an arbitrary thread; it is
+  /// not called for a frame that was never shown. The pen path's touch-to-present latency is measured with it.
   @discardableResult
-  public func render(scene: NotebookScene, camera: Camera, into layer: CAMetalLayer) -> Bool {
+  public func render(scene: NotebookScene, camera: Camera, into layer: CAMetalLayer, presented: ((CFTimeInterval) -> Void)? = nil) -> Bool {
     guard camera.viewport.x > 0, camera.viewport.y > 0, layer.drawableSize.width > 0,
           let drawable = layer.nextDrawable(), let commands = context.queue.makeCommandBuffer() else { return false }
     guard encode(scene: scene, camera: camera, pixelsPerPoint: Double(layer.contentsScale), into: drawable.texture, commands: commands) else { return false }
     commands.present(drawable)
+    if let presented {
+      #if targetEnvironment(simulator)
+      // The simulator's SDK has no presented handler: report when the GPU finished the frame instead
+      // (an underestimate of touch-to-glass by the compositor's latency; the device reports the real one).
+      commands.addCompletedHandler { _ in presented(CACurrentMediaTime()) }
+      #else
+      drawable.addPresentedHandler { d in
+        if d.presentedTime > 0 { presented(d.presentedTime) }
+      }
+      #endif
+    }
     commands.commit()
     finishFrame(scene: scene, camera: camera)
     return true
@@ -102,11 +121,8 @@ public final class NotebookRenderer {
   }
 
   private func encode(scene: NotebookScene, camera: Camera, pixelsPerPoint: Double, into target: MTLTexture, commands: MTLCommandBuffer) -> Bool {
-    let pass = MTLRenderPassDescriptor()
-    pass.colorAttachments[0].texture = target
-    pass.colorAttachments[0].loadAction = .clear
-    pass.colorAttachments[0].storeAction = .store
-    pass.colorAttachments[0].clearColor = MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)
+    guard let pass = context.makePass(
+      color: target, clear: MTLClearColor(red: ground.r, green: ground.g, blue: ground.b, alpha: 1)) else { return false }
     guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
 
     var base = PageUniforms()

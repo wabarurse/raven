@@ -9,6 +9,12 @@ final class MetalNotebookView: UIView {
   override class var layerClass: AnyClass { CAMetalLayer.self }
 
   var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+
+  /// Two drawables shorten the queue between the CPU and the glass by a frame (the latency policy's choice).
+  var maximumDrawableCount: Int {
+    get { metalLayer.maximumDrawableCount }
+    set { metalLayer.maximumDrawableCount = min(max(newValue, 2), 3) }
+  }
   /// Called after every layout with the new size in points (rotation, split view, first layout).
   var onLayout: ((CGSize) -> Void)?
 

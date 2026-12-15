@@ -18,47 +18,16 @@ final class ContentMatrixTests: InkTestCase {
     let along: Double    // where the probe crosses it (page units)
   }
 
-  /// Page 1 is at y = 20 in the notebook (the layout's top padding).
-  static let pageTop = 20.0
   static let bars: [Bar] = [
     Bar(horizontal: true, line: 60, width: 1, along: 300), Bar(horizontal: true, line: 90, width: 2, along: 300),
     Bar(horizontal: true, line: 120, width: 4, along: 300), Bar(horizontal: true, line: 150, width: 8, along: 300),
     Bar(horizontal: false, line: 100, width: 1, along: 240), Bar(horizontal: false, line: 140, width: 2, along: 240),
     Bar(horizontal: false, line: 180, width: 4, along: 240), Bar(horizontal: false, line: 220, width: 8, along: 240),
+    // The ruler's baseline (0.6 wide), probed between two ticks: on an iPhone at the 0.65 fit the bars above sit under
+    // the pen toolbar, and the baseline is the horizontal ink below it.
+    Bar(horizontal: true, line: 310, width: 0.6, along: 305),
   ]
   static let content = ["-RAVENINK_CALIBRATION", "1", "-RAVENINK_STROKES", "3000"]
-  /// Paper #2B2B2B, ink white.
-  static let paper = 43.0 / 255
-
-  // MARK: Pixels
-
-  struct Pixels {
-    let width: Int
-    let height: Int
-    let data: [UInt8]
-    /// The red channel, 0...1 (paper and ink are grey).
-    func value(_ x: Int, _ y: Int) -> Double { Double(data[(y * width + x) * 4]) / 255 }
-    func coverage(_ x: Int, _ y: Int) -> Double { min(max((value(x, y) - ContentMatrixTests.paper) / (1 - ContentMatrixTests.paper), 0), 1) }
-  }
-
-  func screenshot() throws -> Pixels {
-    // The screenshot's pixels are in the device's portrait orientation; the UIImage carries the
-    // interface orientation. Redraw it upright (as the user sees it) so landscape probes line up.
-    let shot = XCUIScreen.main.screenshot().image
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.preferredRange = .standard
-    let size = CGSize(width: shot.size.width * shot.scale, height: shot.size.height * shot.scale)
-    let upright = UIGraphicsImageRenderer(size: size, format: format).image { _ in shot.draw(in: CGRect(origin: .zero, size: size)) }
-    let image = try XCTUnwrap(upright.cgImage)
-    let w = image.width, h = image.height
-    var data = [UInt8](repeating: 0, count: w * h * 4)
-    let context = try XCTUnwrap(CGContext(
-      data: &data, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-    context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-    return Pixels(width: w, height: h, data: data)
-  }
 
   /// Measures every calibration bar whose probe is on screen (clear of the debug buttons and the picker) against
   /// what the camera in `r` predicts; returns how many horizontal and vertical bars it could check.
@@ -70,16 +39,19 @@ final class ContentMatrixTests: InkTestCase {
     var checked = (horizontal: 0, vertical: 0)
     let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
     func clear(_ view: CGPoint) -> Bool {
-      // On screen with room to scan, and not under the debug buttons (top right).
+      // On screen with room to scan, and not under the debug buttons (top right) or the pen toolbar (top left).
       guard Double(view.x) > 40, Double(view.x) < vw - 40, Double(view.y) > 40, Double(view.y) < vh - 40 else { return false }
-      guard !(Double(view.x) > vw - 240 && Double(view.y) < 80) else { return false }
-      // Nor under the template picker (top left).
-      return !(Double(view.x) < 100 && Double(view.y) < 80)
+      // (On a phone the toolbar sits below the Dynamic Island, down to y 90, and the debug buttons are at the bottom.)
+      let toolbarBand = vw < 500 ? 44.0...100.0 : 0.0...90.0
+      guard !(Double(view.x) > vw - 240 && Double(view.y) < 80 && vw >= 500), !(Double(view.x) < 340 && toolbarBand.contains(Double(view.y))) else { return false }
+      guard !(vw < 500 && Double(view.x) > vw - 240 && Double(view.y) > vh - 80) else { return false }
+      // Nor under the template picker (bottom left).
+      return !(Double(view.x) < 100 && Double(view.y) > vh - 80)
     }
     for bar in Self.bars {
-      // A horizontal bar is probed at page x 300, or at 160 when 300 is covered: on the iPhone at the 0.65 fit the
+      // A horizontal bar is probed at page x 300 (305), or 140 units left of it when that is covered: on the iPhone at the 0.65 fit the
       // page cannot scroll down, its bars sit 40-80 pt from the top and x 300 is under the debug buttons.
-      let alongs = bar.horizontal ? [bar.along, 160] : [bar.along]
+      let alongs = bar.horizontal ? [bar.along, bar.along - 140] : [bar.along]
       let points = alongs.map { bar.horizontal ? CGPoint(x: $0, y: Self.pageTop + bar.line) : CGPoint(x: bar.line, y: Self.pageTop + $0) }
       guard let view = points.map(r.viewPoint(of:)).first(where: clear) else { continue }
       let widthPx = bar.width * r.zoom * scale
@@ -110,33 +82,6 @@ final class ContentMatrixTests: InkTestCase {
       if bar.horizontal { checked.horizontal += 1 } else { checked.vertical += 1 }
     }
     return checked
-  }
-
-  // MARK: Moving to places
-
-  /// Pans (one finger, no flick) until page point `page` is at view point `target`, as far as the
-  /// notebook's edges allow.
-  func align(_ page: CGPoint, to target: CGPoint) throws -> Readout {
-    var r = try atRest("before aligning")
-    var previousError = Double.infinity
-    for _ in 0..<6 {
-      let here = r.viewPoint(of: CGPoint(x: page.x, y: Self.pageTop + page.y))
-      // The page can be moved sideways once it is wider than the screen. (At the fit it is 0.65 of
-      // the screen's width, and a drag there only bands and springs back.)
-      let canMoveSideways = r.content.width * r.zoom > r.viewport.width * 1.02
-      var dx = canMoveSideways ? Double(target.x - here.x) : 0
-      var dy = Double(target.y - here.y)
-      let error = hypot(dx, dy)
-      if error < 12 || error > previousError - 3 { break }
-      previousError = error
-      let vw = Double(r.viewport.width), vh = Double(r.viewport.height)
-      dx = min(max(dx, -0.6 * vw), 0.6 * vw)
-      dy = min(max(dy, -0.6 * vh), 0.6 * vh)
-      let from = CGPoint(x: vw / 2 - dx / 2, y: vh / 2 - dy / 2)
-      slowDrag(from: from, to: CGPoint(x: from.x + dx, y: from.y + dy), settle: 0.9)
-      r = try atRest("aligned")
-    }
-    return r
   }
 
   // MARK: Position and width at fit, 2x and the maximum
@@ -183,7 +128,10 @@ final class ContentMatrixTests: InkTestCase {
     checked += try verifyBars(r, "after a pan").horizontal
 
     // Pinch out, then a pinch plus pan.
-    MultiTouch.pinch(at: r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105)), from: 80, to: 170, settle: 1.4)
+    // Clear of the toolbar (on a phone it sits below the Dynamic Island, down to y 90): a finger on it is the button's.
+    var pinchAt = r.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 105))
+    pinchAt.y = max(pinchAt.y, 150)
+    MultiTouch.pinch(at: pinchAt, from: 80, to: 170, settle: 1.4)
     r = try atRest("pinch settles")
     assertSmooth(r, "pinch with 3 000 strokes")
     checked += try verifyBars(r, "after a pinch").horizontal
@@ -213,7 +161,8 @@ final class ContentMatrixTests: InkTestCase {
     r = try readout(where: { $0.viewport.width > $0.viewport.height && $0.phase == "idle" }, "the view rotated", timeout: 12)
     let afterRotation = try verifyBars(r, "after rotating")
     checked += afterRotation.horizontal + afterRotation.vertical
-    XCTAssertGreaterThan(checked, 3, "the checks did not all skip")
+    // (On a phone the toolbar below the Dynamic Island hides the bars in more of the movements.)
+    XCTAssertGreaterThan(checked, UIDevice.current.userInterfaceIdiom == .phone ? 1 : 3, "the checks did not all skip")
   }
 
   // MARK: Frames with a lot of ink

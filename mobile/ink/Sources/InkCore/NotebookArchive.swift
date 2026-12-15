@@ -2,6 +2,9 @@ import Foundation
 
 /// The notebook on disk: pages and their strokes in page units, nothing else (no zoom, no camera).
 ///
+/// Generation 1 of the notebook file (one file, read and written whole; generation 2, a directory with a file per
+/// page, is `NotebookPackage`, and `NotebookFile.load` reads both).
+///
 /// Format "RINK", version 2, little-endian, column-oriented:
 ///
 ///     "RINK"  u16 version  u16 flags(0)  u32 pageCount
@@ -29,11 +32,17 @@ import Foundation
 /// never half read; a lower one is read by the code for its version.
 ///
 /// Version 2 (step 1's owner feedback, page templates) added the template strings and the lined
-/// ruling. A version 1 file has no template: each of its pages loads as a custom paper exactly as
-/// stored (what it looked like when saved), and it leaves the document's new-page template as it
-/// is (the app's default, grid dark, or the last one picked).
+/// ruling. A version 1 file has no template strings: a page whose paper is exactly one of the
+/// templates' (the only papers version 1 ever wrote: blank dark and grid dark, at its own width)
+/// loads as that template, any other paper loads as a custom paper exactly as stored; and the file
+/// leaves the document's new-page template as it is (the app's default, grid dark, or the last one picked).
+///
+/// The page payload has its own version (`pagePayloadVersion`): the notebook directory
+/// (`NotebookPackage`) embeds it, version 2 packages with payload 1 and version 3 with payload 2.
 public enum NotebookArchive {
   public static let currentVersion = 2
+  /// The version of what `encodePage` writes.
+  public static let pagePayloadVersion = 2
   static let magic = Data("RINK".utf8)
 
   public enum Failure: Error, Equatable, CustomStringConvertible {
@@ -164,7 +173,8 @@ public enum NotebookArchive {
     return Contents(pages: pages, strokes: strokes, newPageTemplate: newPageTemplate)
   }
 
-  static func decodePage(_ r: inout ByteReader, version: Int = currentVersion) throws -> (Page, [Stroke]) {
+  /// `version` is the page payload's (`pagePayloadVersion`).
+  static func decodePage(_ r: inout ByteReader, version: Int = pagePayloadVersion) throws -> (Page, [Stroke]) {
     let uuidBytes = try r.bytes(16)
     let uuid = uuidBytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
     let size = Vec2(try r.f64(), try r.f64())
@@ -187,8 +197,15 @@ public enum NotebookArchive {
     }
     let paper = PaperSpec(fill: fill, ruling: ruling)
     let page: Page
-    if version >= 2, try r.u8() == 1 {
-      page = Page(id: PageID(uuid), size: size, background: .template(PageTemplate(string: try readString(&r))))
+    if version >= 2 {
+      if try r.u8() == 1 {
+        page = Page(id: PageID(uuid), size: size, background: .template(PageTemplate(string: try readString(&r))))
+      } else {
+        page = Page(id: PageID(uuid), size: size, paper: paper)
+      }
+    } else if let template = PageTemplate.matching(paper, pageWidth: size.x) {
+      // Version 1 stored no template, but its papers were these templates': give them back.
+      page = Page(id: PageID(uuid), size: size, background: .template(template))
     } else {
       page = Page(id: PageID(uuid), size: size, paper: paper)
     }
@@ -230,13 +247,13 @@ public enum NotebookArchive {
     return (page, out)
   }
 
-  private static func writeString(_ string: String, to w: inout ByteWriter) {
+  static func writeString(_ string: String, to w: inout ByteWriter) {
     let utf8 = Data(string.utf8)
     w.varint(UInt64(utf8.count))
     w.bytes(utf8)
   }
 
-  private static func readString(_ r: inout ByteReader) throws -> String {
+  static func readString(_ r: inout ByteReader) throws -> String {
     let length = try r.varint()
     guard length <= UInt64(r.remaining) else { throw Failure.truncated }
     guard let string = String(data: try r.bytes(Int(length)), encoding: .utf8) else { throw Failure.corrupt("template string") }
@@ -265,7 +282,12 @@ public enum NotebookFile {
     try NotebookArchive.encode(document: document, strokes: strokes).write(to: url, options: .atomic)
   }
 
+  /// A notebook directory (generation 2, read whole here) or a single file (generation 1).
   public static func load(from url: URL) throws -> NotebookArchive.Contents {
-    try NotebookArchive.decode(try Data(contentsOf: url))
+    var isDirectory: ObjCBool = false
+    if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue {
+      return try NotebookStorage.readAll(at: url)
+    }
+    return try NotebookArchive.decode(try Data(contentsOf: url))
   }
 }

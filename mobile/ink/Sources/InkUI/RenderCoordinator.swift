@@ -26,6 +26,10 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
   public var onTick: ((_ drew: Bool, _ frameStart: CFTimeInterval) -> Void)?
   /// The loop went to sleep: the last frame of a run has been drawn.
   public var onSleep: (() -> Void)?
+  /// First thing in every tick, after the camera has been advanced and before anything is drawn: the pen path consumes
+  /// the samples that arrived since the last frame here, so the frame shows the newest. Whatever it changes
+  /// (the live stroke) wakes this coordinator through the stroke store's observer, in the same tick.
+  public var onFrameStart: ((_ link: CADisplayLink) -> Void)?
 
   public init(movement: MovementDriver, document: Document, strokes: StrokeStore, draw: @escaping Draw) {
     self.movement = movement
@@ -52,12 +56,20 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
 
   /// Ink changed on some page: a frame redraws it (a page out of view costs nothing: the renderer
   /// only marks its buffers).
-  public func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange) { setNeedsRender() }
+  public func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange) {
+    // A page read from the file (ahead of the view, on the load queue) changes no pixel: a page in view is read
+    // before it is drawn, so nothing waits for this.
+    if case .loaded = change { return }
+    setNeedsRender()
+  }
 
   // MARK: Statistics
 
   /// One display slot: 1/120 on ProMotion, 1/60 elsewhere.
   public func setMaximumFramesPerSecond(_ fps: Int) { stats.slot = 1.0 / Double(max(fps, 60)) }
+
+  /// The display link must run this tick even if nothing else asks (samples are waiting in the pen's queue).
+  public func wake() { loop?.wake() }
 
   public func frameSnapshot(now: CFTimeInterval = CACurrentMediaTime()) -> FrameSnapshot { stats.snapshot(now: now) }
 
@@ -76,6 +88,7 @@ public final class RenderCoordinator: CameraObserver, DocumentObserver, StrokeSt
   private func tick(_ link: CADisplayLink) {
     let started = CACurrentMediaTime()
     movement.step(at: link.targetTimestamp)
+    onFrameStart?(link)
 
     var drew = false
     if needsRender {

@@ -37,7 +37,10 @@ public final class NotebookSession: PullToAddDelegate, DocumentObserver {
 
   public func document(_ document: Document, didChange change: DocumentChange) {
     // A template switch changes what a page looks like, not where anything is.
-    if case .pageChanged = change { return }
+    switch change {
+    case .pageChanged, .newPageTemplateChanged: return
+    default: break
+    }
     layout = NotebookLayout(document: document, metrics: metrics)
     movement.setLayout(layout)
   }
@@ -50,11 +53,11 @@ public final class NotebookSession: PullToAddDelegate, DocumentObserver {
     document.setTemplate(template, forPageAt: currentPageIndex)
   }
 
-  public func diagnostics(frame: FrameSnapshot, content: ContentStatistics = ContentStatistics()) -> DiagnosticsSnapshot {
+  public func diagnostics(frame: FrameSnapshot, content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty) -> DiagnosticsSnapshot {
     let current = document.pages.indices.contains(currentPageIndex) ? document.pages[currentPageIndex].background.templateString : nil
     return DiagnosticsSnapshot(
       camera: movement.camera, limits: movement.limits, pageCount: document.pages.count,
-      phase: movement.phase, pull: pull.progress, frame: frame, content: content,
+      phase: movement.phase, pull: pull.progress, frame: frame, content: content, pen: pen,
       template: current ?? "custom", newPageTemplate: document.newPageTemplate.string)
   }
 }

@@ -352,14 +352,17 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - `mobile/ink/Package.swift` = package `InkEngine`, one-way dependencies `InkCore` <- `InkRender` <- `InkUI` <- app.
   `InkCore`: pure Swift (Foundation + simd, no UIKit/Metal): document and page model, layout, camera,
   limits, the `MovementDriver` seam with its physics (`MovementController`) and `PullToAdd`, strokes
-  (`Stroke`, `StrokeStore`, `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`), sample
-  content, frame statistics; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
+  (`Stroke`, `StrokeStore`, `SpatialGrid`, `StrokeGeometry`), the notebook file (`NotebookArchive`, v2), sample
+  content, frame statistics, and (step 3) the pen: `Pen/` (`StrokeBuilder`, `PressureCurve` + decorators, `TipTaper`,
+  `PenConfiguration`, `CameraHistory`), `Tools/` (`Tool`, `ToolController`, `PenTool`, `CommandStack`, `TouchArbiter`,
+  `PenPathStatistics`, `LatencyPolicy`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
   template offscreen with the Mac's GPU against a CPU reference.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow and the stroke layer),
   per-page GPU stroke buffers. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
   link, needs-render flag, frame statistics), `NotebookViewController` (wiring only), the Metal-backed view,
-  the finger recognizer, the pull-to-add hint, the debug HUD, the test readout. `mobile/ink/ravenink` = the host app,
+  the finger recognizer, the Pencil recognizer + `StylusInputQueue`, the pull-to-add hint, the debug HUD, the test
+  readout. `mobile/ink/ravenink` = the host app (SwiftUI toolbar: pen popover, undo, redo, pencil-only),
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference).
 - The page opens at ravenh's fit: **0.65 of the viewport's width**, centred (`PageFit`, `LayoutMetrics.fitWidthFraction`;
   542 pt of an 834 pt iPad, 776 pt of 1194), Letter pages (612 x 792, ravenh's 8.5 : 11), min zoom = the fit, max
@@ -368,7 +371,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   dark, grid-dark, lined-dark; empty/unknown = blank; fills white / #2b2b2b, ruling black 16 % / white 17 %), one
   per page (`Page.background`, a `PageBackground` kind: today a template, step 7 adds PDF), drawn by the page
   layer's analytic ruling with the pitch (page width / 37.4) and line width (2/1688 of it) in PAGE units, exact
-  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
+  box-filter coverage, a 0.5 pt floor, fading out below 9 device px per cell. The picker (top left in step 1, bottom left from step 3 on, where the pen toolbar is top left; ravenh's four: blank/grid x light/dark, lined drawn but not offered) sets the page
   in the middle of the screen and the template of pages added next (`Document.newPageTemplate`, pull to add);
   the app default (`ravenink.newPageTemplate`, UserDefaults) seeds NEW notebooks only; a notebook file (`NotebookArchive`
   v2) stores every page's template string and the new-page template, and a v1 file loads its pages as custom
@@ -384,6 +387,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   0.40 and travel 0.30 of the viewport, springs critically damped at w = 30 (about 0.25-0.3 s to a pixel), glide w = 26,
   pull to add at 200 pt of finger (`MovementTuning.pullFingerDistance`, about 65 pt shown) held 120 ms; a pinch clamps the zoom-driven centre hard, so nothing
   slides after the fact. Plan section 9a.
+  Which touch moves the page, draws, or is a palm is decided in one place, `TouchArbiter` (palm radius, grace after the
+  Pencil, "draw with Pencil only" default on); both recognizers ask it. The Pencil has its own recognizer
+  (`StylusGestureRecognizer`: every coalesced sample, predicted samples, force with late updates, altitude, azimuth),
+  which reports to a `StylusInputSink`; `ToolController` forwards to the selected `Tool` (the pen; the eraser and the
+  lasso plug in there and never touch the input path). Samples are consumed at the start of the display link's tick
+  (`RenderCoordinator.onFrameStart`), mapped to page units through the camera of each sample's time
+  (`CameraHistory`), never main-thread work beyond the builder; `LatencyPolicy` switches the cheap latency wins.
 - Redraw is on demand: the CADisplayLink sleeps unless the camera, the document or the stroke store changed
   or physics is running (`RenderCoordinator` owns that; the view controller does not). Do not add a continuous
   render loop; "nothing is drawn while idle" is a requirement.
@@ -393,17 +403,36 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   uniforms in the same pass, so they cannot disagree during a movement). Do not add a raster cache or a
   zoom-dependent rebuild. A page's GPU buffers are built when it is drawn or just before (never for the whole
   notebook), appended at the tail, replaced (never overwritten) otherwise. `StrokeGeometry` is the Double
-  reference of the shader maths and the hit-test of later steps; change both together. The notebook file
-  format is versioned (`NotebookArchive`): add fields at the end of a page chunk or bump the version, never reuse.
+  reference of the shader maths and the hit-test of later steps (`touches(_:disc:reach:)` inflates by the tool
+  radius: the distance far from the edge is an upper bound); change both together. A stroke is composited as the
+  EXACT union of its segments: a second colour attachment (R32Uint, framebuffer fetch, memoryless on a device;
+  `MetalContext.makePass` makes every pass with it) holds per pixel the stroke's token and its largest coverage so
+  far, and a segment writes only the alpha that raises it (any opacity works, so translucent ink needs no
+  change); every pipeline declares the attachment, only ink writes it. The stroke being drawn is NOT in the page's
+  buffers: `StrokeStore.live` is drawn from a ring of small buffers (`LiveStrokeBuffer`) with the same pipeline and
+  instances, and pen-up folds it in with `commitLive` before the next frame (no pixel changes). The notebook file
+  is versioned: generation 1 (`NotebookArchive`, one file) is still read, generation 2 (`NotebookPackage`, a
+  directory: manifest + a checksummed file per page, atomic writes; version 3 keeps every page's template and the new-page
+  template in the manifest, older packages read with their papers recognised as templates and no new-page template, so the
+  launch default applies) is what the app keeps (`Documents/notebook.inkbook`,
+  opened lazily page by page: `StrokeStore.attach`, `ensureLoaded` before any read or write of a page, `prefetch`
+  ahead of the view; `Autosaver` saves dirty pages off the main thread). Add fields at the end of a page chunk or bump the
+  version, never reuse. The stroke builder (`StrokeBuilder`) is deterministic and incremental; its constants are
+  named in the file and stated in the plan (§6 step 3). Pen thickness is in page units, never times the zoom.
 - Sample content: the Debug "ink" menu in the app and the launch flags fill pages with generated handwriting
   and the calibration pattern (bars 1, 2, 4, 8 units wide, a ruler); `ContentMatrixTests` probes pixels
   against the camera with them.
 - Launch flags (UserDefaults): `-RAVENINK_UI_TEST 1` (publishes the `ink-readout` label: camera, pages,
   phase, frame statistics, strokes, segments, instances drawn, GPU bytes, `template=` and `newtemplate=`), `-RAVENINK_HUD 1`,
-  `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_TEMPLATE <ravenh string>` (the template of a NEW notebook;
-  a loaded file brings its own), `-RAVENINK_STROKES n`, `-RAVENINK_CALIBRATION 1`,
-  `-RAVENINK_SEED n`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name`. The HUD (fps, worst frame, dropped,
-  zoom, centre, ink counts) has a Debug-only toggle in the app, next to the "ink" sample-content menu.
+  `-RAVENINK_PAGES n`, `-RAVENINK_START bottom`, `-RAVENINK_TEMPLATE <ravenh string>` (the template of a NEW notebook
+  or of one that has none stored; a notebook directory or file brings its own), `-RAVENINK_STROKES n`, `-RAVENINK_CALIBRATION 1`,
+  `-RAVENINK_SEED n`, `-RAVENINK_SAVE name`, `-RAVENINK_LOAD name` (the flat generation 1 file),
+  `-RAVENINK_NOTEBOOK name` (the notebook directory Documents/name.inkbook; a test run or a generated-content run keeps
+  nothing on disk unless it is given), `-RAVENINK_FRESH 1`, `-RAVENINK_PENCIL_ONLY 0` (a finger draws; two move),
+  `-RAVENINK_PEN "thickness=3,sensitivity=0,sharpness=0,color=FFFFFF"`. The readout also carries `pen=`, `pencilOnly`, `undo`,
+  `redo`, `saves`, `penCpuMs`, `penWorstCpuMs`, `touchToPresentMs`. The HUD (fps, worst frame, dropped,
+  zoom, centre, ink counts, touch-to-present, samples per frame, pen CPU) has a Debug-only toggle in the app, next to the "ink"
+  sample-content menu and the "latency" menu (predicted touches, frame-start consumption, drawable count).
 - Checks: `npm run test:ravenink` (`core` = InkCore only, `ui`, `build`; `RAVEN_SIMULATOR`,
   `RAVENINK_FRAME_BUDGET_MS` / `RAVENINK_WORK_BUDGET_MS`: 50 / 25 on the simulator, use 12 / 5 on an iPad Pro).
 

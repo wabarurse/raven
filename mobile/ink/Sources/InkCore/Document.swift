@@ -97,6 +97,8 @@ public enum DocumentChange: Equatable {
   case pagesReplaced
   /// A page's background changed (its template was switched); the layout is the same.
   case pageChanged(index: Int)
+  /// The template of pages added next changed (nothing on screen did); a saved notebook keeps it.
+  case newPageTemplateChanged
 }
 
 /// Observer protocol for document changes: the view re-lays-out and redraws, a page counter updates.
@@ -147,9 +149,15 @@ public final class Document {
 
   /// Gives page `index` a template, and (`andNewPages`) makes it the template of pages added next.
   public func setTemplate(_ template: PageTemplate, forPageAt index: Int, andNewPages: Bool = true) {
-    if andNewPages { newPageTemplate = template }
-    guard pages.indices.contains(index), pages[index].background != .template(template) else { return }
-    pages[index].setBackground(.template(template))
-    observers.notify { $0.document(self, didChange: .pageChanged(index: index)) }
+    var newPageTemplateChanged = false
+    if andNewPages, newPageTemplate != template {
+      newPageTemplate = template
+      newPageTemplateChanged = true
+    }
+    if pages.indices.contains(index), pages[index].background != .template(template) {
+      pages[index].setBackground(.template(template))
+      observers.notify { $0.document(self, didChange: .pageChanged(index: index)) }
+    }
+    if newPageTemplateChanged { observers.notify { $0.document(self, didChange: .newPageTemplateChanged) } }
   }
 }

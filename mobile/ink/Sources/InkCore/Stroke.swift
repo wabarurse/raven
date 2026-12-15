@@ -25,6 +25,13 @@ public struct InkColor: Hashable {
     self.init(r: UInt8((hex >> 16) & 0xFF), g: UInt8((hex >> 8) & 0xFF), b: UInt8(hex & 0xFF))
   }
 
+  /// From components that may lie outside 0...1 or be non-finite: a wide-gamut pick (Display P3's saturated green is -0.51, 1.02, -0.31 in extended
+  /// sRGB, which is what the system colour picker hands over) is clamped to the sRGB range, never trapped on: `UInt8(-130)` is a fatal error.
+  public init(extendedRed r: Double, green g: Double, blue b: Double) {
+    func byte(_ v: Double) -> UInt8 { v.isFinite ? UInt8(min(max(v, 0), 1) * 255 + 0.5) : 0 }
+    self.init(r: byte(r), g: byte(g), b: byte(b))
+  }
+
   public init(_ c: RGBA) {
     func byte(_ v: Double) -> UInt8 { UInt8(min(max(v, 0), 1) * 255 + 0.5) }
     self.init(r: byte(c.r), g: byte(c.g), b: byte(c.b), a: byte(c.a))

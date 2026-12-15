@@ -10,6 +10,10 @@ public struct ContentStatistics: Equatable {
   public var instancesDrawn = 0
   public var gpuBytes = 0
   public var residentPages = 0
+  /// Segments of the live stroke drawn this frame (included in `instancesDrawn`).
+  public var liveSegments = 0
+  /// Strokes are composited as the exact union of their segments (framebuffer fetch; off on the iOS Simulator).
+  public var exactUnion = false
 
   public init() {}
 }
@@ -24,12 +28,13 @@ public struct DiagnosticsSnapshot: Equatable {
   public var pull: Double
   public var frame: FrameSnapshot
   public var content: ContentStatistics
+  public var pen: PenPathSnapshot
   /// The template string of the page nearest the screen centre, and of pages added next.
   public var template: String
   public var newPageTemplate: String
 
   public init(camera: Camera, limits: CameraLimits, pageCount: Int, phase: MovementPhase, pull: Double, frame: FrameSnapshot,
-              content: ContentStatistics = ContentStatistics(), template: String = "", newPageTemplate: String = "") {
+              content: ContentStatistics = ContentStatistics(), pen: PenPathSnapshot = .empty, template: String = "", newPageTemplate: String = "") {
     self.camera = camera
     self.limits = limits
     self.pageCount = pageCount
@@ -37,6 +42,7 @@ public struct DiagnosticsSnapshot: Equatable {
     self.pull = pull
     self.frame = frame
     self.content = content
+    self.pen = pen
     self.template = template
     self.newPageTemplate = newPageTemplate
   }
@@ -62,6 +68,14 @@ public struct DiagnosticsSnapshot: Equatable {
       "segments=\(content.segments)",
       "drawn=\(content.instancesDrawn)",
       "gpuBytes=\(content.gpuBytes)",
+      "union=\(content.exactUnion ? 1 : 0)",
+      "live=\(content.liveSegments)",
+      "penFrames=\(pen.frames)",
+      "penCpuMs=\(f(pen.cpuMs, 3))",
+      "penWorstCpuMs=\(f(pen.worstCpuMs, 3))",
+      "penSamples=\(f(pen.samplesPerFrame, 1))",
+      "penPredicted=\(pen.predicted)",
+      "touchToPresentMs=\(f(pen.meanTouchToPresentMs, 1))",
       "template=\(template.isEmpty ? "-" : template)",
       "newtemplate=\(newPageTemplate.isEmpty ? "-" : newPageTemplate)",
     ].joined(separator: " ")

@@ -3,24 +3,45 @@ import UIKit
 import InkCore
 import InkRender
 
-/// Hosts a notebook: the Metal view, the finger recognizer, the pull-to-add hint, the debug HUD
+/// Hosts a notebook: the Metal view, the finger and Pencil recognizers, the pull-to-add hint, the debug HUD
 /// and the test readout, and wires them to a `NotebookSession`.
 ///
 /// Only wiring lives here: when and how often frames are drawn is the `RenderCoordinator`'s
 /// business (display link, needs-render flag, frame statistics), what moves the camera is the
-/// session's `MovementDriver`, and drawing is the `NotebookRenderer`'s.
-public final class NotebookViewController: UIViewController, UIGestureRecognizerDelegate {
+/// session's `MovementDriver`, what the stylus does is the `ToolController`'s (the pen today), who owns a
+/// touch is the `TouchArbiter`'s, and drawing is the `NotebookRenderer`'s.
+public final class NotebookViewController: UIViewController, PullToAddObserver, UIGestureRecognizerDelegate, InkPreferencesObserver, CommandStackObserver, PenConfigurationObserver {
   public let session: NotebookSession
   /// The notebook's strokes, by page. The renderer, the file and the sample-content actions share it.
   public let strokes: StrokeStore
+  /// Undo and redo (the toolbar's).
+  public let commands: CommandStack
+  /// The pen in hand (the toolbar's).
+  public let penConfiguration: PenConfigurationStore
+  public let preferences: InkPreferences
+  public let tools: ToolController
   private let options: InkLaunchOptions
+  private let context: InkNotebookContext
+
+  /// The cheap latency wins, switchable from the debug menu. Applied at once.
+  public var latencyPolicy = LatencyPolicy.lowLatency {
+    didSet { applyLatencyPolicy() }
+  }
+  /// Touch-to-present, samples per frame, pen CPU (the HUD and the readout).
+  public let penStatistics = PenPathStatistics()
 
   private let metalView = MetalNotebookView()
-  private let gesture = MovementGestureRecognizer()
+  private let arbiter: TouchArbiter
+  private let stylusQueue: StylusInputQueue
+  private let gesture: MovementGestureRecognizer
+  private let stylusGesture: StylusGestureRecognizer
+  private let cameraRecorder: CameraRecorder
+  private var autosaver: Autosaver?
+  private var newestTouchTime: TimeInterval?
   private let affordance = PullToAddAffordanceView()
   private let hud = DebugHUDView()
   private let picker = TemplatePickerButton()
-  private let preferences = TemplatePreferences()
+  private let templatePreferences = TemplatePreferences()
   private let readout = UILabel()
   private var renderer: NotebookRenderer?
   private var coordinator: RenderCoordinator?
@@ -29,10 +50,27 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
   private var placedStart = false
   private var prefetching = false
 
-  public init(document: Document, strokes: StrokeStore = StrokeStore(), options: InkLaunchOptions = .current) {
-    self.options = options
-    self.strokes = strokes
-    session = NotebookSession(document: document)
+  public init(context: InkNotebookContext) {
+    self.context = context
+    options = context.options
+    strokes = context.strokes
+    commands = context.commands
+    penConfiguration = context.configuration
+    preferences = context.preferences
+    let session = NotebookSession(document: context.document)
+    let arbiter = TouchArbiter(pencilOnly: context.preferences.drawWithPencilOnly)
+    let queue = StylusInputQueue()
+    let recorder = CameraRecorder(source: session.movement)
+    self.session = session
+    self.arbiter = arbiter
+    stylusQueue = queue
+    gesture = MovementGestureRecognizer(arbiter: arbiter)
+    stylusGesture = StylusGestureRecognizer(arbiter: arbiter, queue: queue)
+    cameraRecorder = recorder
+    let environment = ToolEnvironment(
+      store: context.strokes, commands: context.commands, configuration: context.configuration,
+      layout: { session.layout }, camera: { time in recorder.camera(at: time) })
+    tools = ToolController(tools: ToolFactory.makeTools(environment), initial: "pen")
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -57,8 +95,9 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
 
     let coordinator = RenderCoordinator(movement: session.movement, document: session.document, strokes: strokes) { [weak self] camera in
       guard let self, let renderer = self.renderer else { return false }
-      return renderer.render(scene: self.session.scene, camera: camera, into: self.metalView.metalLayer)
+      return self.draw(renderer, camera: camera)
     }
+    coordinator.onFrameStart = { [weak self] _ in self?.consumePenInput() }
     coordinator.onTick = { [weak self] drew, started in self?.frameTicked(drew: drew, frameStart: started) }
     coordinator.onSleep = { [weak self] in
       self?.refreshReadout()
@@ -67,6 +106,22 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
     self.coordinator = coordinator
 
     applyLaunchContent()
+    startPersistence()
+    if let problem = context.openError { showFailure(problem) }
+
+    stylusQueue.sink = tools
+    // A new stroke from rest starts a new measurement, as a new finger gesture does.
+    stylusQueue.onStrokeBegan = { [weak self] in
+      guard let self, self.session.movement.phase == .idle else { return }
+      self.coordinator?.gestureBegan()
+      self.penStatistics.reset()
+    }
+    stylusQueue.onPending = { [weak self] in self?.coordinator?.setNeedsRender() }
+    preferences.observers.add(self)
+    commands.observers.add(self)
+    penConfiguration.observers.add(self)
+    applyLatencyPolicy()
+    NotificationCenter.default.addObserver(self, selector: #selector(applicationWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
 
     metalView.onLayout = { [weak self] size in self?.viewportChanged(size) }
     gesture.onBegan = { [weak self] in self?.coordinator?.gestureBegan() }
@@ -74,7 +129,11 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
     gesture.onEnded = { [weak self] time in self?.session.movement.touchesEnded(at: time) }
     gesture.onCancelled = { [weak self] time in self?.session.movement.touchesCancelled(at: time) }
     gesture.delegate = self
+    stylusGesture.delegate = self
     metalView.addGestureRecognizer(gesture)
+    metalView.addGestureRecognizer(stylusGesture)
+    // The hint changes without any frame when a resting finger passes the dwell (the display link sleeps then).
+    session.pull.observers.add(self)
 
     picker.onPick = { [weak self] template in self?.pick(template) }
     metalView.addSubview(picker)
@@ -97,9 +156,25 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
     refreshReadout()
   }
 
+  public func pullToAddDidChange(_ pull: PullToAdd) { updateAffordance() }
+
+  /// The finger recognizer and the Pencil recognizer run side by side: the arbiter decides who owns which touch.
+  public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+  public func inkPreferencesDidChange(_ preferences: InkPreferences) {
+    arbiter.pencilOnly = preferences.drawWithPencilOnly
+    refreshReadout()
+  }
+
+  public func commandStackDidChange(_ stack: CommandStack) { refreshReadout() }
+
+  public func penConfigurationDidChange(_ store: PenConfigurationStore) { refreshReadout() }
+
   public override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    picker.frame = CGRect(x: 12, y: 8, width: 40, height: 34)
+    // Bottom left: the pen toolbar owns the top left and the debug controls the right.
+    let insets = view.safeAreaInsets
+    picker.frame = CGRect(x: 12 + insets.left, y: view.bounds.height - insets.bottom - 34 - 12, width: 40, height: 34)
   }
 
   public override func viewDidAppear(_ animated: Bool) {
@@ -115,6 +190,7 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
   deinit {
     hudTimer?.invalidate()
     coordinator?.invalidate()
+    NotificationCenter.default.removeObserver(self)
   }
 
   // MARK: Public
@@ -137,7 +213,7 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
   /// pulled in from now on. Remembered for the next launch (never by a UI-test run).
   private func pick(_ template: PageTemplate) {
     session.setTemplate(template)
-    if !options.uiTest { preferences.template = template }
+    if !options.uiTest { templatePreferences.template = template }
     refreshPicker()
     refreshReadout()
   }
@@ -182,11 +258,13 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
   /// The calibration pattern on the current page.
   public func addCalibrationToCurrentPage() { SampleContent.addCalibration(to: currentPage, store: strokes) }
 
-  public func clearAllStrokes() { strokes.removeAll() }
-
-  public static func documentsURL(_ name: String) -> URL {
-    FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent(name)
+  public func clearAllStrokes() {
+    commands.clear()
+    // Page by page (a page not read yet is read first), so every page announces its change and is saved.
+    for page in session.document.pages { strokes.removeAll(on: page.id) }
   }
+
+  public static func documentsURL(_ name: String) -> URL { InkNotebookContext.documentsURL(name) }
 
   public func saveNotebook(named name: String = "notebook.rink") throws {
     try NotebookFile.save(document: session.document, strokes: strokes, to: Self.documentsURL(name))
@@ -194,6 +272,78 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
 
   public func loadNotebook(named name: String = "notebook.rink") throws {
     try NotebookFile.load(from: Self.documentsURL(name)).apply(to: session.document, strokes: strokes)
+    commands.clear()
+  }
+
+  // MARK: Pen
+
+  /// Undo the last change (not while a stroke is being drawn).
+  public func undo() {
+    guard !tools.isBusy else { return }
+    commands.undo()
+  }
+
+  public func redo() {
+    guard !tools.isBusy else { return }
+    commands.redo()
+  }
+
+  /// The first thing a frame does: the samples that arrived since the last frame become the live stroke.
+  private func consumePenInput() {
+    let started = CACurrentMediaTime()
+    stylusQueue.drain()
+    let frame = stylusQueue.takeFrameStats()
+    guard frame.samples > 0 else { return }
+    // Frame-start mode spends its time in the drain; arrival mode spent it in the touch callbacks (`frame.cpu`).
+    penStatistics.recordFrame(cpu: max(frame.cpu, CACurrentMediaTime() - started), samples: frame.samples, predicted: frame.predicted)
+    newestTouchTime = frame.newest
+  }
+
+  /// Draws a frame; when it carries samples, the time it reaches the glass is recorded against the newest sample's.
+  private func draw(_ renderer: NotebookRenderer, camera: Camera) -> Bool {
+    let touch = newestTouchTime
+    let statistics = penStatistics
+    var presented: ((CFTimeInterval) -> Void)?
+    if let touch {
+      presented = { time in DispatchQueue.main.async { statistics.recordPresented(touch: touch, presented: time) } }
+    }
+    let drew = renderer.render(scene: session.scene, camera: camera, into: metalView.metalLayer, presented: presented)
+    if drew { newestTouchTime = nil }
+    return drew
+  }
+
+  private func applyLatencyPolicy() {
+    stylusQueue.policy = latencyPolicy
+    metalView.maximumDrawableCount = latencyPolicy.maximumDrawableCount
+  }
+
+  /// Opens the autosave once the launch content is in place (generated content is not saved unless the page changes).
+  private func startPersistence() {
+    guard let storage = context.storage else { return }
+    let saver = Autosaver(storage: storage, document: session.document, store: strokes)
+    saver.onSaved = { [weak self] in self?.refreshReadout() }
+    autosaver = saver
+  }
+
+  /// Leaving the foreground: a stroke in progress is committed with what it has, the notebook is saved now.
+  @objc private func applicationWillResignActive() {
+    stylusQueue.drain()
+    tools.stylusCancelled(.appResigned)
+    guard let saver = autosaver else { return }
+    saver.flush()
+    let application = UIApplication.shared
+    var task = UIBackgroundTaskIdentifier.invalid
+    task = application.beginBackgroundTask { application.endBackgroundTask(task) }
+    DispatchQueue.global(qos: .utility).async {
+      saver.waitUntilWritten()
+      DispatchQueue.main.async { application.endBackgroundTask(task) }
+    }
+  }
+
+  /// Writes the notebook now and waits for the write (tests and the debug menu).
+  public func saveNow() {
+    autosaver?.flush()
+    autosaver?.waitUntilWritten()
   }
 
   private func applyLaunchContent() {
@@ -258,12 +408,31 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
   // MARK: Diagnostics
 
   private func diagnostics() -> DiagnosticsSnapshot {
-    session.diagnostics(frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: renderer?.contentStatistics ?? ContentStatistics())
+    session.diagnostics(
+      frame: coordinator?.frameSnapshot() ?? FrameStatistics().snapshot(now: 0), content: renderer?.contentStatistics ?? ContentStatistics(),
+      pen: penStatistics.snapshot)
+  }
+
+  /// What the pen and the toolbar settings are, as `key=value` pairs the UI tests read.
+  private func penReadout() -> String {
+    let c = penConfiguration.configuration
+    func f(_ v: Double) -> String { String(format: "%.2f", v) }
+    return [
+      "pen=\(f(c.thickness))/\(f(c.pressureSensitivity))/\(f(c.tipSharpness))/\(String(format: "%02X%02X%02X", c.color.red, c.color.green, c.color.blue))",
+      "pencilOnly=\(preferences.drawWithPencilOnly ? 1 : 0)",
+      "touchRadius=\(String(format: "%.1f", arbiter.statistics.largestRadius))",
+      "touchPalms=\(arbiter.statistics.palms)",
+      "undo=\(commands.undoCount)",
+      "redo=\(commands.redoCount)",
+      "saves=\(autosaver?.saves ?? 0)",
+      "saveError=\(autosaver?.lastError == nil ? 0 : 1)",
+      "unsaved=\(autosaver?.hasUnsavedChanges == true ? 1 : 0)",
+    ].joined(separator: " ")
   }
 
   private func refreshReadout() {
     guard options.uiTest else { return }
-    let text = diagnostics().readout
+    let text = diagnostics().readout + " " + penReadout()
     readout.text = text
     readout.accessibilityLabel = text
   }
@@ -271,7 +440,7 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
   private func refreshHUD() {
     let d = diagnostics()
     let page = session.layout.nearestPageIndex(toY: d.camera.centre.y) + 1
-    hud.update(d, pageNumber: page)
+    hud.update(d, pageNumber: page, touches: arbiter.statistics, palmRadii: (arbiter.palmRadius, arbiter.pinchPalmRadius))
   }
 
   private func showFailure(_ message: String) {
@@ -279,9 +448,14 @@ public final class NotebookViewController: UIViewController, UIGestureRecognizer
     label.text = message
     label.textColor = .white
     label.numberOfLines = 0
-    label.frame = metalView.bounds.insetBy(dx: 20, dy: 80)
-    label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    // Constraints, not a frame: this is called from viewDidLoad, before the view has a size.
+    label.translatesAutoresizingMaskIntoConstraints = false
     metalView.addSubview(label)
+    NSLayoutConstraint.activate([
+      label.leadingAnchor.constraint(equalTo: metalView.leadingAnchor, constant: 20),
+      label.trailingAnchor.constraint(equalTo: metalView.trailingAnchor, constant: -20),
+      label.centerYAnchor.constraint(equalTo: metalView.centerYAnchor),
+    ])
   }
 }
 #endif

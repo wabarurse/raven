@@ -28,6 +28,7 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   let allSegments: MTLRenderPipelineState
   let listedSegments: MTLRenderPipelineState
   private var pages: [PageID: PageStrokeBuffers] = [:]
+  private let liveBuffer: LiveStrokeBuffer
   private var frame: UInt64 = 0
   private var drawing = ContentStatistics()
   public private(set) var statistics = ContentStatistics()
@@ -35,8 +36,9 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   public init(context: MetalContext, store: StrokeStore) throws {
     device = context.device
     self.store = store
-    allSegments = try context.pipeline(vertex: "strokeSegmentVertex", fragment: "strokeSegmentFragment")
-    listedSegments = try context.pipeline(vertex: "strokeSegmentIndexedVertex", fragment: "strokeSegmentFragment")
+    allSegments = try context.pipeline(vertex: "strokeSegmentVertex", fragment: "strokeSegmentFragment", writesUnion: true)
+    listedSegments = try context.pipeline(vertex: "strokeSegmentIndexedVertex", fragment: "strokeSegmentFragment", writesUnion: true)
+    liveBuffer = LiveStrokeBuffer(device: context.device)
     store.observers.add(self)
   }
 
@@ -45,7 +47,9 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   public func strokeStore(_ store: StrokeStore, page: PageID, didChange change: StrokeChange) {
     guard let buffers = pages[page] else { return }
     switch change {
-    case .appended:
+    case .live:
+      break   // the live stroke has its own buffer, never the page's
+    case .appended, .loaded:
       break   // written at the tail by the next `update`
     case .extended(let index, let nodesBefore):
       // A live stroke grows at the tail of the page. A dot turning into a chain changes its own
@@ -75,8 +79,10 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
 
   @discardableResult
   public func prepare(_ ids: [PageID]) -> Bool {
+    // Pages of a notebook opened from disk are read on a background queue, ahead of the view.
+    store.prefetch(ids)
     for id in ids {
-      guard let strokes = store.strokes(on: id), strokes.count > 0 else { continue }
+      guard store.isLoaded(id), let strokes = store.strokes(on: id), strokes.count > 0 else { continue }
       if let existing = pages[id], !existing.isStale, existing.instances != nil { continue }
       let buffers = pages[id] ?? PageStrokeBuffers(device: device)
       pages[id] = buffers
@@ -93,7 +99,31 @@ public final class StrokeRenderResources: PageContentResources, StrokeStoreObser
   /// the GPU is built here, on the spot, rather than skipped (a frame never shows paper without
   /// ink, at the cost of one slow frame when a page arrives unprepared).
   func encode(page: Page, geometry: PageUniforms, visible: Rect, into encoder: MTLRenderCommandEncoder) {
-    guard let strokes = store.strokes(on: page.id), strokes.count > 0 else { return }
+    // A page in view is read now if the background load has not got to it: a slow frame, never one without ink.
+    store.ensureLoaded(page.id)
+    if let strokes = store.strokes(on: page.id), strokes.count > 0 {
+      encodeCommitted(strokes, page: page, geometry: geometry, visible: visible, into: encoder)
+    }
+    encodeLive(on: page, geometry: geometry, into: encoder)
+  }
+
+  /// The stroke being drawn, from its own small buffer (never the page's: its last instance would
+  /// keep the "last segment" flag and bead at every extension, and its tail is replaced every
+  /// update). Same pipeline and same instance data as a committed stroke, drawn after every
+  /// committed one, which is where pen-up puts it, so folding it into the page changes no pixel.
+  private func encodeLive(on page: Page, geometry: PageUniforms, into encoder: MTLRenderCommandEncoder) {
+    guard let live = store.live, live.page == page.id, let buffer = liveBuffer.write(live) else { return }
+    var uniforms = geometry
+    encoder.setRenderPipelineState(allSegments)
+    encoder.setVertexBytes(&uniforms, length: MemoryLayout<PageUniforms>.stride, index: 0)
+    encoder.setFragmentBytes(&uniforms, length: MemoryLayout<PageUniforms>.stride, index: 0)
+    encoder.setVertexBuffer(buffer, offset: 0, index: 1)
+    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: liveBuffer.instanceCount)
+    drawing.instancesDrawn += liveBuffer.instanceCount
+    drawing.liveSegments += liveBuffer.instanceCount
+  }
+
+  private func encodeCommitted(_ strokes: PageStrokes, page: Page, geometry: PageUniforms, visible: Rect, into encoder: MTLRenderCommandEncoder) {
     let buffers = pages[page.id] ?? PageStrokeBuffers(device: device)
     pages[page.id] = buffers
     buffers.update(from: strokes)
