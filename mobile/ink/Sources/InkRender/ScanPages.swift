@@ -5,10 +5,10 @@ import InkCore
 
 /// A scan as an image to the stored form: opaque, the longer side capped at `ScanLimits.maxSide`, JPEG at 0.85.
 public enum ScanImageEncoder {
-  public static func encode(_ image: CGImage) throws -> ScannedPage {
+  public static func encode(_ image: CGImage, quality: Double = ScanLimits.jpegQuality, maxSide: Double = ScanLimits.maxSide) throws -> ScannedPage {
     let w = Double(image.width), h = Double(image.height)
     guard w >= 1, h >= 1 else { throw ScanError("This scan is empty.") }
-    let ratio = min(1, ScanLimits.maxSide / max(w, h))
+    let ratio = min(1, maxSide / max(w, h))
     let width = max(1, Int((w * ratio).rounded())), height = max(1, Int((h * ratio).rounded()))
     guard let context = CGContext(
       data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
@@ -20,7 +20,7 @@ public enum ScanImageEncoder {
     guard let drawn = context.makeImage() else { throw ScanError("Could not prepare this scan.") }
     let out = NSMutableData()
     guard let destination = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) else { throw ScanError("Could not encode this scan.") }
-    CGImageDestinationAddImage(destination, drawn, [kCGImageDestinationLossyCompressionQuality: ScanLimits.jpegQuality] as CFDictionary)
+    CGImageDestinationAddImage(destination, drawn, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
     guard CGImageDestinationFinalize(destination) else { throw ScanError("Could not encode this scan.") }
     return ScannedPage(jpeg: out as Data, width: width, height: height)
   }
@@ -86,6 +86,12 @@ public enum ImagePagePDF {
     guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnail) else { throw ScanError("This picture could not be read.") }
     let page = try ScanImageEncoder.encode(image)
     return pdf(jpeg: page.jpeg, pixelWidth: page.width, pixelHeight: page.height, pageSize: pageSize(aspect: page.aspect))
+  }
+
+  /// The one-page PDF of an already encoded page picture (`ScanImageEncoder`), drawn over a page of exactly `pageSize` points: for a caller that composes the
+  /// picture on a page-shaped canvas itself (the importer of ravenh's notebooks). The same bytes for the same picture and size.
+  public static func makePDF(page: ScannedPage, pageSize: CGSize) -> Data {
+    pdf(jpeg: page.jpeg, pixelWidth: page.width, pixelHeight: page.height, pageSize: pageSize)
   }
 
   /// The PDF written by hand: catalog, pages, one page that draws the JPEG over the whole page, the JPEG as it is (a DCT stream). Written by hand, and not by

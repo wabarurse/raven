@@ -46,6 +46,8 @@ public struct NotebookRecord: Codable, Equatable, Identifiable {
   /// Set while a deletion waits for the server to be told; the package is already gone from the screen's point of view.
   public var deletedAt: Date?
   public var sync = SyncMark()
+  /// The first open lands on the first page's content (a notebook imported from an infinite canvas, whose one page is big): cleared once it has.
+  public var landsOnContent: Bool?
 
   public init(id: UUID = UUID(), title: String, now: Date) {
     self.id = id

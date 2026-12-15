@@ -2,7 +2,7 @@
 // `npm run test:ravenink:sync`: ravenink's sync client (InkLibrary) against the REAL Go API.
 // Needs Docker, Go and Swift. Starts Postgres and MinIO from docker-compose.dev.yml under a project of its own
 // (ephemeral loopback ports), builds and runs backend/cmd/api on a free loopback port with a bearer token (the
-// ink notebooks' tables come from migration 0020), runs InkLibraryTests/RealServerTests (two devices, push, pull,
+// ink notebooks' tables come from migration 0020), runs InkLibraryTests/RealServerTests and InkImportTests/RealImportTests (the importer of ravenh's hnotes, seeded the way ravenh writes them; two devices, push, pull,
 // conflict, delete, a wrong token, big blobs, a pasted picture moved and undone through the engine: `swift test` on the Mac, no simulator) against it, and removes the
 // stack whatever happens. Never a server that is not on loopback; the database must be empty when the run starts.
 import { execFileSync, spawn } from 'node:child_process'
@@ -112,7 +112,7 @@ async function main() {
 
   let result
   try {
-    result = execFileSync('swift', ['test', '--package-path', root, '--filter', 'RealServerTests'], {
+    result = execFileSync('swift', ['test', '--package-path', root, '--filter', 'RealServerTests|RealImportTests'], {
       env: { ...process.env, RAVEN_REAL_API: apiUrl, RAVEN_REAL_API_TOKEN: token }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024,
     })
   } catch (error) {
@@ -121,9 +121,9 @@ async function main() {
   }
   const shown = result.split('\n').filter((l) => /Test Case .* (passed|failed|skipped)|error:|Executed \d+ tests?,/.test(l))
   console.log(shown.join('\n'))
-  const executed = [...result.matchAll(/Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?/g)].map((m) => ({ ran: Number(m[1]), skipped: Number(m[2] ?? 0), failed: Number(m[3]) }))
-  const total = executed.find((e) => e.ran > 0)
-  if (!total || total.ran < 7 || total.skipped > 0 || total.failed > 0) throw new Error(`RealServerTests did not pass (${JSON.stringify(total ?? null)}); a skip is not a pass`)
+  const count = (word) => new Set([...result.matchAll(new RegExp(`Test Case '-\\[(\\S+ \\S+)\\]' ${word}`, 'g'))].map((m) => m[1])).size
+  const total = { ran: count('passed'), skipped: count('skipped'), failed: count('failed') }
+  if (total.ran < 8 || total.skipped > 0 || total.failed > 0) throw new Error(`the real-server tests did not pass (${JSON.stringify(total)}); a skip is not a pass`)
 
   await new Promise((r) => setTimeout(r, 600))   // the log streams are flushed
   const lines = existsSync(apiLog) ? readFileSync(apiLog, 'utf8').split('\n') : []

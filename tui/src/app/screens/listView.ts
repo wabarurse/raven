@@ -13,7 +13,7 @@ export function hnoteMark(): string {
   return glyph("handwritten");
 }
 export const EMPTY = "no notes yet. press A to write one.";
-export const EMPTY_HNOTES = "no handwritten notes yet. they are written on the ipad (ravenh).";
+export const EMPTY_HNOTES = "no handwritten notes yet. they are written on the ipad (ravenink).";
 export const EMPTY_TRASH = "nothing in trash.";
 export const EMPTY_BOOKMARKS = "bookmark a note to see it here.";
 export const LOADING_HNOTES = "loading handwritten notes…";

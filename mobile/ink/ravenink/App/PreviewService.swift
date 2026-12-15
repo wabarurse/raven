@@ -29,6 +29,12 @@ final class PreviewService {
     }
   }
 
+  /// The cover PNG this device has already drawn for the notebook's current state, or nil (read from the cache, never drawn here): what the sync sends the server.
+  func currentCoverPNG(of record: NotebookRecord, width: Int = 440) -> Data? {
+    let key = "cover-\(record.id.uuidString.lowercased())-\(Int(record.editedAt.timeIntervalSince1970 * 1000))-\(width)"
+    return try? Data(contentsOf: directory.appendingPathComponent(key + ".png"))
+  }
+
   /// One page of an open notebook (its file must be saved: the page overview saves the notebook first), `width` pixels wide.
   func thumbnail(of page: Page, in notebook: UUID, width: Int = 200) async -> UIImage? {
     let package = library.packageURL(notebook)

@@ -25,6 +25,9 @@ meant to be merged, the script is not ... added to the current 9 pr stack ... be
   and the files are byte-identical on every conversion. Importing a document the library already has (earlier import, or synced down from another device or from a later
   server backfill) opens the existing notebook instead of making a second one (`NotebookLibrary.adopt(id:)`). A notebook deleted here that the server has not heard of yet
   is refused until the next sync.
+- No collision with PR 9's ravenh import (`InkImport`, `HnoteImporter.notebookID`): a ravenh notebook keeps its server id, a UUID the server made with `gen_random_uuid()` (version 4),
+  where a Goodnotes notebook's is version 5 of SHA-1(namespace + document id). Only an hnote id that is not a UUID is hashed (SHA-256, version bits set to 5): a 2^-122 chance of equalling a
+  Goodnotes id, and the library refuses an equal id as already imported instead of overwriting (`NotebookLibrary.Failure.exists`).
 
 
 ## The format, as read from the owner's file (Goodnotes publishes none)

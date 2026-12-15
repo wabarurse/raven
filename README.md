@@ -11,7 +11,7 @@ Self-hosted personal platform — notes, handwritten notes, files, and email —
 | Migrations | golang-migrate (SQL files embedded in binary) |
 | File storage | MinIO (S3-compatible) |
 | Reverse proxy | Traefik v3 |
-| iOS apps | SwiftUI (raven native — notes; ravenh — handwritten notes) |
+| iOS apps | SwiftUI (raven native — notes; ravenink — handwritten notes, Swift + Metal) |
 | Terminal app | Bun + TypeScript + OpenTUI (raven-tui) |
 
 ## Repository layout
@@ -22,7 +22,7 @@ Three independent apps (owner decision 2026-11-28); they share only the API, no 
 |------|------|
 | `backend/` | Go API, migrations, compose files |
 | `mobile/notes/` | Native SwiftUI iOS notes app "raven native" (`ravenNotes.xcodeproj`) |
-| `mobile/hnotes/` | Native SwiftUI iOS handwritten-notes app "ravenh" (`ravenh.xcodeproj`) |
+| `mobile/ink/` | Native SwiftUI + Metal iOS handwritten-notes app "ravenink" (`ravenink.xcodeproj`, engine package `InkEngine`); it replaced the PencilKit app ravenh (deleted 2026-12-14) and imports its notebooks from the server |
 | `mobile/icon.icon` | The app icon both iOS apps use (Icon Composer) |
 | `tui/` | Terminal app "raven-tui" (Bun + TypeScript + OpenTUI); quick start in `tui/README.md` |
 | `scripts/` | Root helpers: the terminal app's vim golden (`tui-golden/`) |
@@ -48,7 +48,7 @@ Bearer <token>` on every `/api/*` route. `/health`, the public share pages
 open. Unset, the API accepts unauthenticated requests and logs a warning at
 startup, so an existing deployment keeps syncing while you roll the token out:
 set it in every client first (raven-tui: `api_token` in `~/.raven/settings.toml`;
-ravenh and raven native: Settings → api token), then set it in Dokploy and redeploy — clients already carrying the
+ravenink and raven native: Settings → api token), then set it in Dokploy and redeploy — clients already carrying the
 token never miss a sync, and a wrong or missing token shows as "api token
 rejected" in each app's sync status.
 
@@ -129,6 +129,17 @@ internal/shared/migrations/
   0002_updated_at_triggers.up.sql   → set_updated_at() function + triggers
   0017_remove_todos_events_habits.up.sql → WAB-234 drops todos/events/habits
 ```
+
+## Replacing ravenh with ravenink (deploy order)
+
+ravenink (`mobile/ink`) is the handwritten-notes app; the PencilKit app ravenh was removed from the repo. Nothing below is done by the build: each step is the owner's.
+1. In ravenh (still installed) make sure the sync status shows nothing pending, and restore any notebook still in its trash: the importer reads the server, and the server hides trashed notebooks.
+2. Deploy the backend with migration `0020_ink_notebooks` (Dokploy). Check: `GET /api/inknotes/sync/snapshot` with the token answers `200` and `{"data":{"notebooks":[],…}}`.
+3. Install ravenink on the iPad (it has its own bundle id and installs beside ravenh). Settings → the same server address and api token as ravenh.
+4. Settings → Import from ravenh → Import notebooks. Read the summary, open a few notebooks and compare with ravenh. The imported notebooks sync up to `/api/inknotes` (raven-tui then lists them).
+   Running the import again is safe: nothing is duplicated, and ravenh's notebooks on the server are only read.
+5. Keep ravenh and the server's hnotes tables for as long as you like.
+6. Only after you have confirmed the import on the iPad: delete ravenh from the iPad, then a later change removes `backend/internal/hnotes` and its tables.
 
 ## Phases
 

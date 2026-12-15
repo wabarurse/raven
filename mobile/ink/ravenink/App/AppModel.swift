@@ -1,5 +1,6 @@
 import SwiftUI
 import InkCore
+import InkImport
 import InkLibrary
 import InkUI
 
@@ -28,6 +29,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let presets: ToolPresets
   let scans: ScansModel
   let export: PageExportModel
+  /// The import of ravenh's notebooks (settings).
+  let hnoteImport: ImportModel
   /// The library's "Import Goodnotes file" (a model of its own: `GoodnotesImportModel`).
   let goodnotes: GoodnotesImportModel
   private let defaults: UserDefaults
@@ -43,6 +46,11 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   @Published private(set) var syncStatus: SyncStatus
   @Published private(set) var notices: [SyncNotice] = []
   @Published var showSettings = false
+  /// The library's order (remembered between launches; a test run keeps it in its own suite).
+  @Published var sort: LibrarySort {
+    didSet { defaults.set(sort.rawValue, forKey: Self.sortKey) }
+  }
+  private static let sortKey = "ravenink.sort"
   @Published var showPages = false
   /// The scan inbox sheet (scans waiting for a notebook).
   @Published var showScanInbox = false
@@ -58,14 +66,19 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     presets = env.presets
     scans = env.scans
     export = env.export
+    let importSettings = env.settings
+    hnoteImport = env.options.fakeHnotes
+      ? ImportModel(library: env.library, makeSource: { GeneratedHnotes.source() })
+      : ImportModel(library: env.library, makeSource: { ServerHnoteSource(settings: importSettings) }, makeLookup: { InkApiNotebookLookup(api: InkApi(settings: importSettings)) })
     goodnotes = GoodnotesImportModel(library: env.library, canImport: !env.scratch, pause: env.options.importDelay) { [tabs = env.tabs] in tabs.open($0) }
     defaults = env.defaults
+    sort = LibrarySort(rawValue: env.defaults.string(forKey: Self.sortKey) ?? "") ?? .modified
     hud = env.options.hud || env.defaults.bool(forKey: Self.hudKey)
     scratch = env.scratch
     let busy = self.busy
     sync = SyncCoordinator(
       library: env.library, settings: env.settings,
-      engine: { SyncEngine(library: env.library, api: InkApi(settings: env.settings), isBusy: { busy.contains($0) }) })
+      engine: { SyncEngine(library: env.library, api: InkApi(settings: env.settings), isBusy: { busy.contains($0) }, cover: { env.previews.currentCoverPNG(of: $0) }) })
     syncStatus = sync.status
     library.observers.add(self)
     tabs.observers.add(self)
@@ -126,6 +139,10 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     let model = NotebookScreenModel(id: wanted, context: context) { [weak library, document = context.document] in
       guard let library, library.record(wanted) != nil else { return }
       library.noteSaved(wanted, summary: NotebookSummary(pages: document.pages))
+    }
+    if !scratch, library.record(wanted)?.landsOnContent == true {
+      model.controller.startsOnContent = true
+      library.update(wanted) { $0.landsOnContent = nil }
     }
     model.controller.openStartedAt = started
     model.controller.previousCloseMs = closeMs

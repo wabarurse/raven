@@ -249,3 +249,45 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: "http://127.0.0.1:5000").effectiveBaseURL?.absoluteString, "http://127.0.0.1:5000")
   }
 }
+
+final class LibrarySortTests: XCTestCase {
+  func records() throws -> (NotebookLibrary, [NotebookRecord]) {
+    let clock = TestClock()
+    let library = try NotebookLibrary(root: temporaryDirectory("sort"), now: clock.now)
+    var made: [NotebookRecord] = []
+    for title in ["banana", "Apple", "cherry"] {
+      made.append(try library.create(title: title, template: .gridDark))
+      clock.tick()
+    }
+    clock.tick()
+    library.rename(made[0].id, to: "banana")   // banana is now the most recently modified, but the oldest
+    return (library, made)
+  }
+
+  func titles(_ library: NotebookLibrary, _ sort: LibrarySort) -> [String] { library.records(in: .all, sort: sort).map { $0.title } }
+
+  func testTheThreeOrders() throws {
+    let (library, _) = try records()
+    XCTAssertEqual(titles(library, .modified), ["banana", "cherry", "Apple"])
+    XCTAssertEqual(titles(library, .created), ["cherry", "Apple", "banana"])
+    XCTAssertEqual(titles(library, .title), ["Apple", "banana", "cherry"])
+  }
+
+  func testBookmarkedNotebooksComeFirstInEveryOrder() throws {
+    let (library, made) = try records()
+    library.setBookmarked(made[1].id, true)   // Apple
+    for sort in LibrarySort.allCases { XCTAssertEqual(titles(library, sort).first, "Apple", "\(sort)") }
+  }
+
+  func testNoSortKeepsTheLibrarysOwnOrderAndTheSectionsStillFilter() throws {
+    let (library, made) = try records()
+    XCTAssertEqual(library.records(in: .all).map { $0.title }, ["banana", "cherry", "Apple"])
+    library.setBookmarked(made[2].id, true)
+    XCTAssertEqual(library.records(in: .bookmarked, sort: .title).map { $0.title }, ["cherry"])
+    XCTAssertEqual(library.records(in: .all, search: "AN", sort: .title).map { $0.title }, ["banana"])
+  }
+
+  func testLabelsAreNamedForThePerson() {
+    XCTAssertEqual(LibrarySort.allCases.map { $0.label }, ["Modified (new to old)", "Created (new to old)", "Title (A to Z)"])
+  }
+}

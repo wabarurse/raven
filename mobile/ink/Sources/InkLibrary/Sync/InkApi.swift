@@ -85,12 +85,15 @@ public final class InkApi {
     case manifest(hash: String)
     case page(String, hash: String)
     case asset(String)
+    /// The notebook's cover (a PNG, page 1 as this device drew it): it has no name, a later one replaces the earlier.
+    case cover
 
     var path: String {
       switch self {
       case .manifest(let hash): return "blobs/manifest/\(hash.lowercased())"
       case .page(let id, let hash): return "blobs/page/\(id.lowercased())/\(hash.lowercased())"
       case .asset(let hash): return "blobs/asset/\(hash.lowercased())"
+      case .cover: return "blobs/cover"
       }
     }
   }
