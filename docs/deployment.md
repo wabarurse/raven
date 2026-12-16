@@ -12,7 +12,6 @@ Set these in Dokploy's Environment tab. Never create a `.env` in the checkout.
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Postgres login and database; must match `DATABASE_URL` | pick them (default `twozero`) |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | MinIO login | pick two |
 | `S3_BUCKET` | bucket name | `twozero2` |
-| `ENCRYPTION_KEY` | encrypts stored Linear tokens (64 hex chars) | `openssl rand -hex 32` |
 | `API_PUBLIC_BASE_URL` | the public API address, used in file and share links | `https://<your-api-domain>` |
 | `RAVEN_API_TOKEN` | the bearer token every `/api/*` call needs | `openssl rand -hex 32` |
 | `DOKPLOY_NETWORK_EXTERNAL` | join Dokploy's existing network | `true` |
