@@ -44,7 +44,7 @@ uses the throwaway `IS_DEV=true` stack described in `CLAUDE.md`.
 Set `RAVEN_API_TOKEN` (`openssl rand -hex 32`) to require `Authorization:
 Bearer <token>` on every `/api/*` route. `/health`, the public share pages
 (`/share/…`, including the attachment bytes they embed at
-`GET /api/files/{id}/content|thumbnail`) and the Google OAuth callback stay
+`GET /api/files/{id}/content|thumbnail`) stay
 open. Unset, the API accepts unauthenticated requests and logs a warning at
 startup, so an existing deployment keeps syncing while you roll the token out:
 set it in every client first (raven-tui: `api_token` in `~/.raven/settings.toml`;
@@ -63,29 +63,6 @@ docker compose up -d
 ```
 
 The `twozero-api` container runs database migrations automatically on startup, then serves the API on port 8080 via Traefik on `:80`.
-
-### Google account connection
-
-WAB-234 removed todos, events and habits, and with them the Google Calendar /
-Tasks delivery worker. What remains is the account connection itself: Settings
-→ Google → Connect stores an OAuth grant (encrypted with `ENCRYPTION_KEY`) that
-future integrations can use. Nothing is written to or read from Google today.
-
-Create an OAuth 2.0 **Web application** client in Google Cloud (these are OAuth
-credentials, not an API key) and add this exact authorized redirect URI:
-
-```text
-https://<your-api-domain>/api/connections/google/callback
-```
-
-```text
-GOOGLE_CLIENT_ID=<web-client-id>.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=<web-client-secret>
-GOOGLE_OAUTH_REDIRECT_URL=https://<your-api-domain>/api/connections/google/callback
-```
-
-If the OAuth consent screen is in testing mode, add the Google account as a
-test user.
 
 ### 3. pgAdmin (database GUI)
 
@@ -146,6 +123,6 @@ ravenink (`mobile/ink`) is the handwritten-notes app; the PencilKit app ravenh w
 - [x] Phase 1 — Infrastructure (Docker Compose, migrations, shared libs)
 - [ ] Phase 2 — Notes + HNotes
 - [ ] Phase 4 — Files (PDF thumbnails via pdftoppm)
-- [~] Phase 5 — Google OAuth connection only (Calendar/Tasks sync removed in WAB-234); IMAP deferred
+- [~] Phase 5 — Linear connections only (Google Calendar/Tasks sync removed in WAB-234, the Google account connection on 2026-12-16); IMAP deferred
 - [ ] Phase 6 — MCP Server
 - [ ] Phase 7 — Email

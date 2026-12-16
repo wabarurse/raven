@@ -18,18 +18,15 @@ func Unauthorized(msg string) *AppError {
 
 // publicAPIPaths are the /api routes that stay open with RAVEN_API_TOKEN set.
 //
-//   - the Google OAuth callback: Google redirects the browser here with no way
-//     to attach our header (state is verified inside the handler);
 //   - file content / thumbnails, GET only: the public share pages
 //     (/share/note/{id}, is_public notes) embed attachments as plain <img src>
-//     and have no header to send either. Both are keyed by an unguessable
+//     and have no header to send. Both are keyed by an unguessable
 //     UUID, never listed, and read-only; the list/create/metadata file routes
 //     stay protected.
 var publicAPIPaths = []struct {
 	method string
 	re     *regexp.Regexp
 }{
-	{http.MethodGet, regexp.MustCompile(`^/api/connections/google/callback$`)},
 	{http.MethodGet, regexp.MustCompile(`^/api/files/[0-9a-fA-F-]{36}/(content|thumbnail)$`)},
 }
 

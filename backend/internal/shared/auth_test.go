@@ -26,8 +26,7 @@ func authRouter(token string) http.Handler {
 		api.Get("/files/{id}", ok)
 		api.Get("/files/{id}/content", ok)
 		api.Get("/files/{id}/thumbnail", ok)
-		api.Get("/connections/google/callback", ok)
-		api.Get("/connections/google/start", ok)
+		api.Get("/connections", ok)
 	})
 	return r
 }
@@ -59,7 +58,7 @@ func TestRequireAPIToken_UnsetKeepsEverythingOpen(t *testing.T) {
 
 func TestRequireAPIToken_SetRejectsMissingAndWrong(t *testing.T) {
 	h := authRouter("s3cret")
-	for _, path := range []string{"/api/sync/pull", "/api/hnotes", "/api/files", "/api/files/" + fileID, "/api/connections/google/start"} {
+	for _, path := range []string{"/api/sync/pull", "/api/hnotes", "/api/files", "/api/files/" + fileID, "/api/connections"} {
 		if got := status(t, h, http.MethodGet, path, ""); got != http.StatusUnauthorized {
 			t.Errorf("%s without header: got %d, want 401", path, got)
 		}
@@ -114,7 +113,6 @@ func TestRequireAPIToken_PublicRoutesStayOpen(t *testing.T) {
 		"/health",
 		"/share/note/" + fileID,
 		"/share/graph",
-		"/api/connections/google/callback?code=x&state=y",
 		"/api/files/" + fileID + "/content",
 		"/api/files/" + fileID + "/thumbnail",
 	}
@@ -141,8 +139,8 @@ func TestIsPublicAPIPath(t *testing.T) {
 		{http.MethodPost, "/api/files", false},
 		{http.MethodGet, "/api/files/not-a-uuid/content", false},
 		{http.MethodGet, "/api/files/" + fileID + "/content/../../sync/pull", false},
-		{http.MethodGet, "/api/connections/google/callback", true},
-		{http.MethodGet, "/api/connections/google/start", false},
+		{http.MethodGet, "/api/connections", false},
+		{http.MethodGet, "/api/connections/google/callback", false},
 		{http.MethodGet, "/api/hnotes/" + fileID + "/preview", false},
 		{http.MethodGet, "/api/sync/pull", false},
 	}
