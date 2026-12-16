@@ -47,9 +47,10 @@ ravenink and raven native: Settings → api token), then set it in Dokploy and r
 token never miss a sync, and a wrong or missing token shows as "api token
 rejected" in each app's sync status.
 
-Set `DOKPLOY_NETWORK_EXTERNAL=true` in Dokploy so the backend attaches to its
+With `docker-compose.yml`, set `DOKPLOY_NETWORK_EXTERNAL=true` in Dokploy so the backend attaches to its
 existing `dokploy-network`. When unset, Compose creates an isolated project
-network so the same file is safe to run locally and in CI.
+network so the same file is safe to run locally and in CI. `docker-compose.api.yml` always joins the
+external `dokploy-network`.
 
 ## 2. Deploy with Docker Compose
 
@@ -57,7 +58,7 @@ network so the same file is safe to run locally and in CI.
 docker compose -f backend/docker-compose.yml up -d
 ```
 
-The `twozero-api` container runs database migrations automatically on startup, then serves the API on port 8080 via Traefik on `:80`.
+The `twozero-api` container runs database migrations automatically on startup, then serves the API on container port 8080; Traefik (Dokploy's Domains tab) routes the public domain to it.
 
 ### Google account connection
 

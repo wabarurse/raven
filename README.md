@@ -6,7 +6,7 @@ raven is a self-hosted personal notes platform with three apps: raven native (Sw
 
 ## Features
 
-- **Local-first sync:** every app writes its own local store and pushes in the background, so nothing waits on the network. When two devices edit the same note, the newer edit wins and the other is kept as a conflict copy.
+- **Local-first sync:** every app writes its own local store and pushes in the background, so nothing waits on the network. When two devices edit the same note, one version wins and the other is kept as a conflict copy, so nothing is lost.
 - **Its own ink engine:** ravenink draws with a Swift + Metal engine written from scratch: pen, eraser, lasso, pictures and PDF pages, with pan and zoom.
 - **Imports:** bring in Goodnotes notebooks inside ravenink, or the notebooks from the old ravenh app.
 - **Native Markdown editor:** raven native edits plain Markdown in a native text view with `[[links]]`, task lists, embedded pictures, search, attachments and PDF export. A note can be made public.
@@ -15,7 +15,7 @@ raven is a self-hosted personal notes platform with three apps: raven native (Sw
 
 ## Local setup
 
-You need Docker, Go and Bun; Xcode for the iOS apps. Local development needs no secrets and no `.env`.
+You need Docker, Go, Bun and Node; Xcode for the iOS apps. Local development needs no secrets and no `.env`.
 
 Run the dev stack (Postgres, MinIO) and the API:
 
@@ -26,11 +26,12 @@ make dev
 Run the terminal app against it, or install it:
 
 ```sh
+bun install --cwd tui --frozen-lockfile
 make tui
 make install-tui
 ```
 
-Open the iOS projects in Xcode, pick a simulator or device and press ⌘R (Debug builds talk to `http://localhost:8080`):
+Open the iOS projects in Xcode, pick a simulator or device and press ⌘R (a raven native Debug build talks to `http://localhost:8080`; in ravenink set the server in Settings):
 
 ```sh
 open mobile/notes/ravenNotes.xcodeproj
