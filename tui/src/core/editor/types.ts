@@ -1,4 +1,3 @@
-import type { LinearIssueRef } from "../app-links";
 import type { Follow } from "./links";
 
 export type Motion =
@@ -61,10 +60,8 @@ export function actionEdits(a: Action): boolean {
   return !(a.t === "move" || a.t === "selectAll" || a.t === "copy" || a.t === "click" || a.t === "drag" || a.t === "scroll");
 }
 
-export type PastedLink = { link: string; linear: LinearIssueRef | null };
-
-export type Outcome = { changed: boolean; clipboard: string | null; follow: Follow | null; pasted: PastedLink | null };
+export type Outcome = { changed: boolean; clipboard: string | null; follow: Follow | null };
 
 export function outcome(): Outcome {
-  return { changed: false, clipboard: null, follow: null, pasted: null };
+  return { changed: false, clipboard: null, follow: null };
 }

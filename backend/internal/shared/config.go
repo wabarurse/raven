@@ -1,7 +1,6 @@
 package shared
 
 import (
-	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
@@ -17,7 +16,6 @@ type Config struct {
 	S3AccessKey      string
 	S3SecretKey      string
 	S3Bucket         string
-	EncryptionKey    []byte // 32 raw bytes decoded from ENCRYPTION_KEY hex
 	Port             string
 
 	// APIPublicBaseURL is the externally reachable base URL of this server,
@@ -67,15 +65,6 @@ func LoadConfig() (*Config, error) {
 		devDefault(explicit, "S3_ACCESS_KEY", "twozero")
 		devDefault(explicit, "S3_SECRET_KEY", "twozero123")
 		devDefault(explicit, "S3_BUCKET", "twozero2")
-
-		// ENCRYPTION_KEY has no real-environment snapshot like the datastore vars,
-		// so fill it only when absent — a key from backend/.env or an exported var
-		// still wins. This lets the backend run from a fresh git worktree (which
-		// carries no untracked .env) against the shared local infra with nothing
-		// but IS_DEV=true. Throwaway local-only key; never used in prod.
-		if os.Getenv("ENCRYPTION_KEY") == "" {
-			_ = os.Setenv("ENCRYPTION_KEY", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
-		}
 	}
 
 	cfg := &Config{}
@@ -95,8 +84,6 @@ func LoadConfig() (*Config, error) {
 	cfg.S3SecretKey = required("S3_SECRET_KEY")
 	cfg.S3Bucket = required("S3_BUCKET")
 
-	rawKey := required("ENCRYPTION_KEY")
-
 	// S3_PUBLIC_ENDPOINT is optional; falls back to S3_ENDPOINT when unset.
 	// Set it to the public HTTPS domain so presigned URLs resolve outside Docker.
 	cfg.S3PublicEndpoint = os.Getenv("S3_PUBLIC_ENDPOINT")
@@ -107,15 +94,6 @@ func LoadConfig() (*Config, error) {
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("missing required environment variables: %v", missing)
 	}
-
-	keyBytes, err := hex.DecodeString(rawKey)
-	if err != nil {
-		return nil, fmt.Errorf("ENCRYPTION_KEY must be a valid hex string: %w", err)
-	}
-	if len(keyBytes) != 32 {
-		return nil, fmt.Errorf("ENCRYPTION_KEY must be 64 hex characters (32 bytes), got %d bytes", len(keyBytes))
-	}
-	cfg.EncryptionKey = keyBytes
 
 	cfg.Port = os.Getenv("PORT")
 	if cfg.Port == "" {

@@ -4,7 +4,6 @@ import { advance, click, key, newNote, paste, stored, text, typeText } from "../
 import { FakeApi } from "../kit/fakeApi";
 import { blocked, connect, Harness } from "../kit/harness";
 import { count, editorRows, find, styleAt } from "../kit/look";
-import { replyError } from "../kit/reply";
 
 const APPS: [string, string, string, string][] = [
   ["notion", "NO", "https://app.notion.com/p/Roadmap-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d", "Roadmap"],
@@ -21,7 +20,6 @@ afterEach(() => apis.splice(0).forEach((a) => a.stop()));
 test("pasting one url per app writes a labelled link and renders the app's tag", () => {
   const api = FakeApi.start();
   apis.push(api);
-  api.script((call) => (call.path().startsWith("/api/connections/linear/issues/") ? replyError(404, "NOT_FOUND", "nope") : null));
   const h = Harness.withNotes(120, 40);
   connect(h, { testApiUrl: api.url() });
   newNote(h);
@@ -54,7 +52,7 @@ test("pasting one url per app writes a labelled link and renders the app's tag",
   click(h, (ex?.[0] ?? 0) + 9, ex?.[1] ?? 0);
   expect(h.opened[h.opened.length - 1]).toBe("https://example.com/x");
   expect(h.opened.length).toBe(APPS.length + 1);
-  expect(api.apiCalls().filter((c) => c.path().includes("/linear/"))).toEqual([]);
+  expect(api.apiCalls()).toEqual([]);
   typeText(h, `explicit [the PR](${PR}) and bare ${COMMIT} done`);
   key(h, "enter");
   const rows = editorRows(h);

@@ -8,7 +8,7 @@ import { F, faceHas, spansAndLinks, plainFace, type Face, type Link } from "./in
 import { Layout, type LinkDecor, type RowSpec, type Seg } from "./layout";
 import { LinkContext, type Completions, type Follow } from "./links";
 import { EditorTable } from "./table";
-import type { Format, PastedLink } from "./types";
+import type { Format } from "./types";
 
 type Shape = { t: "wrap"; before: string; after: string } | { t: "prefix"; prefix: string };
 
@@ -963,15 +963,13 @@ export abstract class EditorText extends EditorTable {
     );
   }
 
-  pasteAppLink(text: string, now: number): PastedLink | null {
+  pasteAppLink(text: string, now: number): boolean {
     const found = matchAppLink(text);
     if (found === null || this.pasteStaysRaw(selFrom(this.sel))) {
-      return null;
+      return false;
     }
-    const link = formatAppLink(found, null);
-    this.replaceSelection(link, "other", now);
-    const linear = found.linear === null ? null : { workspace: found.linear.workspace, identifier: found.linear.identifier, url: found.url };
-    return { link, linear };
+    this.replaceSelection(formatAppLink(found, null), "other", now);
+    return true;
   }
 
   replaceLink(old: string, next: string, now: number): boolean {

@@ -47,7 +47,7 @@ npm run test:ravennotes                         # macOS + Xcode only: build rave
 npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
 npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards). Bar: 6 round trips between two terminal devices (the second is test/kit/secondClient.ts) + 1 on the real binary.
-(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (connections, files, hnotes, inknotes, notes, share, shared and sync have tests; every other package prints "no test files".)
+(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (files, hnotes, inknotes, notes, share, shared and sync have tests; every other package prints "no test files".)
 ```
 - Deployable containers are only proven by running them. Every compose file is a complete project
   on its own (the local file `extends` the prod one) and all of them publish EPHEMERAL host ports by
@@ -92,12 +92,20 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   send it from every API call (raven-tui's `src/net/api.ts`,
   ravenink's `InkApi`, raven native's `ApiTransport` / `BlobStore`); a 401 surfaces as "api token
   rejected" in the sync status. Any new HTTP call to the API must send it.
-- Connections (`backend/internal/connections`) are Linear only: personal API keys encrypted with
-  `ENCRYPTION_KEY` (AES-256-GCM) in `connections.access_token`. The Google account connection (OAuth
-  connect + callback, `GOOGLE_*` config) was removed on 2026-12-16 (owner: "remove the google account
-  connection feature entirely"); migration 0021 deletes the stored Google rows and the Google-only unique
-  index. The now-unused `refresh_token` / `token_expires_at` columns stay until a later migration (expand/contract: the
-  previous binary still selects them while blue/green runs both). No client ever had a Google connect UI.
+- **No external connections** (owner 2026-12-16: "there should be no external connections at all"): neither the server
+  nor any of the three apps calls a third-party service, except where the owner says otherwise (the owner's own
+  server — the Go API and its MinIO / Postgres — is not a third party). No OAuth, no account linking, no API
+  keys for someone else's service, no remote lookups (titles, previews, fonts, CDNs, analytics). The Google
+  connection (removed 2026-12-16, #166, migration 0021) and the Linear connection (removed 2026-12-16, migration
+  0022: `internal/connections`, `/api/connections`, `ENCRYPTION_KEY` and the AES-256-GCM cipher, raven-tui's Linear title
+  lookup) are gone; pasted Linear / Notion / Slack / GitHub URLs are still recognised and labelled locally
+  (`tui/src/core/app-links.ts`, string parsing only, no request). Expand/contract: migration 0022 deleted every
+  `connections` row but KEPT the table and its columns (`refresh_token`, `token_expires_at` left by 0021, `workspace`,
+  `account_id`, the Linear unique index) because the previous binary still lists, deletes and upserts in it while
+  blue/green runs both; a later migration drops the `connections` table (and with it those columns) once no
+  pre-0022 binary runs. Do not edit 0016 / 0021 / 0022. The previous binary also still requires `ENCRYPTION_KEY`
+  in its env (the current one ignores it), so keep it set in Dokploy until that old binary is gone.
+  Known third-party calls NOT yet decided by the owner (listed, not removed): raven-tui's OpenAI refine; see the PR report.
 
 ## ravenh (deleted 2026-12-14) and the import into ravenink
 - ravenh (`mobile/hnotes/`, SwiftUI + PencilKit, bundle id `com.twozero.ravenh`) was replaced by ravenink (owner 2026-12-14: "completely replace the hnotes
@@ -368,7 +376,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `.claude/plans/2026-11-13-raven-tui.md`, its rows mapped in the V8 parity table). The owner's
   quick start is `tui/README.md`. `make tui` runs it with `IS_DEV=true`; `make install-tui` installs
   `~/.local/bin/raven-tui`. It never opens another app's database, and it is only ever the terminal
-  app — iOS and the server keep their own behaviour (D2: Anthropic refine, Linear).
+  app — iOS and the server keep their own behaviour (D2: Anthropic refine).
 - Verification: `npm run check:tui` (fmt, clippy `-D warnings`, every test, golden) is the bar for
   any change under `tui/`; `npm run test:tui:perf` for anything near a budget (v2 §7 "Budgets"; it
   prints the figures; memory is held to 80 MB as **live** memory — the physical footprint minus
@@ -391,7 +399,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   syncs once): the runtime pauses the input thread (`InputControl`), leaves the alternate screen,
   runs the editor, comes back and `settings::reload` applies a changed server / token (sync restarts)
   or images mode. There is no settings screen and no connections (the Linear title
-  lookup) any more.
+  lookup is gone).
 - **The move from v1** (`raven-store` `migrate.rs`, D3): on the first normal start of anything (app,
   `settings …`, `--self-test`; **never a dev run** — `IS_DEV=true` touches only `~/.raven/dev/`) when
   `~/.raven/raven.db` is missing and
