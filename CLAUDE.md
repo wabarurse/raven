@@ -95,8 +95,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Connections (`backend/internal/connections`) are Linear only: personal API keys encrypted with
   `ENCRYPTION_KEY` (AES-256-GCM) in `connections.access_token`. The Google account connection (OAuth
   connect + callback, `GOOGLE_*` config) was removed on 2026-12-16 (owner: "remove the google account
-  connection feature entirely"); migration 0021 deletes the stored Google rows, the Google-only unique
-  index and the `refresh_token` / `token_expires_at` columns. No client ever had a Google connect UI.
+  connection feature entirely"); migration 0021 deletes the stored Google rows and the Google-only unique
+  index. The now-unused `refresh_token` / `token_expires_at` columns stay until a later migration (expand/contract: the
+  previous binary still selects them while blue/green runs both). No client ever had a Google connect UI.
 
 ## ravenh (deleted 2026-12-14) and the import into ravenink
 - ravenh (`mobile/hnotes/`, SwiftUI + PencilKit, bundle id `com.twozero.ravenh`) was replaced by ravenink (owner 2026-12-14: "completely replace the hnotes
