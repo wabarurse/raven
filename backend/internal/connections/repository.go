@@ -11,31 +11,20 @@ import (
 	"github.com/wabarurse/raven/internal/shared"
 )
 
-// ConnectionRow is the raw DB row. AccessTokenEnc/RefreshTokenEnc hold the
-// base64-encoded AES-256-GCM ciphertext — never decrypted or exposed outside
-// the service layer that performs the OAuth token exchange/refresh.
+// ConnectionRow is the raw DB row. AccessTokenEnc holds the base64-encoded
+// AES-256-GCM ciphertext of the Linear API key — never decrypted or exposed
+// outside the service layer.
 type ConnectionRow struct {
-	ID              string
-	Application     string
-	Scopes          []string
-	DisplayName     *string
-	AccessTokenEnc  *string
-	RefreshTokenEnc *string
-	TokenExpiresAt  *time.Time
+	ID             string
+	Application    string
+	Scopes         []string
+	DisplayName    *string
+	AccessTokenEnc *string
 	// WAB-217: Linear only — workspace URL key + Linear user id (unique pair).
 	Workspace *string
 	AccountID *string
 	CreatedAt time.Time
 	UpdatedAt time.Time
-}
-
-// UpsertGoogleParams holds validated inputs for the Google connection upsert.
-type UpsertGoogleParams struct {
-	Scopes          []string
-	DisplayName     *string
-	AccessTokenEnc  string
-	RefreshTokenEnc string
-	TokenExpiresAt  *time.Time
 }
 
 // UpsertLinearParams holds validated inputs for a Linear account upsert
@@ -51,7 +40,6 @@ type UpsertLinearParams struct {
 type Repository interface {
 	List(ctx context.Context) ([]ConnectionRow, error)
 	Delete(ctx context.Context, id string) (string, error)
-	UpsertGoogle(ctx context.Context, params UpsertGoogleParams) (ConnectionRow, error)
 	UpsertLinear(ctx context.Context, params UpsertLinearParams) (ConnectionRow, error)
 }
 
@@ -63,13 +51,13 @@ func NewRepository(pool *pgxpool.Pool) Repository {
 	return &pgRepository{pool: pool}
 }
 
-const connectionColumns = "id, application, scopes, display_name, access_token, refresh_token, token_expires_at, workspace, account_id, created_at, updated_at"
+const connectionColumns = "id, application, scopes, display_name, access_token, workspace, account_id, created_at, updated_at"
 
 func scanConnectionRow(row pgx.Row) (ConnectionRow, error) {
 	var c ConnectionRow
 	err := row.Scan(
 		&c.ID, &c.Application, &c.Scopes, &c.DisplayName,
-		&c.AccessTokenEnc, &c.RefreshTokenEnc, &c.TokenExpiresAt,
+		&c.AccessTokenEnc,
 		&c.Workspace, &c.AccountID,
 		&c.CreatedAt, &c.UpdatedAt,
 	)
@@ -110,26 +98,6 @@ func (r *pgRepository) Delete(ctx context.Context, id string) (string, error) {
 		return "", shared.DBError(err)
 	}
 	return deletedID, nil
-}
-
-func (r *pgRepository) UpsertGoogle(ctx context.Context, params UpsertGoogleParams) (ConnectionRow, error) {
-	c, err := scanConnectionRow(r.pool.QueryRow(ctx, `
-		INSERT INTO connections (application, scopes, display_name, access_token, refresh_token, token_expires_at)
-		VALUES ('google', $1, $2, $3, $4, $5)
-		ON CONFLICT (application) WHERE application = 'google'
-		DO UPDATE SET
-			scopes = EXCLUDED.scopes,
-			display_name = EXCLUDED.display_name,
-			access_token = EXCLUDED.access_token,
-			refresh_token = EXCLUDED.refresh_token,
-			token_expires_at = EXCLUDED.token_expires_at
-		RETURNING `+connectionColumns,
-		params.Scopes, params.DisplayName, params.AccessTokenEnc, params.RefreshTokenEnc, params.TokenExpiresAt,
-	))
-	if err != nil {
-		return ConnectionRow{}, shared.DBError(err)
-	}
-	return c, nil
 }
 
 // UpsertLinear inserts a Linear account or, when the same workspace + user is

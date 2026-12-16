@@ -439,7 +439,7 @@ func TestRemoveTodosEventsHabitsMigration(t *testing.T) {
 func TestInkNotebooksMigration(t *testing.T) {
 	db := testDatabase(t)
 	m := newMigrator(t, db)
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(20); err != nil {
 		t.Fatal(err)
 	}
 	var id string
@@ -473,7 +473,66 @@ func TestInkNotebooksMigration(t *testing.T) {
 	if _, err := db.Exec(`SELECT 1 FROM ink_notebooks`); err == nil {
 		t.Fatal("the down file must drop ink_notebooks")
 	}
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(20); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// Migration 0021 removes the Google account connection: stored Google rows are
+// deleted, Linear rows survive untouched, the Google-only unique index and the
+// token columns only Google used go, and the down file restores the schema
+// shape (not the rows).
+func TestRemoveGoogleConnectionsMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(20); err != nil {
+		t.Fatalf("migrate to 0020: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO connections (application, scopes, display_name, access_token, refresh_token, token_expires_at)
+	                      VALUES ('google', '{calendar,tasks}', 'me@example.com', 'enc', 'enc', NOW())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO connections (application, scopes, display_name, access_token, workspace, account_id)
+	                      VALUES ('linear', '{read}', 'me@example.com', 'enc', 'wabarurse', 'user-1')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("apply 0021: %v", err)
+	}
+	var google, linear int
+	if err := db.QueryRow(`SELECT count(*) FILTER (WHERE application = 'google'), count(*) FILTER (WHERE application = 'linear') FROM connections`).Scan(&google, &linear); err != nil {
+		t.Fatal(err)
+	}
+	if google != 0 || linear != 1 {
+		t.Fatalf("after 0021: google rows = %d, linear rows = %d, want 0 and 1", google, linear)
+	}
+	for _, col := range []string{"refresh_token", "token_expires_at"} {
+		if _, err := db.Exec(`SELECT ` + col + ` FROM connections`); err == nil {
+			t.Errorf("%s must be gone after 0021", col)
+		}
+	}
+	var idx int
+	if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = 'connections_google_unique_idx'`).Scan(&idx); err != nil || idx != 0 {
+		t.Fatalf("google unique index count = %d (%v), want 0", idx, err)
+	}
+	var kept string
+	if err := db.QueryRow(`SELECT access_token FROM connections WHERE application = 'linear'`).Scan(&kept); err != nil || kept != "enc" {
+		t.Fatalf("linear key = %q (%v), want it untouched", kept, err)
+	}
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("roll back 0021: %v", err)
+	}
+	if _, err := db.Exec(`SELECT refresh_token, token_expires_at FROM connections`); err != nil {
+		t.Fatalf("token columns must exist again after the down migration: %v", err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = 'connections_google_unique_idx'`).Scan(&idx); err != nil || idx != 1 {
+		t.Fatalf("google unique index count = %d (%v), want 1 after down", idx, err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM connections WHERE application = 'google'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatalf("re-apply 0021: %v", err)
 	}
 }

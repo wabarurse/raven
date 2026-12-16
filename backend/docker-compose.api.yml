@@ -39,8 +39,8 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
       S3_BUCKET: ${S3_BUCKET:?set S3_BUCKET, e.g. twozero2}
-      # 64 hex chars. Must equal old raven's key, or stored data (Google
-      # connection tokens) can't be decrypted.
+      # 64 hex chars. Must equal old raven's key, or stored data (Linear
+      # connection keys) can't be decrypted.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY to old raven's 64-hex key}
       # Public base URL embedded in file/hnote proxy URLs and share pages
       # returned to clients (the server would otherwise use
@@ -53,11 +53,6 @@ services:
       PORT: "8080"
 
       # ── optional ──────────────────────────────────────────────────────────
-      # Google OAuth (connections). Not validated at boot; the connections
-      # service reports "not configured" only when used.
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL:-}
       # Endpoint signed into presigned/public object URLs. Empty = S3_ENDPOINT.
       # No current code path hands such a URL to clients (files and hnotes are
       # proxied through API_PUBLIC_BASE_URL), so MinIO needs no public route.

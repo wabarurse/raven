@@ -43,10 +43,6 @@ func (m *memRepo) Delete(_ context.Context, id string) (string, error) {
 	return "", shared.NotFound("connection " + id + " not found")
 }
 
-func (m *memRepo) UpsertGoogle(context.Context, UpsertGoogleParams) (ConnectionRow, error) {
-	return ConnectionRow{}, errors.New("not used")
-}
-
 func (m *memRepo) UpsertLinear(_ context.Context, p UpsertLinearParams) (ConnectionRow, error) {
 	for i, r := range m.rows {
 		if r.Application == "linear" && r.Workspace != nil && *r.Workspace == p.Workspace && r.AccountID != nil && *r.AccountID == p.AccountID {
@@ -138,7 +134,7 @@ func newLinearService(t *testing.T, fake *fakeLinear) (*service, *memRepo, *shar
 		t.Fatal(err)
 	}
 	repo := &memRepo{}
-	svc := NewService(repo, cipher, &shared.Config{EncryptionKey: key}).(*service)
+	svc := NewService(repo, cipher).(*service)
 	svc.linear = &linearClient{endpoint: srv.URL, http: srv.Client()}
 	return svc, repo, cipher
 }

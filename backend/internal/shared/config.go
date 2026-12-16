@@ -26,15 +26,9 @@ type Config struct {
 	APIPublicBaseURL string
 
 	// APIToken is the shared bearer token every /api route (except the public
-	// share pages' needs and the OAuth callback) requires when set. Read from
+	// share pages' needs) requires when set. Read from
 	// RAVEN_API_TOKEN; empty keeps the API open (with a startup warning).
 	APIToken string
-
-	// Google OAuth — optional. Not validated at boot so the server still starts
-	// without them; the connections service validates lazily when actually used.
-	GoogleClientID         string
-	GoogleClientSecret     string
-	GoogleOAuthRedirectURL string
 }
 
 // devDefault forces env var name to the local-dev value, overriding anything
@@ -128,9 +122,6 @@ func LoadConfig() (*Config, error) {
 		cfg.Port = "8080"
 	}
 
-	cfg.GoogleClientID = os.Getenv("GOOGLE_CLIENT_ID")
-	cfg.GoogleClientSecret = os.Getenv("GOOGLE_CLIENT_SECRET")
-	cfg.GoogleOAuthRedirectURL = os.Getenv("GOOGLE_OAUTH_REDIRECT_URL")
 	cfg.APIPublicBaseURL = os.Getenv("API_PUBLIC_BASE_URL")
 	if cfg.APIPublicBaseURL == "" {
 		cfg.APIPublicBaseURL = "http://localhost:" + cfg.Port

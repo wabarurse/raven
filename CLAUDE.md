@@ -85,13 +85,18 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   from `twozero-api` only.
 - API auth is one shared bearer token: `RAVEN_API_TOKEN` (`backend/internal/shared/auth.go`,
   `RequireAPIToken`). Set → every `/api/*` route needs `Authorization: Bearer <token>` (401
-  `UNAUTHORIZED` otherwise) except the Google OAuth callback and `GET /api/files/{id}/content|thumbnail`
+  `UNAUTHORIZED` otherwise) except `GET /api/files/{id}/content|thumbnail`
   (the public share pages embed them); `/health` and `/share/…` mount at the root and stay open.
   Unset → open API + startup warning (never break an updating deployment). Clients keep the token
   per device (`api_token` in raven-tui's settings.toml, the Keychain in ravenink and raven native) and
   send it from every API call (raven-tui's `src/net/api.ts`,
   ravenink's `InkApi`, raven native's `ApiTransport` / `BlobStore`); a 401 surfaces as "api token
   rejected" in the sync status. Any new HTTP call to the API must send it.
+- Connections (`backend/internal/connections`) are Linear only: personal API keys encrypted with
+  `ENCRYPTION_KEY` (AES-256-GCM) in `connections.access_token`. The Google account connection (OAuth
+  connect + callback, `GOOGLE_*` config) was removed on 2026-12-16 (owner: "remove the google account
+  connection feature entirely"); migration 0021 deletes the stored Google rows, the Google-only unique
+  index and the `refresh_token` / `token_expires_at` columns. No client ever had a Google connect UI.
 
 ## ravenh (deleted 2026-12-14) and the import into ravenink
 - ravenh (`mobile/hnotes/`, SwiftUI + PencilKit, bundle id `com.twozero.ravenh`) was replaced by ravenink (owner 2026-12-14: "completely replace the hnotes
@@ -362,7 +367,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `.claude/plans/2026-11-13-raven-tui.md`, its rows mapped in the V8 parity table). The owner's
   quick start is `tui/README.md`. `make tui` runs it with `IS_DEV=true`; `make install-tui` installs
   `~/.local/bin/raven-tui`. It never opens another app's database, and it is only ever the terminal
-  app — iOS and the server keep their own behaviour (D2: Anthropic refine, Google, Linear).
+  app — iOS and the server keep their own behaviour (D2: Anthropic refine, Linear).
 - Verification: `npm run check:tui` (fmt, clippy `-D warnings`, every test, golden) is the bar for
   any change under `tui/`; `npm run test:tui:perf` for anything near a budget (v2 §7 "Budgets"; it
   prints the figures; memory is held to 80 MB as **live** memory — the physical footprint minus
@@ -384,7 +389,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   check`; in the app `:settings` runs `settings.edit` (`:settings check` says what is in use and
   syncs once): the runtime pauses the input thread (`InputControl`), leaves the alternate screen,
   runs the editor, comes back and `settings::reload` applies a changed server / token (sync restarts)
-  or images mode. There is no settings screen and no connections (Google connect, the Linear title
+  or images mode. There is no settings screen and no connections (the Linear title
   lookup) any more.
 - **The move from v1** (`raven-store` `migrate.rs`, D3): on the first normal start of anything (app,
   `settings …`, `--self-test`; **never a dev run** — `IS_DEV=true` touches only `~/.raven/dev/`) when

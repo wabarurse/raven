@@ -15,7 +15,7 @@
 # another checkout, or a grader without fighting over ports. Find them with:
 #   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml port twozero-api 8080
 #
-# It does NOT cover: Traefik routing, the real Dokploy network, Google OAuth,
+# It does NOT cover: Traefik routing, the real Dokploy network,
 # or the prod database. Credentials below are the same local-only defaults as
 # docker-compose.dev.yml — never use them in prod.
 
@@ -69,9 +69,6 @@ services:
       API_PUBLIC_BASE_URL: http://localhost:8080
       # Open by default; `RAVEN_API_TOKEN=… docker compose …` turns auth on.
       RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:-}
-      GOOGLE_CLIENT_ID: ""
-      GOOGLE_CLIENT_SECRET: ""
-      GOOGLE_OAUTH_REDIRECT_URL: ""
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
       interval: 5s

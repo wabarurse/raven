@@ -22,7 +22,7 @@ import (
 // key belongs to (viewer) and which workspace it opens (organization.urlKey —
 // the `linear.app/<workspace>/…` segment of every issue URL). Several accounts
 // may be connected, one row per workspace + user; the key is stored encrypted
-// in `access_token` exactly like the Google OAuth tokens.
+// in `access_token` (AES-256-GCM, base64).
 
 // linearAPIURL is Linear's single GraphQL endpoint.
 const linearAPIURL = "https://api.linear.app/graphql"
