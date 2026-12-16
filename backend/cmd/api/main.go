@@ -32,7 +32,7 @@ func main() {
 	}
 
 	// Validate ENCRYPTION_KEY by constructing the cipher at startup. Reused below
-	// by the connections service to encrypt/decrypt OAuth tokens.
+	// by the connections service to encrypt/decrypt the stored Linear API keys.
 	cipher, err := shared.NewCipher(cfg.EncryptionKey)
 	if err != nil {
 		slog.Error("encryption key invalid", "err", err)
@@ -100,7 +100,7 @@ func main() {
 		inknotes.NewHandler(inknotes.NewService(inknotes.NewRepository(pool)), store).RegisterRoutes(api)
 		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
 		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
-		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher, cfg)).RegisterRoutes(api)
+		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher)).RegisterRoutes(api)
 		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
 		syncpkg.NewHandler(syncpkg.NewService(pool, store, cfg.APIPublicBaseURL), store).RegisterRoutes(api)
 	})
