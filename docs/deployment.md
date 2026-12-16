@@ -2,7 +2,7 @@
 
 The `twozero-api` container (Go) runs with Postgres and MinIO through Docker Compose on Dokploy (`backend/docker-compose.yml`). It runs the database migrations on start. Local development needs none of this: see "Local setup" in the `README.md`.
 
-## Environment
+## 🔧 Environment
 
 Set these in Dokploy's Environment tab. Never create a `.env` in the checkout.
 
@@ -20,7 +20,7 @@ Set these in Dokploy's Environment tab. Never create a `.env` in the checkout.
 
 Rolling out the token: set it in each app first (raven-tui: `api_token` in `~/.raven/settings.toml`; ravenink and raven native: Settings → api token), then in Dokploy. Until it is set the API is open and logs a warning.
 
-## Deploy
+## 🚀 Deploy
 
 Press Deploy in Dokploy, or run:
 
@@ -38,7 +38,7 @@ It answers `{"data":{"status":"ok"}}`.
 
 `backend/docker-compose.api.yml` runs the API alone, against Postgres and MinIO that run elsewhere on `dokploy-network`. Every value in the table except `POSTGRES_PASSWORD` and `DOKPLOY_NETWORK_EXTERNAL` is then required.
 
-## Extras
+## 🧩 Extras
 
 **Google account connection.** In Google Cloud create an OAuth 2.0 **Web application** client and add this redirect URI, then set the three `GOOGLE_*` variables (`GOOGLE_OAUTH_REDIRECT_URL` is the same address):
 
@@ -50,7 +50,7 @@ While the consent screen is in testing mode, add your account as a test user.
 
 **pgAdmin.** In Dokploy's Domains tab add a domain for the `pgadmin` service (port 80, HTTPS). Log in with `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD` from the Environment tab; the Postgres server is already registered.
 
-## Replacing ravenh with ravenink
+## 🔀 Replacing ravenh with ravenink
 
 Each step is yours; the build does none of them.
 
