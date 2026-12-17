@@ -13,7 +13,6 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
-	"github.com/wabarurse/raven/internal/connections"
 	"github.com/wabarurse/raven/internal/files"
 	"github.com/wabarurse/raven/internal/hnotes"
 	"github.com/wabarurse/raven/internal/inknotes"
@@ -28,14 +27,6 @@ func main() {
 	cfg, err := shared.LoadConfig()
 	if err != nil {
 		slog.Error("config error", "err", err)
-		os.Exit(1)
-	}
-
-	// Validate ENCRYPTION_KEY by constructing the cipher at startup. Reused below
-	// by the connections service to encrypt/decrypt the stored Linear API keys.
-	cipher, err := shared.NewCipher(cfg.EncryptionKey)
-	if err != nil {
-		slog.Error("encryption key invalid", "err", err)
 		os.Exit(1)
 	}
 
@@ -100,7 +91,6 @@ func main() {
 		inknotes.NewHandler(inknotes.NewService(inknotes.NewRepository(pool)), store).RegisterRoutes(api)
 		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
 		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
-		connections.NewHandler(connections.NewService(connections.NewRepository(pool), cipher)).RegisterRoutes(api)
 		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
 		syncpkg.NewHandler(syncpkg.NewService(pool, store, cfg.APIPublicBaseURL), store).RegisterRoutes(api)
 	})

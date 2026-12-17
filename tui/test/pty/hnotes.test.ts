@@ -21,7 +21,7 @@ const serve = (api: FakeApi): void => {
   remote.setBlob(PREVIEW, "image/png", writtenPagePng(1224, 1584));
 };
 
-test("handwritten notes, links, connections and sharing work in a real terminal", async () => {
+test("handwritten notes, links and sharing work in a real terminal", async () => {
   const api = FakeApi.start();
   try {
     serve(api);

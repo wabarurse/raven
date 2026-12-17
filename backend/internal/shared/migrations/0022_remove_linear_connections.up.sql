@@ -1,0 +1,11 @@
+-- Remove the Linear connection (owner 2026-12-16: "there should be no external
+-- connections at all"). The connections API is gone; the stored Linear API keys
+-- (encrypted) are deleted so no credential for a third party stays in the database.
+--
+-- Expand/contract: the `connections` table and its columns (refresh_token,
+-- token_expires_at from 0021, workspace, account_id and the Linear unique index)
+-- STAY for now. The previous API binary still queries the table (list, delete,
+-- Linear upsert) and production moves blue/green, so both binaries run against
+-- this schema during the switch. A later migration drops the table once no old
+-- binary is left.
+DELETE FROM connections;

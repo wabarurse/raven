@@ -153,18 +153,3 @@ export function formatAppLink(match: AppLinkMatch, text: string | null): string 
   const c = clean(text);
   return `[${c === "" ? match.label : c}](${match.url})`;
 }
-
-export type LinearIssueRef = { workspace: string; identifier: string; url: string };
-
-export function parseLinearIssueUrl(raw: string): LinearIssueRef | null {
-  const m = matchAppLink(raw);
-  if (m === null || m.linear === null) {
-    return null;
-  }
-  return { workspace: m.linear.workspace, identifier: m.linear.identifier, url: m.url };
-}
-
-export function formatLinearIssueLink(ref: LinearIssueRef, title: string | null): string {
-  const c = clean(title);
-  return `[${c === "" ? ref.identifier : `${ref.identifier}: ${c}`}](${ref.url})`;
-}
