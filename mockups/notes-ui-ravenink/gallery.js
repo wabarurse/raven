@@ -23,9 +23,9 @@
   /* options */
   const names=[['phone','iPhone'],['pad','iPad']];
   const screens=[['library','Library'],['editor','Note editor'],['search','Search'],['settings','Settings']];
-  $('#nav').innerHTML=`<a href="#ref">Today</a>`+OPTIONS.map(o=>`<a href="#${o.id}">${o.letter} · ${o.name}</a>`).join('')+`<a href="#notes">Notes</a>`;
+  $('#nav').innerHTML=`<a href="d.html" style="background:#fff;color:#000;font-weight:600">▶ D live</a><a href="#ref">Today</a>`+OPTIONS.map(o=>`<a href="#${o.id}">${o.letter} · ${o.name}</a>`).join('')+`<a href="#notes">Notes</a>`;
   $('#opts').innerHTML=OPTIONS.map(o=>{
-    let h=`<section id="${o.id}"><h2><span class="l">${o.letter}</span>${o.name}</h2><p class="lead">${o.idea}</p><div class="facts"><b>Keeps</b><span>${o.keeps}</span><b>Drops / changes</b><span>${o.drops}</span></div>`;
+    let h=`<section id="${o.id}"><h2><span class="l">${o.letter}</span>${o.name}</h2><p class="lead">${o.idea}</p>${o.id==='d'?'<a class="tryd2" href="d.html">▶ Open the clickable prototype of D</a>':''}<div class="facts"><b>Keeps</b><span>${o.keeps}</span><b>Drops / changes</b><span>${o.drops}</span></div>`;
     for(const [k,n] of names){
       h+=`<h3>${n}</h3><div class="devs ${k}">`+screens.concat(o.screens[k].menu?[['menu','New menu']]:[]).map(([s,sn])=>`<figure class="fig"><div class="fr ${k}" data-o="${o.id}" data-k="${k}" data-s="${s}"><div class="scaler">${o.screens[k][s]()}</div></div><figcaption>${o.letter} · ${n} · ${sn}</figcaption></figure>`).join('')+`</div>`;
     }
