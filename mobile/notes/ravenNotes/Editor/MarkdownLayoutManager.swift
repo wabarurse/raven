@@ -101,7 +101,7 @@ final class MarkdownLayoutManager: NSLayoutManager {
         context.setFillColor(self.theme.checkbox.cgColor)
         context.addPath(path.cgPath)
         context.fillPath()
-        context.setStrokeColor(UIColor.white.cgColor)
+        context.setStrokeColor(self.theme.checkboxTick.cgColor)
         context.setLineWidth(1.8)
         context.setLineCap(.round)
         context.setLineJoin(.round)
