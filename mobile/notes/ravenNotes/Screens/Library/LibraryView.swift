@@ -82,6 +82,7 @@ struct LibraryView: View {
         .accessibilityLabel("trash (\(app.trashed.count))")
         .accessibilityIdentifier("trash-button")
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 10)
   }
 
