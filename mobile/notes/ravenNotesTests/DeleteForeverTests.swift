@@ -100,6 +100,21 @@ final class DeleteForeverTests: XCTestCase {
     XCTAssertTrue(try XCTUnwrap(try row(stack, note.id)).bool("purge_pending"))
   }
 
+  /// A push that dies on an attachment upload never sent its manifest: no mark, so a note
+  /// deleted forever afterwards still goes at once.
+  func testAPushThatFailsOnABlobBeforeTheManifestMarksNothing() async throws {
+    let stack = try TestStack()
+    let note = try stack.repo.createNote(title: "scratch")
+    _ = try stack.repo.createFile(name: "a.png", mimeType: "image/png", bytes: Data("png".utf8))
+    stack.server.script(blobFail: [["match": "/blob", "status": 500]])
+    await stack.engine.syncNow()
+    XCTAssertFalse(pushedNotes(stack).contains { $0["id"] as? String == note.id }, "the manifest never left")
+    XCTAssertNil(try stack.db.get("SELECT 1 AS one FROM note_push_attempts WHERE id = ?", [note.id]))
+    try stack.repo.deleteNote(note.id)
+    try stack.repo.hardDeleteNote(note.id)
+    XCTAssertNil(try row(stack, note.id))
+  }
+
   /// A note that no push was ever attempted for (offline from the start, or the push is not
   /// due yet) is provably local-only: deleted at once, nothing sent, no mark left.
   func testANoteNoPushWasEverAttemptedForIsDeletedAtOnce() async throws {

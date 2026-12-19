@@ -83,11 +83,6 @@ actor SyncEngine {
     do {
       let base = baseUrl()
 
-      // 0. Remember, durably and before anything leaves the device, that these notes were
-      //    offered to the server: if the answer is lost, "never acknowledged" no longer
-      //    means "never sent" (`NotesRepo.hardDeleteNote`).
-      try batch(notes.map { ("INSERT OR IGNORE INTO note_push_attempts (id) VALUES (?)", [$0.string("id")]) })
-
       // 1. Dirty file bytes first (blobs-first: an interrupted push leaves only
       //    orphaned objects at deterministic keys, overwritten on retry).
       for f in files where f.bool("blob_dirty") && !f.bool("is_deleted") {
@@ -112,6 +107,11 @@ actor SyncEngine {
                            isPinned: f.bool("is_pinned"), isDeleted: f.bool("is_deleted"),
                            createdAt: f.string("created_at"), updatedAt: f.string("updated_at"))
         })
+      // Remember, durably and before the manifest leaves the device, that these notes were
+      // offered to the server: if the answer is lost, "never acknowledged" no longer means
+      // "never sent" (`NotesRepo.hardDeleteNote`). After the blob uploads, so a push that
+      // fails there (offline, a missing attachment) marks nothing it did not send.
+      try batch(notes.map { ("INSERT OR IGNORE INTO note_push_attempts (id) VALUES (?)", [$0.string("id")]) })
       let response = try await api.fetch(PushResponse.self, "/api/sync/push", method: "POST", body: try JSONEncoder().encode(request))
 
       // 3. Clear flags, but only on rows unchanged since the snapshot, so an
