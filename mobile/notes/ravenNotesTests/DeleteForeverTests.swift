@@ -1,0 +1,304 @@
+import XCTest
+@testable import ravenNotes
+
+/// "Delete forever" of a note must reach the server before the row is allowed to go,
+/// or the note stays on the server (and other apps) and a later pull brings it back.
+/// Not part of the TypeScript golden fixtures: the engine those came from hard-deleted
+/// the row at once (this is the fix), so these are the app's own scripted scenarios.
+final class DeleteForeverTests: XCTestCase {
+  private static let old = "2026-11-01T08:00:00.000Z"
+
+  /// A note the server already has (acknowledged: `base_updated_at` set).
+  private func seedSynced(_ stack: TestStack, id: String = "n1", deleted: Bool = false, dirty: Bool = false) throws {
+    try stack.insert("notes", [[
+      "id": id, "title": "Keep out", "content": "secret", "is_pinned": 0, "is_public": 0, "is_deleted": deleted ? 1 : 0,
+      "created_at": Self.old, "updated_at": Self.old, "base_updated_at": Self.old, "dirty": dirty ? 1 : 0,
+    ]])
+  }
+
+  private func row(_ stack: TestStack, _ id: String = "n1") throws -> Row? {
+    try stack.db.get("SELECT * FROM notes WHERE id = ?", [id])
+  }
+
+  private func visible(_ stack: TestStack) throws -> [String] {
+    try stack.repo.listNotes().map(\.id) + stack.repo.listTrashedNotes().map(\.id)
+  }
+
+  private func pushReply(_ notes: Any = "$echo") -> [String: Any] {
+    ["data": ["applied": ["notes": 1, "files": 0], "notes": notes]]
+  }
+
+  private func pullReply(cursor: String, _ notes: [[String: Any]]) -> [String: Any] {
+    ["data": ["cursor": cursor, "notes": notes, "files": [] as [Any]]]
+  }
+
+  /// The server's row for `id`, as the pull and the push answer carry it.
+  private func wire(_ id: String = "n1", deleted: Bool, at updatedAt: String, content: String = "secret") -> [String: Any] {
+    ["id": id, "title": "Keep out", "content": content, "isPinned": false, "isPublic": false, "isDeleted": deleted,
+     "createdAt": Self.old, "updatedAt": updatedAt]
+  }
+
+  private func pushedNotes(_ stack: TestStack) -> [[String: Any]] {
+    stack.server.requests
+      .filter { ($0["url"] as? String)?.hasSuffix("/api/sync/push") == true }
+      .flatMap { (($0["body"] as? [String: Any])?["notes"] as? [[String: Any]]) ?? [] }
+  }
+
+  // MARK: case 1: the server never heard of the note
+
+  func testANoteThatNeverReachedTheServerIsDeletedAtOnce() async throws {
+    let stack = try TestStack()
+    let note = try stack.repo.createNote(title: "scratch")
+    try stack.repo.deleteNote(note.id)
+    try stack.repo.hardDeleteNote(note.id)
+    XCTAssertNil(try row(stack, note.id), "nothing to tell the server: the row goes at once")
+    XCTAssertEqual(stack.engine.countPending(), 0)
+    stack.server.script()
+    let pushed = try await stack.engine.push()
+    XCTAssertFalse(pushed)
+    XCTAssertEqual(stack.server.requests.count, 0)
+  }
+
+  // MARK: case 2: the server has the note
+
+  func testASyncedNoteIsHiddenAtOnceAndItsDeleteIsPushedBeforeTheRowGoes() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    try stack.repo.deleteNote("n1")
+    try stack.repo.hardDeleteNote("n1")
+
+    let held = try XCTUnwrap(try row(stack))
+    XCTAssertTrue(held.bool("purge_pending"))
+    XCTAssertTrue(held.bool("dirty"), "still queued: the server has not heard of the delete yet")
+    XCTAssertTrue(held.bool("is_deleted"))
+    XCTAssertEqual(try visible(stack), [], "hidden from the list and the trash")
+    XCTAssertNil(try stack.repo.getNote("n1"))
+    XCTAssertEqual(stack.engine.countPending(), 1)
+
+    // The server keeps the delete (what it was sent), then the pull offers that row again.
+    let sentAt = held.string("updated_at")
+    stack.server.script(replies: [pushReply(), pullReply(cursor: "9", [wire(deleted: true, at: sentAt)])])
+    await stack.engine.syncNow()
+
+    let sent = pushedNotes(stack)
+    XCTAssertEqual(sent.count, 1)
+    XCTAssertEqual(sent.first?["id"] as? String, "n1")
+    XCTAssertEqual(sent.first?["isDeleted"] as? Bool, true, "the server learns of the delete")
+    XCTAssertNil(try row(stack), "gone once the server confirmed and the pull went past it")
+    XCTAssertEqual(try visible(stack), [], "the pull did not put it back in the trash")
+    XCTAssertEqual(try NotesSchema.syncState(stack.db, SyncEngine.cursorKey), "9")
+    XCTAssertEqual(stack.engine.countPending(), 0)
+
+    // And it stays gone.
+    stack.server.script(replies: [pullReply(cursor: "10", [])])
+    _ = try await stack.engine.pull()
+    XCTAssertNil(try row(stack))
+  }
+
+  func testAnUnsyncedTrashAndThePurgeGoOutAsOneDelete() async throws {
+    // trashed offline, then deleted forever offline: one push carries is_deleted = 1
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.repo.deleteNote("n1")
+    let trashedAt = try XCTUnwrap(try row(stack)).string("updated_at")
+    try stack.repo.hardDeleteNote("n1")
+    XCTAssertEqual(try XCTUnwrap(try row(stack)).string("updated_at"), trashedAt, "a trash already queued keeps its stamp")
+    stack.server.script(replies: [pushReply()])
+    _ = try await stack.engine.push()
+    XCTAssertEqual(pushedNotes(stack).count, 1)
+    let tombstone = try XCTUnwrap(try row(stack))
+    XCTAssertTrue(tombstone.bool("purge_pending"))
+    XCTAssertFalse(tombstone.bool("dirty"), "the server confirmed; nothing left to push")
+  }
+
+  func testADeleteForeverOnALiveSyncedNoteSendsTheDeleteToo() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.repo.hardDeleteNote("n1")
+    XCTAssertEqual(try visible(stack), [])
+    stack.server.script(replies: [pushReply()])
+    _ = try await stack.engine.push()
+    XCTAssertEqual(pushedNotes(stack).first?["isDeleted"] as? Bool, true)
+  }
+
+  func testATrashThatAlreadySyncedLeavesAHiddenTombstoneThatTheNextPullClears() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack, deleted: true)
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    try stack.repo.hardDeleteNote("n1")
+    // Hidden, nothing to push. Not deleted yet: a pull that failed after the push can
+    // leave the cursor behind the delete, and that pull would hand the row back.
+    let tombstone = try XCTUnwrap(try row(stack))
+    XCTAssertTrue(tombstone.bool("purge_pending"))
+    XCTAssertFalse(tombstone.bool("dirty"))
+    XCTAssertEqual(try visible(stack), [])
+    XCTAssertEqual(stack.engine.countPending(), 0)
+    stack.server.script()
+    let pushed = try await stack.engine.push()
+    XCTAssertFalse(pushed, "the server already has the delete: no request")
+    XCTAssertEqual(stack.server.requests.count, 0)
+
+    stack.server.script(replies: [pullReply(cursor: "6", [wire(deleted: true, at: Self.old)])])
+    _ = try await stack.engine.pull()
+    XCTAssertNil(try row(stack))
+    XCTAssertEqual(try visible(stack), [])
+  }
+
+  // MARK: a pull never resurrects it
+
+  func testAPullDoesNotBringAPendingPurgeBack() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    try stack.repo.deleteNote("n1")
+    try stack.repo.hardDeleteNote("n1")
+    let before = try XCTUnwrap(try row(stack)).values
+
+    // Pull alone (the push has not happened): the server still offers the live note.
+    stack.server.script(replies: [pullReply(cursor: "9", [wire(deleted: false, at: "2026-11-02T08:00:00.000Z", content: "older server copy")])])
+    _ = try await stack.engine.pull()
+    XCTAssertJSONEqual(before, try XCTUnwrap(try row(stack)).values, "the row is untouched")
+    XCTAssertEqual(try visible(stack), [])
+    XCTAssertEqual(try NotesSchema.syncState(stack.db, SyncEngine.cursorKey), "5", "the cursor waits for the push, so the row is offered again")
+  }
+
+  func testAPullAfterTheConfirmedPushButBeforeTheRowWentDoesNotShowItInTheTrash() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    try stack.repo.deleteNote("n1")
+    try stack.repo.hardDeleteNote("n1")
+    let sentAt = try XCTUnwrap(try row(stack)).string("updated_at")
+
+    // push confirmed, then the pull fails (offline): a hidden tombstone, cursor still behind the delete
+    stack.server.script(replies: [pushReply(), ["network": true]])
+    await stack.engine.syncNow()
+    let tombstone = try XCTUnwrap(try row(stack))
+    XCTAssertTrue(tombstone.bool("purge_pending"))
+    XCTAssertFalse(tombstone.bool("dirty"))
+    XCTAssertEqual(try NotesSchema.syncState(stack.db, SyncEngine.cursorKey), "5")
+    XCTAssertEqual(try visible(stack), [])
+
+    // The pull that finally works returns the deleted row: it must not land in the trash.
+    stack.server.script(replies: [pullReply(cursor: "9", [wire(deleted: true, at: sentAt)])])
+    _ = try await stack.engine.pull()
+    XCTAssertEqual(try visible(stack), [])
+    XCTAssertNil(try row(stack))
+  }
+
+  func testANewerEditFromAnotherDeviceBeatsAPendingPurge() async throws {
+    // The server kept another device's later edit: the note comes back with that text.
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.repo.deleteNote("n1")
+    try stack.repo.hardDeleteNote("n1")
+    let newer = "2099-01-01T00:00:00.000Z"
+    stack.server.script(replies: [pushReply([wire(deleted: false, at: newer, content: "typed on the iPad")]), pullReply(cursor: "9", [])])
+    await stack.engine.syncNow()
+    let back = try XCTUnwrap(try row(stack))
+    XCTAssertFalse(back.bool("purge_pending"))
+    XCTAssertFalse(back.bool("is_deleted"))
+    XCTAssertEqual(try stack.repo.getNote("n1")?.content, "typed on the iPad")
+  }
+
+  func testARemoteRestoreAfterAConfirmedPurgeIsNotLost() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack, deleted: true)
+    try stack.repo.hardDeleteNote("n1")
+    stack.server.script(replies: [pullReply(cursor: "9", [wire(deleted: false, at: "2099-01-01T00:00:00.000Z", content: "restored elsewhere")])])
+    _ = try await stack.engine.pull()
+    XCTAssertEqual(try stack.repo.getNote("n1")?.content, "restored elsewhere")
+    XCTAssertFalse(try XCTUnwrap(try row(stack)).bool("purge_pending"))
+  }
+
+  // MARK: crash between the push and the purge
+
+  func testALostPushAnswerLeavesTheRowHiddenAndTheDeleteIsSentAgain() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    try stack.repo.deleteNote("n1")
+    try stack.repo.hardDeleteNote("n1")
+    let sentAt = try XCTUnwrap(try row(stack)).string("updated_at")
+
+    // The server took the push, the answer never arrived (the app was killed / went offline).
+    stack.server.script(replies: [["network": true]])
+    await stack.engine.syncNow()
+    let stuck = try XCTUnwrap(try row(stack))
+    XCTAssertTrue(stuck.bool("purge_pending"))
+    XCTAssertTrue(stuck.bool("dirty"), "unconfirmed: still queued")
+    XCTAssertEqual(try visible(stack), [])
+
+    // Next launch: a fresh engine on the same store sends it again, then pulls the server's copy.
+    let relaunched = SyncEngine(db: stack.db, blobs: stack.server, api: stack.server, clock: stack.clock, baseUrl: { TestStack.base })
+    stack.server.script(replies: [pushReply(), pullReply(cursor: "9", [wire(deleted: true, at: sentAt)])])
+    await relaunched.syncNow()
+    XCTAssertEqual(pushedNotes(stack).first?["isDeleted"] as? Bool, true)
+    XCTAssertNil(try row(stack))
+    XCTAssertEqual(try visible(stack), [])
+  }
+
+  func testAKillBetweenTheConfirmedPushAndThePullKeepsItHiddenAndFinishesOnTheNextLaunch() async throws {
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    try stack.repo.deleteNote("n1")
+    try stack.repo.hardDeleteNote("n1")
+    let sentAt = try XCTUnwrap(try row(stack)).string("updated_at")
+
+    stack.server.script(replies: [pushReply()])
+    _ = try await stack.engine.push()   // the app dies right here
+    let tombstone = try XCTUnwrap(try row(stack))
+    XCTAssertTrue(tombstone.bool("purge_pending"))
+    XCTAssertFalse(tombstone.bool("dirty"))
+    XCTAssertEqual(try visible(stack), [])
+
+    let relaunched = SyncEngine(db: stack.db, blobs: stack.server, api: stack.server, clock: stack.clock, baseUrl: { TestStack.base })
+    stack.server.script(replies: [pullReply(cursor: "9", [wire(deleted: true, at: sentAt)])])
+    _ = try await relaunched.pull()
+    XCTAssertNil(try row(stack))
+    XCTAssertEqual(try visible(stack), [])
+    XCTAssertEqual(stack.server.requests.count, 1, "no push this time: the server already has the delete")
+  }
+
+  // MARK: the other doors
+
+  func testADeletedForeverNoteCannotBeRestored() throws {
+    let stack = try TestStack()
+    try seedSynced(stack)
+    try stack.repo.deleteNote("n1")
+    try stack.repo.hardDeleteNote("n1")
+    try stack.repo.restoreNote("n1")
+    XCTAssertEqual(try visible(stack), [])
+    XCTAssertTrue(try XCTUnwrap(try row(stack)).bool("is_deleted"))
+  }
+
+  func testTheNewColumnArrivesWithAMigrationOnAStoreAtVersionFour() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("raven-v4-\(UUID().uuidString)/twozero.db")
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let db = try SQLiteDatabase(url: url)
+    for index in 0..<4 { try db.exec(NotesSchema.migrations[index]) }
+    try db.exec("PRAGMA user_version = 4")
+    try db.run("INSERT INTO notes (id, title, content, created_at, updated_at, base_updated_at, dirty) VALUES ('a', 'A', 'x', ?, ?, ?, 0)", [Self.old, Self.old, Self.old])
+    XCTAssertEqual(NotesSchema.migrations.count, 5)
+    try NotesSchema.migrate(db)
+    XCTAssertEqual(db.userVersion, 5)
+    let migrated = try XCTUnwrap(try db.get("SELECT * FROM notes WHERE id = 'a'"))
+    XCTAssertEqual(migrated.int("purge_pending"), 0)
+    XCTAssertEqual(migrated.string("content"), "x")
+    XCTAssertEqual(try db.get("SELECT COUNT(*) AS n FROM sync_state WHERE key = 'revision_cursor'")?.int("n"), 0)
+  }
+
+  /// Attachments have no delete-forever (files are only ever soft-deleted: `deleteFile`),
+  /// so there is no hard-delete path to fix; a deleted file still rides the next push.
+  func testADeletedFileIsOnlyEverSoftDeletedAndPushed() async throws {
+    let stack = try TestStack()
+    let file = try stack.repo.createFile(name: "a.png", mimeType: "image/png", bytes: Data("png".utf8))
+    try stack.repo.deleteFile(file.id)
+    let rows = try stack.db.all("SELECT is_deleted, dirty FROM files WHERE id = ?", [file.id])
+    XCTAssertEqual(rows.count, 1)
+    XCTAssertTrue(rows[0].bool("is_deleted"))
+    XCTAssertTrue(rows[0].bool("dirty"))
+  }
+}

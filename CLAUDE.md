@@ -183,6 +183,13 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   attachment helpers, the note index, schema and default titles. Nothing regenerates them; a
   deliberate behaviour change edits the fixture with the Swift change. The app reads nothing outside
   `mobile/notes` (the icon aside).
+- **Delete forever (notes)**: a note the server never acknowledged (`base_updated_at` NULL) is hard-deleted at once. One the
+  server knows gets the local-only column `purge_pending` (schema v5): hidden from lists, trash, search and links, still
+  `dirty` so the next push sends `is_deleted = 1`; the confirmed row stays as a hidden tombstone (`dirty = 0`) so a pull
+  whose cursor is still behind the delete cannot put it back in the trash, and the pull that advances the cursor deletes
+  it (`SyncEngine.doPull`). A newer edit from another device still wins and cancels the purge. Attachments have no
+  delete-forever (soft delete only), so nothing to purge there. Tests: `DeleteForeverTests` (not golden: the TypeScript
+  engine hard-deleted at once).
 - Any new HTTP call must go through `ApiTransport` / `BlobStore` so it carries the bearer token
   (our origin only) and tests can script it; UI code never calls the API for notes.
 - Checks: `npm run test:ravennotes` (= `node mobile/notes/scripts/test.mjs`; `unit`, `ui` or `build`
