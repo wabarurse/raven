@@ -78,21 +78,49 @@ struct NotesRepo {
     try db.run("UPDATE notes SET is_deleted = 1, updated_at = ?, dirty = 1 WHERE id = ?", [clock.nowISO(), id])
   }
 
-  /// Notes in the trash, most recently trashed first.
+  /// Notes in the trash, most recently trashed first. A note deleted forever is
+  /// not in it any more (it is only waiting for the server, see `hardDeleteNote`).
   func listTrashedNotes() throws -> [Note] {
-    try db.all("SELECT * FROM notes WHERE is_deleted = 1 ORDER BY updated_at DESC").map(Note.init)
+    try db.all("SELECT * FROM notes WHERE is_deleted = 1 AND purge_pending = 0 ORDER BY updated_at DESC").map(Note.init)
   }
 
-  /// Bring a trashed note back (pushes as an un-delete).
+  /// Bring a trashed note back (pushes as an un-delete). A note deleted forever
+  /// stays gone.
   func restoreNote(_ id: String) throws {
-    try db.run("UPDATE notes SET is_deleted = 0, updated_at = ?, dirty = 1 WHERE id = ?", [clock.nowISO(), id])
+    try db.run("UPDATE notes SET is_deleted = 0, updated_at = ?, dirty = 1 WHERE id = ? AND purge_pending = 0", [clock.nowISO(), id])
   }
 
-  /// Permanently remove a note from the local mirror (no server round trip).
-  /// Its soft delete has already synced and the pull cursor is past it, so it
-  /// does not reappear on this device.
+  /// "Delete forever" (trash → the owner confirms).
+  ///
+  /// - A note the server never heard of (`base_updated_at` is NULL: no push was ever
+  ///   acknowledged) has nothing to tell the server: the row goes at once.
+  /// - A note the server knows must not just vanish: the row would be gone before the
+  ///   push that carries `is_deleted = 1`, the server would keep the note and a pull
+  ///   (or another app) would bring it back. So the row is marked `purge_pending`
+  ///   (hidden from every list, the trash, search and link lookups) and stays `dirty`
+  ///   so the next push sends the delete as it does for any trashed note. When the
+  ///   server confirms that push the row stays as a hidden tombstone, which keeps the
+  ///   very next pull (the cursor is still behind the delete) from putting it back in
+  ///   the trash; the pull that moves the cursor past it removes the row
+  ///   (`SyncEngine.doPull`). If the trash had already synced (`dirty = 0`) there is
+  ///   nothing to push, the row is a tombstone straight away. It is not deleted right
+  ///   away even then: the pull cursor can still be behind that delete (a failed pull
+  ///   after the push), and the next pull would hand the row back.
   func hardDeleteNote(_ id: String) throws {
-    try db.run("DELETE FROM notes WHERE id = ?", [id])
+    guard let row = try db.get("SELECT base_updated_at FROM notes WHERE id = ?", [id]) else { return }
+    if row.optString("base_updated_at") == nil {
+      try db.run("DELETE FROM notes WHERE id = ?", [id])
+      return
+    }
+    // Already trashed: keep its updated_at (the push in flight, if any, still matches it).
+    // dirty is set only when the server has not seen the delete.
+    try db.run("""
+      UPDATE notes SET purge_pending = 1,
+        dirty = CASE WHEN is_deleted = 1 THEN dirty ELSE 1 END,
+        updated_at = CASE WHEN is_deleted = 1 THEN updated_at ELSE ? END,
+        is_deleted = 1
+      WHERE id = ?
+      """, [clock.nowISO(), id])
   }
 
   // MARK: Files
