@@ -30,7 +30,7 @@ final class TourTests: XCTestCase {
     app.textFields["palette-field"].typeText("atlas")
     Thread.sleep(forTimeInterval: 0.6)
     Shots.save("tour-palette-search")
-    app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+    app.buttons["palette-note"].firstMatch.tap()
     app.textFields["palette-field"].waitToVanish()
 
     app.openLibrary()
