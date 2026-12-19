@@ -59,6 +59,60 @@ final class DeleteForeverTests: XCTestCase {
     XCTAssertEqual(stack.server.requests.count, 0)
   }
 
+  // MARK: case 1 while its first push is in flight
+
+  /// The note's first push is on the wire when the owner trashes it and deletes it forever:
+  /// `base_updated_at` is still NULL so the row went at once, yet the server now has it.
+  func testADeleteForeverDuringTheFirstPushStillReachesTheServer() async throws {
+    let stack = try TestStack()
+    let note = try stack.repo.createNote(title: "scratch")
+    let deleteForever: [String: Any] = ["sql": "DELETE FROM notes WHERE id = ?", "params": [note.id]]
+    var push = pushReply()
+    push["during"] = [deleteForever]
+    stack.server.script(replies: [push])
+    _ = try await stack.engine.push()
+
+    let tombstone = try XCTUnwrap(try row(stack, note.id), "the server has the note: a tombstone carries the delete")
+    XCTAssertTrue(tombstone.bool("purge_pending"))
+    XCTAssertTrue(tombstone.bool("is_deleted"))
+    XCTAssertTrue(tombstone.bool("dirty"))
+    let sentAt = try XCTUnwrap(pushedNotes(stack).first?["updatedAt"] as? String)
+    XCTAssertEqual(tombstone.optString("base_updated_at"), sentAt, "on top of the revision the server holds")
+    XCTAssertEqual(try visible(stack), [])
+
+    // The next sync sends the delete, then the pull that passes it clears the row.
+    stack.server.script(replies: [pushReply(), pullReply(cursor: "3", [])])
+    await stack.engine.syncNow()
+    let sent = pushedNotes(stack)
+    XCTAssertEqual(sent.first?["isDeleted"] as? Bool, true)
+    XCTAssertEqual(sent.first?["baseUpdatedAt"] as? String, sentAt)
+    XCTAssertNil(try row(stack, note.id), "confirmed before the pull went out: that pull clears it")
+    XCTAssertEqual(try visible(stack), [])
+  }
+
+  /// Same, but the push in flight already carried the trash: the server holds the delete,
+  /// so nothing more is sent and the pull offering the deleted row must not refill the trash.
+  func testADeleteForeverWhileTheTrashIsBeingPushedNeverLandsBackInTheTrash() async throws {
+    let stack = try TestStack()
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    let note = try stack.repo.createNote(title: "scratch")
+    try stack.repo.deleteNote(note.id)
+    var push = pushReply()
+    push["during"] = [["sql": "DELETE FROM notes WHERE id = ?", "params": [note.id]] as [String: Any]]
+    stack.server.script(replies: [push])
+    _ = try await stack.engine.push()
+
+    let tombstone = try XCTUnwrap(try row(stack, note.id))
+    XCTAssertTrue(tombstone.bool("purge_pending"))
+    XCTAssertFalse(tombstone.bool("dirty"), "the server already has the delete")
+    let sentAt = try XCTUnwrap(pushedNotes(stack).first?["updatedAt"] as? String)
+
+    stack.server.script(replies: [pullReply(cursor: "9", [wire(note.id, deleted: true, at: sentAt)])])
+    _ = try await stack.engine.pull()
+    XCTAssertEqual(try visible(stack), [])
+    XCTAssertNil(try row(stack, note.id))
+  }
+
   // MARK: case 2: the server has the note
 
   func testASyncedNoteIsHiddenAtOnceAndItsDeleteIsPushedBeforeTheRowGoes() async throws {
@@ -281,13 +335,14 @@ final class DeleteForeverTests: XCTestCase {
     for index in 0..<4 { try db.exec(NotesSchema.migrations[index]) }
     try db.exec("PRAGMA user_version = 4")
     try db.run("INSERT INTO notes (id, title, content, created_at, updated_at, base_updated_at, dirty) VALUES ('a', 'A', 'x', ?, ?, ?, 0)", [Self.old, Self.old, Self.old])
+    try NotesSchema.setSyncState(db, "revision_cursor", "7")
     XCTAssertEqual(NotesSchema.migrations.count, 5)
     try NotesSchema.migrate(db)
     XCTAssertEqual(db.userVersion, 5)
     let migrated = try XCTUnwrap(try db.get("SELECT * FROM notes WHERE id = 'a'"))
     XCTAssertEqual(migrated.int("purge_pending"), 0)
     XCTAssertEqual(migrated.string("content"), "x")
-    XCTAssertEqual(try db.get("SELECT COUNT(*) AS n FROM sync_state WHERE key = 'revision_cursor'")?.int("n"), 0)
+    XCTAssertEqual(try NotesSchema.syncState(db, "revision_cursor"), "7", "v5 keeps the pull cursor: no full re-download")
   }
 
   /// Attachments have no delete-forever (files are only ever soft-deleted: `deleteFile`),

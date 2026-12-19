@@ -114,7 +114,17 @@ actor SyncEngine {
       var ops: [(sql: String, params: [Any?])] = []
       for n in notes {
         let id = n.string("id"), title = n.string("title"), sentAt = n.string("updated_at")
-        guard let remote = response.notes?.first(where: { $0.id == id }) else {
+        let remote = response.notes?.first(where: { $0.id == id })
+        // Deleted forever while this push was in flight: the row had no base yet, so
+        // `hardDeleteNote` removed it at once, but the server has it now. Put back a
+        // hidden tombstone (`NotesRepo.hardDeleteNote`, server-known case) so the delete
+        // still reaches the server and the next pull cannot bring the note back. It runs
+        // after this row's other ops, which then found no row and did nothing. (The clock
+        // is read only for a missing row: the golden fixtures count its ticks.)
+        let gone = try db.get("SELECT 1 AS one FROM notes WHERE id = ?", [id]) == nil
+        let tombstone = gone ? Self.inFlightPurgeTombstone(n, remote: remote, now: clock.nowISO()) : nil
+        defer { if let tombstone { ops.append(tombstone) } }
+        guard let remote else {
           ops.append(("UPDATE notes SET dirty = 0, base_updated_at = updated_at WHERE id = ? AND updated_at = ?", [id, sentAt]))
           continue
         }
@@ -163,6 +173,20 @@ actor SyncEngine {
       fail(error)
       throw error
     }
+  }
+
+  /// The tombstone for a note pushed while it was deleted forever (its row is gone).
+  /// No-op when the row still exists. If the server already holds the delete, nothing is
+  /// left to push (`dirty = 0`); else the tombstone is queued as a delete on top of the
+  /// server's revision.
+  static func inFlightPurgeTombstone(_ n: Row, remote: SyncNoteWire?, now: String) -> (sql: String, params: [Any?]) {
+    let serverDeleted = remote?.isDeleted ?? n.bool("is_deleted")
+    let serverAt = remote?.updatedAt ?? n.string("updated_at")
+    return ("""
+      INSERT INTO notes (id, title, content, is_pinned, is_public, is_deleted, created_at, updated_at, base_updated_at, dirty, purge_pending)
+      SELECT ?, ?, ?, 0, 0, 1, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM notes WHERE id = ?)
+      """, [n.string("id"), n.string("title"), n.string("content"), n.string("created_at"),
+            serverDeleted ? serverAt : now, serverAt, serverDeleted ? 0 : 1, n.string("id")])
   }
 
   // MARK: - Pull

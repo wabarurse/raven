@@ -187,7 +187,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   server knows gets the local-only column `purge_pending` (schema v5): hidden from lists, trash, search and links, still
   `dirty` so the next push sends `is_deleted = 1`; the confirmed row stays as a hidden tombstone (`dirty = 0`) so a pull
   whose cursor is still behind the delete cannot put it back in the trash, and the pull that advances the cursor deletes
-  it (`SyncEngine.doPull`). A newer edit from another device still wins and cancels the purge. Attachments have no
+  it (`SyncEngine.doPull`). A newer edit from another device still wins and cancels the purge. A note deleted forever
+  while its first push is in flight (the row went at once, the server got it anyway) is put back as such a tombstone
+  when that push answers (`SyncEngine.inFlightPurgeTombstone`). Attachments have no
   delete-forever (soft delete only), so nothing to purge there. Tests: `DeleteForeverTests` (not golden: the TypeScript
   engine hard-deleted at once).
 - Any new HTTP call must go through `ApiTransport` / `BlobStore` so it carries the bearer token
