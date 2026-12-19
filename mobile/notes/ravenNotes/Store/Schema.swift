@@ -32,7 +32,9 @@ enum Titles {
 /// Every synced row carries a client-generated UUID `id`, `updated_at` and
 /// `is_deleted` (the server maps it to/from `deleted_at`). `dirty` marks
 /// un-pushed local changes; for files `blob_dirty` marks bytes still to
-/// upload and `storage_cached` marks bytes present locally.
+/// upload and `storage_cached` marks bytes present locally. `purge_pending` (notes,
+/// local only) marks a note the owner deleted forever: hidden everywhere, kept until
+/// its delete reached the server and a pull has passed it (see `NotesRepo.hardDeleteNote`).
 enum NotesSchema {
   static let migrations: [String] = [
     // v1: notes + files mirror + sync cursor bookkeeping.
@@ -87,6 +89,12 @@ enum NotesSchema {
     """
     ALTER TABLE notes ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;
     DELETE FROM sync_state WHERE key = 'revision_cursor';
+    """,
+    // v5: "delete forever" of a note the server already knows. Local-only flag (never on
+    // the wire): the row stays hidden as a tombstone until the server confirmed its delete
+    // and a pull has gone past it. No cursor reset: nothing about the server's rows changed.
+    """
+    ALTER TABLE notes ADD COLUMN purge_pending INTEGER NOT NULL DEFAULT 0;
     """,
   ]
 

@@ -3,9 +3,10 @@
     "\n  CREATE TABLE IF NOT EXISTS notes (\n    id         TEXT PRIMARY KEY,\n    content    TEXT NOT NULL DEFAULT '',\n    is_pinned  INTEGER NOT NULL DEFAULT 0,\n    is_deleted INTEGER NOT NULL DEFAULT 0,\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL,\n    dirty      INTEGER NOT NULL DEFAULT 1\n  );\n  CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at);\n\n  CREATE TABLE IF NOT EXISTS files (\n    id             TEXT PRIMARY KEY,\n    name           TEXT NOT NULL,\n    ext            TEXT NOT NULL DEFAULT 'bin',\n    mime_type      TEXT NOT NULL DEFAULT 'application/octet-stream',\n    size_bytes     INTEGER NOT NULL DEFAULT 0,\n    has_thumbnail  INTEGER NOT NULL DEFAULT 0,\n    is_pinned      INTEGER NOT NULL DEFAULT 0,\n    is_deleted     INTEGER NOT NULL DEFAULT 0,\n    storage_cached INTEGER NOT NULL DEFAULT 0,\n    created_at     TEXT NOT NULL,\n    updated_at     TEXT NOT NULL,\n    dirty          INTEGER NOT NULL DEFAULT 1,\n    blob_dirty     INTEGER NOT NULL DEFAULT 0\n  );\n  CREATE INDEX IF NOT EXISTS idx_files_updated ON files(updated_at);\n\n  CREATE TABLE IF NOT EXISTS sync_state (\n    key   TEXT PRIMARY KEY,\n    value TEXT NOT NULL\n  );\n  ",
     "ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT '';\n   WITH numbered AS MATERIALIZED (\n    SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS n FROM notes\n    WHERE title IS NULL OR trim(title, char(9) || char(10) || char(13) || ' ') = ''\n  ), base AS MATERIALIZED (SELECT (SELECT 'new note (' || (COALESCE(MAX(CAST(substr(title, 11, length(title) - 11) AS INTEGER)), 0) + 1) || ')'\n    FROM notes WHERE title = 'new note (' || CAST(substr(title, 11, length(title) - 11) AS INTEGER) || ')') AS title)\n  UPDATE notes SET  title = 'new note (' ||\n    (CAST(substr((SELECT title FROM base), 11) AS INTEGER)\n      + (SELECT n FROM numbered WHERE numbered.id = notes.id) - 1) || ')'\n  WHERE id IN (SELECT id FROM numbered);\n   DELETE FROM sync_state WHERE key = 'delta_cursor';",
     "ALTER TABLE notes ADD COLUMN base_updated_at TEXT;\n   UPDATE notes SET base_updated_at = updated_at WHERE dirty = 0;\n   DELETE FROM sync_state WHERE key = 'revision_cursor';",
-    "ALTER TABLE notes ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;\n   DELETE FROM sync_state WHERE key = 'revision_cursor';"
+    "ALTER TABLE notes ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;\n   DELETE FROM sync_state WHERE key = 'revision_cursor';",
+    "ALTER TABLE notes ADD COLUMN purge_pending INTEGER NOT NULL DEFAULT 0;"
   ],
-  "userVersion": 4,
+  "userVersion": 5,
   "tables": {
     "files": [
       {
@@ -193,6 +194,14 @@
         "notnull": 1,
         "dflt_value": "0",
         "pk": 0
+      },
+      {
+        "cid": 10,
+        "name": "purge_pending",
+        "type": "INTEGER",
+        "notnull": 1,
+        "dflt_value": "0",
+        "pk": 0
       }
     ],
     "sync_state": [
@@ -223,7 +232,7 @@
     ]
   },
   "upgraded": {
-    "userVersion": 4,
+    "userVersion": 5,
     "notes": [
       {
         "id": "n1",
@@ -235,7 +244,8 @@
         "dirty": 1,
         "title": "new note (2)",
         "base_updated_at": null,
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -247,7 +257,8 @@
         "dirty": 0,
         "title": "new note (1)",
         "base_updated_at": "2020-01-04T00:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "syncState": [
