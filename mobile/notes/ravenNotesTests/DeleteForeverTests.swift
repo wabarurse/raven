@@ -59,6 +59,100 @@ final class DeleteForeverTests: XCTestCase {
     XCTAssertEqual(stack.server.requests.count, 0)
   }
 
+  // MARK: first push attempted but never acknowledged
+
+  /// The first push reached the server, the answer was lost: `base_updated_at` is still NULL,
+  /// but the note may be on the server, so a plain delete would let the next pull bring it back.
+  func testALostFirstPushAnswerThenDeleteForeverStillTellsTheServer() async throws {
+    let stack = try TestStack()
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    let note = try stack.repo.createNote(title: "scratch", content: "sent once")
+    stack.server.script(replies: [["network": true]])
+    await stack.engine.syncNow()
+    XCTAssertNil(try XCTUnwrap(try row(stack, note.id)).optString("base_updated_at"), "no acknowledgement")
+    XCTAssertEqual(pushedNotes(stack).count, 1, "but it was sent")
+
+    try stack.repo.deleteNote(note.id)
+    try stack.repo.hardDeleteNote(note.id)
+    let held = try XCTUnwrap(try row(stack, note.id), "not deleted at once")
+    XCTAssertTrue(held.bool("purge_pending"))
+    XCTAssertTrue(held.bool("dirty"))
+    XCTAssertEqual(try visible(stack), [])
+    let sentAt = held.string("updated_at")
+
+    // The server has the live first version; the delete (newer) wins there, and the pull offers it back as deleted.
+    stack.server.script(replies: [pushReply(), pullReply(cursor: "9", [wire(note.id, deleted: true, at: sentAt, content: "sent once")])])
+    await stack.engine.syncNow()
+    XCTAssertEqual(pushedNotes(stack).first?["isDeleted"] as? Bool, true)
+    XCTAssertNil(try row(stack, note.id))
+    XCTAssertEqual(try visible(stack), [], "not in the trash either")
+    XCTAssertEqual(try stack.db.get("SELECT COUNT(*) AS n FROM note_push_attempts")?.int("n"), 0, "its mark went with the row")
+  }
+
+  /// A push that failed before the answer (even a 500) still counts as an attempt.
+  func testAnyPushAttemptMarksTheNote() async throws {
+    let stack = try TestStack()
+    let note = try stack.repo.createNote(title: "scratch")
+    stack.server.script(replies: [["status": 500]])
+    await stack.engine.syncNow()
+    XCTAssertNotNil(try stack.db.get("SELECT 1 FROM note_push_attempts WHERE id = ?", [note.id]))
+    try stack.repo.hardDeleteNote(note.id)
+    XCTAssertTrue(try XCTUnwrap(try row(stack, note.id)).bool("purge_pending"))
+  }
+
+  /// A note that no push was ever attempted for (offline from the start, or the push is not
+  /// due yet) is provably local-only: deleted at once, nothing sent, no mark left.
+  func testANoteNoPushWasEverAttemptedForIsDeletedAtOnce() async throws {
+    let stack = try TestStack()
+    let kept = try stack.repo.createNote(title: "kept")
+    let note = try stack.repo.createNote(title: "scratch")
+    try stack.repo.deleteNote(note.id)
+    try stack.repo.hardDeleteNote(note.id)
+    XCTAssertNil(try row(stack, note.id))
+    XCTAssertEqual(try stack.db.get("SELECT COUNT(*) AS n FROM note_push_attempts")?.int("n"), 0)
+    stack.server.script(replies: [pushReply()])
+    _ = try await stack.engine.push()
+    XCTAssertEqual(pushedNotes(stack).map { $0["id"] as? String }, [kept.id], "only the other note goes out")
+  }
+
+  /// The server never saw the note: it takes the delete as a new row that is already deleted
+  /// (INSERT ... deleted_at, no conflict copy since there is nothing to displace) and answers
+  /// with it as canonical. The client has to treat that like any confirmed delete.
+  func testTheServerThatNeverSawTheNoteAnswersWithTheDeletedRow() async throws {
+    let stack = try TestStack()
+    try stack.insert("sync_state", [["key": "revision_cursor", "value": "5"]])
+    let note = try stack.repo.createNote(title: "scratch", content: "never arrived")
+    stack.server.script(replies: [["network": true]])   // the first push never reached the server this time
+    await stack.engine.syncNow()
+    try stack.repo.deleteNote(note.id)
+    try stack.repo.hardDeleteNote(note.id)
+    let sentAt = try XCTUnwrap(try row(stack, note.id)).string("updated_at")
+
+    stack.server.script(replies: [pushReply(), pullReply(cursor: "9", [wire(note.id, deleted: true, at: sentAt, content: "never arrived")])])
+    await stack.engine.syncNow()
+    let sent = try XCTUnwrap(pushedNotes(stack).first)
+    XCTAssertEqual(sent["isDeleted"] as? Bool, true)
+    XCTAssertNil(sent["baseUpdatedAt"] as? String, "a first sight for the server: no base")
+    XCTAssertNil(try row(stack, note.id), "the deleted answer confirmed it, the pull passed it")
+    XCTAssertEqual(try visible(stack), [])
+    XCTAssertEqual(stack.engine.countPending(), 0)
+    XCTAssertEqual(try NotesSchema.syncState(stack.db, SyncEngine.cursorKey), "9")
+  }
+
+  /// Notes that are unacknowledged when the store upgrades to v6 cannot be proven unsent.
+  func testTheV6MigrationMarksTheNotesThatAreNotAcknowledged() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("raven-v5-\(UUID().uuidString)/twozero.db")
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let db = try SQLiteDatabase(url: url)
+    for index in 0..<5 { try db.exec(NotesSchema.migrations[index]) }
+    try db.exec("PRAGMA user_version = 5")
+    try db.run("INSERT INTO notes (id, title, content, created_at, updated_at, base_updated_at, dirty) VALUES ('acked', 'A', 'x', ?, ?, ?, 0)", [Self.old, Self.old, Self.old])
+    try db.run("INSERT INTO notes (id, title, content, created_at, updated_at, dirty) VALUES ('unacked', 'B', 'y', ?, ?, 1)", [Self.old, Self.old])
+    try NotesSchema.migrate(db)
+    XCTAssertEqual(db.userVersion, 6)
+    XCTAssertEqual(try db.all("SELECT id FROM note_push_attempts").map { $0.string("id") }, ["unacked"])
+  }
+
   // MARK: case 1 while its first push is in flight
 
   /// The note's first push is on the wire when the owner trashes it and deletes it forever:
@@ -336,13 +430,13 @@ final class DeleteForeverTests: XCTestCase {
     try db.exec("PRAGMA user_version = 4")
     try db.run("INSERT INTO notes (id, title, content, created_at, updated_at, base_updated_at, dirty) VALUES ('a', 'A', 'x', ?, ?, ?, 0)", [Self.old, Self.old, Self.old])
     try NotesSchema.setSyncState(db, "revision_cursor", "7")
-    XCTAssertEqual(NotesSchema.migrations.count, 5)
+    XCTAssertEqual(NotesSchema.migrations.count, 6)
     try NotesSchema.migrate(db)
-    XCTAssertEqual(db.userVersion, 5)
+    XCTAssertEqual(db.userVersion, 6)
     let migrated = try XCTUnwrap(try db.get("SELECT * FROM notes WHERE id = 'a'"))
     XCTAssertEqual(migrated.int("purge_pending"), 0)
     XCTAssertEqual(migrated.string("content"), "x")
-    XCTAssertEqual(try NotesSchema.syncState(db, "revision_cursor"), "7", "v5 keeps the pull cursor: no full re-download")
+    XCTAssertEqual(try NotesSchema.syncState(db, "revision_cursor"), "7", "v5 and v6 keep the pull cursor: no full re-download")
   }
 
   /// Attachments have no delete-forever (files are only ever soft-deleted: `deleteFile`),

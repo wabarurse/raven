@@ -183,8 +183,9 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   attachment helpers, the note index, schema and default titles. Nothing regenerates them; a
   deliberate behaviour change edits the fixture with the Swift change. The app reads nothing outside
   `mobile/notes` (the icon aside).
-- **Delete forever (notes)**: a note the server never acknowledged (`base_updated_at` NULL) is hard-deleted at once. One the
-  server knows gets the local-only column `purge_pending` (schema v5): hidden from lists, trash, search and links, still
+- **Delete forever (notes)**: a note provably never sent (`base_updated_at` NULL and no row in `note_push_attempts`, schema v6: every push
+  marks its notes BEFORE the request, so a lost answer still counts as sent) is hard-deleted at once. One the
+  server knows or may know gets the local-only column `purge_pending` (schema v5): hidden from lists, trash, search and links, still
   `dirty` so the next push sends `is_deleted = 1`; the confirmed row stays as a hidden tombstone (`dirty = 0`) so a pull
   whose cursor is still behind the delete cannot put it back in the trash, and the pull that advances the cursor deletes
   it (`SyncEngine.doPull`). A newer edit from another device still wins and cancels the purge. A note deleted forever
