@@ -83,6 +83,11 @@ actor SyncEngine {
     do {
       let base = baseUrl()
 
+      // 0. Remember, durably and before anything leaves the device, that these notes were
+      //    offered to the server: if the answer is lost, "never acknowledged" no longer
+      //    means "never sent" (`NotesRepo.hardDeleteNote`).
+      try batch(notes.map { ("INSERT OR IGNORE INTO note_push_attempts (id) VALUES (?)", [$0.string("id")]) })
+
       // 1. Dirty file bytes first (blobs-first: an interrupted push leaves only
       //    orphaned objects at deterministic keys, overwritten on retry).
       for f in files where f.bool("blob_dirty") && !f.bool("is_deleted") {
@@ -324,6 +329,7 @@ actor SyncEngine {
         try db.transaction {
           try NotesSchema.setSyncState(db, Self.cursorKey, next)
           for id in tombstones { try db.run("DELETE FROM notes WHERE id = ? AND purge_pending = 1 AND dirty = 0", [id]) }
+          try db.run("DELETE FROM note_push_attempts WHERE id NOT IN (SELECT id FROM notes)")
         }
       }
       status.setProgress(total, total)

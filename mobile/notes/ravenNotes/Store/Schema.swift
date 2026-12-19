@@ -96,6 +96,15 @@ enum NotesSchema {
     """
     ALTER TABLE notes ADD COLUMN purge_pending INTEGER NOT NULL DEFAULT 0;
     """,
+    // v6: which notes a push was ever attempted for (local only), written BEFORE the
+    // request leaves. A note with no acknowledged push (`base_updated_at` NULL) may still
+    // be on the server (the answer got lost); only a note with no mark was provably never
+    // sent, and only that one may be deleted forever without telling the server. Notes
+    // that are unacknowledged right now cannot be proven unsent, so they get the mark too.
+    """
+    CREATE TABLE IF NOT EXISTS note_push_attempts (id TEXT PRIMARY KEY);
+    INSERT OR IGNORE INTO note_push_attempts (id) SELECT id FROM notes WHERE base_updated_at IS NULL;
+    """,
   ]
 
   /// Runs every migration whose index is >= the stored `user_version`.

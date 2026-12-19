@@ -92,8 +92,10 @@ struct NotesRepo {
 
   /// "Delete forever" (trash → the owner confirms).
   ///
-  /// - A note the server never heard of (`base_updated_at` is NULL: no push was ever
-  ///   acknowledged) has nothing to tell the server: the row goes at once.
+  /// - A note provably never sent (no acknowledged push, `base_updated_at` NULL, and no
+  ///   push was ever attempted for it, `note_push_attempts`) has nothing to tell the
+  ///   server: the row goes at once. An attempt counts even when its answer was lost: the
+  ///   server may hold the note, and a plain delete would let the next pull bring it back.
   /// - A note the server knows must not just vanish: the row would be gone before the
   ///   push that carries `is_deleted = 1`, the server would keep the note and a pull
   ///   (or another app) would bring it back. So the row is marked `purge_pending`
@@ -108,10 +110,12 @@ struct NotesRepo {
   ///   after the push), and the next pull would hand the row back.
   func hardDeleteNote(_ id: String) throws {
     guard let row = try db.get("SELECT base_updated_at FROM notes WHERE id = ?", [id]) else { return }
-    if row.optString("base_updated_at") == nil {
+    if row.optString("base_updated_at") == nil, try db.get("SELECT 1 AS one FROM note_push_attempts WHERE id = ?", [id]) == nil {
       try db.run("DELETE FROM notes WHERE id = ?", [id])
       return
     }
+    // Server-known, or possibly so: the tombstone path. A note the server never saw gets a
+    // deleted row from the push (the server inserts it as deleted, no conflict copy).
     // Already trashed: keep its updated_at (the push in flight, if any, still matches it).
     // dirty is set only when the server has not seen the delete.
     try db.run("""
