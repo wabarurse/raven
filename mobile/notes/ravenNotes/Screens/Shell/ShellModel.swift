@@ -88,6 +88,8 @@ final class ShellModel: ObservableObject {
 
   /// Back to the note before, skipping ones that are gone or in the trash.
   func back() {
+    // Like `open`: end editing first, so a title being typed is renamed (and its links rewritten) before the screen goes.
+    activeNote?.dismissKeyboard()
     while let id = history.popLast() {
       if app.note(id) != nil {
         route = NoteRoute(id: id)

@@ -169,6 +169,20 @@ final class ShellTests: XCTestCase {
     XCTAssertEqual(shell.openId, a.id, "nothing before the first note")
   }
 
+  /// Leaving a note by "back" ends its editing first (like opening another one), so a half-typed title is committed
+  /// (renamed, links rewritten) while the note's screen is still there.
+  func testBackEndsEditingBeforeTheNoteGoes() throws {
+    let shell = try shell()
+    let a = try XCTUnwrap(shell.app.createNote()), b = try XCTUnwrap(shell.app.createNote())
+    shell.open(NoteRoute(id: a.id))
+    shell.open(NoteRoute(id: b.id))
+    let editor = FakeNoteActions(noteId: b.id)
+    shell.activeNote = editor
+    shell.back()
+    XCTAssertEqual(editor.dismissed, 1, "the keyboard went down before the switch")
+    XCTAssertEqual(shell.openId, a.id)
+  }
+
   func testOpeningTheOpenNoteChangesNothingAndClosesTheLayers() throws {
     let shell = try shell()
     let a = try XCTUnwrap(shell.app.createNote())
@@ -222,4 +236,24 @@ final class ShellTests: XCTestCase {
     second.showSomething()
     XCTAssertEqual(second.openId, a.id, "the note open last")
   }
+}
+
+/// The open note as the shell sees it: counts what it was asked to do.
+@MainActor
+private final class FakeNoteActions: NoteActions {
+  let noteId: String
+  var mode = EditorMode.live
+  private(set) var dismissed = 0
+
+  init(noteId: String) { self.noteId = noteId }
+
+  func toggleMode() {}
+  func exportPdf() {}
+  func beginRename() {}
+  func findInNote() {}
+  func attach() {}
+  func undo() {}
+  func redo() {}
+  func dismissKeyboard() { dismissed += 1 }
+  func jump(to offset: Int) {}
 }
