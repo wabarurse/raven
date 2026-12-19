@@ -107,18 +107,18 @@ final class SmokeTests: XCTestCase {
     app.openLibrary()
     app.buttons["settings-button"].waitToExist().tap()
     XCTAssertEqual(app.staticTexts["server-url"].waitToExist().label, TestApp.closedServer)
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("No token stored on this phone"))
+    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("No token stored on this device"))
     XCTAssertFalse(app.buttons["clear-token-button"].isEnabled)
 
     let field = app.secureTextFields["api-token-field"]
     field.tap()
     field.typeText("test-token-123")
     app.buttons["save-token-button"].tap()
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("A token is stored on this phone"))
+    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("A token is stored on this device"))
     XCTAssertEqual(app.staticTexts["settings-note"].waitToExist().label, "api token saved. syncing now.")
 
     app.buttons["clear-token-button"].tap()
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("No token stored on this phone"))
+    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("No token stored on this device"))
     app.buttons["done-button"].tap()
     app.otherElements["sheet"].waitToVanish()
   }

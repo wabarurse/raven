@@ -88,7 +88,7 @@ struct SettingsSheet: View {
             .accessibilityLabel("api token")
             .accessibilityIdentifier("api-token-field")
         }
-        small((app.apiTokenSetting.isEmpty ? "No token stored on this phone" : "A token is stored on this phone") + ". The token goes in the Keychain of this device and is sent as a bearer token with every sync request; leave it empty for a server without one.")
+        small((app.apiTokenSetting.isEmpty ? "No token stored on this device" : "A token is stored on this device") + ". The token goes in the Keychain of this device and is sent as a bearer token with every sync request; leave it empty for a server without one.")
           .accessibilityIdentifier("api-token-stored")
         HStack(spacing: 10) {
           pillButton("Save token", solid: true, id: "save-token-button") { saveToken(token) }
