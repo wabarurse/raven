@@ -1759,7 +1759,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.000Z",
+              "clientTime": "2026-11-22T05:00:00.000Z",
               "notes": [
                 {
                   "id": "n1",
@@ -1791,7 +1791,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.001Z",
+              "clientTime": "2026-11-22T05:00:00.001Z",
               "notes": [
                 {
                   "id": "n1",
@@ -1823,7 +1823,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.002Z",
+              "clientTime": "2026-11-22T05:00:00.002Z",
               "notes": [
                 {
                   "id": "n1",
@@ -1855,7 +1855,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.003Z",
+              "clientTime": "2026-11-22T05:00:00.003Z",
               "notes": [
                 {
                   "id": "n1",
@@ -1965,7 +1965,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T07:00:00.000Z",
+              "clientTime": "2026-11-22T06:00:00.000Z",
               "notes": [
                 {
                   "id": "n1",

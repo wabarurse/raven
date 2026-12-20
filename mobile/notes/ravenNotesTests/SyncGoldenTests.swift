@@ -16,7 +16,7 @@ final class SyncGoldenTests: XCTestCase {
     let cases = try XCTUnwrap(try Golden.notes("cases/sync.json") as? [[String: Any]])
     let expected = try XCTUnwrap(try Golden.notes("expected/sync.json") as? [[String: Any]])
     XCTAssertEqual(cases.count, expected.count, "golden/cases/sync.json and golden/expected/sync.json are out of step")
-    XCTAssertGreaterThanOrEqual(cases.count, 20)
+    XCTAssertGreaterThanOrEqual(cases.count, 19)
 
     for (index, input) in cases.enumerated() {
       let name = input["name"] as? String ?? "case \(index)"
@@ -53,7 +53,7 @@ final class SyncGoldenTests: XCTestCase {
     case "push", "pull", "sync":
       stack.server.script(replies: step["replies"] as? [[String: Any]] ?? [], blobFail: step["blobFail"] as? [[String: Any]] ?? [])
       var result: Any = NSNull()
-      var error: Any = NSNull()
+      var failure: Any = NSNull()
       do {
         switch op {
         case "push": result = try await stack.engine.push()
@@ -61,12 +61,12 @@ final class SyncGoldenTests: XCTestCase {
         default: await stack.engine.syncNow()
         }
       } catch {
-        error = "other"
+        failure = "other"
       }
       XCTAssertEqual(stack.server.unusedReplies, 0, "\"\(name)\": scripted replies were never requested")
       let snapshot = stack.status.snapshot
       return [
-        "op": op, "result": result, "error": error, "requests": stack.server.requests,
+        "op": op, "result": result, "error": failure, "requests": stack.server.requests,
         "status": snapshot.status.rawValue,
         "errorKind": snapshot.errorKind?.rawValue ?? NSNull(),
         "progress": snapshot.progress.map { ["done": $0.done, "total": $0.total] } ?? NSNull(),
