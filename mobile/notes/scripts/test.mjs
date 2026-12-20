@@ -21,7 +21,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const derived = process.env.RAVEN_NOTES_DERIVED_DATA ?? join(root, 'DerivedData')
 const project = join(root, 'ravenNotes.xcodeproj')
 const app = join(derived, 'Build', 'Products', 'Debug-iphonesimulator', 'ravenNotes.app')
-const BUNDLE = { name: 'raven native', id: 'com.twozero.raven.native' }
+const BUNDLE = { name: 'raven', id: 'com.twozero.raven.native' }
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', ...opts })
 
 function simulator() {

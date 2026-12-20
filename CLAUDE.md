@@ -133,7 +133,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - The notes app in SwiftUI (owner request 2026-11-21, reversing "notes stay Svelte"; plan
   `.claude/plans/2026-11-21-raven-notes-swift.md`, built in phases). It replaced the Capacitor notes app (deleted 2026-11-28) and lives next to
   ravenink: own bundle id `com.twozero.raven.native`,
-  display name "raven native" (working name), own container, nothing migrates (the server hydrates
+  display name "raven", own container, nothing migrates (the server hydrates
   it). Open `mobile/notes/ravenNotes.xcodeproj`, scheme `ravenNotes` (iOS 17+, iPhone + iPad). No
   third-party dependencies, no web view. The project uses file-system-synchronized groups: a new
   `.swift` file under `ravenNotes/`, `ravenNotesTests/` or `ravenNotesUITests/` is in its target
