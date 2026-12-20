@@ -95,7 +95,7 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
   const finishedBlock = (report: NotebookReport, width: number): string => {
     const tone: Tone = report.outcome === "fail" ? "red" : report.outcome === "skip" ? "dim" : "green";
     const verb = verbOf(report.outcome, report.written);
-    const head = `${paint(tone, `${glyphOf(report.outcome)} ${verb.padEnd(13)}`)} ${fit(report.title, Math.max(20, width - 40))}`;
+    const head = `${paint(tone, `${glyphOf(report.outcome)} ${verb.padEnd(13)}`)} ${fit(report.title, Math.max(20, width - 24))}`;
     const lines = [`${head}  ${paint("dim", durationText(report.seconds))}`];
     if (report.outcome === "fail") {
       lines.push(...(report.error ?? "failed").split("\n").map((line) => `    ${paint("red", line)}`));
@@ -112,10 +112,14 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
     const rule = "─".repeat(Math.min(72, Math.max(20, screen.columns() - 1)));
     const lines = [paint("dim", rule)];
     lines.push(paint("bold", `${dry ? "dry run" : "apply"} finished in ${durationText(summary.seconds)}${dry ? " — nothing was written" : ""}`));
-    lines.push(`  ${paint("green", dry ? "would add" : "imported").padEnd(dry ? 10 : 9)} ${String(summary.imported)}`);
-    if (summary.updated > 0) lines.push(`  ${dry ? "would replace" : "replaced"} ${String(summary.updated)}`);
-    lines.push(`  skipped   ${String(summary.skipped)}`);
-    lines.push(`  ${paint(summary.failed > 0 ? "red" : "dim", "failed")}    ${String(summary.failed)}`);
+    const row = (label: string, value: number, tone: Tone | null = null): string => {
+      const text = `${label.padEnd(14)} ${String(value)}`;
+      return `  ${tone === null ? text : paint(tone, text)}`;
+    };
+    lines.push(row(dry ? "would add" : "imported", summary.imported, "green"));
+    if (summary.updated > 0) lines.push(row(dry ? "would replace" : "replaced", summary.updated, "green"));
+    lines.push(row("skipped", summary.skipped));
+    lines.push(row("failed", summary.failed, summary.failed > 0 ? "red" : null));
     lines.push(
       `  ${dry ? "to write" : "written"}: ${plural(summary.pages, "page")} · ${plural(summary.strokes, "stroke")} · ${plural(summary.pictures, "picture")} · ${plural(summary.pdfFiles, "PDF")} · ${bytesText(summary.bytes)}`,
     );

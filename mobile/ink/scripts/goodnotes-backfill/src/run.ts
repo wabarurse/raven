@@ -139,9 +139,8 @@ const totalsOf = (reports: readonly NotebookReport[], mode: Mode, seconds: numbe
 
 const noteOf = (existence: Existence, decision: Decision, apply: boolean): string => {
   if (decision.action === "skip") return decision.reason;
-  const verb = apply ? "" : "would ";
-  if (decision.action === "update") return `${verb}replace the notebook on the server`;
-  return existence === "new" ? `${verb}add to the server` : `${verb}add`;
+  if (decision.action === "update") return apply ? "replaced on the server" : "would replace it on the server";
+  return existence === "new" ? (apply ? "added to the server" : "would add to the server") : apply ? "added" : "would add";
 };
 
 export const run = async (options: RunOptions, reporter: Reporter): Promise<Result<RunResult>> => {
