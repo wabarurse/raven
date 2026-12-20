@@ -26,6 +26,14 @@ func main() {
 		slog.Error("config error", "err", err)
 		os.Exit(1)
 	}
+	// Single listener (PRIVATE_ADDR unset): everything on one port. Nothing guards the API but the door's
+	// reach, so outside a dev run (IS_DEV=true, a loopback port) this would put it on the internet.
+	// Checked before the migrations, so a misconfigured deploy changes nothing before it stops.
+	if cfg.PrivateAddr == "" && os.Getenv("IS_DEV") != "true" {
+		slog.Error("PRIVATE_ADDR is not set: the API has no token, so it must not share the public listener. " +
+			"Set PRIVATE_ADDR (and publish it on 127.0.0.1 only) to give /api its own door (docs/deployment.md).")
+		os.Exit(1)
+	}
 
 	// Run database migrations before accepting traffic.
 	slog.Info("running database migrations")
@@ -86,13 +94,7 @@ func main() {
 
 	var servers []*http.Server
 	if cfg.PrivateAddr == "" {
-		// Single listener: everything on one port. Nothing guards the API but the door's reach,
-		// so outside a dev run (IS_DEV=true, a loopback port) this would put it on the internet.
-		if os.Getenv("IS_DEV") != "true" {
-			slog.Error("PRIVATE_ADDR is not set: the API has no token, so it must not share the public listener. " +
-				"Set PRIVATE_ADDR (and publish it on 127.0.0.1 only) to give /api its own door (docs/deployment.md).")
-			os.Exit(1)
-		}
+		// Single listener, a dev run only (checked at the top of main).
 		servers = append(servers, newServer(cfg.PublicAddr, private))
 	} else {
 		publicDoor := server.PublicRouter(public...)
