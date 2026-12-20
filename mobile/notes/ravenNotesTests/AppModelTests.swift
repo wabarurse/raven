@@ -120,6 +120,48 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey), "https://notes.example.com")
   }
 
+  func testAnOldDomainSettingMovesToTheTailnetOnceAndKeepsTheCursor() throws {
+    UserDefaults.standard.set("https://twozero-api.wq0x2e82a.com/", forKey: AppConfig.serverUrlKey)
+    let app = try model()
+    XCTAssertEqual(app.serverUrlSetting, AppConfig.productionServerUrl)
+    XCTAssertEqual(app.serverUrl, AppConfig.productionServerUrl)
+    XCTAssertEqual(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey), AppConfig.productionServerUrl)
+    // Same server data: its cursor is still good, so nothing is re-pulled, and typing the old domain again changes nothing.
+    try NotesSchema.setSyncState(app.db, SyncEngine.cursorKey, "42")
+    XCTAssertTrue(app.setServerUrl("https://twozero-api.wq0x2e82a.com"))
+    XCTAssertEqual(try NotesSchema.syncState(app.db, SyncEngine.cursorKey), "42")
+    // Another server is left alone.
+    UserDefaults.standard.set("https://notes.example.com", forKey: AppConfig.serverUrlKey)
+    XCTAssertEqual(try model().serverUrlSetting, "https://notes.example.com")
+  }
+
+  func testPublicNotesLiveOnThePublicDomainAndAPrivateServerServesItsOwn() throws {
+    XCTAssertEqual(AppConfig.productionServerUrl, "https://0x2e82a.tailc92ff8.ts.net:8443")
+    XCTAssertEqual(AppConfig.shareBaseUrl(server: AppConfig.productionServerUrl), "https://twozero-api.wq0x2e82a.com")
+    XCTAssertEqual(AppConfig.shareBaseUrl(server: "http://localhost:8080"), "http://localhost:8080")
+    UserDefaults.standard.set(AppConfig.productionServerUrl, forKey: AppConfig.serverUrlKey)
+    XCTAssertEqual(try model().shareUrl("abc-1")?.absoluteString, "https://twozero-api.wq0x2e82a.com/abc-1")
+  }
+
+  func testAFileTheNoteNamesByTheOldDomainIsFetchedFromTheCurrentServer() throws {
+    let old = "https://twozero-api.wq0x2e82a.com/api/files/11111111-1111-4111-8111-111111111111/content"
+    XCTAssertEqual(Attachments.id(of: old), "11111111-1111-4111-8111-111111111111")
+    UserDefaults.standard.set(AppConfig.productionServerUrl, forKey: AppConfig.serverUrlKey)
+    let app = try model()
+    XCTAssertEqual(app.fileUrl("11111111-1111-4111-8111-111111111111"), "https://0x2e82a.tailc92ff8.ts.net:8443/api/files/11111111-1111-4111-8111-111111111111/content")
+  }
+
+  func testAServerThatDoesNotAnswerReadsAsOffTheTailnet() {
+    XCTAssertTrue(ApiAuth.isUnreachable(ApiError(status: 0, message: "network error", isNetwork: true)))
+    XCTAssertTrue(ApiAuth.isUnreachable(URLError(.timedOut)))
+    XCTAssertFalse(ApiAuth.isUnreachable(URLError(.cancelled)))
+    XCTAssertFalse(ApiAuth.isUnreachable(ApiError(status: 500, message: "boom")))
+    var sync = SyncSnapshot()
+    sync.errorKind = .unreachable
+    XCTAssertEqual(sync.errorLabel, "can't reach server \u{2014} on tailscale?")
+    XCTAssertEqual(SyncPill.label(shown: .error, sync: sync, now: Date()), "saved locally · can't reach server \u{2014} on tailscale?")
+  }
+
   // MARK: The list's order (NotesList.svelte `sorted`)
 
   private func note(_ id: String, _ title: String, created: String, updated: String, bookmarked: Bool = false) -> Note {

@@ -52,7 +52,7 @@ actor SyncEngine {
   func setOnRemoteChange(_ handler: (@Sendable () -> Void)?) { onRemoteChange = handler }
 
   private func fail(_ error: Error) {
-    status.set(.error, ApiAuth.isTokenRejected(error) ? .token : .other)
+    status.set(.error, ApiAuth.isTokenRejected(error) ? .token : ApiAuth.isUnreachable(error) ? .unreachable : .other)
   }
 
   nonisolated func countPending() -> Int {
