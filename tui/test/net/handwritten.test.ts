@@ -35,7 +35,7 @@ function client(api: FakeApi): ApiClient {
 }
 
 const hnote = (id: string, title: string, created: string) => ({ id, title, createdAt: created, updatedAt: created });
-const notebook = (id: string, title: string, created: string, extra: Record<string, boolean | number> = {}) => ({
+const notebook = (id: string, title: string, created: string, extra: Record<string, boolean | number | string | null> = {}) => ({
   id,
   title,
   bookmarked: false,
@@ -79,6 +79,35 @@ test("ink notebooks come first, an hnote the importer already copied is shown on
   expect(isInkNotebook(c, "only-old")).toBe(false);
   expect(list[0]?.previewUrl).toBe(`${api.url()}/api/inknotes/same/blobs/cover`);
   expect(list[1]?.previewUrl).toBeNull();
+});
+
+test("a notebook in folders is listed as its folder path and its title", async () => {
+  const api = start();
+  api.remote().setInkFolders([
+    { id: "f1", parentId: null, name: "math117" },
+    { id: "f2", parentId: "f1", name: "Problem Sets" },
+  ]);
+  api.remote().setInknotes([
+    notebook("a", "Problem Set 8", "2026-12-01T00:00:00Z", { folderId: "f2" }),
+    notebook("b", "Syllabus", "2026-12-02T00:00:00Z", { folderId: "f1" }),
+    notebook("c", "Loose", "2026-12-03T00:00:00Z", { folderId: null }),
+    notebook("d", "Orphan", "2026-12-04T00:00:00Z", { folderId: "gone" }),
+  ]);
+  const c = client(api);
+  const list = must(await listHandwritten(c));
+  expect(list.map(hnoteLabel).sort()).toEqual(["Loose", "Orphan", "math117 / Problem Sets / Problem Set 8", "math117 / Syllabus"]);
+  expect(hnoteLabel(must(await getHandwritten(c, "a")))).toBe("math117 / Problem Sets / Problem Set 8");
+});
+
+test("a folder cycle in the data cannot hang the list", async () => {
+  const api = start();
+  api.remote().setInkFolders([
+    { id: "x", parentId: "y", name: "x" },
+    { id: "y", parentId: "x", name: "y" },
+  ]);
+  api.remote().setInknotes([notebook("a", "Deep", "2026-12-01T00:00:00Z", { folderId: "x" })]);
+  const list = must(await listHandwritten(client(api)));
+  expect(list.length).toBe(1);
 });
 
 test("an untitled notebook is untitled", async () => {
