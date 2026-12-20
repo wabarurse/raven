@@ -46,8 +46,8 @@ test("a problem names its line", () => {
   expect(problem(TEMPLATE.replace('server_url = ""', "server_url = 5"))).toBe("settings.toml:2: server_url: expected a string");
   const broken = parsed(TEMPLATE.replace('model = "gpt-6-luna"', "model = gpt-6-luna"));
   expect(broken.ok ? 0 : broken.error.line).toBe(6);
-  expect(problem(TEMPLATE.replace('effort = "low"', 'effort = "max"'))).toBe("settings.toml:8: refine.effort: expected one of none | low | medium | high");
-  expect(problem(TEMPLATE.replace("labels = 1", "labels = 7"))).toBe("settings.toml:21: graph.labels: expected a whole number from 0 to 2");
+  expect(problem(TEMPLATE.replace('effort = "low"', 'effort = "max"'))).toBe("settings.toml:7: refine.effort: expected one of none | low | medium | high");
+  expect(problem(TEMPLATE.replace("labels = 1", "labels = 7"))).toBe("settings.toml:20: graph.labels: expected a whole number from 0 to 2");
   expect(problem(TEMPLATE.replace('server_url = ""', 'server_url = "ftp://x"'))).toBe("settings.toml:2: server_url: use an http:// or https:// address.");
 });
 
@@ -110,7 +110,7 @@ test("the file keeps the last good values and is tightened", () => {
   chmodSync(path, 0o644);
   const r3 = file.reload();
   expect(r3.ok && r3.data.changed).toBe(true);
-  expect(r3.ok ? r3.data.notices : null).toEqual(["settings.toml was readable by others; it is owner-only (0600) again", "settings.toml:24: unknown setting graph.odd (ignored)"]);
+  expect(r3.ok ? r3.data.notices : null).toEqual(["settings.toml was readable by others; it is owner-only (0600) again", "settings.toml:23: unknown setting graph.odd (ignored)"]);
   expect(mode(path)).toBe(0o600);
   const r4 = file.reload();
   expect(r4.ok ? r4.data.notices : null).toEqual([]);
