@@ -21,8 +21,8 @@ type Storage interface {
 	GetObject(ctx context.Context, key string) (data []byte, contentType string, err error)
 }
 
-// Handler wires the ink notebooks' HTTP routes under /api/inknotes. Every route is under /api, so the
-// bearer token (shared.RequireAPIToken) guards all of them, the blob reads too (none is a public path).
+// Handler wires the ink notebooks' HTTP routes under /api/inknotes. Every route is under /api, so
+// only the private door (the tailnet) serves them, the blob reads too (none is a public path).
 type Handler struct {
 	svc     Service
 	storage Storage

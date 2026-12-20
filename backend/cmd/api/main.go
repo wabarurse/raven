@@ -82,22 +82,21 @@ func main() {
 		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
 		syncpkg.NewHandler(syncpkg.NewService(pool, store, privateBase), store).RegisterRoutes,
 	}
-	private := server.PrivateRouter(cfg.APIToken, public, api)
+	private := server.PrivateRouter(public, api)
 
 	var servers []*http.Server
 	if cfg.PrivateAddr == "" {
-		// Legacy single listener: everything on one port, as before the split.
-		slog.Warn("PRIVATE_ADDR is not set: the full API shares the public listener. " +
-			"Set PRIVATE_ADDR (and publish it on 127.0.0.1 only) to give /api its own door.")
+		// Single listener: everything on one port. Nothing guards the API but the door's reach,
+		// so outside a dev run (IS_DEV=true, a loopback port) this would put it on the internet.
+		if os.Getenv("IS_DEV") != "true" {
+			slog.Error("PRIVATE_ADDR is not set: the API has no token, so it must not share the public listener. " +
+				"Set PRIVATE_ADDR (and publish it on 127.0.0.1 only) to give /api its own door (docs/deployment.md).")
+			os.Exit(1)
+		}
 		servers = append(servers, newServer(cfg.PublicAddr, private))
 	} else {
 		publicDoor := server.PublicRouter(public...)
-		if cfg.KeepPublicAPI {
-			slog.Warn("KEEP_PUBLIC_API=true: the full API is still on the public door as well. " +
-				"Remove it once every app uses the private door (docs/deployment.md, deploy order).")
-			publicDoor = private
-		}
-		if cfg.APIPrivateBaseURL == cfg.APIPublicBaseURL && !cfg.KeepPublicAPI {
+		if cfg.APIPrivateBaseURL == cfg.APIPublicBaseURL {
 			slog.Warn("API_PRIVATE_BASE_URL is not set: the file and notebook URLs the private API returns " +
 				"point at the public door, which has no /api. Set it to the tailnet URL.")
 		}

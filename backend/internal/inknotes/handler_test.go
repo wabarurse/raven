@@ -13,7 +13,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/go-chi/chi/v5"
-	"github.com/wabarurse/raven/internal/shared"
 )
 
 type memoryStorage struct{ objects map[string][]byte }
@@ -30,24 +29,20 @@ func (m *memoryStorage) GetObject(ctx context.Context, key string) ([]byte, stri
 	return nil, "", &types.NoSuchKey{}
 }
 
-// server mounts the routes exactly as main.go does: under /api, behind the bearer token.
+// server mounts the routes exactly as main.go does: under /api.
 func server(t *testing.T) (*httptest.Server, *memoryStorage) {
 	t.Helper()
 	store := &memoryStorage{objects: map[string][]byte{}}
 	r := chi.NewRouter()
-	r.Use(shared.RequireAPIToken("secret"))
 	r.Route("/api", func(api chi.Router) { NewHandler(NewService(newMemoryRepo()), store).RegisterRoutes(api) })
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
 	return srv, store
 }
 
-func do(t *testing.T, srv *httptest.Server, method, path, token string, body []byte) (*http.Response, []byte) {
+func do(t *testing.T, srv *httptest.Server, method, path string, body []byte) (*http.Response, []byte) {
 	t.Helper()
 	req, _ := http.NewRequest(method, srv.URL+path, bytes.NewReader(body))
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -58,56 +53,30 @@ func do(t *testing.T, srv *httptest.Server, method, path, token string, body []b
 	return resp, buf.Bytes()
 }
 
-func TestEveryRouteNeedsTheToken(t *testing.T) {
-	srv, _ := server(t)
-	page := "11111111-2222-4333-8444-555555555555"
-	routes := []struct{ method, path string }{
-		{"POST", "/api/inknotes/sync/push"},
-		{"GET", "/api/inknotes/sync/pull"},
-		{"GET", "/api/inknotes/sync/snapshot"},
-		{"PUT", "/api/inknotes/" + id + "/blobs/manifest/" + xHash},
-		{"GET", "/api/inknotes/" + id + "/blobs/manifest/" + xHash},
-		{"PUT", "/api/inknotes/" + id + "/blobs/page/" + page + "/" + xHash},
-		{"GET", "/api/inknotes/" + id + "/blobs/page/" + page + "/" + xHash},
-		{"PUT", "/api/inknotes/" + id + "/blobs/asset/" + xHash},
-		{"GET", "/api/inknotes/" + id + "/blobs/asset/" + xHash},
-		{"PUT", "/api/inknotes/" + id + "/blobs/cover"},
-		{"GET", "/api/inknotes/" + id + "/blobs/cover"},
-	}
-	for _, rt := range routes {
-		for _, token := range []string{"", "wrong"} {
-			resp, _ := do(t, srv, rt.method, rt.path, token, []byte("x"))
-			if resp.StatusCode != http.StatusUnauthorized {
-				t.Errorf("%s %s with token %q: %d, want 401", rt.method, rt.path, token, resp.StatusCode)
-			}
-		}
-	}
-}
-
 func sha(data string) string {
 	sum := sha256.Sum256([]byte(data))
 	return hex.EncodeToString(sum[:])
 }
 
-// xHash is the SHA-256 of "x", the body the token test sends.
+// xHash is the SHA-256 of "x", the body the validation tests send.
 var xHash = sha("x")
 
 func TestBlobRoundTripAndValidation(t *testing.T) {
 	srv, store := server(t)
 	path := "/api/inknotes/" + id + "/blobs/manifest/" + sha("RINM-bytes")
-	if resp, _ := do(t, srv, "PUT", path, "secret", []byte("RINM-bytes")); resp.StatusCode != 200 {
+	if resp, _ := do(t, srv, "PUT", path, []byte("RINM-bytes")); resp.StatusCode != 200 {
 		t.Fatalf("put: %d", resp.StatusCode)
 	}
 	if string(store.objects["inknotes/"+id+"/manifests/"+sha("RINM-bytes")+".rinkm"]) != "RINM-bytes" {
 		t.Fatalf("stored at %v", store.objects)
 	}
-	if resp, body := do(t, srv, "GET", path, "secret", nil); resp.StatusCode != 200 || string(body) != "RINM-bytes" {
+	if resp, body := do(t, srv, "GET", path, nil); resp.StatusCode != 200 || string(body) != "RINM-bytes" {
 		t.Fatalf("get: %d %q", resp.StatusCode, body)
 	}
-	if resp, _ := do(t, srv, "GET", "/api/inknotes/"+id+"/blobs/cover", "secret", nil); resp.StatusCode != 404 {
+	if resp, _ := do(t, srv, "GET", "/api/inknotes/"+id+"/blobs/cover", nil); resp.StatusCode != 404 {
 		t.Fatalf("a missing blob is a 404, got %d", resp.StatusCode)
 	}
-	if resp, _ := do(t, srv, "PUT", path, "secret", nil); resp.StatusCode != 400 {
+	if resp, _ := do(t, srv, "PUT", path, nil); resp.StatusCode != 400 {
 		t.Fatalf("an empty body is a 400, got %d", resp.StatusCode)
 	}
 	page := "11111111-2222-4333-8444-555555555555"
@@ -118,7 +87,7 @@ func TestBlobRoundTripAndValidation(t *testing.T) {
 		"/api/inknotes/" + id + "/blobs/manifest/" + sha("other"), "/api/inknotes/" + id + "/blobs/page/" + page + "/" + sha("other"),
 		"/api/inknotes/" + id + "/blobs/asset/" + sha("other"),
 	} {
-		if resp, _ := do(t, srv, "PUT", bad, "secret", []byte("x")); resp.StatusCode < 400 || resp.StatusCode >= 500 {
+		if resp, _ := do(t, srv, "PUT", bad, []byte("x")); resp.StatusCode < 400 || resp.StatusCode >= 500 {
 			t.Errorf("%s must be a 4xx, got %d", bad, resp.StatusCode)
 		}
 	}
@@ -126,10 +95,10 @@ func TestBlobRoundTripAndValidation(t *testing.T) {
 		t.Fatalf("nothing but the manifest may be stored: %v", store.objects)
 	}
 	pagePath := "/api/inknotes/" + id + "/blobs/page/" + page + "/" + xHash
-	if resp, _ := do(t, srv, "PUT", pagePath, "secret", []byte("x")); resp.StatusCode != 200 {
+	if resp, _ := do(t, srv, "PUT", pagePath, []byte("x")); resp.StatusCode != 200 {
 		t.Fatalf("page put: %d", resp.StatusCode)
 	}
-	if resp, body := do(t, srv, "GET", pagePath, "secret", nil); resp.StatusCode != 200 || string(body) != "x" {
+	if resp, body := do(t, srv, "GET", pagePath, nil); resp.StatusCode != 200 || string(body) != "x" {
 		t.Fatalf("page get: %d %q", resp.StatusCode, body)
 	}
 }
@@ -139,18 +108,18 @@ func TestPushThenPullOverHTTP(t *testing.T) {
 	n := notebook(0, t0)
 	n.Title = "over http"
 	body, _ := json.Marshal(PushRequest{Notebooks: []Notebook{n}})
-	resp, out := do(t, srv, "POST", "/api/inknotes/sync/push", "secret", body)
+	resp, out := do(t, srv, "POST", "/api/inknotes/sync/push", body)
 	if resp.StatusCode != 200 || !strings.Contains(string(out), `"status":"applied"`) {
 		t.Fatalf("push: %d %s", resp.StatusCode, out)
 	}
-	resp, out = do(t, srv, "GET", "/api/inknotes/sync/pull?since=0", "secret", nil)
+	resp, out = do(t, srv, "GET", "/api/inknotes/sync/pull?since=0", nil)
 	if resp.StatusCode != 200 || !strings.Contains(string(out), "over http") {
 		t.Fatalf("pull: %d %s", resp.StatusCode, out)
 	}
-	if resp, _ := do(t, srv, "GET", "/api/inknotes/sync/pull?since=abc", "secret", nil); resp.StatusCode != 400 {
+	if resp, _ := do(t, srv, "GET", "/api/inknotes/sync/pull?since=abc", nil); resp.StatusCode != 400 {
 		t.Fatalf("a bad cursor is a 400, got %d", resp.StatusCode)
 	}
-	if resp, _ := do(t, srv, "POST", "/api/inknotes/sync/push", "secret", []byte("{")); resp.StatusCode != 400 {
+	if resp, _ := do(t, srv, "POST", "/api/inknotes/sync/push", []byte("{")); resp.StatusCode != 400 {
 		t.Fatalf("bad JSON is a 400, got %d", resp.StatusCode)
 	}
 }

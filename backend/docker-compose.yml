@@ -93,9 +93,6 @@ services:
       # PRIVATE_ADDR is the full API (published on 127.0.0.1 only, see ports).
       PUBLIC_ADDR: ":8080"
       PRIVATE_ADDR: ":8081"
-      # true = the full API stays on the public door too, only while the apps
-      # move to the tailnet URL (docs/deployment.md, deploy order). Unset after.
-      KEEP_PUBLIC_API: ${KEEP_PUBLIC_API:-}
       # Public base URL: the Dokploy domain. Share pages build their attachment
       # links from it. MUST be set in Dokploy, else it defaults to
       # http://localhost:8080 and every embed breaks off-machine.
@@ -104,10 +101,6 @@ services:
       # the tailnet URL, e.g. https://<host>.<tailnet>.ts.net:<private port>.
       # Empty = API_PUBLIC_BASE_URL.
       API_PRIVATE_BASE_URL: ${API_PRIVATE_BASE_URL:-}
-      # Shared bearer token for every /api route on the private door
-      # (`openssl rand -hex 32`). Still enforced when set, so current apps keep
-      # working during the tailnet rollout; a later change removes it.
-      RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:-}
     depends_on:
       postgres:
         condition: service_healthy

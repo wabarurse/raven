@@ -3,7 +3,6 @@ package shared
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -30,12 +29,6 @@ type Config struct {
 	// listener: the full API on PublicAddr, exactly as before the split.
 	PrivateAddr string
 
-	// KeepPublicAPI keeps the full API on the public door too while the apps
-	// move to the tailnet URL (KEEP_PUBLIC_API=true; only with PRIVATE_ADDR).
-	// It is the bridge of the gap-free deploy order in docs/deployment.md and
-	// is switched off again once every app talks to the private door.
-	KeepPublicAPI bool
-
 	// APIPublicBaseURL is the externally reachable base URL of this server,
 	// used to build stable file proxy URLs returned to clients.
 	// Read from API_PUBLIC_BASE_URL; defaults to http://localhost:{Port}.
@@ -46,11 +39,6 @@ type Config struct {
 	// tailnet gets links that work there: the public door has no /api. Read from
 	// API_PRIVATE_BASE_URL; defaults to APIPublicBaseURL (the single-door setup).
 	APIPrivateBaseURL string
-
-	// APIToken is the shared bearer token every /api route (except the public
-	// share pages' needs) requires when set. Read from
-	// RAVEN_API_TOKEN; empty keeps the API open (with a startup warning).
-	APIToken string
 }
 
 // devDefault forces env var name to the local-dev value, overriding anything
@@ -132,7 +120,6 @@ func LoadConfig() (*Config, error) {
 	if cfg.APIPrivateBaseURL == "" {
 		cfg.APIPrivateBaseURL = cfg.APIPublicBaseURL
 	}
-	cfg.APIToken = strings.TrimSpace(os.Getenv("RAVEN_API_TOKEN"))
 
 	cfg.PublicAddr = os.Getenv("PUBLIC_ADDR")
 	if cfg.PublicAddr == "" {
@@ -142,7 +129,6 @@ func LoadConfig() (*Config, error) {
 	if cfg.PrivateAddr != "" && cfg.PrivateAddr == cfg.PublicAddr {
 		return nil, fmt.Errorf("PRIVATE_ADDR and PUBLIC_ADDR are both %q: the two doors need different ports", cfg.PrivateAddr)
 	}
-	cfg.KeepPublicAPI = strings.EqualFold(strings.TrimSpace(os.Getenv("KEEP_PUBLIC_API")), "true")
 
 	return cfg, nil
 }

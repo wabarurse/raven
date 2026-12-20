@@ -15,7 +15,7 @@ func setRequiredEnv(t *testing.T) {
 	} {
 		t.Setenv(k, v)
 	}
-	for _, k := range []string{"PUBLIC_ADDR", "PRIVATE_ADDR", "API_PUBLIC_BASE_URL", "API_PRIVATE_BASE_URL", "KEEP_PUBLIC_API"} {
+	for _, k := range []string{"PUBLIC_ADDR", "PRIVATE_ADDR", "API_PUBLIC_BASE_URL", "API_PRIVATE_BASE_URL"} {
 		t.Setenv(k, "")
 	}
 }
@@ -58,19 +58,5 @@ func TestConfigRejectsTheSameAddrForBothDoors(t *testing.T) {
 	t.Setenv("PRIVATE_ADDR", ":8080")
 	if _, err := LoadConfig(); err == nil {
 		t.Fatal("two doors on one port must be a config error")
-	}
-}
-
-func TestConfigKeepPublicAPIIsOffUnlessTrue(t *testing.T) {
-	setRequiredEnv(t)
-	if cfg, err := LoadConfig(); err != nil || cfg.KeepPublicAPI {
-		t.Fatalf("unset KEEP_PUBLIC_API: keep = %v, err = %v", cfg != nil && cfg.KeepPublicAPI, err)
-	}
-	for v, want := range map[string]bool{"true": true, "TRUE": true, "false": false, "1": false} {
-		t.Setenv("KEEP_PUBLIC_API", v)
-		cfg, err := LoadConfig()
-		if err != nil || cfg.KeepPublicAPI != want {
-			t.Errorf("KEEP_PUBLIC_API=%q: keep = %v, want %v (err %v)", v, cfg != nil && cfg.KeepPublicAPI, want, err)
-		}
 	}
 }

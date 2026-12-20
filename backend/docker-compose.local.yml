@@ -68,8 +68,6 @@ services:
       S3_SECRET_KEY: twozero123
       S3_BUCKET: twozero2
       API_PUBLIC_BASE_URL: http://localhost:8080
-      # Open by default; `RAVEN_API_TOKEN=… docker compose …` turns auth on.
-      RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:-}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
       interval: 5s
