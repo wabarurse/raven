@@ -25,6 +25,36 @@ final class SyncTests: XCTestCase {
     return a.library.record(record.id)!
   }
 
+  func testTheCoverGoesUpOnceAndTheRowSaysSo() async throws {
+    a.coverPNG = Data([0x89, 0x50, 0x4E, 0x47, 1, 2, 3])
+    let made = try await publish("Covered")
+    XCTAssertEqual(server.rows[made.id.uuidString.lowercased()]?.notebook.hasCover, true)
+    let key = "\(made.id.uuidString.lowercased())/blobs/cover"
+    XCTAssertEqual(server.blobs[key], a.coverPNG)
+    let puts = server.puts.filter { $0.hasSuffix("/blobs/cover") }.count
+    XCTAssertEqual(puts, 1)
+    // an edit with the same cover sends no cover again; a new cover replaces it
+    a.clock.tick()
+    a.library.rename(made.id, to: "Covered 2")
+    try await a.sync()
+    XCTAssertEqual(server.puts.filter { $0.hasSuffix("/blobs/cover") }.count, 1)
+    a.coverPNG = Data([0x89, 0x50, 0x4E, 0x47, 9, 9])
+    a.clock.tick()
+    a.library.rename(made.id, to: "Covered 3")
+    try await a.sync()
+    XCTAssertEqual(server.blobs[key], a.coverPNG)
+  }
+
+  func testANotebookWithoutADrawnCoverSaysSoAndTheCoverFollowsOnTheNextPush() async throws {
+    let made = try await publish("Plain")
+    XCTAssertEqual(server.rows[made.id.uuidString.lowercased()]?.notebook.hasCover, false)
+    a.coverPNG = Data([0x89, 0x50, 0x4E, 0x47, 5])
+    a.library.coverDrawn(made.id)
+    XCTAssertTrue(a.library.record(made.id)!.sync.dirty, "a cover drawn for a synced notebook is a thing to send")
+    try await a.sync()
+    XCTAssertEqual(server.rows[made.id.uuidString.lowercased()]?.notebook.hasCover, true)
+  }
+
   func testANotebookCreatedOnOneDeviceArrivesOnTheOtherWithItsInk() async throws {
     let made = try await publish()
     XCTAssertFalse(made.sync.dirty)
@@ -77,10 +107,10 @@ final class SyncTests: XCTestCase {
     XCTAssertTrue(try NotebookStorage.readAll(at: b.library.packageURL(made.id)).strokes.values.joined().contains { $0.color == InkColor(hex: UInt32(0x102030 + 9)) })
   }
 
-  func testEveryRequestCarriesTheBearerToken() async throws {
+  func testNoRequestCarriesAnAuthorization() async throws {
     _ = try await publish()
     XCTAssertFalse(server.requests.isEmpty)
-    for request in server.requests { XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret", "\(request.url!.path)") }
+    for request in server.requests { XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"), "\(request.url!.path)") }
   }
 
   func testOnlyChangedFilesGoUp() async throws {
@@ -299,13 +329,6 @@ final class SyncTests: XCTestCase {
 
   // MARK: Failures
 
-  func testAWrongTokenIsReportedAsRejected() async throws {
-    _ = try a.library.create(template: .gridDark)
-    server.token = "other"
-    do { _ = try await a.sync(); XCTFail("must throw") } catch { XCTAssertEqual(error as? ApiFailure, .unauthorized) }
-    XCTAssertTrue(a.library.records[0].sync.dirty, "nothing is lost: it is sent when the token is right")
-  }
-
   func testAServerWithoutTheRoutesIsReportedAsSuch() async throws {
     server.routesExist = false
     do { _ = try await a.sync(); XCTFail("must throw") } catch { XCTAssertEqual(error as? ApiFailure, .serverLacksInkNotebooks) }
@@ -359,6 +382,5 @@ final class DownloadedPageNameTests: XCTestCase {
     XCTAssertFalse(inked.isEmpty)
     let stored = try FileManager.default.contentsOfDirectory(atPath: package.appendingPathComponent(NotebookPackage.pagesDirectory).path)
     XCTAssertEqual(Set(stored), Set(inked.map { NotebookPackage.fileName(for: $0) }), "page files under their canonical names")
-    XCTAssertEqual(SyncEngine.pageFileName("bc694d0a-3b5f-54b3-932f-406f06f84481"), "BC694D0A-3B5F-54B3-932F-406F06F84481.rinkp")
   }
 }

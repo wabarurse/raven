@@ -144,21 +144,3 @@ stackTest("attachments travel both ways byte for byte", async () => {
   expect(me.pending()).toBe(0);
   me.close();
 }, 60_000);
-
-stackTest("the real server rejects a wrong token and nothing is lost or written", async () => {
-  const stack = new DevStack();
-  const me = new Device(stack, "not-the-token");
-  const title = unique("locked out");
-  const id = me.create(title, "kept here");
-  const r = await me.engine.syncNow(me.store, me.status);
-  expect(r.ok).toBe(false);
-  expect(me.status.status).toBe("error");
-  expect(me.status.errorLabel()).toBe("api token rejected");
-  expect(me.pending()).toBe(1);
-  expect(stack.secondDevice().sync().notes.some((n) => n.id === id)).toBe(false);
-  me.engine.api.setToken(new Secret(stack.token));
-  await me.sync();
-  expect(me.pending()).toBe(0);
-  expect(stack.secondDevice().sync().notes.some((n) => n.id === id)).toBe(true);
-  me.close();
-}, 60_000);

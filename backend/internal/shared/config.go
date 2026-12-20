@@ -1,10 +1,8 @@
 package shared
 
 import (
-	"encoding/hex"
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -17,24 +15,30 @@ type Config struct {
 	S3AccessKey      string
 	S3SecretKey      string
 	S3Bucket         string
-	EncryptionKey    []byte // 32 raw bytes decoded from ENCRYPTION_KEY hex
 	Port             string
+
+	// PublicAddr is the listen address of the public door: the share pages
+	// (/<note id>, /share/graph), /health and the attachments of public notes.
+	// Read from PUBLIC_ADDR; defaults to ":"+Port. This is what the Dokploy
+	// domain targets, so every /api route answers 404 here.
+	PublicAddr string
+
+	// PrivateAddr is the listen address of the private door: the full API. Read
+	// from PRIVATE_ADDR. The deployment publishes it on 127.0.0.1 only and
+	// `tailscale serve` exposes it to the tailnet. Empty = legacy single
+	// listener: the full API on PublicAddr, exactly as before the split.
+	PrivateAddr string
 
 	// APIPublicBaseURL is the externally reachable base URL of this server,
 	// used to build stable file proxy URLs returned to clients.
 	// Read from API_PUBLIC_BASE_URL; defaults to http://localhost:{Port}.
 	APIPublicBaseURL string
 
-	// APIToken is the shared bearer token every /api route (except the public
-	// share pages' needs and the OAuth callback) requires when set. Read from
-	// RAVEN_API_TOKEN; empty keeps the API open (with a startup warning).
-	APIToken string
-
-	// Google OAuth — optional. Not validated at boot so the server still starts
-	// without them; the connections service validates lazily when actually used.
-	GoogleClientID         string
-	GoogleClientSecret     string
-	GoogleOAuthRedirectURL string
+	// APIPrivateBaseURL is the base URL embedded in the file / hnote / sync URLs
+	// the private API returns (/api/files/.../content), so a client on the
+	// tailnet gets links that work there: the public door has no /api. Read from
+	// API_PRIVATE_BASE_URL; defaults to APIPublicBaseURL (the single-door setup).
+	APIPrivateBaseURL string
 }
 
 // devDefault forces env var name to the local-dev value, overriding anything
@@ -73,15 +77,6 @@ func LoadConfig() (*Config, error) {
 		devDefault(explicit, "S3_ACCESS_KEY", "twozero")
 		devDefault(explicit, "S3_SECRET_KEY", "twozero123")
 		devDefault(explicit, "S3_BUCKET", "twozero2")
-
-		// ENCRYPTION_KEY has no real-environment snapshot like the datastore vars,
-		// so fill it only when absent — a key from backend/.env or an exported var
-		// still wins. This lets the backend run from a fresh git worktree (which
-		// carries no untracked .env) against the shared local infra with nothing
-		// but IS_DEV=true. Throwaway local-only key; never used in prod.
-		if os.Getenv("ENCRYPTION_KEY") == "" {
-			_ = os.Setenv("ENCRYPTION_KEY", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef")
-		}
 	}
 
 	cfg := &Config{}
@@ -101,8 +96,6 @@ func LoadConfig() (*Config, error) {
 	cfg.S3SecretKey = required("S3_SECRET_KEY")
 	cfg.S3Bucket = required("S3_BUCKET")
 
-	rawKey := required("ENCRYPTION_KEY")
-
 	// S3_PUBLIC_ENDPOINT is optional; falls back to S3_ENDPOINT when unset.
 	// Set it to the public HTTPS domain so presigned URLs resolve outside Docker.
 	cfg.S3PublicEndpoint = os.Getenv("S3_PUBLIC_ENDPOINT")
@@ -114,28 +107,28 @@ func LoadConfig() (*Config, error) {
 		return nil, fmt.Errorf("missing required environment variables: %v", missing)
 	}
 
-	keyBytes, err := hex.DecodeString(rawKey)
-	if err != nil {
-		return nil, fmt.Errorf("ENCRYPTION_KEY must be a valid hex string: %w", err)
-	}
-	if len(keyBytes) != 32 {
-		return nil, fmt.Errorf("ENCRYPTION_KEY must be 64 hex characters (32 bytes), got %d bytes", len(keyBytes))
-	}
-	cfg.EncryptionKey = keyBytes
-
 	cfg.Port = os.Getenv("PORT")
 	if cfg.Port == "" {
 		cfg.Port = "8080"
 	}
 
-	cfg.GoogleClientID = os.Getenv("GOOGLE_CLIENT_ID")
-	cfg.GoogleClientSecret = os.Getenv("GOOGLE_CLIENT_SECRET")
-	cfg.GoogleOAuthRedirectURL = os.Getenv("GOOGLE_OAUTH_REDIRECT_URL")
 	cfg.APIPublicBaseURL = os.Getenv("API_PUBLIC_BASE_URL")
 	if cfg.APIPublicBaseURL == "" {
 		cfg.APIPublicBaseURL = "http://localhost:" + cfg.Port
 	}
-	cfg.APIToken = strings.TrimSpace(os.Getenv("RAVEN_API_TOKEN"))
+	cfg.APIPrivateBaseURL = os.Getenv("API_PRIVATE_BASE_URL")
+	if cfg.APIPrivateBaseURL == "" {
+		cfg.APIPrivateBaseURL = cfg.APIPublicBaseURL
+	}
+
+	cfg.PublicAddr = os.Getenv("PUBLIC_ADDR")
+	if cfg.PublicAddr == "" {
+		cfg.PublicAddr = ":" + cfg.Port
+	}
+	cfg.PrivateAddr = os.Getenv("PRIVATE_ADDR")
+	if cfg.PrivateAddr != "" && cfg.PrivateAddr == cfg.PublicAddr {
+		return nil, fmt.Errorf("PRIVATE_ADDR and PUBLIC_ADDR are both %q: the two doors need different ports", cfg.PrivateAddr)
+	}
 
 	return cfg, nil
 }

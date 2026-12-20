@@ -91,7 +91,7 @@ struct FileScreen: View {
       }
       .buttonStyle(.raven)
       .accessibilityLabel("back")
-      .accessibilityIdentifier("back-button")
+      .accessibilityIdentifier("file-back-button")
 
       Text(file?.name ?? "attachment")
         .font(Type.headerTitle).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)

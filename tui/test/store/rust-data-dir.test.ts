@@ -50,7 +50,6 @@ test("a data dir the Rust app wrote opens with every note, file, setting, state 
   expect(store.getFile(ids.pdf)?.ext).toBe("pdf");
   const parsed = must(parseSettings(readFileSync(c.data.settingsPath(), "utf8"))).settings;
   expect(parsed.serverUrl).toBe("http://127.0.0.1:47011");
-  expect(parsed.apiToken.expose()).toBe("tok-rust-fixture-0123");
   expect(parsed.openaiApiKey.expose()).toBe("sk-rust-fixture-0123");
   expect(parsed.display.icons).toBe("ascii");
   expect(parsed.display.images).toBe("blocks");
@@ -86,7 +85,6 @@ test("the files the TypeScript app writes are byte for byte the Rust app's", () 
   let text = TEMPLATE;
   for (const [k, v] of [
     ["server_url", "http://127.0.0.1:47011"],
-    ["api_token", "tok-rust-fixture-0123"],
     ["openai_api_key", "sk-rust-fixture-0123"],
     ["icons", "ascii"],
     ["display.images", "blocks"],
@@ -96,7 +94,9 @@ test("the files the TypeScript app writes are byte for byte the Rust app's", () 
   }
   const rust = readFileSync(c.data.settingsPath(), "utf8");
   const graphTail = TEMPLATE.slice(TEMPLATE.indexOf("\nscope = ") + 1);
-  expect(text).toBe(`${rust.replace("(v1 G10–G13 defaults)", "(desktop's defaults)").replace("\ntags = true\n", "\ntags = false\n")}${graphTail}`);
+  const legacyToken = 'api_token = "tok-rust-fixture-0123"             # the server\'s RAVEN_API_TOKEN, sent as Authorization: Bearer\n';
+  const current = rust.replace(legacyToken, "").replace("# empty = the production server", "# empty = your server on the tailnet");
+  expect(text).toBe(`${current.replace("(v1 G10–G13 defaults)", "(desktop's defaults)").replace("\ntags = true\n", "\ntags = false\n")}${graphTail}`);
   const state = State.inMemory().movedTo(join(c.base, "state-ts.json"));
   state.set("twozero.notes.sort", "title");
   state.set("twozero.notes.modes", { [ids.trip]: "source" });

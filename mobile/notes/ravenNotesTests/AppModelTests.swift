@@ -71,6 +71,23 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(server.requests.count, 0, "nothing reaches the server from the unit-test host")
   }
 
+  func testDeleteForeverOfASyncedNoteHidesItAtOnceAndKeepsTheDeleteQueued() throws {
+    let app = try model()
+    try app.db.run("""
+      INSERT INTO notes (id, title, content, created_at, updated_at, base_updated_at, dirty)
+      VALUES ('synced', 'On the server', 'x', '2026-11-01T08:00:00.000Z', '2026-11-01T08:00:00.000Z', '2026-11-01T08:00:00.000Z', 0)
+      """)
+    app.reload()
+    XCTAssertEqual(app.notes.map(\.id), ["synced"])
+    app.moveToTrash("synced")
+    XCTAssertEqual(app.trashed.map(\.id), ["synced"])
+    app.deleteForever("synced")
+    XCTAssertEqual(app.notes, [])
+    XCTAssertEqual(app.trashed, [], "gone from the trash at once")
+    XCTAssertEqual(app.engine.countPending(), 1, "the delete is still queued for the server")
+    XCTAssertEqual(try app.db.get("SELECT purge_pending FROM notes WHERE id = 'synced'")?.int("purge_pending"), 1)
+  }
+
   func testASyncPushesLocalNotesAndShowsPulledOnes() async throws {
     let app = try model()
     let mine = try XCTUnwrap(app.createNote())
@@ -103,6 +120,48 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey), "https://notes.example.com")
   }
 
+  func testAnOldDomainSettingMovesToTheTailnetOnceAndKeepsTheCursor() throws {
+    UserDefaults.standard.set("https://twozero-api.wq0x2e82a.com/", forKey: AppConfig.serverUrlKey)
+    let app = try model()
+    XCTAssertEqual(app.serverUrlSetting, AppConfig.productionServerUrl)
+    XCTAssertEqual(app.serverUrl, AppConfig.productionServerUrl)
+    XCTAssertEqual(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey), AppConfig.productionServerUrl)
+    // Same server data: its cursor is still good, so nothing is re-pulled, and typing the old domain again changes nothing.
+    try NotesSchema.setSyncState(app.db, SyncEngine.cursorKey, "42")
+    XCTAssertTrue(app.setServerUrl("https://twozero-api.wq0x2e82a.com"))
+    XCTAssertEqual(try NotesSchema.syncState(app.db, SyncEngine.cursorKey), "42")
+    // Another server is left alone.
+    UserDefaults.standard.set("https://notes.example.com", forKey: AppConfig.serverUrlKey)
+    XCTAssertEqual(try model().serverUrlSetting, "https://notes.example.com")
+  }
+
+  func testPublicNotesLiveOnThePublicDomainAndAPrivateServerServesItsOwn() throws {
+    XCTAssertEqual(AppConfig.productionServerUrl, "https://0x2e82a.tailc92ff8.ts.net:8443")
+    XCTAssertEqual(AppConfig.shareBaseUrl(server: AppConfig.productionServerUrl), "https://twozero-api.wq0x2e82a.com")
+    XCTAssertEqual(AppConfig.shareBaseUrl(server: "http://localhost:8080"), "http://localhost:8080")
+    UserDefaults.standard.set(AppConfig.productionServerUrl, forKey: AppConfig.serverUrlKey)
+    XCTAssertEqual(try model().shareUrl("abc-1")?.absoluteString, "https://twozero-api.wq0x2e82a.com/abc-1")
+  }
+
+  func testAFileTheNoteNamesByTheOldDomainIsFetchedFromTheCurrentServer() throws {
+    let old = "https://twozero-api.wq0x2e82a.com/api/files/11111111-1111-4111-8111-111111111111/content"
+    XCTAssertEqual(Attachments.id(of: old), "11111111-1111-4111-8111-111111111111")
+    UserDefaults.standard.set(AppConfig.productionServerUrl, forKey: AppConfig.serverUrlKey)
+    let app = try model()
+    XCTAssertEqual(app.fileUrl("11111111-1111-4111-8111-111111111111"), "https://0x2e82a.tailc92ff8.ts.net:8443/api/files/11111111-1111-4111-8111-111111111111/content")
+  }
+
+  func testAServerThatDoesNotAnswerReadsAsOffTheTailnet() {
+    XCTAssertTrue(ApiReach.isUnreachable(ApiError(status: 0, message: "network error", isNetwork: true)))
+    XCTAssertTrue(ApiReach.isUnreachable(URLError(.timedOut)))
+    XCTAssertFalse(ApiReach.isUnreachable(URLError(.cancelled)))
+    XCTAssertFalse(ApiReach.isUnreachable(ApiError(status: 500, message: "boom")))
+    var sync = SyncSnapshot()
+    sync.errorKind = .unreachable
+    XCTAssertEqual(sync.errorLabel, "can't reach server \u{2014} on tailscale?")
+    XCTAssertEqual(SyncPill.label(shown: .error, sync: sync, now: Date()), "saved locally · can't reach server \u{2014} on tailscale?")
+  }
+
   // MARK: The list's order (NotesList.svelte `sorted`)
 
   private func note(_ id: String, _ title: String, created: String, updated: String, bookmarked: Bool = false) -> Note {
@@ -120,7 +179,9 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(ids(.files, .updated), ["c", "b", "d", "a"], "bookmarked first, then newest edit; equal stamps keep the store's order")
     XCTAssertEqual(ids(.files, .created), ["c", "d", "a", "b"])
     XCTAssertEqual(ids(.files, .title), ["c", "d", "b", "a"], "titles compare like localeCompare: apple, Apple, banana")
-    XCTAssertEqual(ids(.bookmarks, .updated), ["c"])
+    let groups = NotesListModel.groups(notes, sort: .updated)
+    XCTAssertEqual(groups.pinned.map(\.id), ["c"])
+    XCTAssertEqual(groups.rest.map(\.id), ["b", "d", "a"])
     XCTAssertEqual(ids(.trash, .updated), ["c", "b", "d", "a"])
   }
 
@@ -287,7 +348,7 @@ final class AppModelTests: XCTestCase {
     list.sort = .title
     XCTAssertEqual(UserDefaults.standard.string(forKey: "twozero.notes.sort"), "title")
     XCTAssertEqual(NotesListModel().sort, .title)
-    XCTAssertEqual(NoteSort.allCases.map(\.label), ["file name (a to z)", "modified time (new to old)", "created time (new to old)"])
+    XCTAssertEqual(NoteSort.allCases.map(\.label), ["Title (A to Z)", "Modified (new to old)", "Created (new to old)"])
   }
 
   /// The golden comparisons stand on this helper: prove it sees differences.
@@ -311,8 +372,6 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(SyncPill.label(shown: .pulling, sync: sync, now: now), "syncing… 24/126")
     sync.progress = nil
     XCTAssertEqual(SyncPill.label(shown: .pushing, sync: sync, now: now), "syncing…")
-    sync.errorKind = .token
-    XCTAssertEqual(SyncPill.label(shown: .error, sync: sync, now: now), "api token rejected · check settings")
     sync.errorKind = .other
     XCTAssertEqual(SyncPill.label(shown: .error, sync: sync, now: now), "saved locally · retry sync")
     XCTAssertEqual(SyncPill.label(shown: .idle, sync: sync, now: now), "synced")

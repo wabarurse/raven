@@ -17,9 +17,5 @@ public struct ConversionOptions: Equatable {
   /// Pages the document keeps in its trash: left out unless this is set.
   public var includeRemovedPages = false
 
-  /// A file that holds a record the decoder does not understand is a failure (nothing is written for it); by default such records are left out, reported and kept in a
-  /// sidecar, and the rest of the notebook is imported.
-  public var strict = false
-
   public init() {}
 }

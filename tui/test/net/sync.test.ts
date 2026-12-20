@@ -32,8 +32,8 @@ function startApi(): FakeApi {
   return a;
 }
 
-function device(api: FakeApi, token = ""): Device {
-  const d = new Device(api, token);
+function device(api: FakeApi): Device {
+  const d = new Device(api);
   devices.push(d);
   return d;
 }
@@ -134,8 +134,8 @@ test("failed sync keeps local changes and exposes an error until a successful re
   api.setDown(true);
   expect((await d.syncNow()).ok).toBe(false);
   expect(d.status.status).toBe("error");
-  expect(d.status.errorKind).toBe("other");
-  expect(d.status.errorLabel()).toBe("sync failed");
+  expect(d.status.errorKind).toBe("unreachable");
+  expect(d.status.errorLabel()).toBe("can't reach server — on tailscale?");
   expect(d.pending()).toBe(1);
   expect(d.status.lastSyncedAt).toBeNull();
   api.setDown(false);
@@ -400,51 +400,19 @@ test("a download that fails is retried by the next pull even with no new delta",
   expect(d.blobs().read(originalRel("doc", "bin"))).toEqual(new TextEncoder().encode("hello"));
 });
 
-test("a rejected token is a settings problem and the right one recovers without a restart", async () => {
-  const api = startApi();
-  api.requireToken("right-token");
-  const d = device(api, "wrong-token");
-  const note = d.create("A", "Keep me");
-  const r = await d.syncNow();
-  if (r.ok) {
-    throw new Error("the server says 401");
-  }
-  expect(syncErrorKind(r.error)).toBe("token");
-  expect(d.status.status).toBe("error");
-  expect(d.status.errorLabel()).toBe("api token rejected");
-  expect(d.pending()).toBe(1);
-  expect(api.note(note.id)).toBeNull();
-  expect(syncErrorText(r.error)).not.toContain("wrong-token");
-  expect(JSON.stringify(r.error)).not.toContain("wrong-token");
-  expect(Bun.inspect(d.engine)).not.toContain("wrong-token");
-  expect(JSON.stringify(d.engine)).not.toContain("wrong-token");
-  d.engine.api.setToken(new Secret("right-token"));
-  must(await d.syncNow());
-  expect([d.status.status, d.status.errorKind, d.pending()]).toEqual(["idle", null, 0]);
-  expect(noteContent(api.note(note.id) ?? { revision: 0, wire: {} })).toBe("Keep me");
-});
-
-test("the token rides on every api call and an open server gets none", async () => {
+test("an open server is sent no authorization header", async () => {
   const api = startApi();
   api.seedFile("doc", "notes.txt", "text/plain", new TextEncoder().encode("hello"), PULLED);
-  const withToken = device(api, "device-token");
-  withToken.addFile("pic", "photo.png", "png", "image/png", new TextEncoder().encode("png"));
-  withToken.create("A", "x");
-  must(await withToken.syncNow());
+  const d = device(api);
+  d.addFile("pic", "photo.png", "png", "image/png", new TextEncoder().encode("png"));
+  d.create("A", "x");
+  must(await d.syncNow());
   const calls = api.apiCalls();
   const paths = calls.map((c) => c.path());
   for (const p of ["/api/sync/files/pic/blob", "/api/sync/push", "/api/sync/pull", "/api/files/doc/content"]) {
     expect(paths).toContain(p);
   }
-  for (const c of calls) {
-    expect(c.authorization).toBe("Bearer device-token");
-  }
-  const before = api.apiCalls().length;
-  const without = device(api);
-  must(await without.syncNow());
-  const after = api.apiCalls();
-  expect(after.length).toBeGreaterThan(before);
-  expect(after.slice(before).every((c) => c.authorization === null)).toBe(true);
+  expect(calls.every((c) => c.authorization === null)).toBe(true);
 });
 
 test("a server off loopback is refused before a socket opens", async () => {
@@ -452,7 +420,7 @@ test("a server off loopback is refused before a socket opens", async () => {
   const store = must(Store.open(data.dbPath()));
   must(store.createNote({ content: "x" }));
   const http = new HttpClient("loopbackOnly");
-  const engine = new Engine(new ApiClient(http, PROD_API_URL, new Secret("device-token")), new BlobDir(join(data.path, "blobs")));
+  const engine = new Engine(new ApiClient(http, PROD_API_URL), new BlobDir(join(data.path, "blobs")));
   const status = new StatusStore();
   const r = await engine.syncNow(store, status);
   if (r.ok) {

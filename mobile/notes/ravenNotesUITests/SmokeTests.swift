@@ -28,73 +28,103 @@ extension XCUIElement {
   }
 }
 
+extension XCUIApplication {
+  /// The library slides in from the left (the grid button).
+  func openLibrary() {
+    buttons["library-button"].waitToExist().tap()
+    staticTexts["pane-title"].waitToExist()
+  }
+
+  /// A tap on the dim, where the editor shows past the drawer.
+  func closeLibrary() {
+    windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.5)).tap()
+    staticTexts["pane-title"].waitToVanish()
+  }
+
+  /// A row of the library by its note's title.
+  func libraryRow(_ title: String) -> XCUIElement {
+    buttons.matching(identifier: "note-row").matching(NSPredicate(format: "label == %@", title)).firstMatch
+  }
+
+  /// Open the palette from the header and type into it.
+  func search(_ text: String) {
+    buttons["palette-button"].waitToExist().tap()
+    let field = textFields["palette-field"].waitToExist()
+    field.typeText(text)
+  }
+}
+
 final class SmokeTests: XCTestCase {
   override func setUp() {
     continueAfterFailure = false
   }
 
-  /// The list: create, open, back, bookmark and trash from the row menu,
-  /// restore from the trash. All local; the server is unreachable throughout.
-  func testNotesListCreateBookmarkTrashRestore() {
+  /// With nothing stored the editor offers the first note; then the library: create, pin and trash from the row
+  /// menu, restore from the trash. All local; the server is unreachable throughout.
+  func testLibraryCreatePinTrashRestore() {
     let app = TestApp.launch()
-    XCTAssertEqual(app.staticTexts["pane-title"].waitToExist().label, "notes")
-    XCTAssertTrue(app.staticTexts["empty-list"].waitToExist().label.contains("no notes yet"))
+    XCTAssertTrue(app.buttons["empty-new-note"].waitToExist().exists)
 
     // + new creates "new note (1)" and opens it.
     app.buttons["new-note-button"].tap()
     XCTAssertEqual(app.textFields["note-title"].waitToExist().value as? String, "new note (1)")
-    app.buttons["back-button"].tap()
-    let row = app.buttons.matching(identifier: "note-row").element(boundBy: 0)
-    XCTAssertEqual(row.waitToExist().label, "new note (1)")
-    XCTAssertFalse((row.value as? String ?? "").contains("bookmarked"))
-
-    // Long-press opens the row menu; bookmark.
-    row.press(forDuration: 0.8)
-    app.buttons["bookmark"].waitToExist().tap()
-    XCTAssertTrue((row.value as? String ?? "").contains("bookmarked"))
-    app.buttons["bookmarks"].tap()
-    XCTAssertEqual(app.staticTexts["pane-title"].label, "bookmarks")
+    app.openLibrary()
+    XCTAssertEqual(app.staticTexts["pane-title"].label, "Notes")
+    let row = app.libraryRow("new note (1)")
     XCTAssertTrue(row.waitToExist().exists)
-    app.buttons["files"].tap()
+    XCTAssertFalse((row.value as? String ?? "").contains("pinned"))
 
-    // Long-press again; move to trash. The list empties, the trash counts one.
+    // Long-press opens the row menu; pin.
     row.press(forDuration: 0.8)
-    app.buttons["move to trash"].waitToExist().tap()
+    app.buttons["row-pin"].waitToExist().tap()
+    let pinned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "pinned"), object: row)
+    XCTAssertEqual(XCTWaiter().wait(for: [pinned], timeout: 5), .completed, "the row says it is pinned")
+
+    // Long-press again; move to trash. The note goes, the trash counts one, a toast offers undo.
+    row.press(forDuration: 0.8)
+    app.buttons["row-trash"].waitToExist().tap()
     XCTAssertTrue(app.staticTexts["empty-list"].waitToExist().exists)
     XCTAssertEqual(app.buttons["trash-button"].label, "trash (1)")
+    XCTAssertTrue(app.buttons["toast-action"].waitToExist().exists)
 
     // The trash lists it; restore brings it back.
     app.buttons["trash-button"].tap()
-    XCTAssertEqual(app.staticTexts["pane-title"].label, "trash")
+    XCTAssertEqual(app.staticTexts["pane-title"].label, "Trash")
     XCTAssertEqual(app.staticTexts["trash-row"].waitToExist().label, "new note (1)")
     app.buttons["restore new note (1)"].tap()
-    XCTAssertTrue(app.staticTexts["empty-list"].waitToExist().label.contains("nothing in trash"))
-    app.buttons["back to files"].tap()
+    XCTAssertTrue(app.staticTexts["empty-list"].waitToExist().label.contains("Nothing in trash"))
+    app.buttons["files-pill"].tap()
     XCTAssertEqual(row.waitToExist().label, "new note (1)")
 
     // The failed sync says so in the footer, without blocking any of the above.
-    XCTAssertEqual(app.buttons["sync-pill"].value as? String, "saved locally · retry sync")
+    XCTAssertEqual(app.buttons["library-sync-pill"].value as? String, "saved locally · can't reach server \u{2014} on tailscale?")
   }
 
-  /// Settings: the server is pinned for the run and shown read-only; the api
-  /// token is saved to the Keychain and can be cleared.
-  func testSettingsStoresAndClearsTheApiToken() {
+  /// Settings: the server is pinned for the run and shown read-only; there is no api token box.
+  func testSettingsShowTheServerAndNoTokenBox() {
     let app = TestApp.launch()
+    app.openLibrary()
     app.buttons["settings-button"].waitToExist().tap()
     XCTAssertEqual(app.staticTexts["server-url"].waitToExist().label, TestApp.closedServer)
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("no token stored on this phone"))
-    XCTAssertFalse(app.buttons["clear-token-button"].isEnabled)
-
-    let field = app.secureTextFields["api-token-field"]
-    field.tap()
-    field.typeText("test-token-123")
-    app.buttons["save-token-button"].tap()
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("a token is stored on this phone"))
-    XCTAssertEqual(app.staticTexts["settings-note"].waitToExist().label, "api token saved. syncing now.")
-
-    app.buttons["clear-token-button"].tap()
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("no token stored on this phone"))
-    app.buttons["done"].tap()
+    XCTAssertFalse(app.secureTextFields["api-token-field"].exists)
+    XCTAssertFalse(app.buttons["save-token-button"].exists)
+    app.buttons["done-button"].tap()
     app.otherElements["sheet"].waitToVanish()
+  }
+
+  /// The palette makes a note of what was typed, and the toast's undo brings a trashed note back.
+  func testThePaletteCreatesNotesAndTrashHasUndo() {
+    let app = TestApp.launch()
+    app.buttons["new-note-button"].waitToExist().tap()
+    app.textFields["note-title"].waitToExist()
+    app.search("Meeting")
+    app.buttons["palette-create"].waitToExist().tap()
+    XCTAssertEqual(app.textFields["note-title"].waitToExist().value as? String, "Meeting")
+
+    app.search("trash")
+    app.buttons["palette-command-trash-note"].waitToExist().tap()
+    XCTAssertEqual(app.textFields["note-title"].waitToExist().value as? String, "new note (1)", "the note before takes over")
+    app.buttons["toast-action"].waitToExist().tap()
+    XCTAssertEqual(app.textFields["note-title"].waitToExist().value as? String, "Meeting", "undo restores and reopens the note")
   }
 }

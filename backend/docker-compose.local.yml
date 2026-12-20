@@ -13,9 +13,10 @@
 # Host ports are EPHEMERAL (`!override` replaces the prod file's fixed
 # 127.0.0.1:5432 / :9000 bindings) so this stack can run next to `make dev`,
 # another checkout, or a grader without fighting over ports. Find them with:
-#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml port twozero-api 8080
+#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml port twozero-api 8080   # public door
+#   docker compose -f backend/docker-compose.yml -f backend/docker-compose.local.yml port twozero-api 8081   # private door (/api)
 #
-# It does NOT cover: Traefik routing, the real Dokploy network, Google OAuth,
+# It does NOT cover: Traefik routing, the real Dokploy network,
 # or the prod database. Credentials below are the same local-only defaults as
 # docker-compose.dev.yml — never use them in prod.
 
@@ -60,18 +61,13 @@ services:
       service: twozero-api
     ports:
       - "127.0.0.1:0:8080"
+      - "127.0.0.1:0:8081"
     environment:
       DATABASE_URL: postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable
       S3_ACCESS_KEY: twozero
       S3_SECRET_KEY: twozero123
       S3_BUCKET: twozero2
-      ENCRYPTION_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
       API_PUBLIC_BASE_URL: http://localhost:8080
-      # Open by default; `RAVEN_API_TOKEN=… docker compose …` turns auth on.
-      RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:-}
-      GOOGLE_CLIENT_ID: ""
-      GOOGLE_CLIENT_SECRET: ""
-      GOOGLE_OAUTH_REDIRECT_URL: ""
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8080/health || exit 1"]
       interval: 5s

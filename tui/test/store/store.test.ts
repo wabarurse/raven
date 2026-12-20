@@ -164,6 +164,24 @@ test("the cursor and the queued deletions belong to one server", () => {
   expect(must(store.bindSyncServer(B))).toBe(false);
 });
 
+test("the old domain and the tailnet url are one server: the cursor and the queued deletions stay", () => {
+  const old = "https://twozero-api.wq0x2e82a.com";
+  const store = memory();
+  const trashed = must(store.createNote({ content: "trashed before the move" }));
+  must(store.deleteNote(trashed.id));
+  expect(must(store.bindSyncServer(old))).toBe(false);
+  must(store.setSyncState(REVISION_CURSOR, "41"));
+  expect(must(store.bindSyncServer("https://0x2e82a.tailc92ff8.ts.net:8443"))).toBe(false);
+  expect(store.syncState(REVISION_CURSOR)).toBe("41");
+  expect(store.syncState(SYNC_SERVER)).toBe(old);
+  expect(num(store, "SELECT dirty FROM notes WHERE id = ?1", trashed.id)).toBe(1);
+  expect(must(store.bindSyncServer(old))).toBe(false);
+  expect(store.syncState(REVISION_CURSOR)).toBe("41");
+  expect(num(store, "SELECT dirty FROM notes WHERE id = ?1", trashed.id)).toBe(1);
+  expect(must(store.bindSyncServer("http://127.0.0.1:1"))).toBe(true);
+  expect(store.syncState(REVISION_CURSOR)).toBe("0");
+});
+
 test("a cursor without a recorded server is not trusted", () => {
   const store = memory();
   must(store.setSyncState(REVISION_CURSOR, "41"));

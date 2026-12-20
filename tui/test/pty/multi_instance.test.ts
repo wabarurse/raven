@@ -107,7 +107,7 @@ test("only one app syncs and the other's writes still reach the server", async (
   try {
     const data = temp();
     const [, y] = seed(data);
-    const env = { RAVEN_TEST_API_URL: api.url(), RAVEN_API_TOKEN: "multi-token" };
+    const env = { RAVEN_TEST_API_URL: api.url() };
     const a = start(data, 100, 30, env);
     await a.waitForText("2 notes");
     await a.waitFor("A synced", (t) => pill(t).startsWith("synced"));

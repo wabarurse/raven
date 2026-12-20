@@ -221,8 +221,7 @@ final class LibraryTests: XCTestCase {
 
   func testSettingsPinATestRunToItsOwnServer() {
     let defaults = UserDefaults(suiteName: "ink-settings-\(UUID().uuidString)")!
-    let tokens = MemoryTokenStore()
-    let prod = SyncSettings(defaults: defaults, tokens: tokens)
+    let prod = SyncSettings(defaults: defaults)
     XCTAssertEqual(prod.effectiveBaseURL?.absoluteString, SyncSettings.productionURL)
     prod.serverURL = "  http://192.168.1.5:8080/  "
     XCTAssertEqual(prod.effectiveBaseURL?.absoluteString, "http://192.168.1.5:8080")
@@ -231,21 +230,73 @@ final class LibraryTests: XCTestCase {
     prod.serverURL = "ftp://x"
     XCTAssertNil(prod.effectiveBaseURL)
 
-    let noServer = SyncSettings(defaults: defaults, tokens: tokens, isTestRun: true)
+    let noServer = SyncSettings(defaults: defaults, isTestRun: true)
     XCTAssertNil(noServer.effectiveBaseURL, "a test run without a test server has none: it can never reach production")
     XCTAssertFalse(noServer.isSyncAvailable)
-    let pinned = SyncSettings(defaults: defaults, tokens: tokens, isTestRun: true, testURL: "http://127.0.0.1:9999")
+    let pinned = SyncSettings(defaults: defaults, isTestRun: true, testURL: "http://127.0.0.1:9999")
     XCTAssertEqual(pinned.effectiveBaseURL?.absoluteString, "http://127.0.0.1:9999", "the test server wins over whatever is stored")
-    XCTAssertEqual(noServer.token, "")
-    noServer.token = " abc "
-    XCTAssertEqual(tokens.token(), " abc ", "the token store keeps what it is given (the keychain one trims)")
+  }
+
+  func testASavedOldDomainMovesToTheTailnetOnceAndAnythingElseStays() {
+    let defaults = UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!
+    defaults.set(" https://twozero-api.wq0x2e82a.com/ ", forKey: "ravenink.serverURL")
+    let moved = SyncSettings(defaults: defaults)
+    XCTAssertEqual(moved.serverURL, "https://0x2e82a.tailc92ff8.ts.net:8443")
+    XCTAssertEqual(moved.effectiveBaseURL?.absoluteString, SyncSettings.productionURL)
+    moved.serverURL = "https://twozero-api.wq0x2e82a.com"
+    XCTAssertEqual(moved.serverURL, SyncSettings.productionURL, "the old domain typed in settings means the tailnet address at once")
+    XCTAssertEqual(SyncSettings(defaults: defaults).serverURL, SyncSettings.productionURL, "an address typed later is moved on the next launch too")
+    defaults.set("http://192.168.1.5:8080", forKey: "ravenink.serverURL")
+    XCTAssertEqual(SyncSettings(defaults: defaults).serverURL, "http://192.168.1.5:8080", "another server is left alone")
   }
 
   func testATestRunReachesOnlyALoopbackServer() {
     let defaults = UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!
-    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true).effectiveBaseURL, "no test server: no sync")
-    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: SyncSettings.productionURL).effectiveBaseURL)
-    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: "http://192.168.1.5:8080").effectiveBaseURL)
-    XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: "http://127.0.0.1:5000").effectiveBaseURL?.absoluteString, "http://127.0.0.1:5000")
+    XCTAssertNil(SyncSettings(defaults: defaults, isTestRun: true).effectiveBaseURL, "no test server: no sync")
+    XCTAssertNil(SyncSettings(defaults: defaults, isTestRun: true, testURL: SyncSettings.productionURL).effectiveBaseURL)
+    XCTAssertNil(SyncSettings(defaults: defaults, isTestRun: true, testURL: "http://192.168.1.5:8080").effectiveBaseURL)
+    XCTAssertEqual(SyncSettings(defaults: defaults, isTestRun: true, testURL: "http://127.0.0.1:5000").effectiveBaseURL?.absoluteString, "http://127.0.0.1:5000")
+  }
+}
+
+final class LibrarySortTests: XCTestCase {
+  func records() throws -> (NotebookLibrary, [NotebookRecord]) {
+    let clock = TestClock()
+    let library = try NotebookLibrary(root: temporaryDirectory("sort"), now: clock.now)
+    var made: [NotebookRecord] = []
+    for title in ["banana", "Apple", "cherry"] {
+      made.append(try library.create(title: title, template: .gridDark))
+      clock.tick()
+    }
+    clock.tick()
+    library.rename(made[0].id, to: "banana")   // banana is now the most recently modified, but the oldest
+    return (library, made)
+  }
+
+  func titles(_ library: NotebookLibrary, _ sort: LibrarySort) -> [String] { library.records(in: .all, sort: sort).map { $0.title } }
+
+  func testTheThreeOrders() throws {
+    let (library, _) = try records()
+    XCTAssertEqual(titles(library, .modified), ["banana", "cherry", "Apple"])
+    XCTAssertEqual(titles(library, .created), ["cherry", "Apple", "banana"])
+    XCTAssertEqual(titles(library, .title), ["Apple", "banana", "cherry"])
+  }
+
+  func testBookmarkedNotebooksComeFirstInEveryOrder() throws {
+    let (library, made) = try records()
+    library.setBookmarked(made[1].id, true)   // Apple
+    for sort in LibrarySort.allCases { XCTAssertEqual(titles(library, sort).first, "Apple", "\(sort)") }
+  }
+
+  func testNoSortKeepsTheLibrarysOwnOrderAndTheSectionsStillFilter() throws {
+    let (library, made) = try records()
+    XCTAssertEqual(library.records(in: .all).map { $0.title }, ["banana", "cherry", "Apple"])
+    library.setBookmarked(made[2].id, true)
+    XCTAssertEqual(library.records(in: .bookmarked, sort: .title).map { $0.title }, ["cherry"])
+    XCTAssertEqual(library.records(in: .all, search: "AN", sort: .title).map { $0.title }, ["banana"])
+  }
+
+  func testLabelsAreNamedForThePerson() {
+    XCTAssertEqual(LibrarySort.allCases.map { $0.label }, ["Modified (new to old)", "Created (new to old)", "Title (A to Z)"])
   }
 }

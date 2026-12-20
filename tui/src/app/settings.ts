@@ -9,17 +9,15 @@ import { configure as refineConfigure } from "./refine/flow";
 import type { RefineConfig } from "./refine/state";
 import { setLineNumbers } from "./vim/session";
 
-export type SettingsEnv = { testApiUrl: string | null; envApiUrl: string | null; envToken: Secret | null; dev: boolean; envOpenaiKey: Secret | null };
+export type SettingsEnv = { testApiUrl: string | null; envApiUrl: string | null; dev: boolean; envOpenaiKey: Secret | null };
 
 export function defaultEnv(): SettingsEnv {
-  return { testApiUrl: null, envApiUrl: null, envToken: null, dev: false, envOpenaiKey: null };
+  return { testApiUrl: null, envApiUrl: null, dev: false, envOpenaiKey: null };
 }
 
 export type Effective = {
   server: string;
   defaultServer: string;
-  token: Secret;
-  tokenFromEnv: boolean;
   images: string | null;
   refine: RefineConfig;
   refineKeyFromEnv: boolean;
@@ -36,14 +34,11 @@ export function imagesMode(name: string): string | null {
 
 export function effective(env: SettingsEnv, settings: Settings): Effective {
   const resolve = (saved: string | null): string => resolveApiUrl(env.testApiUrl, saved, env.envApiUrl, env.dev);
-  const envToken = env.envToken !== null && !env.envToken.isEmpty() ? env.envToken : null;
   const envKey = env.envOpenaiKey !== null && !env.envOpenaiKey.isEmpty() ? env.envOpenaiKey : null;
   const model = settings.refine.model.trim();
   return {
     server: resolve(settings.serverUrl),
     defaultServer: resolve(null),
-    token: envToken ?? settings.apiToken,
-    tokenFromEnv: envToken !== null,
     images: imagesMode(settings.display.images),
     refine: { key: envKey ?? settings.openaiApiKey, model: model === "" ? MODEL_ID : model, effort: settings.refine.effort },
     refineKeyFromEnv: envKey !== null,
@@ -72,12 +67,6 @@ export function reload(app: App, file: SettingsFile, env: SettingsEnv): Command[
   if (eff.server !== app.sync.server && !app.sync.pinned) {
     app.sync.defaultServer = eff.defaultServer;
     commands.push(...app.sync.setServer(eff.server));
-  }
-  if (!eff.token.equals(app.sync.token) && !app.sync.tokenFromEnv) {
-    app.sync.token = eff.token;
-    commands.push({ t: "remote", request: { t: "setToken", token: eff.token } });
-    commands.push({ t: "sync", request: { t: "setToken", token: eff.token } });
-    commands.push(...app.sync.syncAgain());
   }
   app.attachHooks.applySettings(app, file.current, eff.images, commands);
   commands.push(...refineConfigure(app, eff.refine));

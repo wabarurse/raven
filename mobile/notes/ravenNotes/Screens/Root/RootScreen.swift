@@ -1,48 +1,28 @@
 import SwiftUI
 
-enum Route: Hashable {
-  case note(NoteRoute)
-  case file(FileRoute)
-}
-
-/// The app's one navigation stack: the notes list, with a note pushed over
-/// it. The system's own push and interactive swipe-back (nothing hand-rolled
-/// to race), under raven's 48pt headers; the stock navigation bar is hidden.
+/// The app's root: the editor-first shell, or, on a cold start on a new phone with nothing local yet, the first pull
+/// (App.svelte `firstRun`).
 struct RootScreen: View {
   @EnvironmentObject private var app: AppModel
-  @StateObject private var list = NotesListModel()
-  @State private var path: [Route] = []
-  @State private var settings = false
+  /// Once the shell has been shown, the first-pull screen does not come back (trashing the last note on a phone that
+  /// never synced would otherwise swap the whole shell away).
+  @State private var settled = false
 
   /// A cold start on a new phone has nothing local to show yet, and an empty
   /// list reads as "you have no notes": show the first pull instead, until it
-  /// lands or fails (App.svelte `firstRun`).
+  /// lands or fails.
   private var firstRun: Bool {
-    app.sync.lastSyncedAt == nil && app.sync.status != .error && path.isEmpty && app.notes.isEmpty && !AppConfig.isUnitTestHost
+    app.sync.lastSyncedAt == nil && app.sync.status != .error && app.notes.isEmpty && !AppConfig.isUnitTestHost
   }
 
   var body: some View {
-    NavigationStack(path: $path) {
-      Group {
-        if firstRun {
-          FirstRunScreen(sync: app.sync)
-        } else {
-          NotesListScreen(list: list, onOpen: { path.append(.note($0)) }, onOpenFile: { path.append(.file($0)) }, onSettings: { settings = true })
-        }
-      }
-      .toolbar(.hidden, for: .navigationBar)
-      .navigationDestination(for: Route.self) { route in
-        switch route {
-        case .note(let note):
-          NoteScreen(route: note, onNavigate: { path.append(.note($0)) }, onOpenFile: { path.append(.file(FileRoute(id: $0))) })
-            .toolbar(.hidden, for: .navigationBar)
-        case .file(let file):
-          FileScreen(route: file)
-            .toolbar(.hidden, for: .navigationBar)
-        }
+    Group {
+      if firstRun && !settled {
+        FirstRunScreen(sync: app.sync)
+      } else {
+        EditorShell(app: app).onAppear { settled = true }
       }
     }
-    .ravenSheet(presented: settings) { SettingsSheet { settings = false } }
     .alert("something went wrong", isPresented: Binding(get: { app.error != nil }, set: { if !$0 { app.error = nil } })) {
       Button("ok", role: .cancel) {}
     } message: { Text(app.error ?? "") }
@@ -66,7 +46,7 @@ struct FirstRunScreen: View {
         .background(Theme.accent, in: RoundedRectangle(cornerRadius: 18))
       Text("setting up your notes…").font(Type.firstRunTitle).foregroundStyle(Theme.text)
       Text(detail).font(Type.rowSmall).foregroundStyle(Theme.muted).accessibilityIdentifier("first-run-detail")
-      SyncBar(ratio: NotesListScreen.ratio(sync), height: 3, track: Theme.hover)
+      SyncBar(ratio: LibraryView.ratio(sync), height: 3, track: Theme.hover)
         .clipShape(RoundedRectangle(cornerRadius: 2))
         .frame(width: 240)
     }
@@ -74,18 +54,5 @@ struct FirstRunScreen: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Theme.bg)
     .accessibilityIdentifier("first-run")
-  }
-}
-
-/// The hidden navigation bar also switches the edge swipe-back off; turn it
-/// back on whenever there is a screen to go back to.
-extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
-  override open func viewDidLoad() {
-    super.viewDidLoad()
-    interactivePopGestureRecognizer?.delegate = self
-  }
-
-  public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    viewControllers.count > 1
   }
 }

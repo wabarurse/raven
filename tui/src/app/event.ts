@@ -2,7 +2,6 @@ import type { Note } from "../core/knowledge";
 import type { ErrorKind, Progress, Status } from "../net/status";
 import type { IndexEvent, IndexRequest } from "./indexWorker";
 import type { KeyEvent } from "./keys";
-import type { Secret } from "../store/settings";
 import type { ExportEvent, ExportRequest } from "./export";
 import type { RefineEvent, RefineRequest } from "./refine/state";
 import type { RemoteEvent, RemoteRequest } from "./remote/types";
@@ -33,7 +32,7 @@ export type SyncEvent =
   | { t: "finished" }
   | { t: "shared"; shared: SyncShared };
 
-export type SyncRequest = { t: "run" } | { t: "setServer"; server: string } | { t: "setToken"; token: Secret };
+export type SyncRequest = { t: "run" } | { t: "setServer"; server: string };
 
 export type StoreRequest =
   | { t: "load" }

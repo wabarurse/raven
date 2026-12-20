@@ -9,11 +9,10 @@ import InkCore
 ///   -RAVENINK_HUD 1          start with the debug HUD visible
 ///   -RAVENINK_PAGES n        a notebook of n pages (default 5)
 ///   -RAVENINK_START bottom   open at the end of the notebook (default: top)
-///   -RAVENINK_OPEN title     open the library notebook of this title at launch (with -RAVENINK_LIBRARY 1: the import's dry run)
+///   -RAVENINK_OPEN title     open the library notebook of this title at launch (with -RAVENINK_LIBRARY 1)
 ///   -RAVENINK_CAMERA "x,y,zoom"  open with the camera's centre at notebook point (x, y) and this zoom (screen points per page unit)
 ///   -RAVENINK_IMPORT_GOODNOTES paths  import these .goodnotes files (separated by "|") into the library at launch (what the library's import button does after the picker)
 ///   -RAVENINK_IMPORT_DELAY s  a pause of s seconds before each file of an import (a UI test watches and cancels the progress)
-///   -RAVENINK_SYNC 1         a test run (with RAVEN_TEST_API_URL, and RAVEN_TEST_API_TOKEN for its token) syncs by itself like the app (the Goodnotes backfill's proof)
 ///   -RAVENINK_PAGE n         open with page n (1-based) at the top of the screen (the Goodnotes import's screenshots)
 ///   -RAVENINK_STROKES n      fill every page with n generated handwriting strokes
 ///   -RAVENINK_CALIBRATION 1  page 1 is blank paper with the calibration pattern (handwriting goes below it)
@@ -41,6 +40,7 @@ import InkCore
 ///                            runs) on a device that has it, to tell on the glass whether a drawing difference is the exact union's
 ///   -RAVENINK_FAKE_SCANS m   the scan button's scanner is a generated one (UI tests): 1 (two generated pages a scan), unsupported (like a device with no camera: no
 ///                            button) or denied (like a camera the person refused: the notice)
+///   -RAVENINK_FAKE_HNOTES 1  the settings' "Import from ravenh" reads three generated notebooks (real PencilKit drawings, made on the device) instead of the server
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -52,7 +52,6 @@ public struct InkLaunchOptions: Equatable {
   public var startAtBottom = false
   public var startPage: Int?
   public var openTitle: String?
-  public var syncInTest = false
   public var importGoodnotes: String?
   public var importDelay: TimeInterval = 0
   public var startCamera: [Double]?
@@ -80,6 +79,8 @@ public struct InkLaunchOptions: Equatable {
   public var libraryTest = false
   /// The generated scanner a test run uses (see above), if any.
   public var fakeScans: String?
+  /// `-RAVENINK_FAKE_HNOTES`: the importer reads generated notebooks (UI tests).
+  public var fakeHnotes = false
 
   public init() {}
 
@@ -107,7 +108,6 @@ public struct InkLaunchOptions: Equatable {
     startCamera = defaults.string(forKey: "RAVENINK_CAMERA").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 3 ? $0 : nil }
     importDelay = defaults.double(forKey: "RAVENINK_IMPORT_DELAY")
     importGoodnotes = defaults.string(forKey: "RAVENINK_IMPORT_GOODNOTES")
-    syncInTest = defaults.bool(forKey: "RAVENINK_SYNC")
     openTitle = defaults.string(forKey: "RAVENINK_OPEN")
     startPage = defaults.object(forKey: "RAVENINK_PAGE") != nil ? defaults.integer(forKey: "RAVENINK_PAGE") : nil
     strokesPerPage = min(max(defaults.integer(forKey: "RAVENINK_STROKES"), 0), 50_000)
@@ -137,6 +137,7 @@ public struct InkLaunchOptions: Equatable {
     testPDF = defaults.string(forKey: "RAVENINK_TEST_PDF")
     libraryTest = defaults.bool(forKey: "RAVENINK_LIBRARY")
     fakeScans = defaults.string(forKey: "RAVENINK_FAKE_SCANS")
+    fakeHnotes = defaults.bool(forKey: "RAVENINK_FAKE_HNOTES")
   }
 
   /// The bytes the pdf button imports in a test run, if one is asked for: a generated sample of `testPDF` pages, an encrypted PDF, or junk.

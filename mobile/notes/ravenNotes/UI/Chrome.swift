@@ -307,11 +307,13 @@ struct MenuEntry: Identifiable {
   var destructive = false
   var separatorBefore = false
   var checked = false
+  var disabled = false
+  var identifier: String?
   let action: () -> Void
 }
 
-/// `.knowledge-context-menu` on the phone: a panel-coloured menu anchored to
-/// the row (or icon) that opened it, 44pt items, destructive in red.
+/// The context menu of direction D (`.menu` in the prototype): a rounded panel anchored to the row or button that
+/// opened it, 42pt items, destructive in red.
 struct AnchoredMenu: View {
   let entries: [MenuEntry]
   let anchor: CGRect
@@ -321,8 +323,8 @@ struct AnchoredMenu: View {
     GeometryReader { geo in
       ZStack(alignment: .topLeading) {
         Color.black.opacity(0.001).ignoresSafeArea().contentShape(Rectangle()).onTapGesture(perform: onClose)
-        let width: CGFloat = 192
-        let height = entries.reduce(CGFloat(8)) { $0 + 44 + ($1.separatorBefore ? 9 : 0) }
+        let width: CGFloat = min(230, geo.size.width - 16)
+        let height = entries.reduce(CGFloat(12)) { $0 + 42 + ($1.separatorBefore ? 9 : 0) }
         // No measured anchor (a row whose frame was never reported): centre the
         // menu rather than pinning it to the top-left corner / off screen.
         let anchor = anchor == .zero ? CGRect(x: (geo.size.width + width) / 2, y: geo.size.height / 3, width: 0, height: 0) : anchor
@@ -331,30 +333,33 @@ struct AnchoredMenu: View {
         let y = below + height > geo.size.height - 8 ? max(8, anchor.minY - 4 - height) : below
         VStack(spacing: 0) {
           ForEach(entries) { entry in
-            if entry.separatorBefore { Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 4) }
+            if entry.separatorBefore { Rectangle().fill(Theme.border).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 8) }
             Button {
               onClose()
               entry.action()
             } label: {
-              HStack(spacing: 8) {
-                if let icon = entry.icon { LucideIcon(name: icon, size: 16) }
+              HStack(spacing: 14) {
+                if let icon = entry.icon { LucideIcon(name: icon, size: 18).foregroundStyle(entry.destructive ? Theme.destructive : Theme.icon) } else { Color.clear.frame(width: 18, height: 18) }
                 Text(entry.label)
-                if entry.checked { Spacer(); LucideIcon(name: "check", size: 14) }
+                if entry.checked { Spacer(); LucideIcon(name: "check", size: 15) }
               }
               .font(Type.menuItem)
-              .foregroundStyle(entry.destructive ? Theme.destructive : Theme.text)
-              .padding(.horizontal, 10).padding(.vertical, 6)
-              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+              .foregroundStyle(entry.destructive ? Theme.destructive : Theme.strong)
+              .padding(.horizontal, 14)
+              .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+              .contentShape(Rectangle())
             }
             .buttonStyle(.raven)
+            .ravenDisabled(entry.disabled, opacity: 0.35)
             .accessibilityAddTraits(entry.checked ? .isSelected : [])
+            .accessibilityIdentifier(entry.identifier ?? "menu-item")
           }
         }
-        .padding(4)
+        .padding(6)
         .frame(width: width)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radiusMenu))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMenu).strokeBorder(Theme.border))
-        .shadow(color: Theme.shadow, radius: 12, y: 8)
+        .background(Color(hex: "#242424").opacity(0.97), in: RoundedRectangle(cornerRadius: Theme.radiusMenu))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusMenu).strokeBorder(Color(hex: "#333333")))
+        .shadow(color: Theme.shadow, radius: 20, y: 12)
         .offset(x: x, y: y)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("menu")
@@ -424,9 +429,13 @@ struct SyncBar: View {
 /// (idle, error) shows at once.
 struct SyncPill: View {
   let sync: SyncSnapshot
+  var identifier = "sync-pill"
+  /// A short word for the header ("synced"); the full label stays the accessibility value.
+  var compact = false
   let action: () -> Void
   @State private var shown = SyncSnapshot.Status.idle
   @State private var now = Date()
+  @State private var pulse = false
   private let clock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
   static let transient: Duration = .milliseconds(500)
 
@@ -437,12 +446,29 @@ struct SyncPill: View {
     case .pulling, .pushing:
       if let progress = sync.progress, progress.total > 0 { return "syncing… \(progress.done)/\(progress.total)" }
       return "syncing…"
-    // A rejected api token is a settings problem, not a connectivity one: retrying alone won't fix it.
-    case .error: return sync.errorKind == .token ? "api token rejected · check settings" : "saved locally · retry sync"
+    case .error:
+      switch sync.errorKind {
+      case .unreachable: return "saved locally · " + ApiReach.unreachableMessage
+      case .other, nil: return "saved locally · retry sync"
+      }
     case .pending: return "waiting to sync"
     case .idle:
       guard let at = sync.lastSyncedAt else { return "synced" }
       return "synced · " + ago(at, now)
+    }
+  }
+
+  /// The header's one word.
+  static func shortLabel(shown: SyncSnapshot.Status, sync: SyncSnapshot) -> String {
+    switch shown {
+    case .pulling, .pushing: return "syncing…"
+    case .error:
+      switch sync.errorKind {
+      case .unreachable: return "can't reach server"
+      case .other, nil: return "saved locally"
+      }
+    case .pending: return "waiting to sync"
+    case .idle: return "synced"
     }
   }
 
@@ -455,21 +481,35 @@ struct SyncPill: View {
     return hours < 24 ? "\(hours)h ago" : "\(Int((Double(hours) / 24).rounded()))d ago"
   }
 
+  /// The dot: white when the notes are on the server, an outline while they are only here, red when the sync failed.
+  private var dot: some View {
+    Group {
+      switch shown {
+      case .idle: Circle().fill(Theme.strong)
+      case .error: Circle().fill(Theme.destructive)
+      case .pending: Circle().strokeBorder(Theme.muted, lineWidth: 1.5)
+      case .pulling, .pushing: Circle().fill(Theme.strong).opacity(pulse ? 0.25 : 1)
+      }
+    }
+    .frame(width: 7, height: 7)
+  }
+
   var body: some View {
     let label = Self.label(shown: shown, sync: sync, now: now)
     Button(action: action) {
-      HStack(spacing: 5) {
-        if busy { RotatingIcon(name: "refresh-cw") } else { LucideIcon(name: shown == .error ? "cloud-off" : "cloud", size: 14) }
-        Text(label).font(Type.sync).lineLimit(1)
+      HStack(spacing: 7) {
+        dot
+        Text(compact ? Self.shortLabel(shown: shown, sync: sync) : label).font(compact ? Font.system(size: 11) : Type.sync).lineLimit(1)
       }
       .foregroundStyle(Theme.muted)
-      .frame(minHeight: 44)
+      .frame(minHeight: compact ? 16 : 44)
+      .contentShape(Rectangle())
     }
     .buttonStyle(.raven)
     .disabled(busy)
     .accessibilityLabel(busy ? "syncing notes" : "sync now")
     .accessibilityValue(label)
-    .accessibilityIdentifier("sync-pill")
+    .accessibilityIdentifier(identifier)
     .onReceive(clock) { now = $0 }
     .task(id: sync.status) {
       let next = sync.status
@@ -477,6 +517,8 @@ struct SyncPill: View {
       try? await Task.sleep(for: Self.transient)
       if !Task.isCancelled { shown = next }
     }
+    .onChange(of: busy) { _, isBusy in
+      if isBusy { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { pulse = true } } else { withAnimation(.default) { pulse = false } }
+    }
   }
 }
-

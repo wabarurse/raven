@@ -8,7 +8,6 @@ import { StatusStore } from "../../src/net/status";
 import { countPending, Engine, type SyncError } from "../../src/net/sync";
 import type { Result } from "../../src/result";
 import { BlobDir, originalRel, REVISION_CURSOR, Store } from "../../src/store/repo";
-import { Secret } from "../../src/store/settings";
 import type { FakeApi } from "../kit/fakeApi";
 import { TempData } from "../kit/tempData";
 
@@ -25,11 +24,11 @@ export class Device {
   readonly engine: Engine;
   readonly status = new StatusStore();
 
-  constructor(api: FakeApi, token = "") {
+  constructor(api: FakeApi) {
     this.data = new TempData();
     this.store = must(Store.open(this.data.dbPath()));
     const http = new HttpClient("loopbackOnly");
-    this.engine = new Engine(new ApiClient(http, api.url(), new Secret(token)), new BlobDir(join(this.data.path, "blobs")));
+    this.engine = new Engine(new ApiClient(http, api.url()), new BlobDir(join(this.data.path, "blobs")));
   }
 
   dbPath(): string {

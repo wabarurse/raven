@@ -6,22 +6,20 @@ import InkCore
 @testable import InkLibrary
 
 /// Two devices against the REAL Go server (backend/cmd/api on a throwaway Postgres + MinIO): `npm run test:ravenink:sync` starts the stack and sets
-/// RAVEN_REAL_API (a loopback URL) and RAVEN_REAL_API_TOKEN. Without them these tests are skipped, so `swift test` never needs a server and never
+/// RAVEN_REAL_API (a loopback URL). Without them these tests are skipped, so `swift test` never needs a server and never
 /// reaches one that is not the run's own.
 final class RealServerTests: XCTestCase {
   var url: String!
-  var token: String!
 
   override func setUpWithError() throws {
     let env = ProcessInfo.processInfo.environment
-    guard let url = env["RAVEN_REAL_API"], let token = env["RAVEN_REAL_API_TOKEN"] else { throw XCTSkip("RAVEN_REAL_API is not set") }
+    guard let url = env["RAVEN_REAL_API"] else { throw XCTSkip("RAVEN_REAL_API is not set") }
     guard let host = URL(string: url)?.host, host == "127.0.0.1" || host == "localhost" else { throw XCTSkip("the real-server run is for a loopback server only") }
     self.url = url
-    self.token = token
   }
 
-  func device(clock: TestClock = TestClock(), token: String? = nil) throws -> Device {
-    try Device(server: URLSessionTransport(), address: url, clock: clock, token: token ?? self.token)
+  func device(clock: TestClock = TestClock()) throws -> Device {
+    try Device(server: URLSessionTransport(), address: url, clock: clock)
   }
 
   func testTwoDevicesRoundTripThroughTheRealServer() async throws {
@@ -60,12 +58,6 @@ final class RealServerTests: XCTestCase {
     let a3 = try await a.sync()
     XCTAssertGreaterThanOrEqual(a3.removed, 1)
     XCTAssertNil(a.library.record(made.id))
-  }
-
-  func testTheServerRefusesAWrongToken() async throws {
-    let wrong = try device(token: "not-the-token")
-    _ = try wrong.library.create(template: .gridDark)
-    do { _ = try await wrong.sync(); XCTFail("must be refused") } catch { XCTAssertEqual(error as? ApiFailure, .unauthorized) }
   }
 
   func testALargeAssetAndAPDFSizedBlobGoUp() async throws {

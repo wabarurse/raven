@@ -43,17 +43,17 @@ test("remembers when the last good sync finished", () => {
   expect(store.lastSyncedAt).not.toBe(before);
 });
 
-test("keeps why a run failed and a rejected api token reads as such", () => {
+test("keeps why a run failed and an unreachable server reads as such", () => {
   const store = new StatusStore();
   const { seen, id } = counted(store);
   store.set("error", null);
   expect(store.errorKind).toBe("other");
   expect(store.errorLabel()).toBe("sync failed");
-  store.set("error", "token");
-  expect(store.errorKind).toBe("token");
-  expect(store.errorLabel()).toBe("api token rejected");
+  store.set("error", "unreachable");
+  expect(store.errorKind).toBe("unreachable");
+  expect(store.errorLabel()).toBe("can't reach server — on tailscale?");
   expect(seen()).toBe(2);
-  store.set("idle", "token");
+  store.set("idle", "unreachable");
   expect(store.errorKind).toBeNull();
   expect(store.errorLabel()).toBeNull();
   store.unsubscribe(id);

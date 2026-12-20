@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import InkCore
 
-/// Ids derived from the Goodnotes file's own ids (name-based UUIDs, version 5), so importing one document twice, by the command-line tool, by the app, or by
+/// Ids derived from the Goodnotes file's own ids (name-based UUIDs, version 5), so importing one document twice, by the app, or by
 /// both, makes the same notebook, the same pages and the same picture ids: the same bytes, the same sync fingerprint, no duplicate. Nothing random is
 /// used anywhere in the conversion.
 public enum DeterministicID {

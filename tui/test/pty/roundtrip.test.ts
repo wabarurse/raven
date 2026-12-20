@@ -30,12 +30,6 @@ test.if(DEV_STACK_SET)("a note typed in the terminal reaches the server and a se
   const data = temp();
   const s = start(data, 100, 30, { RAVEN_TEST_API_URL: stack.url, EDITOR: "true" });
   await s.waitFor("the list page", (t) => t.includes("[notes]"));
-  await waitForPill(s, "api token rejected");
-  const out = await cli(data.path, ["settings", "set", "api_token", "-"], { RAVEN_USER_DATA_DIR: data.path }, `${stack.token}\n`);
-  expect(out.code).toBe(0);
-  expect(out.stdout).not.toContain(stack.token);
-  expect(readFileSync(join(data.path, "settings.toml"), "utf8")).toContain(`api_token = "${stack.token}"`);
-  await ex(s, "settings");
   await waitForPill(s, "synced");
   const marker = `typed in the terminal ${process.pid}`;
   s.send(keys.NEW);
@@ -61,7 +55,6 @@ test.if(DEV_STACK_SET)("a note typed in the terminal reaches the server and a se
   const after = second.sync();
   expect(after.notes.find((n) => n.id === id)?.content).toBe(back);
   expect(after.notes.filter((n) => n.content.includes(marker)).length).toBe(1);
-  expect(s.rawText()).not.toContain(stack.token);
   await quit(s);
   expect(await s.waitExit()).toBe(0);
 }, 120_000);

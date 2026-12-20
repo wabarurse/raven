@@ -1,4 +1,5 @@
 import { shareIcon } from "../core/icons";
+import { shareBase } from "../net/server";
 import { LINK_COPIED, LINK_COPY_FAILED, openNoteLink, shareNoteUrl, type LinkToast } from "../core/shareLinks";
 import type { App } from "./app";
 import { store, type Command } from "./event";
@@ -172,7 +173,7 @@ export function openInBrowser(app: App): Command[] {
 function openNoteInBrowser(app: App, id: string): Command[] {
   const isPublic = isPublicNote(app, id);
   const commands = app.note !== null && app.note.id === id ? app.flushDraft() : [];
-  const base = app.sync.server;
+  const base = app.sync.server === "" ? "" : shareBase(app.sync.server);
   const opened: string[] = [];
   const said = openNoteLink(id, isPublic, base, (url) => {
     if (base === "") {
@@ -195,7 +196,7 @@ export function copyLink(app: App): Command[] {
     toast.error(app, COPY_NOT_PUBLIC);
     return [];
   }
-  const base = app.sync.server;
+  const base = app.sync.server === "" ? "" : shareBase(app.sync.server);
   if (base === "") {
     toast.error(app, LINK_COPY_FAILED);
     return [];

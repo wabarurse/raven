@@ -131,7 +131,6 @@ async function main(): Promise<void> {
   }
   const port = await freePort();
   const apiUrl = `http://127.0.0.1:${port}`;
-  const token = `tui-sync-${randomBytes(18).toString("hex")}`;
   const minio = `http://127.0.0.1:${minioPort}`;
   const log = createWriteStream(apiLog);
   api = Bun.spawn([apiBinary], {
@@ -148,7 +147,6 @@ async function main(): Promise<void> {
       S3_SECRET_KEY: "twozero123",
       S3_BUCKET: "twozero2",
       API_PUBLIC_BASE_URL: apiUrl,
-      RAVEN_API_TOKEN: token,
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -163,31 +161,29 @@ async function main(): Promise<void> {
     }
   }
   await waitHealthy(apiUrl);
-  const closed = await fetch(`${apiUrl}/api/sync/pull?cursor=0`);
-  const open = await fetch(`${apiUrl}/api/sync/pull?cursor=0`, { headers: { Authorization: `Bearer ${token}` } });
-  if (closed.status !== 401 || open.status !== 200) {
-    throw new Error(`the API at ${apiUrl} answered ${closed.status} without the token and ${open.status} with it (wanted 401 and 200)`);
+  const open = await fetch(`${apiUrl}/api/sync/pull?cursor=0`);
+  if (open.status !== 200) {
+    throw new Error(`the API at ${apiUrl} answered ${open.status} (wanted 200)`);
   }
   const body = await open.text();
   if (!/"notes":\[\]/u.test(body) || !/"files":\[\]/u.test(body)) {
     throw new Error("the dev stack is not empty: this is not a database this run created");
   }
-  say(`API on ${apiUrl} (token required, database empty)`);
+  say(`API on ${apiUrl} (no token, database empty)`);
   const env: Record<string, string | undefined> = { ...process.env };
-  for (const name of ["RAVEN_API_URL", "RAVEN_API_TOKEN", "IS_DEV", "VITE_API_URL"]) {
+  for (const name of ["RAVEN_API_URL", "IS_DEV", "VITE_API_URL"]) {
     env[name] = undefined;
   }
   Object.assign(env, {
     RAVEN_TEST_API_URL: apiUrl,
     SYNC_TEST_API_URL: apiUrl,
-    SYNC_TEST_API_TOKEN: token,
     RAVEN_TUI_SECOND_CLIENT: join(repo, "tui", "test", "kit", "secondClient.ts"),
     RAVEN_TUI_LOOPBACK_ONLY: "1",
   });
   const engines = await bunTest("two terminal devices", ["test/devstack"], env);
   const binary = await bunTest("the real binary", ["test/pty/roundtrip.test.ts"], env);
-  if (engines < 7 || binary < 1) {
-    throw new Error(`expected 6 engine round trips (+1 origin check) and 1 on the binary, ran ${engines} and ${binary}`);
+  if (engines < 6 || binary < 1) {
+    throw new Error(`expected 5 engine round trips (+1 origin check) and 1 on the binary, ran ${engines} and ${binary}`);
   }
   const lines = existsSync(apiLog) ? readFileSync(apiLog, "utf8").split("\n") : [];
   const served = (path: string): number => lines.filter((l) => l.includes(path)).length;

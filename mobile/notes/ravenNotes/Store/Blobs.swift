@@ -23,15 +23,10 @@ protocol BlobStore: Sendable {
 }
 
 /// Plain files under the app's Documents/ (file bytes run to MBs, so not
-/// SQLite BLOBs). The api token goes on a transfer only when the URL is on
-/// our own API (`ApiAuth.headers(token:for:base:)`), never to a presigned
-/// object-store URL. `session` is injectable so tests never touch a server.
+/// SQLite BLOBs). `session` is injectable so tests never touch a server.
 struct FileBlobStore: BlobStore {
   let root: URL
   var session: URLSession = .shared
-  var token: @Sendable () -> String? = { ApiTokenStore.read() }
-  /// The API base at call time (Settings can change it).
-  var baseUrl: @Sendable () -> String
 
   private var files: FileManager { .default }
 
@@ -57,15 +52,9 @@ struct FileBlobStore: BlobStore {
     if files.fileExists(atPath: target.path) { try files.removeItem(at: target) }
   }
 
-  private func headers(for url: URL) -> [String: String] {
-    guard let base = URL(string: baseUrl()) else { return [:] }
-    return ApiAuth.headers(token: token(), for: url, base: base)
-  }
-
   func download(from url: String, to rel: String) async throws {
     guard let remote = URL(string: url) else { throw BlobError(message: "blob download failed (0): \(url)") }
     var request = URLRequest(url: remote)
-    for (name, value) in headers(for: remote) { request.setValue(value, forHTTPHeaderField: name) }
     let (location, response) = try await session.download(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
@@ -82,7 +71,6 @@ struct FileBlobStore: BlobStore {
     var request = URLRequest(url: remote)
     request.httpMethod = "PUT"
     request.setValue(contentType, forHTTPHeaderField: "Content-Type")
-    for (name, value) in headers(for: remote) { request.setValue(value, forHTTPHeaderField: name) }
     let (_, response) = try await session.upload(for: request, fromFile: localUrl(rel))
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {

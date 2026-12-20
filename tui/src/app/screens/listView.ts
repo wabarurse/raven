@@ -13,7 +13,7 @@ export function hnoteMark(): string {
   return glyph("handwritten");
 }
 export const EMPTY = "no notes yet. press A to write one.";
-export const EMPTY_HNOTES = "no handwritten notes yet. they are written on the ipad (ravenh).";
+export const EMPTY_HNOTES = "no handwritten notes yet. they are written on the ipad (ravenink).";
 export const EMPTY_TRASH = "nothing in trash.";
 export const EMPTY_BOOKMARKS = "bookmark a note to see it here.";
 export const LOADING_HNOTES = "loading handwritten notes…";
@@ -134,7 +134,7 @@ export function emptyText(app: App): [string[], Style] {
   }
   const error = app.hnotes.error;
   if (error !== null && !app.hnotes.loaded()) {
-    const why = error.tokenRejected ? "api token rejected · check settings (:settings)" : `could not load handwritten notes: ${error.message}`;
+    const why = `could not load handwritten notes: ${error.message}`;
     return [[why, TRY_AGAIN], fg(base, theme.danger)];
   }
   return app.hnotes.loaded() ? [[EMPTY_HNOTES], base] : [[LOADING_HNOTES], base];

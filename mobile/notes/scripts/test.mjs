@@ -21,7 +21,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const derived = process.env.RAVEN_NOTES_DERIVED_DATA ?? join(root, 'DerivedData')
 const project = join(root, 'ravenNotes.xcodeproj')
 const app = join(derived, 'Build', 'Products', 'Debug-iphonesimulator', 'ravenNotes.app')
-const BUNDLE = { name: 'raven native', id: 'com.twozero.raven.native' }
+const BUNDLE = { name: 'raven', id: 'com.twozero.raven.native' }
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', ...opts })
 
 function simulator() {
@@ -52,11 +52,9 @@ async function xcodebuild(action, extra, filter) {
 }
 
 async function build(device) {
-  // Simulator builds sign with "Sign to Run Locally" (no certificate or profile needed). Keep
-  // signing on: without the application-identifier entitlement the Keychain refuses every write
-  // (-34018) and the api-token tests cannot pass.
+  // Simulator builds sign with "Sign to Run Locally" (no certificate or profile needed).
   await xcodebuild('build-for-testing', ['-destination', `platform=iOS Simulator,id=${device.udid}`], /error:|BUILD FAILED|\*\* /)
-  // The app icon is mobile/icon.icon (shared with ravenh), compiled into the asset catalog.
+  // The app icon is mobile/icon.icon (shared with ravenink), compiled into the asset catalog.
   const info = JSON.parse(sh('plutil', ['-convert', 'json', '-o', '-', join(app, 'Info.plist')]))
   const icon = info.CFBundleIcons?.CFBundlePrimaryIcon?.CFBundleIconName
   if (icon !== 'icon' || !existsSync(join(app, 'Assets.car'))) { console.error('App icon missing from the build: ' + JSON.stringify(info.CFBundleIcons)); process.exit(1) }

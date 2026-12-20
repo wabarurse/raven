@@ -1,29 +1,34 @@
 ---
 id: ink-goodnotes-import
 date: 2026-12-14
-status: PR 10 (ink-engine-10-goodnotes-import, on ink-engine-8-app): decoder, converter, command-line tool, in-app import, and the one-time server backfill (backend/cmd/inkbackfill); proven on a local docker stack with the owner's math239 file
+status: PR 9a (ink-engine-9a-goodnotes-import, on ink-engine-8-app, before PR 9 deletes ravenh): the in-app Goodnotes import (decoder, converter, Import button, Files "open in", several files at once). The one-time server backfill and the Mac command-line tool are a separate, unmerged branch (ink-engine-10-goodnotes-import, PR 10).
 builds_on: [ink-engine]
 ---
 
-# ink: Goodnotes backfill
+# ink: Goodnotes import (in the app)
 
-Owner (2026-12-14): "here is a .goodnotes file ... can you see if you can convert it into a note into raven ink with all the strokes images etc? open the backfill
-script in pr 10, i want to see this note as a dry run open in raven ink with all the content on the page."
+Owner (2026-12-14): "here is a .goodnotes file ... can you see if you can convert it into a note into raven ink with all the strokes images etc?" and "the import button is
+meant to be merged, the script is not ... added to the current 9 pr stack ... before the deleting hnotes app."
 
 ## Modules (mobile/ink, Package.swift)
 - `GoodnotesDecoder` (Foundation + Compression, no ink engine): `ZipArchive` (stored/deflate, CRC-32 checked), `ProtoMessage` (schema-less protobuf), `AppleLZ4`
   (`bv41`/`bv4-`/`bv4$`, the block by COMPRESSION_LZ4_RAW), `TplImage` (Goodnotes' self-describing record), `EventIndex` (kinds), `NoteLog` (the per-page item
   records), `ItemDecoder` strategies in an `ItemDecoderRegistry` (`StrokeItemDecoder`, `LineItemDecoder`), `GoodnotesReader`, `DecodeReport`.
 - `GoodnotesImport` (decoder + InkCore + InkLibrary): `GoodnotesConverter` (one `ContentConverter` strategy per kind: stroke, line, image), `NotebookWriter` (the
-  app's own `NotebookStorage` + `DirectoryAssetStore`, read back and checked), `ImportRunner`/`ImportCommand`/`ImportReportFormatter` (the tool), `LibraryImporter`
-  (the app's import: prepare off the main thread, adopt into the library).
-- `ravenink-goodnotes-import` (executable): `ravenink-goodnotes-import <file-or-folder> --out <dir>`. A dry run: writes packages under `--out` and prints a per-page
-  report; no network, no library. `--into-library <dir>` also copies each notebook into an app library directory (local; the app's sync uploads it later).
-  Exit 0 all converted, 1 a failure or any record type the decoder does not understand (nothing is written for that file), 2 usage.
-- `GoodnotesFixtures`: builds small synthetic `.goodnotes` zips for the tests (no owner content in the repository). The owner's own file is read only by the opt-in
-  test `GOODNOTES_FILE=<path> swift test --filter testRealFileWhenGivenByTheEnvironment`.
-- App: the library's import button (`.fileImporter`) and Files "open in" (`.goodnotes` document type), `GoodnotesImportModel`. Launch flags for the dry run:
-  `-RAVENINK_IMPORT_GOODNOTES path`, `-RAVENINK_OPEN title`, `-RAVENINK_PAGE n`, `-RAVENINK_CAMERA "x,y,zoom"`.
+  app's own `NotebookStorage` + `DirectoryAssetStore`, read back and checked), `LibraryImporter` (prepare off the main thread, adopt into the library),
+  `BatchImporter` (several files, one after another), `DeterministicID` (v5 ids, see below), `UnknownRecordsSidecar`.
+- `GoodnotesFixtures`: builds small synthetic `.goodnotes` zips for the tests (no owner content in the repository).
+- App: the library's import button (`.fileImporter`) and Files "open in" (`.goodnotes` document type), `GoodnotesImportModel` (the model), `GoodnotesImportPresenter`
+  (progress and result). Launch flags: `-RAVENINK_IMPORT_GOODNOTES "a|b|c"` (stands in for the picker), `-RAVENINK_IMPORT_DELAY s`, `-RAVENINK_OPEN title`,
+  `-RAVENINK_PAGE n`, `-RAVENINK_CAMERA "x,y,zoom"`.
+- Same notebook every time: the notebook id is a name-based UUID (v5) of the Goodnotes document id, a page's of the Goodnotes page id, a picture's of its page and place,
+  and the files are byte-identical on every conversion. Importing a document the library already has (earlier import, or synced down from another device or from a later
+  server backfill) opens the existing notebook instead of making a second one (`NotebookLibrary.adopt(id:)`). A notebook deleted here that the server has not heard of yet
+  is refused until the next sync.
+- No collision with PR 9's ravenh import (`InkImport`, `HnoteImporter.notebookID`): a ravenh notebook keeps its server id, a UUID the server made with `gen_random_uuid()` (version 4),
+  where a Goodnotes notebook's is version 5 of SHA-1(namespace + document id). Only an hnote id that is not a UUID is hashed (SHA-256, version bits set to 5): a 2^-122 chance of equalling a
+  Goodnotes id, and the library refuses an equal id as already imported instead of overwriting (`NotebookLibrary.Failure.exists`).
+
 
 ## The format, as read from the owner's file (Goodnotes publishes none)
 - A zip: `index.events.pb` (the object log), `notes/<id>` (one per page), `attachments/<id>` (files), and derived data (thumbnail, `search/`, `index.*.pb`).
@@ -43,14 +48,15 @@ script in pr 10, i want to see this note as a dry run open in raven ink with all
 ## Mapping
 - Page: PDF paper -> a ravenink PDF page of the same file (stored once, by SHA-256), size = the PDF page's size in points; plain paper -> a custom paper of the page's colour.
 - Ink and paper are scaled together by (PDF width / Goodnotes width) = 0.5455 for the owner's pages, so a stroke keeps its proportion to the page and the
-  pen's default width is of the same size as before; `--keep-units` keeps Goodnotes' numbers.
+  pen's default width is of the same size as before; `ConversionOptions.scaling = .keepUnits` keeps Goodnotes' numbers.
 - Strokes -> strokes (colour to the exact byte, alpha kept), lines -> round-capped strokes, z-order kept, tombstones and empty items dropped, pages in the
-  Goodnotes trash left out (`--include-removed-pages` keeps them), pictures -> picture items (centre, width, turn, crop; the file in the assets).
+  Goodnotes trash left out (`ConversionOptions.includeRemovedPages` keeps them), pictures -> picture items (centre, width, turn, crop; the file in the assets).
 - Not in the owner's file, so unproven: pictures, text boxes, other shapes, stickers, links, audio. The decoder reports any item it has no decoder for as an
-  unparsed record type (non-zero exit, nothing written) rather than dropping it; the converter's picture path is tested on synthetic models only. Ravenink draws
+  unparsed record type (left out and listed in the result) rather than dropping it silently; the converter's picture path is tested on synthetic models only. Ravenink draws
   pictures under the ink, so a picture Goodnotes had above some strokes would change place.
 - Unknown: which page of the paper PDF a page uses (the PDF has two pages, the grid and a blank; page 0 matches the thumbnail), what item field 6's sibling
   fields mean, and the highlighter / other pen classes (none in the file).
+
 
 ## Review (opus, 2026-12-14)
 - Width: Goodnotes' own precomputed fill outline (the payload's outline points) lies at 1.000 x the node radius from the centre line (median over 105k
@@ -66,59 +72,6 @@ script in pr 10, i want to see this note as a dry run open in raven ink with all
   removed once read. Re-importing the same file adds a second notebook (no de-duplication); an import cannot be cancelled (the owner's file takes 0.1 s).
 - Test: `PictureAndPDFTests`: a picture (turned, cropped) under ink and two pages of one PDF (portrait, landscape) through converter, writer and reader.
 
-## The one-time server backfill (owner 2026-12-14: "pr 10 is a one time script right? a write directly to the db")
-`backend/cmd/inkbackfill` (library: `backend/internal/inkbackfill`) reads the converter's output (`--from <dir>`: each `<name>.inkbook` with `<name>.backfill.json` beside
-it) and stores each notebook through the backend's own `inknotes` code: the objects under `BlobKey` keys (`inknotes/<id>/manifests|pages|assets/...`, uploaded first), then
-one `Service.Push` (one transaction in the repository, revision stamped by the database), so the row is what a ravenink device's sync would push and a device pulls it
-on its next sync. It never touches the notes or hnotes tables and never migrates.
-- **Dry run by default.** Prints per notebook and page what it would insert (strokes, pictures, bytes, sha-256) and writes nothing (its store refuses writes). `--apply` writes.
-- **Refuses** a database without migration 0020 (`schema_migrations` < 20 or no `ink_notebooks`), a dirty one, and a database that is not on this machine unless
-  `--allow-remote` (an SSH tunnel to production looks local: the banner it prints first names the database, password hidden, so read it).
-- **Idempotent.** The notebook id is a name-based UUID (v5) of the Goodnotes document id, a page's of the Goodnotes page id, a picture's of its page and place; the files
-  are byte-identical on every conversion (nothing random, no dates). A re-run compares the server's row with the package (manifest hash, every page hash, every asset):
-  identical = skipped; different (a device edited it, or it was converted with other options) = skipped and reported, replaced only with `--update`; deleted on the
-  server = skipped (never brought back). Proof: two separate conversions of the owner's file, made minutes apart, give the same hashes; the second `--apply` wrote nothing.
-- **App import = same notebook.** The in-app import and `--into-library` use the same id: importing a document the library already has (from the app, the tool, or a
-  backfill that has synced down) opens the existing notebook instead of making a second one.
-- Config: the API's own variables, `DATABASE_URL`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`; no `.env` is read.
-- Tests: `go test ./internal/inkbackfill ./cmd/inkbackfill` (the PostgreSQL ones need `TEST_DATABASE_URL`, the object-store one `TEST_S3_ENDPOINT`, `TEST_S3_ACCESS_KEY`,
-  `TEST_S3_SECRET_KEY`: the dev stack's); they read `internal/inkbackfill/testdata/golden`, a package the Swift converter wrote from a synthetic fixture
-  (`GOODNOTES_WRITE_GOLDEN=1 swift test --filter testTheGoldenPackageForTheServerBackfill` rewrites it).
-
-### Owner's commands (one per line; from the repository root; production only when the owner says so, with its database and storage in the environment)
-Convert, with nothing written outside the output folder and no network:
-
-    node mobile/ink/scripts/goodnotes-backfill.mjs convert "/Users/wabarurse/Downloads" /tmp/gn-converted
-
-Dry run (reads the database, writes nothing):
-
-    node mobile/ink/scripts/goodnotes-backfill.mjs dry-run /tmp/gn-converted
-
-Write:
-
-    node mobile/ink/scripts/goodnotes-backfill.mjs apply /tmp/gn-converted
-
-Run it again at any time: an identical notebook is skipped. The converted folder keeps no secrets.
-
-The two backfill commands read the API's variables from the shell, one line each before them (values from Dokploy; never a `.env`):
-
-    export DATABASE_URL="postgres://USER:PASSWORD@localhost:5432/twozero?sslmode=disable"
-    export S3_ENDPOINT="http://localhost:9000"
-    export S3_ACCESS_KEY="..."
-    export S3_SECRET_KEY="..."
-    export S3_BUCKET="..."
-
-## Review round 2 (opus, 2026-12-14)
-- `--update` alone never replaces a notebook a device edited after the Goodnotes file (the row's editedAt is later than the file's own time, which every
-  conversion carries): it is skipped as "edited on a device"; `--overwrite-device-edits` (only with `--update`) replaces it and loses those edits.
-- `--allow-remote` also covers the object store: an `S3_ENDPOINT` that is not on this machine is refused like a remote database (a local database with a remote
-  store would upload files no row names).
-- The lower-case page-file bug was in PR 8's sync too: fixed there (ink-engine-8-app caf6e89c, with a test that fails on the old code) and merged here.
-
-## Found by the proof
-A notebook synced down to a device showed no ink: `SyncEngine` stored a downloaded page as `<lowercase uuid>.rinkp` while the notebook is read by `NotebookPackage.fileName`
-(upper case), and the simulator's file system did not find it. Downloads now use the package's own name; a page file with the lower case name (an older download) is still read,
-and a save removes that twin. Tests: `DownloadedPageNameTests`, `LowercasePageFileTests`.
 
 ## Pictures, and records that are not understood (owner's cs348 file, "could not import record 99 is not an item")
 "Record 99" is the INDEX of a record in a note file, not a kind number: the second record of pair 49 has no item message (field 7). In the owner's cs348 notebook there are 3
@@ -129,11 +82,10 @@ size's proportion matches the JPEG's pixels. `PictureDecoder` reads it (any othe
 instead of drawing it wrong). Pictures keep their z place; ravenink draws pictures under the ink (its fixed layer order).
 - **Nothing fails a notebook any more.** A record that is not understood (an item of an unknown class, a pair whose second record is another kind of object, a record that is
   not a protobuf message, a stray descriptor, an event record of an unknown kind, a page without its note / paper / attachment) is left out with its bytes. The page imports
-  with what was read (a page with no note comes in empty, with no paper on plain paper) and the result says exactly what was left out: the CLI per page
-  (`LEFT OUT: 2 x note record with field 99`), the app's import result ("Not imported (ravenink cannot read these yet): page 1: ...").
-- **Sidecar.** The CLI writes `<name>.unknown-records.json` beside the package (never inside it, so never uploaded): per record its page, record index, id, reason, a readable
-  protobuf tree and the raw records in base64. The app keeps the same file in its Documents/goodnotes-unknown-records/.
-- **`--strict`** (CLI) / `ConversionOptions.strict`: any left-out record fails the file (exit 1, nothing written), as before.
+  with what was read (a page with no note comes in empty, with no paper on plain paper) and the result says exactly what was left out ("Not imported (ravenink cannot read these
+  yet): page 1: ...").
+- **Sidecar.** The app keeps each file's left-out records (raw bytes in base64 and a readable protobuf tree) in Documents/goodnotes-unknown-records/ (never inside the package, so
+  never uploaded), so they can be decoded later without the original file.
 
 ## Importing several files at once (owner 2026-12-14)
 The library's Import button takes many `.goodnotes` files (`fileImporter` with `allowsMultipleSelection`), and Files / AirDrop "open in" of several (one `onOpenURL` call each, joined
@@ -150,7 +102,6 @@ UI fixtures: `raveninkUITests/GoodnotesFixtures/` (written by `GOODNOTES_WRITE_U
   the export at offset 0 (best of a +-6 unit search; mean grey difference 0.8-1.1 of 255). No turn, no crop; frame aspect = JPEG aspect within 0.1 %.
 - No stroke lies under a picture in that file (every stroke in a picture's frame has a higher z), so ravenink's pictures-under-ink order matches. Any future
   file where one does gets a page note ("N strokes were under a picture in Goodnotes ...").
-- The backfill prints "LEFT OUT at conversion: N record(s)" for a notebook whose converter sidecar lists records, so a server run never hides them.
 - Multi-import (review): ten 40 MB files in one batch leave the footprint flat between files (165 -> 86 MB, no growth): one file in memory at a time.
   Files cancelled before they were read are handed to `discard` (the app removes their Files Inbox copies); each result row also shows pages left out from
   the Goodnotes trash and the converter's page notes (the one-file alert showed them, the batch rows had dropped them).

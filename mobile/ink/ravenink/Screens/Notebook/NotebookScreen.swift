@@ -224,6 +224,7 @@ struct NotebookMenu<Label: View>: View {
   var body: some View {
     Menu {
       if !app.scratch { Button(action: startRename) { SwiftUI.Label("Rename", systemImage: "pencil") }.accessibilityIdentifier("menu-rename") }
+      Button { model.goToContent() } label: { SwiftUI.Label("Go to content", systemImage: "scope") }.accessibilityIdentifier("menu-go-to-content")
       // A finger draws only when this is on; the Apple Pencil always draws, and two fingers move the page either way.
       Toggle(isOn: Binding(get: { !model.pencilOnly }, set: { model.setPencilOnly(!$0) })) { SwiftUI.Label("Draw with finger", systemImage: "hand.draw") }
         .accessibilityIdentifier("pencil-only-toggle")

@@ -1,18 +1,11 @@
 import Foundation
 import SwiftUI
 
-/// The list's places (LibraryHeader.svelte, `layout="full"`).
+/// The library's two places: the notes (the pinned ones first) and the trash.
 enum ListSection: String {
-  case files, search, bookmarks, trash
+  case files, trash
 
-  var title: String {
-    switch self {
-    case .files: return "notes"
-    case .search: return "search"
-    case .bookmarks: return "bookmarks"
-    case .trash: return "trash"
-    }
-  }
+  var title: String { self == .files ? "Notes" : "Trash" }
 }
 
 /// The sort menu (LibraryHeader.svelte `sorts`); the raw value is what the
@@ -22,9 +15,9 @@ enum NoteSort: String, CaseIterable {
 
   var label: String {
     switch self {
-    case .title: return "file name (a to z)"
-    case .updated: return "modified time (new to old)"
-    case .created: return "created time (new to old)"
+    case .title: return "Title (A to Z)"
+    case .updated: return "Modified (new to old)"
+    case .created: return "Created (new to old)"
     }
   }
 }
@@ -52,9 +45,6 @@ final class NotesListModel: ObservableObject {
     sort = UserDefaults.standard.string(forKey: AppConfig.sortKey).flatMap(NoteSort.init) ?? .updated
   }
 
-  /// What the search field holds (the search place only).
-  @Published var query = ""
-
   /// The attachments section under the notes starts folded and remembers
   /// (AttachmentCatalog.svelte, `twozero.attachments.collapsed` = "true" / "false").
   @Published var attachmentsCollapsed = UserDefaults.standard.string(forKey: NotesListModel.attachmentsCollapsedKey) != "false" {
@@ -71,13 +61,7 @@ final class NotesListModel: ObservableObject {
       .sorted { Collation.compare($0.name, $1.name) == .orderedAscending }
   }
 
-  /// `index` is only asked for when a search needs it.
-  func rows(notes: [Note], trashed: [Note], index: () -> NoteIndex) -> [NoteRow] {
-    if section == .search, !query.isEmpty { return Self.searchRows(notes, index: index(), query: query) }
-    return Self.rows(section == .trash ? trashed : notes, section: section, sort: sort)
-  }
-
-  /// NotesList.svelte `sorted` while searching: `searchNotes`' results, best
+  /// The palette's note hits: `searchNotes`' results, best
   /// score first (stable), each with the excerpt and offset of its match.
   nonisolated static func searchRows(_ notes: [Note], index: NoteIndex, query: String) -> [NoteRow] {
     let byId = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -105,19 +89,19 @@ final class NotesListModel: ObservableObject {
   }
 
   var emptyText: String {
-    switch section {
-    case .search: return query.isEmpty ? "type to search your notes." : "no notes match that search."
-    case .bookmarks: return "bookmark a note to see it here."
-    case .trash: return "nothing in trash."
-    case .files: return "no notes yet. tap + to write one."
-    }
+    section == .trash ? "Nothing in trash." : "No notes yet. Tap + to write one."
+  }
+
+  /// The library's groups: the pinned notes, then the rest, each in the chosen order.
+  nonisolated static func groups(_ notes: [Note], sort: NoteSort) -> (pinned: [NoteRow], rest: [NoteRow]) {
+    let all = rows(notes, section: .files, sort: sort)
+    return (all.filter { $0.note.isBookmarked }, all.filter { !$0.note.isBookmarked })
   }
 
   /// Bookmarked notes lead, then the chosen order. Stable, like
   /// `Array.prototype.sort`: equal rows keep the store's order.
   nonisolated static func rows(_ notes: [Note], section: ListSection, sort: NoteSort) -> [NoteRow] {
     notes.enumerated()
-      .filter { section != .bookmarks || $0.element.isBookmarked }
       .sorted { a, b in
         let first = a.element, second = b.element
         if first.isBookmarked != second.isBookmarked { return first.isBookmarked }

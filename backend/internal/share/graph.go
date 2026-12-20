@@ -9,7 +9,7 @@ import (
 // together and nothing else. The payload below carries no titles, no ids and no
 // text — only how many nodes there are and which index pairs are joined — so
 // there is nothing on the page to read a note's name out of, and no id a viewer
-// could feed back to /share/note/{id}.
+// could feed back to /<note id>.
 //
 // The shape mirrors what the desktop graph draws with its Notes scope at the
 // default settings (tui/src/engine/graph/model.ts `buildGraph`): note-to-note

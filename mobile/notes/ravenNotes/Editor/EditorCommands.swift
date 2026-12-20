@@ -45,13 +45,13 @@ enum EditorCommands {
 
   /// Wrap the selection in `before` / `after`, or unwrap it when it already
   /// is. With nothing selected, the word "text" is inserted and selected.
-  static func wrap(_ text: NSString, selection: NSRange, before: String, after: String? = nil) -> TextEdit {
+  static func wrap(_ text: NSString, selection: NSRange, before: String, after: String? = nil, isMarker: (() -> Bool)? = nil) -> TextEdit {
     let after = after ?? before
     let beforeLength = (before as NSString).length, afterLength = (after as NSString).length
     let from = selection.location, to = NSMaxRange(selection)
-    let wrapped = from >= beforeLength && to + afterLength <= text.length
+    let wrapped = isMarker?() ?? (from >= beforeLength && to + afterLength <= text.length
       && text.substring(with: NSRange(location: from - beforeLength, length: beforeLength)) == before
-      && text.substring(with: NSRange(location: to, length: afterLength)) == after
+      && text.substring(with: NSRange(location: to, length: afterLength)) == after)
     if wrapped {
       return TextEdit(replacements: [
         .init(range: NSRange(location: from - beforeLength, length: beforeLength), text: ""),
@@ -61,6 +61,83 @@ enum EditorCommands {
     let selected = selection.length > 0 ? text.substring(with: selection) : "text"
     return TextEdit(replacements: [.init(range: selection, text: before + selected + after)],
                     selection: NSRange(location: from + beforeLength, length: (selected as NSString).length))
+  }
+
+
+  // MARK: italic, bullet list, link (the format pill)
+
+  /// Italic: `*` around the selection. A bold pair (`**`) is not italic, so a selection inside `**x**` is wrapped again
+  /// (`***x***`) instead of the bold marks being taken for italic ones.
+  static func italic(_ text: NSString, selection: NSRange) -> TextEdit {
+    wrap(text, selection: selection, before: "*", after: "*", isMarker: { isItalicPair(text, selection: selection) })
+  }
+
+  /// Is the selection inside a single-star pair (and not inside a bold one)?
+  static func isItalicPair(_ text: NSString, selection: NSRange) -> Bool {
+    let from = selection.location, to = NSMaxRange(selection)
+    guard from >= 1, to < text.length, text.character(at: from - 1) == 0x2A, text.character(at: to) == 0x2A else { return false }
+    let starBefore = from >= 2 && text.character(at: from - 2) == 0x2A
+    let starAfter = to + 1 < text.length && text.character(at: to + 1) == 0x2A
+    // `**x**` is bold; `***x***` is bold and italic.
+    if starBefore && starAfter {
+      let thirdBefore = from >= 3 && text.character(at: from - 3) == 0x2A
+      let thirdAfter = to + 2 < text.length && text.character(at: to + 2) == 0x2A
+      return thirdBefore && thirdAfter
+    }
+    return !starBefore && !starAfter
+  }
+
+  /// A wiki link: `[[` `]]` around the selection (or a placeholder).
+  static func wikiLink(_ text: NSString, selection: NSRange) -> TextEdit {
+    wrap(text, selection: selection, before: "[[", after: "]]")
+  }
+
+  /// A bullet on every selected line, or off when all of them have one.
+  static func bullet(_ text: NSString, selection: NSRange) -> TextEdit {
+    prefixLines(text, selection: selection, prefix: "- ")
+  }
+
+  // MARK: what the format pill shows as on
+
+  /// Which formats the caret (or the selection) is in.
+  struct FormatState: Equatable {
+    var heading = false, bold = false, italic = false, list = false, task = false, link = false
+  }
+
+  static func state(_ text: NSString, selection: NSRange) -> FormatState {
+    guard selection.location != NSNotFound, selection.location <= text.length else { return FormatState() }
+    let lines = selectedLines(text, selection)
+    guard let first = lines.first else { return FormatState() }
+    let line = text.substring(with: first)
+    var result = FormatState()
+    result.heading = line.range(of: "^#{1,6} ", options: .regularExpression) != nil
+    result.task = line.range(of: "^\\s*- \\[[ xX]\\] ", options: .regularExpression) != nil
+    result.list = !result.task && line.range(of: "^\\s*[-*+] ", options: .regularExpression) != nil
+    // Bold / italic / link look at the selection, or at the word the caret is in.
+    var range = selection
+    if selection.length == 0 || lines.count > 1 { range = word(text, at: selection.location, within: first) }
+    guard range.length > 0 else { return result }
+    result.bold = isPair(text, range, "**")
+    result.italic = isItalicPair(text, selection: range)
+    result.link = isPair(text, range, "[[", "]]")
+    return result
+  }
+
+  private static func isPair(_ text: NSString, _ range: NSRange, _ before: String, _ after: String? = nil) -> Bool {
+    let after = after ?? before
+    let b = (before as NSString).length, a = (after as NSString).length
+    let from = range.location, to = NSMaxRange(range)
+    return from >= b && to + a <= text.length
+      && text.substring(with: NSRange(location: from - b, length: b)) == before
+      && text.substring(with: NSRange(location: to, length: a)) == after
+  }
+
+  private static func word(_ text: NSString, at offset: Int, within line: NSRange) -> NSRange {
+    func inWord(_ c: unichar) -> Bool { CharacterSet.alphanumerics.contains(Unicode.Scalar(c) ?? " ") || c == 0x27 || c == 0x2D || c == 0x5F }
+    var start = offset, end = offset
+    while start > line.location, inWord(text.character(at: start - 1)) { start -= 1 }
+    while end < NSMaxRange(line), inWord(text.character(at: end)) { end += 1 }
+    return NSRange(location: start, length: end - start)
   }
 
   // MARK: heading, quote, bullet (`prefixLines`)

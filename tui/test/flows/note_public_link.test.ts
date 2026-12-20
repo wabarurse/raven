@@ -69,7 +69,7 @@ test("a note is private until published and only then opens in the browser", asy
     expect(screen(h)).toContain("the note is public");
     key(h, "esc");
     runCommand(h, "note.open_in_browser");
-    expect(h.opened).toEqual([`${api.url()}/share/note/${id}`]);
+    expect(h.opened).toEqual([`${api.url()}/${id}`]);
     await pass(h, 2_000);
     expect(serverPublic(api, id)).toBe(true);
     expect(blocked(h)).toEqual([]);
@@ -93,7 +93,7 @@ test("unpublishing is the same one step and copy link follows the flag", async (
     key(h, "p");
     key(h, "esc");
     ex(h, "link");
-    expect(h.copied).toEqual([`${api.url()}/share/note/${id}`]);
+    expect(h.copied).toEqual([`${api.url()}/${id}`]);
     expect(lastToast(h)).toBe(LINK_COPIED);
     ex(h, "unshare");
     expect(isPublic(h, "Shared subject")).toBe(0);
@@ -126,9 +126,8 @@ test("nothing else publishes a note", async () => {
 
 test("shift s shares from the editor and the list and the marks follow", async () => {
   await withApi(async (api) => {
-    api.requireToken("share-token");
     const h = Harness.withNotes(120, 40, [["Shared subject", "body"], ["Other", "x"]]);
-    connect(h, { ...pinned(api), apiToken: "share-token" });
+    connect(h, pinned(api));
     await net(h);
     const row = (s: string, title: string): string => s.split("\n").find((l) => l.includes(title)) ?? "";
     const titleAt = (line: string): string => [...line].slice(2).join("");
@@ -152,7 +151,7 @@ test("shift s shares from the editor and the list and the marks follow", async (
     key(h, "j");
     key(h, "enter");
     expect(h.app.shell.popup).toBeNull();
-    expect(h.opened).toEqual([`${api.url()}/share/note/${id}`]);
+    expect(h.opened).toEqual([`${api.url()}/${id}`]);
     s = screen(h);
     expect(row(s, "Shared subject")).toContain(" Shared subject");
     expect(!s.includes("\u{f023}") && !s.includes("\u{f0ac}")).toBe(true);
@@ -160,7 +159,7 @@ test("shift s shares from the editor and the list and the marks follow", async (
     expect(serverPublic(api, id)).toBe(true);
     const pushes = api.calls().filter((c) => c.path() === "/api/sync/push");
     expect(pushes.length).toBeGreaterThan(0);
-    expect(pushes.every((c) => c.authorization === "Bearer share-token")).toBe(true);
+    expect(pushes.every((c) => c.authorization === null)).toBe(true);
     open(h, "Shared subject");
     expect(screen(h).split("\n")[0]).toContain("‹ notes  \u{f0ac} Shared subject");
     vim(h, "S");

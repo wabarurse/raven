@@ -55,6 +55,9 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
 
   var document: InkCore.Document { context.document }
 
+  /// "Go to content": the camera on what is written on the page in view (or its top when it is empty).
+  func goToContent() { controller.jumpToContent(page: max(pageIndex, 0)) }
+
   /// Saves the notebook now (a stroke in progress is committed first): before the tab changes, the app goes to the background or the pages are drawn.
   func close() { controller.prepareToClose() }
 

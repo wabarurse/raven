@@ -277,23 +277,22 @@ export class Harness {
   }
 }
 
-export type Env = { testApiUrl?: string; apiUrl?: string; apiToken?: string; isDev?: boolean };
+export type Env = { testApiUrl?: string; apiUrl?: string; isDev?: boolean };
 
 export function connect(h: Harness, env: Env): void {
   const file = SettingsFile.open(join(h.dir, "settings.toml"));
   const settingsEnv: SettingsEnv = {
     testApiUrl: env.testApiUrl ?? null,
     envApiUrl: env.apiUrl ?? null,
-    envToken: env.apiToken === undefined || env.apiToken === "" ? null : new Secret(env.apiToken),
     dev: env.isDev ?? false,
     envOpenaiKey: h.envOpenaiKey,
   };
   const eff = effective(settingsEnv, file.ok ? file.data[0].current : defaultSettings());
   h.settingsFile = file.ok ? file.data[0] : null;
   h.settingsEnv = settingsEnv;
-  h.remoteApi = new ApiClient(new HttpClient("loopbackOnly"), eff.server, eff.token);
-  h.engine = new Engine(new ApiClient(new HttpClient("loopbackOnly"), eff.server, eff.token), h.blobs);
-  h.carryOut(h.app.startSync({ server: eff.server, defaultServer: eff.defaultServer, pinned: env.testApiUrl !== undefined, dev: env.isDev ?? false, token: eff.token, tokenFromEnv: eff.tokenFromEnv, wallBase: WALL_BASE }));
+  h.remoteApi = new ApiClient(new HttpClient("loopbackOnly"), eff.server);
+  h.engine = new Engine(new ApiClient(new HttpClient("loopbackOnly"), eff.server), h.blobs);
+  h.carryOut(h.app.startSync({ server: eff.server, defaultServer: eff.defaultServer, pinned: env.testApiUrl !== undefined, dev: env.isDev ?? false, wallBase: WALL_BASE }));
 }
 
 export function connectRefine(h: Harness, url: string | null, envKey: string | null = null): void {

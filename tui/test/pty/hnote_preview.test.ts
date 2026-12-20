@@ -6,13 +6,11 @@ import { INK, writtenPagePng } from "../kit/pages";
 import { cellOfScreen, keys, quit, start, tempDirs, until } from "../kit/ptyMain";
 
 const temp = tempDirs();
-const TOKEN = "pty-preview-token";
 const PREVIEW = "/api/hnotes/hn-a/pages/p1/blobs/preview";
 
 test("a written page shows its strokes, previews full screen and opens externally", async () => {
   const api = FakeApi.start();
   try {
-    api.requireToken(TOKEN);
     const remote = api.remote();
     remote.setHnotes([{ id: "hn-a", title: "Whiteboard", previewUrl: null, isPinned: false, createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-03T00:00:00Z" }]);
     remote.setPages("hn-a", [{ id: "p1", hnoteId: "hn-a", position: 0, previewUrl: `{origin}${PREVIEW}?v=2026-09-03`, drawingUrl: null, backgroundUrl: null, template: "lined", images: [], createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-03T00:00:00Z" }]);
@@ -22,7 +20,7 @@ test("a written page shows its strokes, previews full screen and opens externall
     const viewer = join(data.path, "viewer.sh");
     writeFileSync(viewer, `#!/bin/sh\necho "$1" >> '${log}'\n`);
     chmodSync(viewer, 0o755);
-    const s = start(data, 120, 40, { RAVEN_TEST_API_URL: api.url(), RAVEN_API_TOKEN: TOKEN, RAVEN_TUI_OPENER: viewer, TERM_PROGRAM: "Apple_Terminal" });
+    const s = start(data, 120, 40, { RAVEN_TEST_API_URL: api.url(), RAVEN_TUI_OPENER: viewer, TERM_PROGRAM: "Apple_Terminal" });
     await s.waitForText("no notes yet");
     s.send("\t");
     const screen = await s.waitForText("Whiteboard");

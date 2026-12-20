@@ -7,7 +7,7 @@ import { checkboxRange } from "./inline";
 import { isListLine } from "./scan";
 import { EditorText, setEditorFactory } from "./text";
 import type { Follow } from "./links";
-import { actionEdits, outcome, type Action, type Motion, type Outcome, type PastedLink } from "./types";
+import { actionEdits, outcome, type Action, type Motion, type Outcome } from "./types";
 
 function closerFor(open: string): string | null {
   switch (open) {
@@ -52,7 +52,6 @@ export class Editor extends EditorText {
   applyAction(action: Action, nowMs: number): Outcome {
     const revision = this.rev;
     let clipboard: string | null = null;
-    let pasted: PastedLink | null = null;
     let keepView = false;
     const reading = this.editorMode === "reading";
     if (reading && actionEdits(action)) {
@@ -77,8 +76,7 @@ export class Editor extends EditorText {
         break;
       case "paste":
         this.pendingClosers = [];
-        pasted = this.pasteAppLink(action.text, nowMs);
-        if (pasted === null && action.text !== "") {
+        if (!this.pasteAppLink(action.text, nowMs) && action.text !== "") {
           this.replaceSelection(normalizeNewlines(action.text), "other", nowMs);
         }
         break;
@@ -259,7 +257,7 @@ export class Editor extends EditorText {
       this.ensureCaretVisible();
     }
     this.refreshFind();
-    return { changed: this.rev !== revision, clipboard, follow: null, pasted };
+    return { changed: this.rev !== revision, clipboard, follow: null };
   }
 
   private newlineAndIndent(now: number): void {

@@ -14,7 +14,7 @@ import { internetSockets, isLoopbackSocket, keys, quit, start, tempDirs, waitFor
 import type { TempData } from "../kit/tempData";
 
 const temp = tempDirs();
-const TOKEN = "pty-settings-token";
+const KEY = "sk-pty-settings-key";
 
 const filesHolding = (dir: string, needle: string): string[] =>
   [...legacy.snapshot(dir).entries()].filter(([, b64]) => Buffer.from(b64, "base64").includes(needle)).map(([name]) => name);
@@ -51,36 +51,36 @@ test("a fresh home gets ~/.raven owner-only with the commented template", async 
   expect(existsSync(join(data.path, "raven.db"))).toBe(false);
 }, 30_000);
 
-test("settings set reads a secret from stdin and sync uses it", async () => {
+test("settings set reads a secret from stdin and keeps it off the screen", async () => {
   await withApi(async (api) => {
     const data = temp();
-    api.requireToken(TOKEN);
-    let out = await cli(data.path, ["settings", "set", "api_token", "-"], { RAVEN_USER_DATA_DIR: data.path }, `${TOKEN}\n`);
-    expect(out.code).toBe(0);
-    expect(out.stdout.startsWith("api_token = (hidden)")).toBe(true);
-    expect(out.stdout).not.toContain(TOKEN);
-    expect(readFileSync(join(data.path, "settings.toml"), "utf8")).toBe(TEMPLATE.replace('api_token = ""', `api_token = "${TOKEN}"`));
-    expect(mode(join(data.path, "settings.toml"))).toBe(0o600);
-    out = await cli(data.path, ["settings", "set", "refine.effort", "max"], { RAVEN_USER_DATA_DIR: data.path });
+    let out = await cli(data.path, ["settings", "set", "refine.effort", "max"], { RAVEN_USER_DATA_DIR: data.path });
     expect(out.code).not.toBe(0);
     expect(out.stderr).toContain("refine.effort: expected one of");
+    out = await cli(data.path, ["settings", "check"], { RAVEN_USER_DATA_DIR: data.path, RAVEN_TEST_API_URL: api.url() });
+    expect(out.code).toBe(0);
+    expect(out.stdout).toContain("connected.");
+    expect(out.stdout).toContain("no openai_api_key yet");
+    out = await cli(data.path, ["settings", "set", "openai_api_key", "-"], { RAVEN_USER_DATA_DIR: data.path }, `${KEY}\n`);
+    expect(out.code).toBe(0);
+    expect(out.stdout.startsWith("openai_api_key = (hidden)")).toBe(true);
+    expect(out.stdout).not.toContain(KEY);
+    expect(readFileSync(join(data.path, "settings.toml"), "utf8")).toBe(TEMPLATE.replace('openai_api_key = ""', `openai_api_key = "${KEY}"`));
+    expect(mode(join(data.path, "settings.toml"))).toBe(0o600);
+    out = await cli(data.path, ["settings", "set", "api_token", "-"], { RAVEN_USER_DATA_DIR: data.path }, "old\n");
+    expect(out.code).not.toBe(0);
     const s = start(data, 100, 30, { RAVEN_TEST_API_URL: api.url() });
     await waitForPill(s, "synced");
     s.send(keys.NEW);
     await s.waitForText("new note (1)");
-    s.send("token from stdin");
-    await api.waitFor("the note on the server", (a) => a.notes().some((n) => noteContent(n) === "token from stdin"));
+    s.send("synced without a key");
+    await api.waitFor("the note on the server", (a) => a.notes().some((n) => noteContent(n) === "synced without a key"));
     const calls = api.apiCalls();
-    expect(calls.length > 0 && calls.every((c) => c.authorization === `Bearer ${TOKEN}`)).toBe(true);
-    expect(s.rawText()).not.toContain(TOKEN);
+    expect(calls.length > 0 && calls.every((c) => c.authorization === null)).toBe(true);
+    expect(s.rawText()).not.toContain(KEY);
     expect(internetSockets(s.pid()).every(isLoopbackSocket)).toBe(true);
     await quit(s);
     expect(await s.waitExit()).toBe(0);
-    out = await cli(data.path, ["settings", "check"], { RAVEN_USER_DATA_DIR: data.path, RAVEN_TEST_API_URL: api.url() });
-    expect(out.code).toBe(0);
-    expect(out.stdout).toContain("connected — the server accepted the api token.");
-    expect(out.stdout).toContain("no openai_api_key yet");
-    expect(out.stdout).not.toContain(TOKEN);
   });
 }, 30_000);
 
@@ -103,7 +103,7 @@ const assertMoved = (home: string, old: string, before: Map<string, string>): vo
   }
   expect(legacy.rows(db, "notes").length).toBe(15);
   const toml = readFileSync(join(home, ".raven", "settings.toml"), "utf8");
-  expect(toml.includes(legacy.TOKEN) && toml.includes(legacy.SERVER)).toBe(true);
+  expect(toml.includes(legacy.SERVER) && !toml.includes(legacy.TOKEN)).toBe(true);
   expect(filesHolding(join(home, ".raven"), legacy.ANTHROPIC_KEY)).toEqual([]);
 };
 
@@ -157,7 +157,7 @@ test("a v1 app still running refuses the move and changes nothing", async () => 
 test("a dev run touches only dev/ and environment secrets reach no file", async () => {
   await withApi(async (api) => {
     const data = temp();
-    const secrets: [string, string][] = [["RAVEN_API_TOKEN", "env-token-never-written"], ["OPENAI_API_KEY", "sk-env-never-written"]];
+    const secrets: [string, string][] = [["OPENAI_API_KEY", "sk-env-never-written"]];
     const s = start(data, 100, 30, { IS_DEV: "true", RAVEN_TEST_API_URL: api.url(), ...Object.fromEntries(secrets) });
     await waitForPill(s, "synced");
     s.send(keys.NEW);
@@ -171,7 +171,7 @@ test("a dev run touches only dev/ and environment secrets reach no file", async 
     for (const [, value] of secrets) {
       expect(filesHolding(data.path, value)).toEqual([]);
     }
-    expect(api.apiCalls().every((c) => c.authorization === "Bearer env-token-never-written")).toBe(true);
+    expect(api.apiCalls().every((c) => c.authorization === null)).toBe(true);
   });
 }, 30_000);
 

@@ -5,7 +5,6 @@ import { ApiClient } from "../../src/net/api";
 import { HttpClient } from "../../src/net/guard";
 import { StatusStore } from "../../src/net/status";
 import { countPending, Engine } from "../../src/net/sync";
-import { Secret } from "../../src/store/settings";
 import { BlobDir, Store } from "../../src/store/repo";
 
 const Step = z.discriminatedUnion("op", [
@@ -41,7 +40,7 @@ if (!opened.ok) {
 }
 const store = opened.data;
 const blobs = new BlobDir(join(dir, "blobs"));
-const engine = new Engine(new ApiClient(new HttpClient("loopbackOnly"), url, new Secret(process.env.SYNC_TEST_API_TOKEN ?? "")), blobs);
+const engine = new Engine(new ApiClient(new HttpClient("loopbackOnly"), url), blobs);
 
 function cached(id: string): string | null {
   const files = join(dir ?? "", "blobs", "files", id);

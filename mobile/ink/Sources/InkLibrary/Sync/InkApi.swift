@@ -28,32 +28,34 @@ public struct URLSessionTransport: ApiTransport {
   }
 }
 
+/// What the owner reads when the server does not answer: the server is on the tailnet, so the usual cause is the phone not being on it.
+public enum SyncText {
+  public static let unreachable = "can't reach server \u{2014} on tailscale?"
+}
+
 public enum ApiFailure: Error, Equatable, CustomStringConvertible {
-  /// 401: the token is missing or wrong.
-  case unauthorized
   /// 404 on a route: the server has no ink notebook support (it was not updated yet).
   case serverLacksInkNotebooks
   case notFound
   case http(Int, String)
-  /// No connection, a timeout, a bad address.
+  /// No connection, a timeout, a bad address (off the tailnet, the server does not answer).
   case offline(String)
   case badResponse(String)
   case notConfigured
 
   public var description: String {
     switch self {
-    case .unauthorized: return "api token rejected"
     case .serverLacksInkNotebooks: return "this server does not know ink notebooks yet"
     case .notFound: return "not found on the server"
     case .http(let code, let message): return "server error \(code)\(message.isEmpty ? "" : ": " + message)"
-    case .offline(let why): return "offline (\(why))"
+    case .offline(let why): return "\(SyncText.unreachable) (\(why))"
     case .badResponse(let why): return "unexpected answer (\(why))"
     case .notConfigured: return "no server address"
     }
   }
 }
 
-/// The ink notebooks API (`/api/inknotes`), with the bearer token on every call. The sync engine's only door to the network; nothing else in the app
+/// The ink notebooks API (`/api/inknotes`). The sync engine's only door to the network; nothing else in the app
 /// knows a URL.
 public final class InkApi {
   private let settings: SyncSettings
@@ -85,12 +87,15 @@ public final class InkApi {
     case manifest(hash: String)
     case page(String, hash: String)
     case asset(String)
+    /// The notebook's cover (a PNG, page 1 as this device drew it): it has no name, a later one replaces the earlier.
+    case cover
 
     var path: String {
       switch self {
       case .manifest(let hash): return "blobs/manifest/\(hash.lowercased())"
       case .page(let id, let hash): return "blobs/page/\(id.lowercased())/\(hash.lowercased())"
       case .asset(let hash): return "blobs/asset/\(hash.lowercased())"
+      case .cover: return "blobs/cover"
       }
     }
   }
@@ -115,8 +120,6 @@ public final class InkApi {
     request.httpBody = body
     if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
     request.setValue("application/json", forHTTPHeaderField: "Accept")
-    let token = settings.token.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
     let data: Data, response: HTTPURLResponse
     do {
       (data, response) = try await transport.send(request)
@@ -127,7 +130,6 @@ public final class InkApi {
     }
     switch response.statusCode {
     case 200..<300: return (data, response)
-    case 401: throw ApiFailure.unauthorized
     case 404:
       // A blob that is not there is a 404 with the server's error body; a route that does not exist is a 404 without one.
       if (try? JSONDecoder().decode(WireError.self, from: data))?.code == "NOT_FOUND" { throw ApiFailure.notFound }

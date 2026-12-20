@@ -9,7 +9,7 @@ struct Note: Identifiable, Equatable {
   var title: String
   var content: String
   var isBookmarked: Bool
-  /// WAB-45: only a public note has a read-only web page at /share/note/{id}.
+  /// WAB-45: only a public note has a read-only web page at <public domain>/{id}.
   var isPublic: Bool
   var createdAt: String
   var updatedAt: String

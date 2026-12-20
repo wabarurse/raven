@@ -19,10 +19,10 @@ test("ago rounds as the desktop pill does", () => {
 test("the labels are the desktop pills", () => {
   const sync = new SyncState();
   expect(sync.label(0)).toBe("waiting to sync");
-  sync.setStatus("error", "token", 0);
-  expect(sync.label(0)).toBe("api token rejected · check settings");
   sync.setStatus("error", "other", 0);
   expect(sync.label(0)).toBe("saved locally · retry sync");
+  sync.setStatus("error", "unreachable", 0);
+  expect(sync.label(0)).toBe("can't reach server — on tailscale?");
   sync.setStatus("idle", null, 0);
   expect(sync.label(0)).toBe("synced");
   sync.status.markSynced(sync.wall(0));

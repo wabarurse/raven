@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { ApiClient, apiErrorText, isTokenRejected } from "../../src/net/api";
+import { ApiClient, apiErrorText } from "../../src/net/api";
 import { HttpClient } from "../../src/net/guard";
 import {
   bookmarkHnote,
@@ -21,7 +21,6 @@ import { Secret } from "../../src/store/settings";
 import { FakeApi } from "../kit/fakeApi";
 import { must } from "./device";
 
-const TOKEN = "p9-token";
 const apis: FakeApi[] = [];
 
 afterEach(() => {
@@ -36,8 +35,8 @@ function start(): FakeApi {
   return a;
 }
 
-function client(api: FakeApi, token: string): ApiClient {
-  return new ApiClient(new HttpClient("loopbackOnly"), api.url(), new Secret(token));
+function client(api: FakeApi): ApiClient {
+  return new ApiClient(new HttpClient("loopbackOnly"), api.url());
 }
 
 function seed(api: FakeApi): void {
@@ -73,11 +72,10 @@ test("a handwritten note without a title is untitled", () => {
   expect(hnoteIsInfinite(h)).toBe(false);
 });
 
-test("handwritten notes, their pages and previews come with the token", async () => {
+test("handwritten notes, their pages and previews come from the hnotes routes", async () => {
   const api = start();
-  api.requireToken(TOKEN);
   seed(api);
-  const c = client(api, TOKEN);
+  const c = client(api);
   const list = must(await listHnotes(c));
   const one = must(await getHnote(c, "hn-a"));
   const pages = must(await hnotePages(c, "hn-a"));
@@ -98,26 +96,16 @@ test("handwritten notes, their pages and previews come with the token", async ()
   expect(new TextDecoder().decode(bytes)).toBe("png bytes");
   expect(pinned.isPinned).toBe(true);
   const calls = api.apiCalls();
-  expect(calls.every((call) => call.authorization === "Bearer p9-token")).toBe(true);
+  expect(calls.every((call) => call.authorization === null)).toBe(true);
   const patch = calls.find((call) => call.method === "PATCH");
   expect(patch?.json()).toEqual({ is_pinned: true });
 });
 
-test("a missing or wrong token is a rejected token", async () => {
-  const api = start();
-  api.requireToken(TOKEN);
-  seed(api);
-  const a = await listHnotes(client(api, "wrong"));
-  expect(!a.ok && isTokenRejected(a.error)).toBe(true);
-  const b = await listLinks(client(api, ""));
-  expect(!b.ok && isTokenRejected(b.error)).toBe(true);
-});
-
-test("an image elsewhere never gets the token and the guard keeps it on the machine", async () => {
+test("an image elsewhere is fetched as is and the guard keeps it on the machine", async () => {
   const api = start();
   const other = start();
   other.remote().setBlob("/api/hnotes/x/preview", "image/png", new TextEncoder().encode("x"));
-  const c = client(api, TOKEN);
+  const c = client(api);
   const bytes = must(await hnoteImage(c, `${other.url()}/api/hnotes/x/preview`));
   expect(new TextDecoder().decode(bytes)).toBe("x");
   expect(other.calls()[0]?.authorization).toBeNull();
@@ -128,7 +116,7 @@ test("an image elsewhere never gets the token and the guard keeps it on the mach
 
 test("links are listed, made and removed", async () => {
   const api = start();
-  const c = client(api, "");
+  const c = client(api);
   const body = { entity_a_type: "hnote", entity_a_id: "hn-a", entity_b_type: "note", entity_b_id: "n1" };
   const made = must(await createLink(c, body));
   const mine = must(await linksFor(c, "note", "n1"));

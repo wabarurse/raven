@@ -2,6 +2,7 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"time"
@@ -30,6 +31,15 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/files/{id}/content", shared.Handler(h.serveContent))
 	r.Get("/files/{id}/thumbnail", shared.Handler(h.serveThumbnail))
 	r.Delete("/files/{id}", shared.Handler(h.delete))
+}
+
+// RegisterPublicRoutes mounts the attachment routes of the public door at the
+// root: /files/<id>/content and /files/<id>/thumbnail, served only for files a
+// public note references (Service.Public*). The share pages point their images
+// here; the open /api/files routes do not exist on that door.
+func (h *Handler) RegisterPublicRoutes(r chi.Router) {
+	r.Get("/files/{id}/content", shared.Handler(h.servePublicContent))
+	r.Get("/files/{id}/thumbnail", shared.Handler(h.servePublicThumbnail))
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) error {
@@ -99,7 +109,23 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Handler) serveContent(w http.ResponseWriter, r *http.Request) error {
-	data, ct, err := h.svc.ContentBytes(r.Context(), chi.URLParam(r, "id"))
+	return writeContent(w, r, h.svc.ContentBytes)
+}
+
+func (h *Handler) servePublicContent(w http.ResponseWriter, r *http.Request) error {
+	return writeContent(w, r, h.svc.PublicContentBytes)
+}
+
+func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request) error {
+	return writeThumbnail(w, r, h.svc.ThumbnailBytes)
+}
+
+func (h *Handler) servePublicThumbnail(w http.ResponseWriter, r *http.Request) error {
+	return writeThumbnail(w, r, h.svc.PublicThumbnailBytes)
+}
+
+func writeContent(w http.ResponseWriter, r *http.Request, fetch func(context.Context, string) ([]byte, string, error)) error {
+	data, ct, err := fetch(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		return err
 	}
@@ -109,8 +135,8 @@ func (h *Handler) serveContent(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request) error {
-	data, err := h.svc.ThumbnailBytes(r.Context(), chi.URLParam(r, "id"))
+func writeThumbnail(w http.ResponseWriter, r *http.Request, fetch func(context.Context, string) ([]byte, error)) error {
+	data, err := fetch(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		return err
 	}

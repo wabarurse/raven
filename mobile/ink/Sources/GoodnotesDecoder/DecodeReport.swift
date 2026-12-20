@@ -49,7 +49,7 @@ public struct DecodeReport: Equatable {
   public var removedPages: [PageDecodeReport] = []
   /// Event kinds that were read but not converted, with their reason and how many records.
   public var skippedKinds: [(kind: Int, reason: String, count: Int)] = []
-  /// Document-level records the decoder does not understand, in words. They are left out of the notebook and reported; `--strict` makes them a failure.
+  /// Document-level records the decoder does not understand, in words. They are left out of the notebook and reported.
   public var unparsed: [String] = []
   /// The document-level records left out, with their bytes (page records are in each page's report).
   public var unknownRecords: [UnknownRecord] = []

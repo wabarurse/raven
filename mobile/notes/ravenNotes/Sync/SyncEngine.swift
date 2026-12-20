@@ -52,7 +52,7 @@ actor SyncEngine {
   func setOnRemoteChange(_ handler: (@Sendable () -> Void)?) { onRemoteChange = handler }
 
   private func fail(_ error: Error) {
-    status.set(.error, ApiAuth.isTokenRejected(error) ? .token : .other)
+    status.set(.error, ApiReach.isUnreachable(error) ? .unreachable : .other)
   }
 
   nonisolated func countPending() -> Int {
@@ -107,6 +107,11 @@ actor SyncEngine {
                            isPinned: f.bool("is_pinned"), isDeleted: f.bool("is_deleted"),
                            createdAt: f.string("created_at"), updatedAt: f.string("updated_at"))
         })
+      // Remember, durably and before the manifest leaves the device, that these notes were
+      // offered to the server: if the answer is lost, "never acknowledged" no longer means
+      // "never sent" (`NotesRepo.hardDeleteNote`). After the blob uploads, so a push that
+      // fails there (offline, a missing attachment) marks nothing it did not send.
+      try batch(notes.map { ("INSERT OR IGNORE INTO note_push_attempts (id) VALUES (?)", [$0.string("id")]) })
       let response = try await api.fetch(PushResponse.self, "/api/sync/push", method: "POST", body: try JSONEncoder().encode(request))
 
       // 3. Clear flags, but only on rows unchanged since the snapshot, so an
@@ -114,7 +119,17 @@ actor SyncEngine {
       var ops: [(sql: String, params: [Any?])] = []
       for n in notes {
         let id = n.string("id"), title = n.string("title"), sentAt = n.string("updated_at")
-        guard let remote = response.notes?.first(where: { $0.id == id }) else {
+        let remote = response.notes?.first(where: { $0.id == id })
+        // Deleted forever while this push was in flight: the row had no base yet, so
+        // `hardDeleteNote` removed it at once, but the server has it now. Put back a
+        // hidden tombstone (`NotesRepo.hardDeleteNote`, server-known case) so the delete
+        // still reaches the server and the next pull cannot bring the note back. It runs
+        // after this row's other ops, which then found no row and did nothing. (The clock
+        // is read only for a missing row: the golden fixtures count its ticks.)
+        let gone = try db.get("SELECT 1 AS one FROM notes WHERE id = ?", [id]) == nil
+        let tombstone = gone ? Self.inFlightPurgeTombstone(n, remote: remote, now: clock.nowISO()) : nil
+        defer { if let tombstone { ops.append(tombstone) } }
+        guard let remote else {
           ops.append(("UPDATE notes SET dirty = 0, base_updated_at = updated_at WHERE id = ? AND updated_at = ?", [id, sentAt]))
           continue
         }
@@ -141,6 +156,11 @@ actor SyncEngine {
         // A displaced row keeps its old base: the competing text must still be
         // preserved when the local edit is retried (WAB-226).
         if !displaced { ops.append(("UPDATE notes SET base_updated_at = ? WHERE id = ? AND updated_at <> ?", [remote.updatedAt, id, sentAt])) }
+        // Delete forever: the server answered with the row as it kept it. Deleted: the
+        // row stays as a hidden tombstone (dirty = 0, purge_pending = 1) until a pull has
+        // passed it. Not deleted: another device's newer edit won, so the note is back
+        // with that text and the purge is off (never destroy a newer edit unseen).
+        ops.append(("UPDATE notes SET purge_pending = 0 WHERE id = ? AND is_deleted = 0 AND purge_pending = 1", [id]))
       }
       for f in files {
         ops.append(("UPDATE files SET dirty = 0, blob_dirty = 0, has_thumbnail = ? WHERE id = ? AND updated_at = ?",
@@ -158,6 +178,20 @@ actor SyncEngine {
       fail(error)
       throw error
     }
+  }
+
+  /// The tombstone for a note pushed while it was deleted forever (its row is gone).
+  /// No-op when the row still exists. If the server already holds the delete, nothing is
+  /// left to push (`dirty = 0`); else the tombstone is queued as a delete on top of the
+  /// server's revision.
+  static func inFlightPurgeTombstone(_ n: Row, remote: SyncNoteWire?, now: String) -> (sql: String, params: [Any?]) {
+    let serverDeleted = remote?.isDeleted ?? n.bool("is_deleted")
+    let serverAt = remote?.updatedAt ?? n.string("updated_at")
+    return ("""
+      INSERT INTO notes (id, title, content, is_pinned, is_public, is_deleted, created_at, updated_at, base_updated_at, dirty, purge_pending)
+      SELECT ?, ?, ?, 0, 0, 1, ?, ?, ?, ?, 1 WHERE NOT EXISTS (SELECT 1 FROM notes WHERE id = ?)
+      """, [n.string("id"), n.string("title"), n.string("content"), n.string("created_at"),
+            serverDeleted ? serverAt : now, serverAt, serverDeleted ? 0 : 1, n.string("id")])
   }
 
   // MARK: - Pull
@@ -179,8 +213,16 @@ actor SyncEngine {
     try db.get("SELECT dirty FROM \(table) WHERE id = ?", [id])?.int("dirty") == 1
   }
 
+  /// Tombstones of notes deleted forever whose delete the server has confirmed.
+  private func confirmedPurges() throws -> [String] {
+    try db.all("SELECT id FROM notes WHERE purge_pending = 1 AND dirty = 0").map { $0.string("id") }
+  }
+
   private func doPull() async throws -> Bool {
     let cursor = try NotesSchema.syncState(db, Self.cursorKey) ?? "0"
+    // Only a tombstone confirmed before this request went out is certainly behind the
+    // cursor this pull returns; one confirmed meanwhile waits for the next pull.
+    let tombstones = try confirmedPurges()
     status.set(.pulling)
     do {
       let base = baseUrl()
@@ -204,8 +246,10 @@ actor SyncEngine {
           ON CONFLICT(id) DO UPDATE SET
             title = excluded.title, content = excluded.content, is_pinned = excluded.is_pinned,
             is_public = excluded.is_public,
-            is_deleted = excluded.is_deleted, updated_at = excluded.updated_at, base_updated_at = excluded.base_updated_at, dirty = 0
+            is_deleted = excluded.is_deleted, updated_at = excluded.updated_at, base_updated_at = excluded.base_updated_at, dirty = 0,
+            purge_pending = 0
           WHERE notes.dirty = 0
+            AND (notes.purge_pending = 0 OR (excluded.is_deleted = 0 AND excluded.updated_at > notes.updated_at))
           """, [n.id, NotesRepo.cleanTitle(n.title), n.id, n.content, n.isPinned ? 1 : 0, n.isPublic ? 1 : 0, n.isDeleted ? 1 : 0, n.createdAt, n.updatedAt, n.updatedAt]))
       }
 
@@ -278,7 +322,16 @@ actor SyncEngine {
       // A local edit may have arrived while the request or SQLite batch was in
       // flight. Replay this delta after uploading it instead of losing its remote
       // counterpart. Older servers omit cursor: request full hydration on retry.
-      if countPending() == 0, let next = resp.cursor, !next.isEmpty { try NotesSchema.setSyncState(db, Self.cursorKey, next) }
+      // The cursor and the tombstones go together: once the cursor is past a purged
+      // note the server never offers it again, so its row can finally go. A tombstone
+      // a newer remote edit has revived (purge_pending = 0 by now) is kept.
+      if countPending() == 0, let next = resp.cursor, !next.isEmpty {
+        try db.transaction {
+          try NotesSchema.setSyncState(db, Self.cursorKey, next)
+          for id in tombstones { try db.run("DELETE FROM notes WHERE id = ? AND purge_pending = 1 AND dirty = 0", [id]) }
+          try db.run("DELETE FROM note_push_attempts WHERE id NOT IN (SELECT id FROM notes)")
+        }
+      }
       status.setProgress(total, total)
       if changed { onRemoteChange?() }
       return changed

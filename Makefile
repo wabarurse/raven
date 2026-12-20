@@ -2,7 +2,7 @@
 #
 # `make dev` brings up the local Postgres+MinIO stack and runs the Go API on it
 # with IS_DEV=true, so nothing touches production data. The apps point at it:
-# raven-tui with `make tui`; ravenh and raven native (Xcode, simulator) default
+# raven-tui with `make tui`; ravenink and raven native (Xcode, simulator) default
 # to http://localhost:8080 in Debug builds.
 #
 #   make dev            # infra + backend (one terminal)

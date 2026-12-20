@@ -7,8 +7,11 @@ enum AppConfig {
   /// name is `CFBundleDisplayName` in Info.plist; the chrome says "raven".
   static let appName = "raven"
 
-  /// Production API (the URL ravenh and raven-tui default to as well).
-  static let productionServerUrl = "https://twozero-api.wq0x2e82a.com"
+  /// Production API: your server on the tailnet (the private door, docs/deployment.md; the URL ravenink and raven-tui default to as well).
+  /// There is no key to enter; the tailnet is the access control.
+  static let productionServerUrl = "https://0x2e82a.tailc92ff8.ts.net:8443"
+  /// The public door (the Dokploy domain): public notes at `<domain>/<note id>`, and where the server used to be reached before the tailnet.
+  static let publicServerUrl = "https://twozero-api.wq0x2e82a.com"
   /// The local dev stack (`make dev`, IS_DEV=true).
   static let localServerUrl = "http://localhost:8080"
   static let serverUrlKey = "raven.serverUrl"
@@ -27,7 +30,7 @@ enum AppConfig {
 
   /// `-RAVEN_TEST_API_URL <url>` launch argument or RAVEN_TEST_API_URL env var
   /// pins the server for a test run (the same override the desktop binary and
-  /// ravenh honour); settings shows it read-only.
+  /// ravenink honour); settings shows it read-only.
   static var testServerUrl: String? {
     let env = ProcessInfo.processInfo.environment["RAVEN_TEST_API_URL"]
     let arg = UserDefaults.standard.string(forKey: "RAVEN_TEST_API_URL")
@@ -44,7 +47,7 @@ enum AppConfig {
     #endif
   }
 
-  /// `-RAVEN_RESET 1`: wipe Documents/, settings and the stored token at launch
+  /// `-RAVEN_RESET 1`: wipe Documents/ and settings at launch
   /// so a test starts empty (Debug builds only).
   static var resetAtLaunch: Bool {
     #if DEBUG
@@ -66,6 +69,22 @@ enum AppConfig {
   /// Documents/SQLite/twozero.db: the notes mirror (same file name and schema
   /// as the other apps' local store; this app's own container, nothing migrates).
   static func databaseUrl(in root: URL) -> URL { root.appendingPathComponent("SQLite/twozero.db") }
+
+  /// The address a saved setting means now: the old domain was this same server before its API moved onto the tailnet.
+  static func canonicalServerUrl(_ url: String) -> String {
+    sameHost(url, publicServerUrl) ? productionServerUrl : url
+  }
+
+  /// Where a public note's web page is: the public domain for the production server, the server itself for a local or custom one
+  /// (a single-listener dev server serves `/<note id>` too).
+  static func shareBaseUrl(server: String) -> String {
+    sameHost(server, productionServerUrl) || sameHost(server, publicServerUrl) ? publicServerUrl : server
+  }
+
+  private static func sameHost(_ a: String, _ b: String) -> Bool {
+    guard let x = URL(string: a)?.host?.lowercased(), let y = URL(string: b)?.host?.lowercased() else { return false }
+    return x == y
+  }
 
   /// A server address as the engine wants it: scheme + host, no trailing slash; nil when not a URL.
   static func normalizedServerUrl(_ raw: String) -> String? {

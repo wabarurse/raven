@@ -13,18 +13,36 @@ final class NoteScreenTests: XCTestCase {
     try FakeApi.reset()
     try FakeApi.seedDemo()
     app = TestApp.launch(server: try FakeApi.require())
-    row("Reading list").waitToExist(15)
+    // The first pull lands and the newest note opens in the editor.
+    editor.waitToExist(15)
   }
 
-  private func row(_ title: String) -> XCUIElement { app.buttons.matching(identifier: "note-row").matching(NSPredicate(format: "label == %@", title)).firstMatch }
+  private func row(_ title: String) -> XCUIElement { app.libraryRow(title) }
   private var editor: XCUIElement { app.textViews["note-editor"] }
   private var titleField: XCUIElement { app.textFields["note-title"] }
   private var markdown: String { editor.value as? String ?? "" }
 
+  /// Where the text column's first line is (the title, its meta line, then the body) and the line pitch.
+  private let firstLine: CGFloat = 95 + 13
+  private let lineHeight: CGFloat = 25.6
+
+  /// A note by its title, from the library (which closes behind it).
   private func open(_ title: String) {
+    if !app.staticTexts["pane-title"].exists { app.openLibrary() }
     row(title).waitToExist().tap()
+    app.staticTexts["pane-title"].waitToVanish()
     editor.waitToExist()
+    XCTAssertEqual(titleField.waitToExist().value as? String, title)
   }
+
+  /// A command of the note's ⋯ menu, by its identifier.
+  private func menuItem(_ id: String) -> XCUIElement {
+    app.buttons["note-actions-button"].tap()
+    return app.buttons[id].waitToExist()
+  }
+
+  /// A pill button, once the pill is back (it steps aside while typing).
+  private func format(_ name: String) -> XCUIElement { app.buttons["format-" + name].waitToExist() }
 
   private func waitForMarkdown(_ expected: String, file: StaticString = #filePath, line: UInt = #line) {
     let matches = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: editor)
@@ -33,35 +51,40 @@ final class NoteScreenTests: XCTestCase {
     }
   }
 
-  /// A note tapped in the list opens in reading view with its text; the
-  /// header toggles to editing and back; typed text is saved locally, shown
-  /// again on reopening, and pushed.
-  func testReadEditAndTheEditReachesTheServer() throws {
+  /// Waits until `element` stops moving (the formatting bar rides on the keyboard, which is
+  /// still sliding in the first time it shows on a cold simulator; a tap then misses).
+  private func waitUntilSettled(_ element: XCUIElement, timeout: TimeInterval = 5) {
+    var last = element.frame
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.25)
+      let now = element.frame
+      if now == last && element.isHittable { return }
+      last = now
+    }
+  }
+
+  /// A note opens ready to read and to take a tap; a tap puts the caret in the text and raises the pill; typed text
+  /// is saved locally, shown again on reopening, and pushed.
+  func testOpenEditAndTheEditReachesTheServer() throws {
     open("Groceries")
-    XCTAssertEqual(titleField.value as? String, "Groceries")
     XCTAssertEqual(markdown, "- [ ] oat milk\n- [ ] coffee beans\n- [x] lemons\n")
-    XCTAssertEqual(app.buttons["mode-button"].label, "edit note")
-    XCTAssertFalse(app.otherElements["formatting-bar"].exists, "reading view has no keyboard and no formatting bar")
+    XCTAssertFalse(app.otherElements["formatting-bar"].exists, "no keyboard and no pill until the text is touched")
     Shots.save("note-reading")
 
-    app.buttons["mode-button"].tap()
-    XCTAssertEqual(app.buttons["mode-button"].label, "reading view")
     // A tap puts the caret where the finger was: the end of the second line.
-    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 330, dy: 84 + 25.6)).tap()
-    app.buttons["done-button"].waitToExist()
-    XCTAssertTrue(app.buttons["format-bold"].waitToExist().isHittable, "the formatting bar rides on the keyboard")
+    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 330, dy: firstLine + lineHeight)).tap()
+    XCTAssertTrue(format("bold").isHittable, "the pill floats over the keyboard")
     editor.typeText(" and tea")
     let edited = "- [ ] oat milk\n- [ ] coffee beans and tea\n- [x] lemons\n"
     waitForMarkdown(edited)
     Shots.save("note-editing")
-    app.buttons["done-button"].tap()
-    app.buttons["mode-button"].waitToExist()
+    format("dismiss-keyboard").tap()
+    app.otherElements["formatting-bar"].waitToVanish()
 
-    app.buttons["back-button"].tap()
-    XCTAssertEqual(row("Groceries").waitToExist().label, "Groceries")
+    open("Reading list")
     open("Groceries")
     XCTAssertEqual(markdown, edited, "the edit was saved locally")
-    XCTAssertEqual(app.buttons["mode-button"].label, "reading view", "the note remembers it was being edited")
 
     let pushed = try FakeApi.waitForNote { $0["title"] as? String == "Groceries" && $0["content"] as? String == edited }
     XCTAssertEqual(pushed["id"] as? String, "11111111-1111-4111-8111-111111111103")
@@ -69,17 +92,19 @@ final class NoteScreenTests: XCTestCase {
 
   /// + new opens a note ready to type; heading, checklist, bold, Return in a
   /// list, undo and redo do what the web editor's commands do to the text.
-  func testANewNoteTypesWithTheFormattingBar() throws {
+  func testANewNoteTypesWithTheFormatPill() throws {
     app.buttons["new-note-button"].tap()
     editor.waitToExist()
-    app.buttons["format-heading"].waitToExist()
+    format("heading")
     XCTAssertEqual(titleField.value as? String, "new note (1)")
 
     editor.typeText("Plan")
-    app.buttons["format-heading"].tap()
+    waitForMarkdown("Plan")
+    waitUntilSettled(format("heading"))
+    format("heading").tap()
     waitForMarkdown("## Plan")
     editor.typeText("\n")
-    app.buttons["format-checklist"].tap()
+    format("checklist").tap()
     waitForMarkdown("## Plan\n- [ ] ")
     editor.typeText("first")
     editor.typeText("\n")
@@ -89,20 +114,19 @@ final class NoteScreenTests: XCTestCase {
     // Return on the empty item ends the list.
     editor.typeText("\n")
     waitForMarkdown("## Plan\n- [ ] first\n- [ ] second\n")
-    app.buttons["format-bold"].tap()
+    format("bold").tap()
     waitForMarkdown("## Plan\n- [ ] first\n- [ ] second\n**text**")
     // The placeholder is selected: typing replaces it.
     editor.typeText("done")
     waitForMarkdown("## Plan\n- [ ] first\n- [ ] second\n**done**")
 
-    app.buttons["format-undo"].tap()
+    format("undo").tap()
     XCTAssertNotEqual(markdown, "## Plan\n- [ ] first\n- [ ] second\n**done**", "undo takes the last edit back")
-    app.buttons["format-redo"].tap()
+    format("redo").tap()
     waitForMarkdown("## Plan\n- [ ] first\n- [ ] second\n**done**")
     Shots.save("note-new")
 
-    app.buttons["format-dismiss-keyboard"].tap()
-    app.buttons["mode-button"].waitToExist()
+    format("dismiss-keyboard").tap()
     let pushed = try FakeApi.waitForNote { $0["title"] as? String == "new note (1)" }
     XCTAssertEqual(pushed["content"] as? String, "## Plan\n- [ ] first\n- [ ] second\n**done**")
   }
@@ -110,11 +134,10 @@ final class NoteScreenTests: XCTestCase {
   /// Renaming a note in its title field rewrites the links that point at it.
   func testRenamingANoteRewritesLinksToIt() throws {
     open("Project Atlas")
-    app.buttons["mode-button"].tap()
     titleField.tap()
     titleField.typeText(" 2\n")
     XCTAssertEqual(titleField.value as? String, "Project Atlas 2")
-    app.buttons["back-button"].tap()
+    app.openLibrary()
     XCTAssertTrue(row("Project Atlas 2").waitToExist().exists)
 
     open("Reading list")
@@ -124,9 +147,9 @@ final class NoteScreenTests: XCTestCase {
     _ = try FakeApi.waitForNote { ($0["content"] as? String ?? "").contains("[[Project Atlas 2]]") }
   }
 
-  /// In reading view a task box ticks on a tap, a wiki link opens its note,
-  /// and a link to a note that does not exist creates it.
-  func testReadingViewTicksBoxesAndFollowsLinks() throws {
+  /// With the keyboard down a task box ticks on a tap, a wiki link opens its note (and back returns), and a
+  /// link to a note that does not exist creates it.
+  func testTaskBoxesTickAndLinksFollow() throws {
     try FakeApi.seed(notes: [[
       "id": "11111111-1111-4111-8111-111111111199", "title": "Links", "content": "- [ ] tick me\n\n[[Groceries]] is linked.\n\n[[Not written yet]] is not.\n",
       "isPinned": false, "isPublic": false, "isDeleted": false, "createdAt": "2026-11-20T09:00:00Z", "updatedAt": "2026-11-21T09:00:00Z",
@@ -135,12 +158,9 @@ final class NoteScreenTests: XCTestCase {
     open("Links")
     let origin = editor.coordinate(withNormalizedOffset: .zero)
     // The editor's column starts 20pt in; the body's first line is under the title.
-    let firstLine: CGFloat = 71 + 13
-    let lineHeight: CGFloat = 25.6
-
     origin.withOffset(CGVector(dx: 28, dy: firstLine)).tap()
     waitForMarkdown("- [x] tick me\n\n[[Groceries]] is linked.\n\n[[Not written yet]] is not.\n")
-    XCTAssertFalse(app.buttons["done-button"].exists, "ticking a box in reading view raises no keyboard")
+    XCTAssertFalse(app.otherElements["formatting-bar"].exists, "ticking a box raises no keyboard")
     Shots.save("note-links")
 
     origin.withOffset(CGVector(dx: 50, dy: firstLine + 2 * lineHeight)).tap()
@@ -154,6 +174,9 @@ final class NoteScreenTests: XCTestCase {
     let created = NSPredicate(format: "value == %@", "Not written yet")
     XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: created, object: titleField)], timeout: 6), .completed, "a link to a missing note creates it")
     XCTAssertEqual(markdown, "")
+    app.buttons["back-button"].tap()
+    let back = NSPredicate(format: "value == %@", "Links")
+    XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: back, object: titleField)], timeout: 6), .completed, "and back returns to the note that asked for it")
   }
 
   /// A note is open for editing when another device changes it: the periodic
@@ -161,10 +184,9 @@ final class NoteScreenTests: XCTestCase {
   /// caret stays where it was, so typing continues in the same place.
   func testASyncUpdateReachesAnOpenNoteAndTheCaretStays() throws {
     open("Groceries")
-    app.buttons["mode-button"].tap()
     // The caret goes to the end of the second line, as in the edit test.
-    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 330, dy: 84 + 25.6)).tap()
-    app.buttons["done-button"].waitToExist()
+    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 330, dy: firstLine + lineHeight)).tap()
+    format("bold")
 
     let remote = "- [ ] oat milk\n- [ ] coffee beans\n- [x] lemons\n- [ ] bread\n"
     try FakeApi.seed(notes: [[
@@ -173,7 +195,7 @@ final class NoteScreenTests: XCTestCase {
     ]])
     let arrived = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", remote), object: editor)
     XCTAssertEqual(XCTWaiter().wait(for: [arrived], timeout: 45), .completed, "the other device's edit never reached the open note: \(markdown.debugDescription)")
-    XCTAssertTrue(app.buttons["done-button"].exists, "the keyboard stayed up")
+    XCTAssertTrue(app.buttons["format-bold"].exists, "the keyboard stayed up")
 
     editor.typeText(" and tea")
     waitForMarkdown("- [ ] oat milk\n- [ ] coffee beans and tea\n- [x] lemons\n- [ ] bread\n")
@@ -206,11 +228,11 @@ final class NoteScreenTests: XCTestCase {
     Shots.save("note-picture")
 
     // Third line of the body, 200pt tall: tap its middle.
-    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 120, dy: 71 + 2 * 25.6 + 100)).tap()
+    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 120, dy: 95 + 2 * lineHeight + 100)).tap()
     XCTAssertEqual(app.staticTexts["file-name"].waitToExist().label, "harbour.png")
     XCTAssertTrue(app.descendants(matching: .any)["file-image"].waitForExistence(timeout: 6), "the attachment screen shows the image")
     Shots.save("file-image")
-    app.buttons["back-button"].tap()
+    app.buttons["file-back-button"].tap()
     editor.waitToExist()
     XCTAssertEqual(titleField.value as? String, "Trip", "back returns to the note")
   }
@@ -229,6 +251,7 @@ final class NoteScreenTests: XCTestCase {
       ["id": "22222222-2222-4222-8222-222222222204", "name": "notes.txt", "mimeType": "text/plain", "sizeBytes": 3, "createdAt": stamp, "updatedAt": stamp],
     ])
     app.buttons["sync-pill"].tap()
+    app.openLibrary()
 
     // Folded until asked for; only what the app can show is listed, by name.
     let toggle = app.buttons["attachments-toggle"]
@@ -257,7 +280,7 @@ final class NoteScreenTests: XCTestCase {
     XCTAssertEqual(XCTWaiter().wait(for: [renamed], timeout: 6), .completed, "the header shows the new name")
     XCTAssertFalse(field.exists, "the name field closed")
 
-    app.buttons["back-button"].tap()
+    app.buttons["file-back-button"].tap()
     XCTAssertEqual(rows.element(boundBy: 1).waitToExist().label, "open attachment q3.pdf")
     let deadline = Date().addingTimeInterval(12)
     var names: [String] = []
@@ -312,6 +335,7 @@ final class NoteScreenTests: XCTestCase {
       ["id": "22222222-2222-4222-8222-222222222205", "name": "clip.mp4", "mimeType": "video/mp4", "sizeBytes": movie.count, "contentBase64": movie.base64EncodedString(), "createdAt": stamp, "updatedAt": stamp],
     ])
     app.buttons["sync-pill"].tap()
+    app.openLibrary()
     let toggle = app.buttons["attachments-toggle"]
     let listed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1, collapsed"), object: toggle.waitToExist())
     XCTAssertEqual(XCTWaiter().wait(for: [listed], timeout: 10), .completed, "the section counts the video: \(toggle.value ?? "")")
@@ -333,7 +357,7 @@ final class NoteScreenTests: XCTestCase {
   func testAttachingAPhotoFromThePicker() throws {
     app.buttons["new-note-button"].tap()
     editor.waitToExist()
-    app.buttons["format-attach-file"].waitToExist().tap()
+    format("attach-file").tap()
     app.buttons["attach-photo"].waitToExist().tap()
 
     // The system picker (out of process): its photos are images in a scroll view.
@@ -382,31 +406,23 @@ final class NoteScreenTests: XCTestCase {
     Shots.save("export-pdf")
   }
 
-  /// The search place: typing narrows the list to the notes that match, each
-  /// with the line it matched on; a hit opens its note; clearing brings every note back.
+  /// The palette: typing narrows its list to the notes that match, each with the line it matched on; a hit
+  /// opens its note; nothing matching offers a new note of that name.
   func testSearchFindsNotesByTheirText() throws {
-    app.buttons["search-tab"].tap()
-    XCTAssertEqual(app.staticTexts["pane-title"].label, "search")
-    let field = app.textFields["search-field"]
-    field.waitToExist().typeText("coffee")
-    let hit = row("Groceries")
+    app.search("coffee")
+    let hit = app.buttons.matching(identifier: "palette-note").matching(NSPredicate(format: "label == %@", "Groceries")).firstMatch
     XCTAssertTrue(hit.waitToExist().exists)
-    XCTAssertTrue((hit.value as? String ?? "").contains("coffee beans"), "the row shows where it matched: \(hit.value ?? "")")
-    XCTAssertFalse(row("Reading list").exists)
+    XCTAssertTrue((hit.value as? String ?? "").contains("coffee beans"), "the line shows where it matched: \(hit.value ?? "")")
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@", "Reading list")).firstMatch.exists)
     Shots.save("search")
 
     hit.tap()
     editor.waitToExist()
     XCTAssertEqual(titleField.value as? String, "Groceries")
-    app.buttons["back-button"].tap()
 
-    field.waitToExist().tap()
-    field.typeText("zzz")
-    XCTAssertEqual(app.staticTexts["empty-list"].waitToExist().label, "no notes match that search.")
-    app.buttons["search-clear"].tap()
-    XCTAssertTrue(row("Reading list").waitToExist().exists)
-    app.buttons["files"].tap()
-    XCTAssertEqual(app.staticTexts["pane-title"].label, "notes")
+    app.search("zzz")
+    XCTAssertTrue(app.buttons["palette-create"].waitToExist().exists, "nothing matches: a new note of that name is offered")
+    XCTAssertFalse(app.buttons["palette-note"].exists)
   }
 
   /// "find in note" closes the sheet and opens the system's find bar over
@@ -414,38 +430,67 @@ final class NoteScreenTests: XCTestCase {
   func testFindInNoteOpensTheFindBar() throws {
     open("Reading list")
     let before = markdown
-    app.buttons["note-actions-button"].tap()
-    app.buttons["find in note"].waitToExist().tap()
+    menuItem("action-find").tap()
     let field = app.searchFields.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 6), "the find bar has a search field")
     field.typeText("Atlas")
     Shots.save("note-find")
-    XCTAssertFalse(app.buttons["action-bookmark"].exists, "the actions sheet closed")
+    XCTAssertFalse(app.buttons["action-pin"].exists, "the menu closed")
     XCTAssertEqual(markdown, before)
   }
 
-  /// The actions sheet: bookmark, make public, delete (confirmed) and back to the list.
-  func testTheActionsSheetBookmarksPublishesAndDeletes() throws {
+  /// The note's menu: pin, make public, reading view, trash (with an undo) and what the server gets.
+  func testTheMenuPinsPublishesAndTrashes() throws {
     open("Ideas")
-    app.buttons["note-actions-button"].tap()
-    XCTAssertTrue(app.buttons["find in note"].waitToExist().exists)
+    XCTAssertTrue(menuItem("action-find").exists)
     XCTAssertFalse(app.buttons["action-open"].isEnabled, "a private note has no web page")
     Shots.save("note-actions")
-    app.buttons["action-bookmark"].tap()
-    app.buttons["note-actions-button"].tap()
-    XCTAssertEqual(app.buttons["action-bookmark"].waitToExist().label, "remove bookmark")
+    app.buttons["action-pin"].tap()
+    XCTAssertEqual(menuItem("action-pin").label, "Unpin")
     app.buttons["action-public"].tap()
-    app.buttons["note-actions-button"].tap()
-    XCTAssertEqual(app.buttons["action-public"].waitToExist().label, "make private")
+    XCTAssertEqual(menuItem("action-public").label, "Make private")
     XCTAssertTrue(app.buttons["action-open"].isEnabled)
 
+    app.buttons["action-mode"].tap()
+    XCTAssertEqual(menuItem("action-mode").label, "Edit", "the note is in reading view now")
+    app.buttons["action-mode"].tap()
+
+    app.buttons["note-actions-button"].tap()
     app.buttons["action-delete"].tap()
-    app.buttons["delete"].waitToExist().tap()
-    XCTAssertTrue(row("Reading list").waitToExist().exists, "deleting returns to the list")
+    XCTAssertTrue(app.buttons["toast-action"].waitToExist().exists, "trashing offers an undo")
+    app.openLibrary()
     XCTAssertFalse(row("Ideas").exists)
     XCTAssertEqual(app.buttons["trash-button"].label, "trash (2)", "the note is in the trash, next to the one trashed on another device")
     let pushed = try FakeApi.waitForNote { $0["title"] as? String == "Ideas" && $0["isDeleted"] as? Bool == true }
     XCTAssertEqual(pushed["isPinned"] as? Bool, true)
     XCTAssertEqual(pushed["isPublic"] as? Bool, true)
+  }
+
+  /// The library: pulled out from the left edge, it lists the pinned notes first; a tap opens a note and closes it.
+  func testTheLibrarySlidesOverFromTheEdgeAndOpensNotes() throws {
+    let window = app.windows.firstMatch
+    window.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+    XCTAssertEqual(app.staticTexts["pane-title"].waitToExist().label, "Notes")
+    Shots.save("library")
+    row("Groceries").tap()
+    app.staticTexts["pane-title"].waitToVanish()
+    XCTAssertEqual(titleField.value as? String, "Groceries")
+    XCTAssertTrue(app.buttons["back-button"].exists, "the note before is one step back")
+    app.buttons["back-button"].tap()
+    XCTAssertFalse(app.buttons["back-button"].exists)
+  }
+
+  /// The palette finds notes by what they say, runs commands, and Return runs the highlighted line.
+  func testThePaletteSearchesAndRunsCommands() throws {
+    app.search("atlas")
+    XCTAssertTrue(app.buttons["palette-note"].firstMatch.waitToExist().exists)
+    Shots.save("palette")
+    app.buttons["palette-note"].firstMatch.tap()
+    XCTAssertTrue(titleField.waitToExist().exists)
+    app.textFields["palette-field"].waitToVanish()
+
+    app.search("pin")
+    app.buttons["palette-command-pin"].waitToExist().tap()
+    XCTAssertTrue(app.otherElements["toast"].waitToExist().exists, "the command ran and said so")
   }
 }

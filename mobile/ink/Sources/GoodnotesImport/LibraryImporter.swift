@@ -18,7 +18,7 @@ public struct GoodnotesImportSummary: Equatable {
   public var leftOutBytes = 0
   /// How many records were left out (and pages imported with a stand-in).
   public var leftOutRecords = 0
-  /// The document was already in the library (imported before, or synced down from a backfill): nothing was added.
+  /// The document was already in the library (imported before, or synced down from another device): nothing was added.
   public var alreadyInLibrary = false
 }
 
@@ -37,29 +37,23 @@ public struct AdoptOutcome {
 }
 
 public enum LibraryImportFailure: Error, Equatable, CustomStringConvertible {
-  /// `ConversionOptions.strict`: the file holds records this build does not understand and the caller wants nothing imported then.
-  case unparsed(count: Int, first: String)
   /// The notebook was deleted on this device and the sync has not told the server yet: importing it again now would be undone by that sync.
   case deletedHere(title: String)
 
   public var description: String {
     switch self {
-    case .unparsed(let count, let first): return "This Goodnotes file holds \(count) record(s) ravenink cannot read yet, so nothing was imported (first: \(first))."
     case .deletedHere(let title): return "“\(title)” was imported before and deleted on this device. It can be imported again after the next sync."
     }
   }
 }
 
-/// The in-app import: the same decoder, converter and writer as the command-line tool, split in two so the slow half (reading, converting, writing) runs off the
+/// The in-app import: decoder, converter and writer, split in two so the slow half (reading, converting, writing) runs off the
 /// main thread and only the adoption into the library (a directory move and an index write) runs where the library is used.
 public enum LibraryImporter {
   /// Decodes and converts the `.goodnotes` file at `source` and writes the package to a temporary directory. Touches no library and no network.
   public static func prepare(_ source: URL, options: ConversionOptions = ConversionOptions()) throws -> PreparedImport {
     let (document, report) = try GoodnotesReader(keepRemovedPages: options.includeRemovedPages).read(contentsOf: source)
-    // A record that is not understood is left out and told to the owner (the rest of the notebook is imported); only `strict` refuses the file.
-    if options.strict, !report.isClean {
-      throw LibraryImportFailure.unparsed(count: report.allUnknown.count + report.pageProblems.count, first: report.allUnknown.first?.summary ?? report.pageProblems.first ?? "")
-    }
+    // A record that is not understood is left out and told to the owner; the rest of the notebook is imported.
     let converted = try GoodnotesConverter(options: options).convert(document)
     let package = FileManager.default.temporaryDirectory.appendingPathComponent("goodnotes-import-\(UUID().uuidString).inkbook")
     do { try NotebookWriter.write(converted, to: package) } catch {
@@ -82,7 +76,7 @@ public enum LibraryImporter {
   }
 
   /// Puts a prepared package into the library (it moves the package) under the notebook's derived id and returns the notebook's record. A notebook of that id already in the
-  /// library (this document imported before, by the app or by the backfill and synced down) is not imported again: the package is dropped and the existing record returned
+  /// library (this document imported before, here or on another device, and synced down) is not imported again: the package is dropped and the existing record returned
   /// with `isNew` false. The library marks a new notebook unsynced; the app's own sync uploads it when it next runs.
   @discardableResult
   public static func adopt(_ prepared: PreparedImport, into library: NotebookLibrary) throws -> AdoptOutcome {

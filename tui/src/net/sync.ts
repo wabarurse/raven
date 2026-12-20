@@ -4,14 +4,18 @@ import { nextTitleSql } from "../engine/titles";
 import { err, errorText, ok, type Result } from "../result";
 import type { StoreError } from "../store/errors";
 import { BlobDir, originalRel, REVISION_CURSOR, Store, thumbnailRel } from "../store/repo";
-import { ApiClient, apiErrorText, encodeUriComponent, isTokenRejected, type ApiError } from "./api";
+import { stableFileUrl, stableThumbnailUrl } from "../core/attachments";
+import { ApiClient, apiErrorText, encodeUriComponent, type ApiError } from "./api";
 import type { ErrorKind, Observer } from "./status";
 import { noteToWire, PullResponse, PushResponse, type SyncFilePush, type SyncNote } from "./wire";
 
 export type SyncError = { t: "api"; error: ApiError } | { t: "store"; error: StoreError } | { t: "missingAttachment" };
 
 export function syncErrorKind(e: SyncError): ErrorKind {
-  return e.t === "api" && isTokenRejected(e.error) ? "token" : "other";
+  if (e.t !== "api") {
+    return "other";
+  }
+  return e.error.t === "network" ? "unreachable" : "other";
 }
 
 export function syncErrorText(e: SyncError): string {
@@ -398,7 +402,7 @@ export class Engine {
       if (f.isDeleted) {
         toDrop.push({ id: f.id, ext });
       } else {
-        toFetch.push({ id: f.id, ext, url: f.url, thumbnailUrl });
+        toFetch.push({ id: f.id, ext, url: stableFileUrl(base, f.id), thumbnailUrl: thumbnailUrl === null ? null : stableThumbnailUrl(base, f.id) });
       }
     }
     beforeBatch(store);
@@ -420,10 +424,10 @@ export class Engine {
     for (const u of uncached.data) {
       if (!toFetch.some((f) => f.id === u.id)) {
         toFetch.push({
-          url: `${base}/api/files/${u.id}/content`,
+          url: stableFileUrl(base, u.id),
           id: u.id,
           ext: u.ext,
-          thumbnailUrl: u.has_thumbnail !== 0 ? `${base}/api/files/${u.id}/thumbnail` : null,
+          thumbnailUrl: u.has_thumbnail !== 0 ? stableThumbnailUrl(base, u.id) : null,
         });
       }
     }

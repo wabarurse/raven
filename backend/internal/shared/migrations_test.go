@@ -238,7 +238,7 @@ func TestNoteTitlesMigration(t *testing.T) {
 	if err := m.Steps(-1); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(14); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -285,7 +285,7 @@ func TestNoteTitlesFromContentMigration(t *testing.T) {
 	if err := db.QueryRow(`SELECT MAX(sync_revision) FROM notes`).Scan(&revisionBefore); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(15); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string][2]string{
@@ -319,7 +319,7 @@ func TestNoteTitlesFromContentMigration(t *testing.T) {
 	if err := m.Steps(-1); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(15); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -439,7 +439,7 @@ func TestRemoveTodosEventsHabitsMigration(t *testing.T) {
 func TestInkNotebooksMigration(t *testing.T) {
 	db := testDatabase(t)
 	m := newMigrator(t, db)
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(20); err != nil {
 		t.Fatal(err)
 	}
 	var id string
@@ -473,7 +473,125 @@ func TestInkNotebooksMigration(t *testing.T) {
 	if _, err := db.Exec(`SELECT 1 FROM ink_notebooks`); err == nil {
 		t.Fatal("the down file must drop ink_notebooks")
 	}
-	if err := m.Up(); err != nil {
+	if err := m.Migrate(20); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// Migration 0021 removes the Google account connection: stored Google rows are
+// deleted, Linear rows survive untouched and the Google-only unique index goes.
+// The token columns stay (expand/contract): production moves blue/green, and
+// the previous binary still names them in its connections queries, so its
+// list and Linear upsert must keep working on the 0021 schema. The down file
+// restores the index (not the rows).
+func TestRemoveGoogleConnectionsMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(20); err != nil {
+		t.Fatalf("migrate to 0020: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO connections (application, scopes, display_name, access_token, refresh_token, token_expires_at)
+	                      VALUES ('google', '{calendar,tasks}', 'me@example.com', 'enc', 'enc', NOW())`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO connections (application, scopes, display_name, access_token, workspace, account_id)
+	                      VALUES ('linear', '{read}', 'me@example.com', 'enc', 'wabarurse', 'user-1')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(21); err != nil {
+		t.Fatalf("apply 0021: %v", err)
+	}
+	var google, linear int
+	if err := db.QueryRow(`SELECT count(*) FILTER (WHERE application = 'google'), count(*) FILTER (WHERE application = 'linear') FROM connections`).Scan(&google, &linear); err != nil {
+		t.Fatal(err)
+	}
+	if google != 0 || linear != 1 {
+		t.Fatalf("after 0021: google rows = %d, linear rows = %d, want 0 and 1", google, linear)
+	}
+	var idx int
+	if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = 'connections_google_unique_idx'`).Scan(&idx); err != nil || idx != 0 {
+		t.Fatalf("google unique index count = %d (%v), want 0", idx, err)
+	}
+	var kept string
+	if err := db.QueryRow(`SELECT access_token FROM connections WHERE application = 'linear'`).Scan(&kept); err != nil || kept != "enc" {
+		t.Fatalf("linear key = %q (%v), want it untouched", kept, err)
+	}
+
+	// The previous binary's queries (connections/repository.go before 0021).
+	const oldColumns = "id, application, scopes, display_name, access_token, refresh_token, token_expires_at, workspace, account_id, created_at, updated_at"
+	if _, err := db.Exec(`SELECT ` + oldColumns + ` FROM connections ORDER BY created_at DESC`); err != nil {
+		t.Fatalf("old binary's connections list must still run after 0021: %v", err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO connections (application, scopes, display_name, access_token, workspace, account_id)
+		VALUES ('linear', '{read}', 'me@example.com', 'enc2', 'wabarurse', 'user-1')
+		ON CONFLICT (workspace, account_id) WHERE application = 'linear'
+		DO UPDATE SET scopes = EXCLUDED.scopes, display_name = EXCLUDED.display_name, access_token = EXCLUDED.access_token
+		RETURNING ` + oldColumns); err != nil {
+		t.Fatalf("old binary's Linear upsert must still run after 0021: %v", err)
+	}
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("roll back 0021: %v", err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname = 'connections_google_unique_idx'`).Scan(&idx); err != nil || idx != 1 {
+		t.Fatalf("google unique index count = %d (%v), want 1 after down", idx, err)
+	}
+	if err := m.Migrate(21); err != nil {
+		t.Fatalf("re-apply 0021: %v", err)
+	}
+}
+
+// Migration 0022 removes the Linear connection: every stored connection row
+// (the encrypted Linear API keys) is deleted. The table and its columns stay
+// (expand/contract): the previous binary still lists, deletes and upserts in
+// connections, so those queries must keep running on the 0022 schema. The down
+// file is a no-op (deleted rows cannot come back); up/down/up must work.
+func TestRemoveLinearConnectionsMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(21); err != nil {
+		t.Fatalf("migrate to 0021: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO connections (application, scopes, display_name, access_token, workspace, account_id)
+	                      VALUES ('linear', '{read}', 'me@example.com', 'enc', 'wabarurse', 'user-1'),
+	                             ('linear', '{read}', 'me@example.com', 'enc', 'client-co', 'user-1')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(22); err != nil {
+		t.Fatalf("apply 0022: %v", err)
+	}
+	var rows int
+	if err := db.QueryRow(`SELECT count(*) FROM connections`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("connections rows after 0022 = %d (%v), want 0", rows, err)
+	}
+
+	// The previous binary's queries (connections/repository.go before 0022).
+	const oldColumns = "id, application, scopes, display_name, access_token, refresh_token, token_expires_at, workspace, account_id, created_at, updated_at"
+	if _, err := db.Exec(`SELECT ` + oldColumns + ` FROM connections ORDER BY created_at DESC`); err != nil {
+		t.Fatalf("old binary's connections list must still run after 0022: %v", err)
+	}
+	upsert := `
+		INSERT INTO connections (application, scopes, display_name, access_token, workspace, account_id)
+		VALUES ('linear', '{read}', 'me@example.com', 'enc2', 'wabarurse', 'user-1')
+		ON CONFLICT (workspace, account_id) WHERE application = 'linear'
+		DO UPDATE SET scopes = EXCLUDED.scopes, display_name = EXCLUDED.display_name, access_token = EXCLUDED.access_token
+		RETURNING ` + oldColumns
+	if _, err := db.Exec(upsert); err != nil {
+		t.Fatalf("old binary's Linear upsert must still run after 0022: %v", err)
+	}
+	var id string
+	if err := db.QueryRow(`DELETE FROM connections WHERE application = 'linear' RETURNING id`).Scan(&id); err != nil {
+		t.Fatalf("old binary's delete must still run after 0022: %v", err)
+	}
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("roll back 0022: %v", err)
+	}
+	if _, err := db.Exec(`SELECT ` + oldColumns + ` FROM connections`); err != nil {
+		t.Fatalf("schema must be unchanged by the down file: %v", err)
+	}
+	if err := m.Migrate(22); err != nil {
+		t.Fatalf("re-apply 0022: %v", err)
 	}
 }

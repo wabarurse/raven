@@ -1,7 +1,7 @@
 import Foundation
 import GoodnotesDecoder
 
-/// The records the decoder left out, written beside the converted output as `<name>.unknown-records.json` (never inside the package, so never uploaded): their
+/// The records the decoder left out, written beside the app's notebooks as `<notebook id>.unknown-records.json` (never inside the package, so never uploaded): their
 /// raw bytes in base64 and a readable tree of each, so they can be decoded later without the original file.
 public struct UnknownRecordsSidecar: Codable, Equatable {
   public struct Entry: Codable, Equatable {
@@ -33,8 +33,6 @@ public struct UnknownRecordsSidecar: Codable, Equatable {
                    tree: record.records.map { ProtoDump.text($0) }, recordsBase64: record.records.map { Data($0).base64EncodedString() })
     }
   }
-
-  public static func fileName(forPackage package: String) -> String { (package as NSString).deletingPathExtension + ".unknown-records.json" }
 
   public func write(to url: URL) throws {
     let encoder = JSONEncoder()
