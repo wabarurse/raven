@@ -54,12 +54,16 @@ public protocol SyncSettingsObserver: AnyObject {
   func syncSettingsDidChange(_ settings: SyncSettings)
 }
 
-/// The server's address and the API token. The address is a preference (UserDefaults), the token a secret (the `TokenStore`).
+/// The server's address and, for a device that already has one, the API token. The address is a preference (UserDefaults), the token a secret (the `TokenStore`).
+/// Nothing asks for a token any more: one that is stored is still sent, silently, while the server enforces it.
 ///
 /// A test run pins the address: `RAVEN_TEST_API_URL` (a loopback server) is used instead of whatever is stored, and without it a test run
 /// has no server at all (`isPinnedToTest`, nothing is stored or sent), so a test can never reach production.
 public final class SyncSettings {
-  public static let productionURL = "https://twozero-api.wq0x2e82a.com"
+  /// Your server on the tailnet (the private door, docs/deployment.md): the sync API answers nowhere else.
+  public static let productionURL = "https://0x2e82a.tailc92ff8.ts.net:8443"
+  /// Where the same server used to be reached (the Dokploy domain, now only the public notes' door). A saved address that still says this means `productionURL`.
+  public static let legacyURL = "https://twozero-api.wq0x2e82a.com"
   public let observers = ObserverList<SyncSettingsObserver>()
   private let defaults: UserDefaults
   private let tokens: TokenStore
@@ -73,6 +77,19 @@ public final class SyncSettings {
     self.tokens = tokens
     self.isTestRun = isTestRun
     self.testURL = testURL?.isEmpty == false ? testURL : nil
+    Self.moveOffLegacyAddress(defaults, key: key)
+  }
+
+  /// Once: a device that saved the old domain is moved to the tailnet address by dropping the saved value (the default is the tailnet address). It is the same
+  /// server's data, so nothing else changes: the sync cursor and everything queued stay as they are.
+  private static func moveOffLegacyAddress(_ defaults: UserDefaults, key: String) {
+    guard let saved = defaults.string(forKey: key), isLegacy(saved) else { return }
+    defaults.removeObject(forKey: key)
+  }
+
+  static func isLegacy(_ address: String) -> Bool {
+    guard let host = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased(), let legacy = URL(string: legacyURL)?.host else { return false }
+    return host == legacy
   }
 
   /// The address typed in settings (the production server when none).

@@ -175,7 +175,7 @@ final class HnoteImporterTests: XCTestCase {
     let source = FakeHnoteSource()
     source.snapshotError = ApiFailure.offline("no route")
     let summary = await (try importer(source)).run()
-    XCTAssertEqual(summary.stopped, "offline (no route)")
+    XCTAssertEqual(summary.stopped, "\(SyncText.unreachable) (no route)")
     XCTAssertEqual(summary.items.count, 0)
   }
 
