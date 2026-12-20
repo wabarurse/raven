@@ -48,7 +48,8 @@
         "dirty": 0,
         "title": "Alpha",
         "base_updated_at": "2026-11-20T09:30:00.654321Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -60,7 +61,8 @@
         "dirty": 0,
         "title": "Beta",
         "base_updated_at": "2026-11-19T09:30:00Z",
-        "is_public": 1
+        "is_public": 1,
+        "purge_pending": 0
       },
       {
         "id": "n3",
@@ -72,7 +74,8 @@
         "dirty": 0,
         "title": "Gone",
         "base_updated_at": "2026-11-18T09:30:00Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [
@@ -153,7 +156,8 @@
         "dirty": 0,
         "title": "Mine",
         "base_updated_at": "2026-11-21T09:00:00Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -165,7 +169,8 @@
         "dirty": 0,
         "title": "new note (4)",
         "base_updated_at": "2026-11-21T09:00:01Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n3",
@@ -177,7 +182,8 @@
         "dirty": 0,
         "title": "Padded title",
         "base_updated_at": "2026-11-21T09:00:02Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n9",
@@ -189,7 +195,8 @@
         "dirty": 0,
         "title": "new note (3)",
         "base_updated_at": "2026-11-01T08:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -235,7 +242,8 @@
         "dirty": 1,
         "title": "Draft",
         "base_updated_at": "2026-11-10T08:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -247,7 +255,8 @@
         "dirty": 0,
         "title": "Clean renamed",
         "base_updated_at": "2026-11-21T09:59:30Z",
-        "is_public": 1
+        "is_public": 1,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -293,7 +302,8 @@
         "dirty": 0,
         "title": "Doomed",
         "base_updated_at": "2026-11-21T09:00:00Z",
-        "is_public": 1
+        "is_public": 1,
+        "purge_pending": 0
       }
     ],
     "files": [
@@ -393,7 +403,8 @@
         "dirty": 0,
         "title": "One",
         "base_updated_at": "2026-11-01T08:00:00Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -564,7 +575,8 @@
         "dirty": 1,
         "title": "Live",
         "base_updated_at": "2026-11-10T08:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -714,7 +726,8 @@
         "dirty": 0,
         "title": "new note (5)",
         "base_updated_at": "2026-11-21T19:00:00.004Z",
-        "is_public": 1
+        "is_public": 1,
+        "purge_pending": 0
       },
       {
         "id": "00000000-0000-4000-8000-000000000002",
@@ -726,7 +739,8 @@
         "dirty": 0,
         "title": "Named",
         "base_updated_at": "2026-11-21T19:00:00.005Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "00000000-0000-4000-8000-000000000003",
@@ -738,7 +752,8 @@
         "dirty": 0,
         "title": "new note (6)",
         "base_updated_at": "2026-11-21T19:00:00.006Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n0",
@@ -750,7 +765,8 @@
         "dirty": 0,
         "title": "new note (4)",
         "base_updated_at": "2026-11-21T19:00:00.007Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -1013,7 +1029,8 @@
         "dirty": 0,
         "title": "Edited",
         "base_updated_at": "2026-11-21T12:00:01.111111Z",
-        "is_public": 1
+        "is_public": 1,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -1025,7 +1042,8 @@
         "dirty": 0,
         "title": "Trashed here",
         "base_updated_at": "2026-11-21T12:00:01.222222Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n3",
@@ -1037,7 +1055,8 @@
         "dirty": 0,
         "title": "Untouched",
         "base_updated_at": "2026-11-10T08:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -1128,7 +1147,8 @@
         "dirty": 0,
         "title": "Plan (conflict copy 2026-11-21T22-00-00-001Z)",
         "base_updated_at": "2026-11-21T22:00:00.001Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n1",
@@ -1140,7 +1160,8 @@
         "dirty": 0,
         "title": "Plan",
         "base_updated_at": "2026-11-21T10:30:00Z",
-        "is_public": 1
+        "is_public": 1,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -1227,7 +1248,8 @@
         "dirty": 1,
         "title": "Old name (conflict copy 2026-11-21T23-00-00-001Z)",
         "base_updated_at": null,
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "00000000-0000-4000-8000-000000000002",
@@ -1239,7 +1261,8 @@
         "dirty": 1,
         "title": "Edited here (conflict copy 2026-11-21T23-00-00-002Z)",
         "base_updated_at": null,
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n1",
@@ -1251,7 +1274,8 @@
         "dirty": 0,
         "title": "New name",
         "base_updated_at": "2026-11-21T10:30:00Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -1263,7 +1287,8 @@
         "dirty": 0,
         "title": "Edited here",
         "base_updated_at": "2026-11-21T10:31:00Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n3",
@@ -1275,7 +1300,8 @@
         "dirty": 0,
         "title": "Keeps its title",
         "base_updated_at": "2026-11-21T12:00:01Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n4",
@@ -1287,7 +1313,8 @@
         "dirty": 0,
         "title": "Deleted here, edited there",
         "base_updated_at": "2026-11-21T10:32:00Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -1373,7 +1400,8 @@
         "dirty": 0,
         "title": "Typing",
         "base_updated_at": "2026-11-21T11:59:59.500Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -1427,7 +1455,8 @@
         "dirty": 1,
         "title": "Clash",
         "base_updated_at": "2026-11-10T08:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -1492,7 +1521,8 @@
         "dirty": 0,
         "title": "A",
         "base_updated_at": "2026-11-21T11:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -1504,7 +1534,8 @@
         "dirty": 0,
         "title": "B",
         "base_updated_at": "2026-11-21T11:00:01.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -1613,7 +1644,8 @@
         "dirty": 0,
         "title": "A",
         "base_updated_at": "2026-11-21T11:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [
@@ -1676,7 +1708,8 @@
         "dirty": 1,
         "title": "A",
         "base_updated_at": null,
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [
@@ -1881,7 +1914,8 @@
         "dirty": 1,
         "title": "A",
         "base_updated_at": null,
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [
@@ -2091,7 +2125,8 @@
         "dirty": 0,
         "title": "Offline",
         "base_updated_at": "2026-11-21T11:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       },
       {
         "id": "n2",
@@ -2103,7 +2138,8 @@
         "dirty": 0,
         "title": "From the server",
         "base_updated_at": "2026-11-01T08:00:00Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],
@@ -2167,7 +2203,8 @@
         "dirty": 1,
         "title": "Busy",
         "base_updated_at": "2026-11-21T11:00:00.000Z",
-        "is_public": 0
+        "is_public": 0,
+        "purge_pending": 0
       }
     ],
     "files": [],

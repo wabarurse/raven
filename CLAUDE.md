@@ -165,9 +165,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `ApiClient` behind the `ApiTransport` protocol = `apiFetch.ts`; `ApiTokenStore` = the Keychain;
   `Wire` = `sync/wire.ts`), `ravenNotes/Engine` (framework-free ports: `EngineClock` = `nowISO`),
   `ravenNotes/App` (`AppModel`: the one state object, every write goes repo → `changed()` → debounced
-  push; `AppConfig`), `ravenNotes/Screens` (`Root` = the navigation stack + first run, `NotesList` =
-  `NotesListModel` + screen, `Note`, `Settings` = the sheet), `ravenNotes/UI` (`Theme` = raven's
-  tokens (from the former Capacitor app's `mobile.css`), never hex in a screen; `Chrome` = header, buttons, the
+  push; `AppConfig`), `ravenNotes/Screens` (`Root` = first run, then `Shell`; `Shell/EditorShell` = the one screen, direction D "editor first" (owner 2026-12-19): the open note fills it and the library (`Library`, slides over from the left, edge drag; pinned group, sort, trash with restore), the command palette (`Palette`: ⌘K, notes + commands from `CommandCatalog`), settings and a toast with undo are layers over it; `ShellModel` = open note, back history and every command; no navigation stack), `NotesList` = `NotesListModel` (order, groups), `Note` (editor + `FormatPill`), `Settings`, `ravenNotes/UI` (`Theme` = ravenink's Mono tokens (black, white, greys; `mobile/ink/ravenink/Theme/Mono.swift`), never hex in a screen; `Mono` = round buttons, pills, toast; `Chrome` = header, buttons, the
   bottom sheet / action sheet / anchored menu with no press highlight, the sync pill; `Lucide`).
   The UI kit started as a copy of the deleted ravenh's `UI/` and is this app's own.
 - **The editor is native, no web view** (`ravenNotes/Editor`): one `UITextView` on TextKit 1 holding
@@ -197,6 +195,16 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   attachment helpers, the note index, schema and default titles. Nothing regenerates them; a
   deliberate behaviour change edits the fixture with the Swift change. The app reads nothing outside
   `mobile/notes` (the icon aside).
+- **Delete forever (notes)**: a note provably never sent (`base_updated_at` NULL and no row in `note_push_attempts`, schema v6: every push
+  marks its notes BEFORE the manifest request (after the blob uploads), so a lost answer still counts as sent) is hard-deleted at once. One the
+  server knows or may know gets the local-only column `purge_pending` (schema v5): hidden from lists, trash, search and links, still
+  `dirty` so the next push sends `is_deleted = 1`; the confirmed row stays as a hidden tombstone (`dirty = 0`) so a pull
+  whose cursor is still behind the delete cannot put it back in the trash, and the pull that advances the cursor deletes
+  it (`SyncEngine.doPull`). A newer edit from another device still wins and cancels the purge. A note deleted forever
+  while its first push is in flight (the row went at once, the server got it anyway) is put back as such a tombstone
+  when that push answers (`SyncEngine.inFlightPurgeTombstone`). Attachments have no
+  delete-forever (soft delete only), so nothing to purge there. Tests: `DeleteForeverTests` (not golden: the TypeScript
+  engine hard-deleted at once).
 - Any new HTTP call must go through `ApiTransport` / `BlobStore` so it carries the bearer token
   (our origin only) and tests can script it; UI code never calls the API for notes.
 - Checks: `npm run test:ravennotes` (= `node mobile/notes/scripts/test.mjs`; `unit`, `ui` or `build`

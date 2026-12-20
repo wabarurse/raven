@@ -5,9 +5,9 @@ enum EditorMode: String {
   case read, live
 }
 
-/// The formatting bar's commands (FormattingBar.svelte + `editorCommands`).
+/// The format pill's commands (FormattingBar.svelte + `editorCommands`).
 enum EditorCommand {
-  case undo, redo, heading, bold, task
+  case undo, redo, heading, bold, italic, bullet, task, link
 }
 
 /// The text view the editor lives in: TextKit 1 with `MarkdownLayoutManager`,
@@ -17,10 +17,13 @@ enum EditorCommand {
 final class NoteTextView: UITextView {
   let markdownLayout: MarkdownLayoutManager
   let titleField = UITextField()
+  let metaLabel = UILabel()
 
   static let titleTop: CGFloat = 22
   static let titleHeight: CGFloat = 37
-  static let bodyTop: CGFloat = titleTop + titleHeight + 12
+  /// The line under the title: when it was written, public / pinned, how long.
+  static let metaHeight: CGFloat = 18
+  static let bodyTop: CGFloat = titleTop + titleHeight + 4 + metaHeight + 14
 
   init() {
     let storage = NSTextStorage()
@@ -58,6 +61,11 @@ final class NoteTextView: UITextView {
     titleField.accessibilityIdentifier = "note-title"
     titleField.accessibilityLabel = "note title"
     addSubview(titleField)
+
+    metaLabel.font = .systemFont(ofSize: 12)
+    metaLabel.textColor = Theme.UIKit.muted
+    metaLabel.accessibilityIdentifier = "note-meta"
+    addSubview(metaLabel)
   }
 
   @available(*, unavailable)
@@ -66,13 +74,15 @@ final class NoteTextView: UITextView {
   /// Asked for each of the text view's own taps (place the caret, select a
   /// word): true = this touch is ours (a task box, a link, the double tap
   /// that starts editing) and the text view should not also act on it.
-  var claimsTap: (UITapGestureRecognizer) -> Bool = { _ in false }
+  var claimsTap: (UIGestureRecognizer) -> Bool = { _ in false }
 
   /// Called for every recognizer attached to this view, the system's text
   /// interaction included. Refusing one of them here leaves the others
   /// untouched: no failure requirements, so placing the caret is never delayed.
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-    if let tap = gestureRecognizer as? UITapGestureRecognizer, tap.name == nil, claimsTap(tap) { return false }
+    // The system's taps (the caret, the text interaction's own, named or not) step aside for a touch that is ours.
+    let name = gestureRecognizer.name ?? ""
+    if !name.hasPrefix("raven."), gestureRecognizer is UITapGestureRecognizer || name == "UITextInteractionNameSingleTap", claimsTap(gestureRecognizer) { return false }
     return super.gestureRecognizerShouldBegin(gestureRecognizer)
   }
 
@@ -85,6 +95,8 @@ final class NoteTextView: UITextView {
     super.layoutSubviews()
     let frame = CGRect(x: gutter, y: Self.titleTop, width: max(0, bounds.width - 2 * gutter), height: Self.titleHeight)
     if titleField.frame != frame { titleField.frame = frame }
+    let meta = CGRect(x: frame.minX, y: Self.titleTop + Self.titleHeight + 4, width: frame.width, height: Self.metaHeight)
+    if metaLabel.frame != meta { metaLabel.frame = meta }
     if frame.width != column {
       column = frame.width
       onColumnWidth(column)
@@ -121,8 +133,10 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
   var onTitleHidden: (Bool) -> Void = { _ in }
   /// Reading view was double-tapped: the screen switches to editing.
   var onRequestEdit: () -> Void = {}
-  /// The formatting bar's paperclip.
+  /// The format pill's picture button.
   var onAttach: () -> Void = {}
+  /// Which formats the caret is in (the pill lights them).
+  var onFormatState: (EditorCommands.FormatState) -> Void = { _ in }
 
   /// The lines whose syntax marks are showing (the caret's, while editing).
   private var revealed: [NSRange] = []
@@ -132,7 +146,7 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
   private var changeScheduled = false
   private var titleHidden = false
   private var committedTitle = ""
-  private lazy var bar = FormattingBar { [weak self] action in self?.barAction(action) }
+  private var formatState = EditorCommands.FormatState()
 
   override init() {
     super.init()
@@ -205,6 +219,11 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     textView.selectedRange = NSRange(location: min(selection.location, length), length: 0)
   }
 
+  /// The line under the title.
+  func setMeta(_ text: String) {
+    if textView.metaLabel.text != text { textView.metaLabel.text = text }
+  }
+
   func receive(title: String) {
     committedTitle = title
     if !textView.titleField.isFirstResponder { textView.titleField.text = title }
@@ -239,7 +258,6 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     textView.isEditable = next == .live
     textView.isSelectable = true
     textView.titleField.isUserInteractionEnabled = next == .live
-    textView.inputAccessoryView = next == .live ? bar : nil
     updateReveal()
   }
 
@@ -250,6 +268,13 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     textView.selectedRange = NSRange(location: min(offset ?? length, length), length: 0)
     textView.becomeFirstResponder()
     textView.scrollRangeToVisible(textView.selectedRange)
+  }
+
+  /// "rename": the title field takes the keyboard with its text selected.
+  func beginRename() {
+    textView.titleField.isUserInteractionEnabled = true
+    textView.titleField.becomeFirstResponder()
+    textView.titleField.selectAll(nil)
   }
 
   func dismissKeyboard() {
@@ -299,6 +324,9 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     case .undo: textView.undoManager?.undo()
     case .redo: textView.undoManager?.redo()
     case .bold: apply(EditorCommands.wrap(text, selection: selection, before: "**"))
+    case .italic: apply(EditorCommands.italic(text, selection: selection))
+    case .link: apply(EditorCommands.wikiLink(text, selection: selection))
+    case .bullet: apply(EditorCommands.bullet(text, selection: selection))
     case .heading: apply(EditorCommands.prefixLines(text, selection: selection, prefix: "## "))
     case .task: if let edit = EditorCommands.toggleTask(text, selection: selection) { apply(edit) }
     }
@@ -338,13 +366,16 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     scheduleChange()
   }
 
-  private func barAction(_ action: FormattingBar.Action) {
-    switch action {
-    case .command(let command): run(command)
-    case .attach: onAttach()
-    case .dismiss: dismissKeyboard()
-    }
+  /// Tell the screen which formats the caret is in, when that changed.
+  private func reportFormatState() {
+    let next = EditorCommands.state(textView.textStorage.string as NSString, selection: textView.selectedRange)
+    guard next != formatState else { return }
+    formatState = next
+    onFormatState(next)
   }
+
+  /// The selection is a range, not just a caret (the pill stays up while one is held).
+  var hasSelection: Bool { textView.selectedRange.length > 0 }
 
   // MARK: - Styling
 
@@ -411,6 +442,7 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       self.changeScheduled = false
+      self.reportFormatState()
       self.onChange(self.text)
     }
   }
@@ -427,6 +459,7 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
 
   func textViewDidChangeSelection(_ textView: UITextView) {
     updateReveal()
+    reportFormatState()
     if textView.markedTextRange == nil { textView.typingAttributes = styler.baseAttributes }
   }
 
@@ -498,7 +531,9 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
       }
     }
     if let hit { return hit }
-    guard mode == .read else { return nil }
+    // Links and pictures follow in reading view, and in the live view while the keyboard is down;
+    // with the keyboard up a tap places the caret.
+    guard mode == .read || !textView.isFirstResponder else { return nil }
     // A picture is tapped anywhere on it (its characters take no room).
     storage.enumerateAttribute(.ravenImage, in: line, options: []) { value, range, stop in
       guard let embed = value as? EmbedImage, let rect = layout.imageRect(forCharacterAt: range.location), rect.contains(inContainer) else { return }
@@ -527,9 +562,9 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
   /// A touch on a box or a link is ours alone (ticking a box must not also
   /// move the caret onto its line), and so is the double tap that starts
   /// editing from reading view (rather than selecting a word).
-  private func claims(_ tap: UITapGestureRecognizer) -> Bool {
+  private func claims(_ tap: UIGestureRecognizer) -> Bool {
     if target(at: tap.location(in: textView)) != nil { return true }
-    return mode == .read && tap.numberOfTapsRequired == 2
+    return mode == .read && (tap as? UITapGestureRecognizer)?.numberOfTapsRequired == 2
   }
 
   @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
@@ -552,84 +587,5 @@ final class NoteEditorController: NSObject, UITextViewDelegate, NSTextStorageDel
     if let position = textView.closestPosition(to: point) {
       focus(at: textView.offset(from: textView.beginningOfDocument, to: position))
     }
-  }
-}
-
-/// The bar above the keyboard while editing (FormattingBar.svelte): undo,
-/// redo, heading, bold, checklist, attach, then dismiss keyboard at the far
-/// end. 48pt on the panel colour with a hairline on top; buttons draw no
-/// press state and never take the keyboard away from the text.
-final class FormattingBar: UIInputView {
-  enum Action {
-    case command(EditorCommand)
-    case attach
-    case dismiss
-  }
-
-  private let onAction: (Action) -> Void
-  private var actions: [Action] = []
-
-  init(onAction: @escaping (Action) -> Void) {
-    self.onAction = onAction
-    super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 48), inputViewStyle: .default)
-    allowsSelfSizing = true
-    autoresizingMask = [.flexibleWidth]
-    backgroundColor = Theme.UIKit.panel
-    accessibilityIdentifier = "formatting-bar"
-
-    let hairline = UIView()
-    hairline.backgroundColor = Theme.UIKit.border
-    hairline.translatesAutoresizingMaskIntoConstraints = false
-
-    let stack = UIStackView()
-    stack.axis = .horizontal
-    stack.alignment = .center
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    let items: [(String, String, Action)] = [
-      ("undo-2", "undo", .command(.undo)), ("redo-2", "redo", .command(.redo)), ("heading-2", "heading", .command(.heading)),
-      ("bold", "bold", .command(.bold)), ("list-todo", "checklist", .command(.task)), ("paperclip", "attach file", .attach),
-    ]
-    for (icon, label, action) in items { stack.addArrangedSubview(button(icon, label, action, tint: UIColor(hex: "#c4c4c4"), size: 20)) }
-    let spacer = UIView()
-    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    stack.addArrangedSubview(spacer)
-    stack.addArrangedSubview(button("chevrons-down", "dismiss keyboard", .dismiss, tint: Theme.UIKit.accent, size: 21))
-
-    addSubview(stack)
-    addSubview(hairline)
-    NSLayoutConstraint.activate([
-      heightAnchor.constraint(equalToConstant: 48),
-      stack.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 4),
-      stack.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -4),
-      stack.topAnchor.constraint(equalTo: topAnchor),
-      stack.heightAnchor.constraint(equalToConstant: 48),
-      hairline.topAnchor.constraint(equalTo: topAnchor),
-      hairline.leadingAnchor.constraint(equalTo: leadingAnchor),
-      hairline.trailingAnchor.constraint(equalTo: trailingAnchor),
-      hairline.heightAnchor.constraint(equalToConstant: 1),
-    ])
-  }
-
-  @available(*, unavailable)
-  required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-  private func button(_ icon: String, _ label: String, _ action: Action, tint: UIColor, size: CGFloat) -> UIButton {
-    let button = UIButton(type: .custom)
-    let image = Lucide.image(icon, size: size, strokeWidth: 1.7).withTintColor(tint, renderingMode: .alwaysOriginal)
-    // The same image pressed or not: no press feedback.
-    button.setImage(image, for: .normal)
-    button.setImage(image, for: .highlighted)
-    button.accessibilityLabel = label
-    button.accessibilityIdentifier = "format-" + label.replacingOccurrences(of: " ", with: "-")
-    button.tag = actions.count
-    actions.append(action)
-    button.addTarget(self, action: #selector(pressed(_:)), for: .touchUpInside)
-    button.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([button.widthAnchor.constraint(equalToConstant: 44), button.heightAnchor.constraint(equalToConstant: 44)])
-    return button
-  }
-
-  @objc private func pressed(_ sender: UIButton) {
-    onAction(actions[sender.tag])
   }
 }

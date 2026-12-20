@@ -71,6 +71,23 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(server.requests.count, 0, "nothing reaches the server from the unit-test host")
   }
 
+  func testDeleteForeverOfASyncedNoteHidesItAtOnceAndKeepsTheDeleteQueued() throws {
+    let app = try model()
+    try app.db.run("""
+      INSERT INTO notes (id, title, content, created_at, updated_at, base_updated_at, dirty)
+      VALUES ('synced', 'On the server', 'x', '2026-11-01T08:00:00.000Z', '2026-11-01T08:00:00.000Z', '2026-11-01T08:00:00.000Z', 0)
+      """)
+    app.reload()
+    XCTAssertEqual(app.notes.map(\.id), ["synced"])
+    app.moveToTrash("synced")
+    XCTAssertEqual(app.trashed.map(\.id), ["synced"])
+    app.deleteForever("synced")
+    XCTAssertEqual(app.notes, [])
+    XCTAssertEqual(app.trashed, [], "gone from the trash at once")
+    XCTAssertEqual(app.engine.countPending(), 1, "the delete is still queued for the server")
+    XCTAssertEqual(try app.db.get("SELECT purge_pending FROM notes WHERE id = 'synced'")?.int("purge_pending"), 1)
+  }
+
   func testASyncPushesLocalNotesAndShowsPulledOnes() async throws {
     let app = try model()
     let mine = try XCTUnwrap(app.createNote())
@@ -120,7 +137,9 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(ids(.files, .updated), ["c", "b", "d", "a"], "bookmarked first, then newest edit; equal stamps keep the store's order")
     XCTAssertEqual(ids(.files, .created), ["c", "d", "a", "b"])
     XCTAssertEqual(ids(.files, .title), ["c", "d", "b", "a"], "titles compare like localeCompare: apple, Apple, banana")
-    XCTAssertEqual(ids(.bookmarks, .updated), ["c"])
+    let groups = NotesListModel.groups(notes, sort: .updated)
+    XCTAssertEqual(groups.pinned.map(\.id), ["c"])
+    XCTAssertEqual(groups.rest.map(\.id), ["b", "d", "a"])
     XCTAssertEqual(ids(.trash, .updated), ["c", "b", "d", "a"])
   }
 
@@ -287,7 +306,7 @@ final class AppModelTests: XCTestCase {
     list.sort = .title
     XCTAssertEqual(UserDefaults.standard.string(forKey: "twozero.notes.sort"), "title")
     XCTAssertEqual(NotesListModel().sort, .title)
-    XCTAssertEqual(NoteSort.allCases.map(\.label), ["file name (a to z)", "modified time (new to old)", "created time (new to old)"])
+    XCTAssertEqual(NoteSort.allCases.map(\.label), ["Title (A to Z)", "Modified (new to old)", "Created (new to old)"])
   }
 
   /// The golden comparisons stand on this helper: prove it sees differences.
