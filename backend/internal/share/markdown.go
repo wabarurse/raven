@@ -68,27 +68,32 @@ func escape(text string) string {
 	return html.EscapeString(text)
 }
 
+// PublicFilesPath is where a shared page finds its attachments: the public
+// door's /files/<id>/content|thumbnail (served only for files a public note
+// references), never /api, which the public door does not have.
+const PublicFilesPath = "/files/"
+
 // fileURL rewrites an attachment reference — a `file:<id>` wikilink target, a
 // legacy presigned MinIO URL or a relative proxy path — onto this server's
-// stable /api/files route. Mirrors the former TypeScript notes engine's fileUrls.ts.
+// stable public /files route. Mirrors the former TypeScript notes engine's fileUrls.ts.
 func (r *renderer) fileURL(raw string) string {
 	if raw == "" {
 		return raw
 	}
 	if m := fileTargetRe.FindStringSubmatch(raw); m != nil {
-		return r.base + "/api/files/" + m[1] + "/content" + m[2]
+		return r.base + PublicFilesPath + m[1] + "/content" + m[2]
 	}
 	if m := minioFileRe.FindStringSubmatch(raw); m != nil {
 		if strings.HasPrefix(strings.ToLower(m[2]), "thumbnail") {
-			return r.base + "/api/files/" + m[1] + "/thumbnail"
+			return r.base + PublicFilesPath + m[1] + "/thumbnail"
 		}
-		return r.base + "/api/files/" + m[1] + "/content"
+		return r.base + PublicFilesPath + m[1] + "/content"
 	}
 	if m := proxyFileRe.FindStringSubmatch(raw); m != nil {
 		if strings.EqualFold(m[2], "thumbnail") {
-			return r.base + "/api/files/" + m[1] + "/thumbnail"
+			return r.base + PublicFilesPath + m[1] + "/thumbnail"
 		}
-		return r.base + "/api/files/" + m[1] + "/content"
+		return r.base + PublicFilesPath + m[1] + "/content"
 	}
 	return raw
 }

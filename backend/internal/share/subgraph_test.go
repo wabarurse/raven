@@ -34,8 +34,8 @@ func TestBuildSubgraphDepthOneIsAStarAroundTheFocus(t *testing.T) {
 	want := localShape{
 		Focus: 0, Depth: 1,
 		Nodes: []localNode{
-			{Label: "Focus", Href: "/share/note/focus"},
-			{Label: "Bravo", Href: "/share/note/b"},
+			{Label: "Focus", Href: "/focus"},
+			{Label: "Bravo", Href: "/b"},
 			{}, // Charlie is private: no label, no href
 		},
 		// Bravo ↔ Charlie is a link between two outermost nodes, never walked.
@@ -54,10 +54,10 @@ func TestBuildSubgraphDepthTwoWalksNeighbourLinks(t *testing.T) {
 	want := localShape{
 		Focus: 0, Depth: 2,
 		Nodes: []localNode{
-			{Label: "Focus", Href: "/share/note/focus"},
-			{Label: "Bravo", Href: "/share/note/b"},
+			{Label: "Focus", Href: "/focus"},
+			{Label: "Bravo", Href: "/b"},
 			{},
-			{Label: "Delta", Href: "/share/note/d"},
+			{Label: "Delta", Href: "/d"},
 			{Missing: true}, // "Nowhere", reached through Charlie
 		},
 		// Bravo ↔ Charlie is walked now (both one step out); Delta ↔ Echo is not.
@@ -73,7 +73,7 @@ func TestBuildSubgraphKeepsAnUnlinkedFocus(t *testing.T) {
 	if !ok {
 		t.Fatal("focus not found")
 	}
-	want := localShape{Focus: 0, Depth: 3, Nodes: []localNode{{Label: "Lonely", Href: "/share/note/lonely"}}, Edges: [][2]int{}}
+	want := localShape{Focus: 0, Depth: 3, Nodes: []localNode{{Label: "Lonely", Href: "/lonely"}}, Edges: [][2]int{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("subgraph = %+v, want %+v", got, want)
 	}
@@ -113,9 +113,9 @@ func TestSubgraphPageNamesPublicNotesOnly(t *testing.T) {
 	contains(t, body, "<title>Shared Plan · graph</title>")
 	contains(t, body, `<span class="share-breadcrumb">local graph · Shared Plan</span>`)
 	contains(t, body, `window.__RAVEN_GRAPH__ = {"focus":0,"depth":1,"nodes":[`+
-		`{"label":"Shared Plan","href":"/share/note/11111111-1111-1111-1111-111111111111"},`+
+		`{"label":"Shared Plan","href":"/11111111-1111-1111-1111-111111111111"},`+
 		`{},`+
-		`{"label":"Open Book","href":"/share/note/33333333-3333-3333-3333-333333333333"}],`+
+		`{"label":"Open Book","href":"/33333333-3333-3333-3333-333333333333"}],`+
 		`"edges":[[0,1],[0,2]]}`)
 	contains(t, body, "only public notes are named")
 	if robots := res.Header().Get("X-Robots-Tag"); !strings.Contains(robots, "noindex") {
