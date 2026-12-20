@@ -295,6 +295,6 @@ public final class HnoteImporter {
 
   /// A failure that every other notebook would meet too.
   static func stopsTheRun(_ why: String) -> Bool {
-    why == ApiFailure.unauthorized.description || why.hasPrefix("offline") || why == ApiFailure.notConfigured.description
+    why == ApiFailure.unauthorized.description || why.hasPrefix(SyncText.unreachable) || why == ApiFailure.notConfigured.description
   }
 }

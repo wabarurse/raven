@@ -241,6 +241,19 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(tokens.token(), " abc ", "the token store keeps what it is given (the keychain one trims)")
   }
 
+  func testASavedOldDomainMovesToTheTailnetOnceAndAnythingElseStays() {
+    let defaults = UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!
+    defaults.set(" https://twozero-api.wq0x2e82a.com/ ", forKey: "ravenink.serverURL")
+    let moved = SyncSettings(defaults: defaults, tokens: MemoryTokenStore("kept"))
+    XCTAssertEqual(moved.serverURL, "https://0x2e82a.tailc92ff8.ts.net:8443")
+    XCTAssertEqual(moved.effectiveBaseURL?.absoluteString, SyncSettings.productionURL)
+    XCTAssertEqual(moved.token, "kept", "a token already on the device is still sent")
+    moved.serverURL = "https://twozero-api.wq0x2e82a.com"
+    XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore()).serverURL, SyncSettings.productionURL, "an address typed later is moved on the next launch too")
+    defaults.set("http://192.168.1.5:8080", forKey: "ravenink.serverURL")
+    XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore()).serverURL, "http://192.168.1.5:8080", "another server is left alone")
+  }
+
   func testATestRunReachesOnlyALoopbackServer() {
     let defaults = UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!
     XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true).effectiveBaseURL, "no test server: no sync")
