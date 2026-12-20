@@ -29,8 +29,12 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
 - **Which server an app talks to**: raven-tui — `RAVEN_API_URL`, then `server_url` in
   `~/.raven/settings.toml`, then `http://localhost:8080` under `IS_DEV=true`, else production
   (`tui/src/net/server.ts`); ravenink — Settings → server address (default production,
-  `AppConfig.defaultServerUrl`); raven native — `http://localhost:8080` in Debug builds, production
-  in Release. Every app takes `RAVEN_TEST_API_URL` (env or launch argument) to pin a test run to a
+  `SyncSettings.productionURL`); raven native — `http://localhost:8080` in Debug builds, production
+  in Release (`AppConfig.productionServerUrl`). **Production = the tailnet URL** `https://0x2e82a.tailc92ff8.ts.net:8443`
+  (the private door; one constant per app, no key to enter). A saved address that still says the old domain
+  (`https://twozero-api.wq0x2e82a.com`, now only the public door) is moved to it once on launch, keeping the sync cursor
+  (same server data). Public share links the apps build are `<public domain>/<note id>` (`shareBase`, `AppConfig.shareBaseUrl`);
+  notes that still embed `<old domain>/api/files/<id>/content` are resolved by file id against the current server, never rewritten. Every app takes `RAVEN_TEST_API_URL` (env or launch argument) to pin a test run to a
   loopback server; tests never reach production.
 - Dependencies: `tui/` installs its own with bun (`bun install --frozen-lockfile`; `check:tui` does
   it). The root `package.json` has none; the Swift apps have no third-party dependencies.
@@ -44,7 +48,7 @@ npm run check:tui                               # the terminal app (tui/, Bun + 
 npm run test:ravenink                           # macOS + Xcode only: the ink engine (mobile/ink): `swift test` on InkCore (pure Swift, on the Mac), then build ravenink for the simulator and run its UI gesture matrix (pan, fling, pinch, pinch + pan, below-fit spring back, pull to add a page, rotate; each asserts the final camera state and a frame budget). `test:ravenink core` is the fast half. Bar: green; no server exists. Not run by `check:*`; the owner installs each PR's build on his iPad.
 npm run test:ravenink:sync                      # optional (Docker + Go + Swift): ravenink's sync client (InkLibrary) against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): InkLibraryTests/RealServerTests (7) and InkImportTests/RealImportTests (1: hnotes seeded the way ravenh writes them with real PKDrawings, imported through the real server door, compared, pushed to /api/inknotes and pulled by a second device; the hnotes snapshot is byte-identical before and after) on the Mac. Bar: 8 passed; a skip FAILS.
 npm run test:ravennotes                         # macOS + Xcode only: build raven native (mobile/notes, the SwiftUI notes app) for the simulator, run its XCTest unit tests (store, sync replayed against its frozen golden files in mobile/notes/golden) and UI tests. Bar: green; no server contacted.
-npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
+npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, no token: the tailnet is the access control, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
 npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards). Bar: 6 round trips between two terminal devices (the second is test/kit/secondClient.ts) + 1 on the real binary.
 (cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (files, hnotes, inknotes, notes, server, share, shared and sync have tests; every other package prints "no test files".)
@@ -101,11 +105,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `UNAUTHORIZED` otherwise) except `GET /api/files/{id}/content|thumbnail`
   (older share pages embedded them; they now use the public door's `/files/…`); `/health` and the share pages mount at the root and stay open.
   The token only guards the private door and is on its way out (the tailnet is the access control).
-  Unset → open API + startup warning (never break an updating deployment). Clients keep the token
-  per device (`api_token` in raven-tui's settings.toml, the Keychain in ravenink and raven native) and
-  send it from every API call (raven-tui's `src/net/api.ts`,
-  ravenink's `InkApi`, raven native's `ApiTransport` / `BlobStore`); a 401 surfaces as "api token
-  rejected" in the sync status. Any new HTTP call to the API must send it.
+  Unset → open API + startup warning (never break an updating deployment). **No app asks for a token any more**
+  (no box in ravenink / raven native settings, no `api_token` in raven-tui's template, help or README); one a device
+  already holds (`api_token` in raven-tui's settings.toml or `RAVEN_API_TOKEN`, the Keychain in ravenink and raven native) is
+  still sent silently from every API call (raven-tui's `src/net/api.ts`, ravenink's `InkApi`, raven native's `ApiTransport` /
+  `BlobStore`) while the server enforces it; a 401 still surfaces as "api token rejected". An unreachable server reads
+  "can't reach server — on tailscale?" in each app's sync status. Any new HTTP call to the API must still send the token if present.
 - **No external connections** (owner 2026-12-16: "there should be no external connections at all"): neither the server
   nor any of the three apps calls a third-party service, except where the owner says otherwise (the owner's own
   server — the Go API and its MinIO / Postgres — is not a third party). No OAuth, no account linking, no API

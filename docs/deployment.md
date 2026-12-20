@@ -38,7 +38,7 @@ The apps move to the tailnet URL in a later release, so the domain keeps its `/a
 1. In Dokploy set `BACKEND_PRIVATE_PORT` (e.g. `8443`) and `KEEP_PUBLIC_API=true`, leave `API_PRIVATE_BASE_URL` empty, then deploy this backend. The domain still answers everything it did; the private door is now up on `127.0.0.1`.
 2. On the host run the `tailscale serve` command above.
 3. Check the tailnet side: the `/health` call above answers, and `https://<tailnet url>/api/notes` answers `200` (with your token while `RAVEN_API_TOKEN` is set).
-4. Install the apps that point at the tailnet URL and let each one sync once.
+4. Install the apps that point at the tailnet URL and let each one sync once (raven native, ravenink, raven-tui; each moves a saved old-domain address to the tailnet URL by itself, keeping its place in the sync). Turn Tailscale on on each phone first: off the tailnet an app says "can't reach server — on tailscale?" and keeps your notes locally.
 5. In Dokploy set `API_PRIVATE_BASE_URL` to the tailnet URL, remove `KEEP_PUBLIC_API`, redeploy.
 6. Check the public side: a shared note's link `https://<your-api-domain>/<note id>` opens with its images, `curl -i https://<your-api-domain>/api/notes` answers `404`, and an old `/share/note/<id>` link redirects.
 
@@ -64,7 +64,7 @@ Set these in Dokploy's Environment tab. Never create a `.env` in the checkout.
 | `DOKPLOY_NETWORK_EXTERNAL` | join Dokploy's existing network | `true` |
 | `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD` | pgAdmin login | pick two |
 
-Rolling out the token: set it in each app first (raven-tui: `api_token` in `~/.raven/settings.toml`; ravenink and raven native: Settings → api token), then in Dokploy. Until it is set the API is open and logs a warning.
+The apps no longer ask for a token: the tailnet is the access control. A token a device already holds (raven-tui's `api_token`, the Keychain item of ravenink and raven native) is still sent, so setting `RAVEN_API_TOKEN` keeps working for those devices until a later change removes the token. Until it is set the API is open and logs a warning.
 
 ## 🚀 Deploy
 
@@ -93,8 +93,8 @@ It answers `{"data":{"status":"ok"}}`.
 Each step is yours; the build does none of them.
 
 1. In ravenh, check nothing is waiting to sync and restore any trashed notebook you want (the server hides trashed ones).
-2. Deploy the backend with migration `0020_ink_notebooks`; `GET /api/inknotes/sync/snapshot` with the token must answer `200`.
-3. Install ravenink beside ravenh and set the same server address and api token in Settings.
+2. Deploy the backend with migration `0020_ink_notebooks`; `GET /api/inknotes/sync/snapshot` on the tailnet URL must answer `200`.
+3. Install ravenink beside ravenh; its server address is already the tailnet URL (no key to enter).
 4. Settings → Import from ravenh → Import notebooks; open a few and compare. Running it again is safe.
 5. Keep ravenh and the server's hnotes tables for as long as you like.
 6. Once you have confirmed the import, delete ravenh from the iPad; a later change drops the hnotes tables.
