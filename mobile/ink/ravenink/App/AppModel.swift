@@ -41,6 +41,11 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   private static let scratchID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
 
   @Published private(set) var records: [NotebookRecord] = []
+  @Published private(set) var folders: [FolderRecord] = []
+  /// The folder the library shows (nil: the top). Not remembered between launches.
+  @Published private(set) var currentFolder: UUID?
+  /// What the last folder action could not do (a name that is taken, a folder that cannot go there), for an alert.
+  @Published var folderProblem: String?
   @Published private(set) var tabItems: [TabItem] = []
   @Published private(set) var active: NotebookScreenModel?
   @Published private(set) var syncStatus: SyncStatus
@@ -85,6 +90,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     sync.observers.add(self)
     if scratch { tabs.open(Self.scratchID) }
     if let title = options.openTitle, let record = env.library.records.first(where: { $0.title == title }) { tabs.open(record.id) }
+    if env.options.seedFolders && !env.scratch { FolderSeed.run(on: env.library) }
     refresh()
     reconcile()
     // A test run drives the sync itself (or has none); the app syncs at launch and when it comes to the front.
@@ -109,6 +115,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
       return
     }
     records = library.records
+    folders = library.folders
+    if let current = currentFolder, library.folderOf(current) == nil { currentFolder = nil }
     let existing = Set(records.map { $0.id })
     if tabs.open.contains(where: { !existing.contains($0) }) { tabs.prune(keeping: existing); return }
     tabItems = tabs.open.compactMap { id in library.record(id).map { TabItem(id: id, title: $0.title) } }
@@ -165,7 +173,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
 
   @discardableResult
   func newNotebook() -> UUID? {
-    guard !scratch, let record = try? library.create(title: "Untitled", template: TemplatePreferences().template) else { return nil }
+    guard !scratch, let record = try? library.create(title: "Untitled", template: TemplatePreferences().template, in: currentFolder) else { return nil }
     tabs.open(record.id)
     return record.id
   }
@@ -177,6 +185,49 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     tabs.close(id)
     library.delete(id)
     previews.forget(notebook: id)
+  }
+
+  // MARK: Folders
+
+  func openFolder(_ id: UUID?) { currentFolder = id.flatMap { library.folderOf($0)?.id } }
+
+  /// One level up (the top stays the top).
+  func goUp() { currentFolder = currentFolder.flatMap { library.folderOf($0) }.flatMap { library.parentID(of: $0) } }
+
+  @discardableResult
+  func createFolder(named name: String) -> Bool { attempt { _ = try library.createFolder(name: name, in: currentFolder) } }
+
+  @discardableResult
+  func renameFolder(_ id: UUID, to name: String) -> Bool { attempt { try library.renameFolder(id, to: name) } }
+
+  @discardableResult
+  func moveFolder(_ id: UUID, to parent: UUID?) -> Bool { attempt { try library.moveFolder(id, to: parent) } }
+
+  @discardableResult
+  func moveNotebook(_ id: UUID, to folder: UUID?) -> Bool { attempt { try library.moveNotebook(id, to: folder) } }
+
+  func deleteFolder(_ id: UUID, contents: Bool) {
+    if contents {
+      // Notebooks that go with the folder: close their tabs first.
+      let inside = library.subtree(of: id)
+      for record in library.records where library.folderID(of: record).map({ inside.contains($0) }) == true {
+        tabs.close(record.id)
+        previews.forget(notebook: record.id)
+      }
+    }
+    library.deleteFolder(id, contents: contents)
+  }
+
+  /// A folder with nothing in it (deleting it needs no question).
+  func isEmpty(folder id: UUID) -> Bool {
+    library.notebookCounts()[id] == nil && !library.folders.contains { library.parentID(of: $0) == id }
+  }
+
+  private func attempt(_ change: () throws -> Void) -> Bool {
+    do { try change(); return true } catch {
+      folderProblem = (error as? NotebookLibrary.Failure)?.description ?? "\(error)"
+      return false
+    }
   }
 
   func title(of id: UUID) -> String { scratch ? "Notebook" : (library.record(id)?.title ?? "Untitled") }
