@@ -116,14 +116,35 @@ final class GoodnotesReaderTests: XCTestCase {
     XCTAssertTrue(report.unparsed.contains { $0.contains("second record of a page") }, "\(report.unparsed)")
   }
 
-  func testAPaperThatMayNameAnotherPDFPageIsUnparsed() throws {
+  func testAPaperNamesThePageOfItsPDFByField5() throws {
+    var second = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
+    second.paperFields = (3, 1)
+    let f = fixture([second, GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])])
+    let (doc, report) = try read(f)
+    XCTAssertTrue(report.isClean, "\(report.unparsed)")
+    XCTAssertEqual(doc.pages.map { $0.background }.map { if case .pdf(_, let index) = $0 { return index } else { return -1 } }, [2, 0], "paper 3 of the PDF, paper 1 of the PDF")
+  }
+
+  func testAPaperWithAnotherField6IsUnparsed() throws {
     var other = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
-    other.paperFields = (3, 1)
-    let f = fixture([other, GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])])
-    let (_, report) = try read(f)
+    other.paperFields = (1, 4)
+    let (_, report) = try read(fixture([other, GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])]))
     XCTAssertFalse(report.isClean, "a run on this file fails and writes nothing")
     XCTAssertEqual(report.unparsed.count, 1)
-    XCTAssertTrue(report.unparsed[0].contains("fields 5/6 = 3/1"), report.unparsed[0])
+    XCTAssertTrue(report.unparsed[0].contains("field 6 = 4"), report.unparsed[0])
+  }
+
+  func testADocumentMadeFromAPDFNamesItsFilesInTheAttachmentIndex() throws {
+    var first = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
+    first.paperFields = (1, 1)
+    var second = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])
+    second.paperFields = (2, 1)
+    let f = fixture([first, second])
+    f.indexedAttachments = true
+    let (doc, report) = try read(f)
+    XCTAssertTrue(report.isClean, "\(report.unparsed) \(report.pageProblems)")
+    XCTAssertEqual(doc.attachments.count, 1, "the PDF is found through the index")
+    XCTAssertEqual(doc.pages.map { $0.background }.map { if case .pdf(_, let index) = $0 { return index } else { return -1 } }, [0, 1])
   }
 
   func testAMoveOffsetWithAnotherFieldIsUnparsed() throws {

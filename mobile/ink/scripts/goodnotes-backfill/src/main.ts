@@ -49,7 +49,7 @@ const main = async (): Promise<number> => {
   const noColor = process.env.NO_COLOR !== undefined;
   const screen = createScreenReporter({
     write: (text) => process.stdout.write(text),
-    columns: () => process.stdout.columns,
+    columns: () => (Number.isFinite(process.stdout.columns) ? process.stdout.columns : 100),
     live: isTty && !options.plain,
     color: isTty && !noColor,
   });

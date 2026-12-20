@@ -62,6 +62,9 @@ public final class GoodnotesFixture {
   public var pages: [Page] = []
   /// Extra event records of kinds the decoder does not know (field number, id).
   public var unknownEventKinds: [Int] = []
+  /// A document made from an imported PDF: the attachment files are stored under other names, named by `index.attachments.pb`, and no attachment record is in the log.
+  public var indexedAttachments = false
+
   /// A PDF per attachment id.
   public var attachments: [String: [UInt8]] = ["00000000-0000-4000-8000-0000000000A1": GoodnotesFixture.makePDF(width: 612, height: 792)]
   public var shuffleNoteRecords = true
@@ -82,7 +85,15 @@ public final class GoodnotesFixture {
     for page in pages where !page.omitNote {
       zip.add("notes/\(Self.noteID(forPage: page.id))", noteFile(page))
     }
-    for (id, bytes) in attachments { zip.add("attachments/\(id)", bytes) }
+    for (id, bytes) in attachments { zip.add(indexedAttachments ? "attachments/FILE-\(id)" : "attachments/\(id)", bytes) }
+    if indexedAttachments {
+      zip.add("index.attachments.pb", ProtoWriter.delimited(attachments.keys.sorted().map { id in
+        var w = ProtoWriter()
+        w.string(1, id)
+        w.string(2, "attachments/FILE-\(id)")
+        return w.bytes
+      }))
+    }
     zip.add("thumbnail.jpg", [0xFF, 0xD8, 0xFF, 0xD9], deflate: false)
     return zip.data()
   }
@@ -99,7 +110,7 @@ public final class GoodnotesFixture {
     }
     record(documentID, kind: 31) { m in m.message(2) { $0.string(1, title) }; m.double(10, 1_700_000_000_000) }
     record("00000000-0000-4000-8000-0000000000D1", kind: 10) { $0.string(2, "view state"); $0.double(10, 1_900_000_000_000) }
-    for id in attachments.keys.sorted() {
+    for id in attachments.keys.sorted() where !indexedAttachments {
       record(id, kind: 6) { $0.string(1, id); $0.string(2, id) }
     }
     var papers: [String: Page] = [:]

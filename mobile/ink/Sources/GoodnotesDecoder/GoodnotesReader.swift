@@ -39,13 +39,25 @@ public struct GoodnotesReader {
     try read(ZipArchive(contentsOf: url))
   }
 
+  /// `index.attachments.pb`: records `{1: attachment id, 2: "attachments/<file name>"}`. A file that is missing or unreadable gives no entries (the paper's id is then tried as a file name).
+  static func attachmentFiles(_ zip: ZipArchive) -> [String: String] {
+    guard zip.contains("index.attachments.pb"), let data = try? zip.data(for: "index.attachments.pb"), let records = try? ProtoMessage.delimited([UInt8](data)) else { return [:] }
+    var files: [String: String] = [:]
+    for bytes in records {
+      if let record = try? ProtoMessage(bytes), let id = record.string(1), let path = record.string(2) { files[id] = path }
+    }
+    return files
+  }
+
   public func read(_ zip: ZipArchive) throws -> (document: GNDocument, report: DecodeReport) {
     guard zip.contains("index.events.pb") else { throw Failure.notAGoodnotesFile("no index.events.pb") }
     var report = DecodeReport()
     let (records, malformed) = try EventIndex.read([UInt8](try zip.data(for: "index.events.pb")))
     for u in malformed { report.leaveOut(u) }
 
-    var papers: [String: (size: GNPoint, attachment: String?)] = [:]
+    var papers: [String: (size: GNPoint, attachment: String?, pdfPage: Int)] = [:]
+    // A document made from an imported PDF names the paper's file through `index.attachments.pb` (attachment id -> `attachments/<file>`); the older papers' ids are the file names.
+    let attachmentFiles = Self.attachmentFiles(zip)
     var pageRefs: [(id: String, paper: String, order: String, color: GNColor?)] = []
     var pageIDs: Set<String> = []
     // The trash flag of each page: a register (field 3, value in its field 1: 1 = in the trash, left out = 0 = restored). The last record in the log wins.
@@ -68,12 +80,12 @@ public struct GoodnotesReader {
           report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper without a size", reason: "no width and height in field 8", records: [record.raw]))
           continue
         }
-        // Fields 5 and 6 are 1 in every paper of the owner's file, whose PDF's page 1 is the paper (page 2 is empty). They may say which page of a multi-page
-        // PDF the paper is; until a file proves it, any other value is unparsed rather than drawn on the wrong PDF page.
-        if let attachment = m.string(4), (m.varint(5) ?? 1) != 1 || (m.varint(6) ?? 1) != 1 {
-          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper on a PDF, fields 5/6 = \(m.varint(5) ?? 1)/\(m.varint(6) ?? 1)", reason: "which PDF page it uses is unknown: page 1 is used", records: [record.raw]))
+        // Field 5 is the 1-based page of the attachment's PDF the paper is (1 in every paper of the template-paper files, 1..N in a document made from a PDF: the owner's math117
+        // exams count up page by page). Field 6 is 1 in every file seen; any other value is unparsed rather than guessed.
+        if m.string(4) != nil, (m.varint(6) ?? 1) != 1 {
+          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper on a PDF, field 6 = \(m.varint(6) ?? 1)", reason: "what it says is unknown: ignored", records: [record.raw]))
         }
-        papers[record.id] = (GNPoint(Double(w), Double(h)), m.string(4))
+        papers[record.id] = (GNPoint(Double(w), Double(h)), m.string(4), Int(max(1, min(m.varint(5) ?? 1, 100_000)) - 1))
       case .attachment:
         attachmentIDs.append(record.id)
       case .title:
@@ -105,6 +117,7 @@ public struct GoodnotesReader {
     pageRefs.sort { ($0.order, $0.id) < ($1.order, $1.id) }
     var pages: [GNPage] = []
     var usedAttachments: Set<String> = []
+    var attachmentPaths: [String: String] = [:]
     for (number, ref) in pageRefs.enumerated() {
       let candidates = [Self.noteID(forPage: ref.id), Self.noteIDCarrying(forPage: ref.id)].compactMap { $0 }
       let noteID = candidates.first(where: { zip.contains("notes/\($0)") })
@@ -120,10 +133,12 @@ public struct GoodnotesReader {
         report.pageProblems.append("page \(number + 1) names paper \(ref.paper), which the file does not define: imported as Letter")
       }
       var background: GNBackground = .plain(ref.color ?? GNColor(1, 1, 1))
-      if let attachment = papers[ref.paper]?.attachment {
-        if attachmentIDs.contains(attachment), zip.contains("attachments/\(attachment)") {
+      if let paper = papers[ref.paper], let attachment = paper.attachment {
+        let file = attachmentFiles[attachment] ?? (attachmentIDs.contains(attachment) ? "attachments/\(attachment)" : nil)
+        if let file, zip.contains(file) {
           usedAttachments.insert(attachment)
-          background = .pdf(attachment: UUID(uuidString: attachment) ?? UUID(), pageIndex: 0)
+          attachmentPaths[attachment] = file
+          background = .pdf(attachment: UUID(uuidString: attachment) ?? UUID(), pageIndex: paper.pdfPage)
         } else {
           report.pageProblems.append("page \(number + 1): its paper's attachment \(attachment) is not in the file: imported on plain paper")
         }
@@ -140,10 +155,10 @@ public struct GoodnotesReader {
     var attachments: [UUID: GNAttachment] = [:]
     for id in usedAttachments.sorted() {
       guard let uuid = UUID(uuidString: id) else { continue }
-      attachments[uuid] = GNAttachment(id: uuid, data: try zip.data(for: "attachments/\(id)"))
+      attachments[uuid] = GNAttachment(id: uuid, data: try zip.data(for: attachmentPaths[id] ?? "attachments/\(id)"))
     }
     report.attachmentsUsed = attachments.count
-    let read: Set<String> = ["index.events.pb"]
+    let read: Set<String> = ["index.events.pb", "index.attachments.pb"]
     report.ignoredEntries = zip.entries.filter { !$0.isDirectory && !read.contains($0.name) && !$0.name.hasPrefix("notes/") && !$0.name.hasPrefix("attachments/") }.map { $0.name }
     let date = { (ms: Double) in Date(timeIntervalSince1970: ms / 1000) }
     return (GNDocument(title: title, pages: pages, attachments: attachments, id: documentID, createdAt: editTimes.min().map(date), modifiedAt: editTimes.max().map(date)), report)
