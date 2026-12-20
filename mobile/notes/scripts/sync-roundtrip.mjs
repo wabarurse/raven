@@ -2,7 +2,7 @@
 // `npm run test:ravennotes:sync`: the native notes app (mobile/notes) against the REAL Go API.
 // Needs Docker, Go and Xcode. Starts Postgres and MinIO from docker-compose.dev.yml under a
 // project of its own (ephemeral loopback ports), builds and runs backend/cmd/api on a free
-// loopback port with no api token (the tailnet is the access control; a token a device still holds is covered by TransportTests), runs ravenNotesUITests/RealApiTests on the simulator against
+// loopback port with no api token (the tailnet is the access control), runs ravenNotesUITests/RealApiTests on the simulator against
 // it, and removes the stack (containers and volumes) whatever happens. Never a server that is not
 // on loopback; the database must be empty when the run starts.
 import { execFileSync, spawn } from 'node:child_process'

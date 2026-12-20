@@ -34,12 +34,12 @@ final class AppModel: ObservableObject {
   /// the defaults talk to the configured server over `session`.
   init(root: URL = AppConfig.documents, session: URLSession = .shared, api: ApiTransport? = nil, blobs: BlobStore? = nil) throws {
     self.root = root
+    LegacyApiToken.purge()
     if AppConfig.resetAtLaunch {
       for item in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
         try? FileManager.default.removeItem(at: item)
       }
       for key in [AppConfig.serverUrlKey, AppConfig.sortKey, NoteScreenModel.modesKey, NoteScreenModel.positionsKey, NotesListModel.attachmentsCollapsedKey] { UserDefaults.standard.removeObject(forKey: key) }
-      ApiTokenStore.write(nil)
     }
     let saved = AppConfig.normalizedServerUrl(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey) ?? "")
     // A device that saved the old domain moves to the tailnet address once. It is the same server's data, so the pull cursor stays.
@@ -52,7 +52,7 @@ final class AppModel: ObservableObject {
     db = try SQLiteDatabase(url: AppConfig.databaseUrl(in: root))
     try NotesSchema.migrate(db)
     clock = EngineClock()
-    let store = blobs ?? FileBlobStore(root: root, session: session, baseUrl: { server.value })
+    let store = blobs ?? FileBlobStore(root: root, session: session)
     self.blobs = store
     repo = NotesRepo(db: db, blobs: store, clock: clock)
     let status = SyncStatusStore()
@@ -206,8 +206,8 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// The file's bytes on this phone: the cached copy, fetched first (with the
-  /// api token, through the blob store) when a pull has not brought it yet.
+  /// The file's bytes on this phone: the cached copy, fetched first (through
+  /// the blob store) when a pull has not brought it yet.
   func localFile(_ file: FileAsset) async -> URL? {
     let rel = NotePaths.original(file.id, file.ext)
     if !blobs.has(rel) {

@@ -353,24 +353,6 @@
     "steps": [{ "op": "push" }, { "op": "sync" }]
   },
   {
-    "name": "a rejected api token: on a blob upload, on the manifest and on a pull; everything stays queued",
-    "notes": [
-      { "id": "n1", "title": "A", "content": "a", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 }
-    ],
-    "files": [
-      { "id": "f1", "name": "a b&c.png", "ext": "png", "mime_type": "image/svg+xml", "size_bytes": 10, "has_thumbnail": 0, "is_pinned": 0, "is_deleted": 0, "storage_cached": 1, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "dirty": 1, "blob_dirty": 1 }
-    ],
-    "blobs": ["files/f1/original.png"],
-    "syncState": [{ "key": "revision_cursor", "value": "a b/c?d=é" }],
-    "steps": [
-      { "op": "push", "blobFail": [{ "match": "/blob", "status": 401 }] },
-      { "op": "push", "replies": [{ "status": 401, "body": { "error": { "code": "UNAUTHORIZED", "message": "missing or invalid api token" } } }] },
-      { "op": "pull", "replies": [{ "status": 401 }] },
-      { "op": "sync", "replies": [{ "status": 403, "body": { "code": "UNAUTHORIZED", "message": "no" } }] },
-      { "op": "sync", "blobFail": [{ "match": "/blob", "status": 503 }] }
-    ]
-  },
-  {
     "name": "a server error and a dropped connection are plain failures; the retry goes through and settles to idle",
     "notes": [
       { "id": "n1", "title": "Offline", "content": "keep me", "is_pinned": 0, "is_public": 0, "is_deleted": 0, "created_at": "2026-11-01T08:00:00.000Z", "updated_at": "2026-11-21T11:00:00.000Z", "base_updated_at": null, "dirty": 1 }

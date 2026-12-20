@@ -60,8 +60,8 @@ final class SyncGoldenTests: XCTestCase {
         case "pull": result = try await stack.engine.pull()
         default: await stack.engine.syncNow()
         }
-      } catch let thrown {
-        error = ApiAuth.isTokenRejected(thrown) ? "token" : "other"
+      } catch {
+        error = "other"
       }
       XCTAssertEqual(stack.server.unusedReplies, 0, "\"\(name)\": scripted replies were never requested")
       let snapshot = stack.status.snapshot

@@ -160,7 +160,6 @@ final class ScriptedServer: ApiTransport, BlobStore, @unchecked Sendable {
     if reply["network"] as? Bool == true { throw ApiError(status: 0, message: "network error for \(path): Load failed") }
     let status = reply["status"] as? Int ?? 200
     guard (200..<300).contains(status) else {
-      if status == 401 { throw ApiError(status: 401, message: ApiAuth.rejectedMessage, code: "UNAUTHORIZED") }
       let code = (reply["body"] as? [String: Any])?["code"] as? String
       throw ApiError(status: status, message: "\(status) for \(path)", code: code)
     }
