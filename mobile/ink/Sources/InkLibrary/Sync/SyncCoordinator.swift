@@ -127,7 +127,7 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
         notices.append(contentsOf: report.notices)
         set(.idle(lastSync: lastSync))
         // Still unsent (a notebook that was open, a copy just made): try again later.
-        if library.allRecords.contains(where: { $0.sync.dirty }) { requestSync(after: report.copiesMade > 0 ? quietPeriod : retryPeriod) }
+        if library.hasUnsynced { requestSync(after: report.copiesMade > 0 ? quietPeriod : retryPeriod) }
         if report.deferred > 0 { requestSync(after: retryPeriod) }
       case .failure(let error):
         switch error as? ApiFailure {
@@ -150,7 +150,7 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
   // MARK: Observing
 
   public func libraryDidChange(_ library: NotebookLibrary) {
-    guard !running, library.allRecords.contains(where: { $0.sync.dirty }) else { return }
+    guard !running, library.hasUnsynced else { return }
     requestSync()
   }
 
