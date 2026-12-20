@@ -97,7 +97,7 @@ final class SmokeTests: XCTestCase {
     XCTAssertEqual(row.waitToExist().label, "new note (1)")
 
     // The failed sync says so in the footer, without blocking any of the above.
-    XCTAssertEqual(app.buttons["library-sync-pill"].value as? String, "saved locally · retry sync")
+    XCTAssertEqual(app.buttons["library-sync-pill"].value as? String, "saved locally · can't reach server \u{2014} on tailscale?")
   }
 
   /// Settings: the server is pinned for the run and shown read-only; there is no api token box.
