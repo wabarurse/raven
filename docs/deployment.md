@@ -95,3 +95,7 @@ Each step is yours; the build does none of them.
 4. Settings → Import from ravenh → Import notebooks; open a few and compare. Running it again is safe.
 5. Keep ravenh and the server's hnotes tables for as long as you like.
 6. Once you have confirmed the import, delete ravenh from the iPad; a later change drops the hnotes tables.
+
+## 📁 ravenink folders (migration 0023)
+
+Deploy the backend first, then install the new ravenink; nothing else to do. Migration `0023_ink_folders` only adds (a table, a nullable column, indexes), so the previous binary keeps serving during blue/green and an older ravenink keeps syncing (it ignores the folder fields and its pushes leave a notebook's folder alone). It needs PostgreSQL 15 or newer (`NULLS NOT DISTINCT`; the compose files run `postgres:16-alpine`). The sync contract is `docs/ink-folders.md`.
