@@ -96,7 +96,12 @@ test("the files the TypeScript app writes are byte for byte the Rust app's", () 
   }
   const rust = readFileSync(c.data.settingsPath(), "utf8");
   const graphTail = TEMPLATE.slice(TEMPLATE.indexOf("\nscope = ") + 1);
-  expect(text).toBe(`${rust.replace("(v1 G10–G13 defaults)", "(desktop's defaults)").replace("\ntags = true\n", "\ntags = false\n")}${graphTail}`);
+  const legacyToken = 'api_token = "tok-rust-fixture-0123"             # the server\'s RAVEN_API_TOKEN, sent as Authorization: Bearer\n';
+  const current = rust
+    .replace(legacyToken, "")
+    .replace("# empty = the production server", "# empty = your server on the tailnet")
+    .replace('openai_api_key = "sk-rust-fixture-0123"        # refine (Shift+R)\n', 'openai_api_key = "sk-rust-fixture-0123"        # refine (Shift+R)\napi_token = "tok-rust-fixture-0123"\n');
+  expect(text).toBe(`${current.replace("(v1 G10–G13 defaults)", "(desktop's defaults)").replace("\ntags = true\n", "\ntags = false\n")}${graphTail}`);
   const state = State.inMemory().movedTo(join(c.base, "state-ts.json"));
   state.set("twozero.notes.sort", "title");
   state.set("twozero.notes.modes", { [ids.trip]: "source" });

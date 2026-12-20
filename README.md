@@ -11,7 +11,7 @@ raven is a self-hosted personal notes platform with three apps: raven native (Sw
 - 📥 **Imports:** bring in Goodnotes notebooks inside ravenink, or the notebooks from the old ravenh app.
 - 📝 **Native Markdown editor:** raven native edits plain Markdown in a native text view with `[[links]]`, task lists, embedded pictures, search, attachments and PDF export. A note can be made public.
 - ⌨️ **Terminal app with vim keys:** raven-tui has real vim editing, a link graph, backlinks, search, shares, and pictures, PDF pages and handwritten notes drawn in the terminal.
-- 🔑 **One API token:** the API is protected by a single bearer token; each app keeps it per device.
+- 🔒 **Private by network:** the sync API answers only on your tailnet (no key to enter); the public domain serves just the notes you make public, at `<domain>/<note id>`.
 
 ## 🛠️ Local setup
 

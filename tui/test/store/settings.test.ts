@@ -13,7 +13,7 @@ test("the template parses to the defaults and has every key", () => {
   const p = parsed(TEMPLATE);
   expect(p.ok && settingsEqual(p.data.settings, defaultSettings())).toBe(true);
   expect(p.ok ? p.data.unknown : null).toEqual([]);
-  for (const key of KEYS) {
+  for (const key of KEYS.filter((k) => k !== "api_token")) {
     const name = key.split(".").pop() ?? key;
     expect(TEMPLATE.includes(`\n${name} = `)).toBe(true);
   }
@@ -21,7 +21,7 @@ test("the template parses to the defaults and has every key", () => {
 
 test("values are read and secrets stay secret", () => {
   const text = TEMPLATE.replace('server_url = ""', 'server_url = "http://127.0.0.1:9/some/path"')
-    .replace('api_token = ""', 'api_token = " tok-123 "')
+    .replace('openai_api_key = ""', 'api_token = " tok-123 "\nopenai_api_key = ""')
     .replace("labels = 1", "labels = 2")
     .replace('images = "auto"', 'images = "blocks"');
   const p = parsed(text);
@@ -45,7 +45,7 @@ function problem(text: string): string {
 test("a problem names its line", () => {
   expect(problem(TEMPLATE.replace('server_url = ""', "server_url = 5"))).toBe("settings.toml:2: server_url: expected a string");
   const broken = parsed(TEMPLATE.replace('model = "gpt-6-luna"', "model = gpt-6-luna"));
-  expect(broken.ok ? 0 : broken.error.line).toBe(7);
+  expect(broken.ok ? 0 : broken.error.line).toBe(6);
   expect(problem(TEMPLATE.replace('effort = "low"', 'effort = "max"'))).toBe("settings.toml:8: refine.effort: expected one of none | low | medium | high");
   expect(problem(TEMPLATE.replace("labels = 1", "labels = 7"))).toBe("settings.toml:21: graph.labels: expected a whole number from 0 to 2");
   expect(problem(TEMPLATE.replace('server_url = ""', 'server_url = "ftp://x"'))).toBe("settings.toml:2: server_url: use an http:// or https:// address.");
@@ -54,7 +54,7 @@ test("a problem names its line", () => {
 test("unknown keys are listed with their line", () => {
   const text = `${TEMPLATE}colour = "red"\n`.replace("[display]\n", "[display]\nfont = 3\n");
   const p = parsed(text);
-  expect(p.ok ? p.data.unknown : null).toEqual([[11, "display.font"], [25, "graph.colour"]]);
+  expect(p.ok ? p.data.unknown : null).toEqual([[10, "display.font"], [24, "graph.colour"]]);
 });
 
 test("set edits one line and keeps every comment", () => {
@@ -102,7 +102,7 @@ test("the file keeps the last good values and is tightened", () => {
   const r1 = file.reload();
   expect(r1.ok && r1.data.changed).toBe(true);
   expect(file.current.apiToken.expose()).toBe("good");
-  writeFileSync(path, TEMPLATE.replace('api_token = ""', 'api_token = "unterminated'));
+  writeFileSync(path, TEMPLATE.replace('openai_api_key = ""', 'api_token = "unterminated\nopenai_api_key = ""'));
   const r2 = file.reload();
   expect(r2.ok && !r2.data.changed && r2.data.problem?.line).toBe(3);
   expect(file.current.apiToken.expose()).toBe("good");

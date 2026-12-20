@@ -134,7 +134,7 @@ test("failed sync keeps local changes and exposes an error until a successful re
   api.setDown(true);
   expect((await d.syncNow()).ok).toBe(false);
   expect(d.status.status).toBe("error");
-  expect(d.status.errorKind).toBe("other");
+  expect(d.status.errorKind).toBe("unreachable");
   expect(d.status.errorLabel()).toBe("sync failed");
   expect(d.pending()).toBe(1);
   expect(d.status.lastSyncedAt).toBeNull();

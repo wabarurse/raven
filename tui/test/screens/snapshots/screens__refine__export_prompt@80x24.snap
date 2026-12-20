@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/refine.rs
 expression: harness.snapshot()
 ---
- ‹ notes   reading list                             saved locally · retry sync
+ ‹ notes   reading list                             can't reach server — on t…
 ────────────────────────────────────────────────────────────────────────────────
 
     reading list

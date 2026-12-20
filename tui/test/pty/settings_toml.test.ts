@@ -59,7 +59,7 @@ test("settings set reads a secret from stdin and sync uses it", async () => {
     expect(out.code).toBe(0);
     expect(out.stdout.startsWith("api_token = (hidden)")).toBe(true);
     expect(out.stdout).not.toContain(TOKEN);
-    expect(readFileSync(join(data.path, "settings.toml"), "utf8")).toBe(TEMPLATE.replace('api_token = ""', `api_token = "${TOKEN}"`));
+    expect(readFileSync(join(data.path, "settings.toml"), "utf8")).toBe(TEMPLATE.replace('openai_api_key = ""        # refine (Shift+R)\n', `openai_api_key = ""        # refine (Shift+R)\napi_token = "${TOKEN}"\n`));
     expect(mode(join(data.path, "settings.toml"))).toBe(0o600);
     out = await cli(data.path, ["settings", "set", "refine.effort", "max"], { RAVEN_USER_DATA_DIR: data.path });
     expect(out.code).not.toBe(0);
@@ -78,7 +78,7 @@ test("settings set reads a secret from stdin and sync uses it", async () => {
     expect(await s.waitExit()).toBe(0);
     out = await cli(data.path, ["settings", "check"], { RAVEN_USER_DATA_DIR: data.path, RAVEN_TEST_API_URL: api.url() });
     expect(out.code).toBe(0);
-    expect(out.stdout).toContain("connected — the server accepted the api token.");
+    expect(out.stdout).toContain("connected.");
     expect(out.stdout).toContain("no openai_api_key yet");
     expect(out.stdout).not.toContain(TOKEN);
   });

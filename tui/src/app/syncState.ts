@@ -1,5 +1,5 @@
 import { Scheduler } from "../net/scheduler";
-import { StatusStore, type ErrorKind, type Status } from "../net/status";
+import { StatusStore, UNREACHABLE_TEXT, type ErrorKind, type Status } from "../net/status";
 import { writeOwnerOnly } from "../store/fsx";
 import type { Command } from "./event";
 import { Secret } from "../store/settings";
@@ -95,6 +95,9 @@ export class SyncState {
       return p !== null && p.total > 0 ? `syncing… ${p.done}/${p.total}` : "syncing…";
     }
     if (this.shownStatus === "error") {
+      if (this.status.errorKind === "unreachable") {
+        return UNREACHABLE_TEXT;
+      }
       return this.status.errorKind === "token" ? "api token rejected · check settings" : "saved locally · retry sync";
     }
     if (this.shownStatus === "pending") {

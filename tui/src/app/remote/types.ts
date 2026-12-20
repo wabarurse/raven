@@ -1,9 +1,10 @@
+import { UNREACHABLE_TEXT } from "../../net/status";
 import type { Secret } from "../../store/settings";
 import type { Hnote, HnotePage, Link, LinkBody } from "../../net/remote";
 
 export type RemoteError = { message: string; tokenRejected: boolean };
 
-export const UNREACHABLE = "could not reach the server.";
+export const UNREACHABLE = UNREACHABLE_TEXT;
 
 export type Answer<T> = { ok: true; data: T } | { ok: false; error: RemoteError };
 

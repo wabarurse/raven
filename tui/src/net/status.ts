@@ -1,5 +1,6 @@
 export type Status = "idle" | "pulling" | "pushing" | "pending" | "error";
-export type ErrorKind = "token" | "other";
+export const UNREACHABLE_TEXT = "can't reach server \u2014 on tailscale?";
+export type ErrorKind = "token" | "unreachable" | "other";
 export type Progress = { done: number; total: number };
 
 export type Observer = {
@@ -12,6 +13,9 @@ export type Observer = {
 export function errorLabel(kind: ErrorKind | null): string | null {
   if (kind === "token") {
     return "api token rejected";
+  }
+  if (kind === "unreachable") {
+    return UNREACHABLE_TEXT;
   }
   if (kind === "other") {
     return "sync failed";

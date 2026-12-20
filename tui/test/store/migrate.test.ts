@@ -64,7 +64,7 @@ function assertMoved(c: Case): void {
   expect(parsed.apiToken.expose()).toBe(legacy.TOKEN);
   expect(parsed.display.images).toBe("blocks");
   expect([parsed.graph.tags, parsed.graph.attachments, parsed.graph.orphans]).toEqual([false, true, false]);
-  expect(toml.split("\n").length).toBe(TEMPLATE.split("\n").length);
+  expect(toml.split("\n").length).toBe(TEMPLATE.split("\n").length + 1);
   const dev = must(parseSettings(readFileSync(join(base, "dev/settings.toml"), "utf8"))).settings;
   expect([dev.serverUrl, dev.apiToken.expose()]).toEqual([legacy.DEV_SERVER, legacy.DEV_TOKEN]);
   for (const [rel, b64] of legacy.snapshot(base)) {

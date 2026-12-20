@@ -18,7 +18,7 @@ development build against a local server (`IS_DEV=true`, data in `~/.raven/dev/`
 
 If you used the first terminal app (data in `~/Library/Application Support/com.twozero.tui`), the
 first normal launch **moves it into `~/.raven`**: the database is copied and checked, files are
-linked, your server address and api token go into `~/.raven/settings.toml`. The old folder is
+linked, your server address goes into `~/.raven/settings.toml`. The old folder is
 kept, renamed `com.twozero.tui.migrated-<date>`. The old Anthropic key is not carried over —
 refine now uses OpenAI.
 
@@ -29,14 +29,13 @@ refine now uses OpenAI.
 Paste secrets through stdin so they never land in your shell history:
 
 ```sh
-raven-tui settings set api_token -          # the server's RAVEN_API_TOKEN; paste, then Ctrl-D
 raven-tui settings set openai_api_key -     # for refine (Shift+R); paste, then Ctrl-D
-raven-tui settings check                    # what is in use; checks the token and the key
+raven-tui settings check                    # what is in use; checks the server and the key
 raven-tui settings                          # edit settings.toml in $VISUAL / $EDITOR / vi
 ```
 
 Inside the app `:settings` opens the same file; saving applies it without a restart. Refine uses
-`gpt-6-luna` (`[refine] model` / `effort`). `RAVEN_API_URL`, `RAVEN_API_TOKEN` and
+`gpt-6-luna` (`[refine] model` / `effort`). `RAVEN_API_URL` and
 `OPENAI_API_KEY` override the file for one run and are never written.
 
 ## Terminals

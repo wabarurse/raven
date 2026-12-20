@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ApiClient, encodeUriComponent, isTokenRejected } from "../../src/net/api";
 import { allows, forDev, HttpClient, policyFromEnv } from "../../src/net/guard";
-import { isLoopbackUrl, isProductionUrl, LOCAL_API_URL, loopbackOrigin, PROD_API_URL, resolveApiUrl } from "../../src/net/server";
+import { isLoopbackUrl, isProductionUrl, LOCAL_API_URL, loopbackOrigin, PROD_API_URL, PUBLIC_URL, resolveApiUrl, sameServer, shareBase } from "../../src/net/server";
 import { Secret, serverOrigin } from "../../src/store/settings";
 
 function client(base: string, token: string): ApiClient {
@@ -137,7 +137,8 @@ test("a redirect off the machine is not followed", async () => {
 });
 
 test("the server constants keep the values the other apps use", () => {
-  expect(PROD_API_URL).toBe("https://twozero-api.wq0x2e82a.com");
+  expect(PROD_API_URL).toBe("https://0x2e82a.tailc92ff8.ts.net:8443");
+  expect(PUBLIC_URL).toBe("https://twozero-api.wq0x2e82a.com");
   expect(LOCAL_API_URL).toBe("http://localhost:8080");
   for (const url of ["http://localhost:8080", "https://localhost:8443", "http://127.0.0.1:9", "https://[::1]:7000"]) {
     expect(isLoopbackUrl(url)).toBe(true);
@@ -171,7 +172,7 @@ test("the server resolves in the documented order", () => {
 });
 
 test("a dev run never resolves to the production server", () => {
-  const spellings = [PROD_API_URL, `${PROD_API_URL}/api`, PROD_API_URL.replace("https://", "http://"), PROD_API_URL.toUpperCase().replace("HTTPS", "https"), `${PROD_API_URL}.:8443`];
+  const spellings = [PROD_API_URL, `${PROD_API_URL}/api`, PROD_API_URL.replace("https://", "http://"), PROD_API_URL.toUpperCase().replace("HTTPS", "https"), PROD_API_URL.replace(".net:", ".net.:"), PUBLIC_URL, `${PUBLIC_URL}/api`];
   for (const url of spellings) {
     expect(isProductionUrl(url)).toBe(true);
     expect(resolveApiUrl(null, url, null, true)).toBe(LOCAL_API_URL);
@@ -183,6 +184,24 @@ test("a dev run never resolves to the production server", () => {
   for (const url of ["https://notes.example", LOCAL_API_URL, "https://example.com/twozero-api.wq0x2e82a.com", ""]) {
     expect(isProductionUrl(url)).toBe(false);
   }
+});
+
+test("a saved old domain means the tailnet url and the same server data", () => {
+  expect(resolveApiUrl(null, PUBLIC_URL, null, false)).toBe(PROD_API_URL);
+  expect(resolveApiUrl(null, `${PUBLIC_URL}/`, null, false)).toBe(PROD_API_URL);
+  expect(resolveApiUrl(null, null, PUBLIC_URL, false)).toBe(PROD_API_URL);
+  expect(resolveApiUrl(null, PUBLIC_URL, null, true)).toBe(LOCAL_API_URL);
+  expect(sameServer(PUBLIC_URL, PROD_API_URL)).toBe(true);
+  expect(sameServer(PROD_API_URL, PROD_API_URL)).toBe(true);
+  expect(sameServer("https://notes.example", PROD_API_URL)).toBe(false);
+  expect(sameServer(LOCAL_API_URL, PROD_API_URL)).toBe(false);
+});
+
+test("public notes are shared from the public domain and a local server serves its own", () => {
+  expect(shareBase(PROD_API_URL)).toBe(PUBLIC_URL);
+  expect(shareBase(PUBLIC_URL)).toBe(PUBLIC_URL);
+  expect(shareBase(LOCAL_API_URL)).toBe(LOCAL_API_URL);
+  expect(shareBase("http://127.0.0.1:4321")).toBe("http://127.0.0.1:4321");
 });
 
 test("the test preload refuses fetch off loopback", async () => {

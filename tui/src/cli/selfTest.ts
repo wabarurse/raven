@@ -102,12 +102,9 @@ function checkSettings(path: string): [Check, Settings] {
   return parsed.ok ? [ok(`${path} \u00b7 parses`), parsed.data.settings] : [err(problemText(parsed.error)), defaultSettings()];
 }
 
-function checkToken(settings: Settings, envToken: string | null): [Check, Secret] {
+function legacyToken(settings: Settings, envToken: string | null): Secret {
   const fromEnv = new Secret(envToken ?? "");
-  if (!fromEnv.isEmpty()) {
-    return [ok("from RAVEN_API_TOKEN, never written"), fromEnv];
-  }
-  return [ok(settings.apiToken.isEmpty() ? "none in settings.toml" : "api_token in settings.toml"), settings.apiToken];
+  return fromEnv.isEmpty() ? settings.apiToken : fromEnv;
 }
 
 async function checkPinned(server: string, token: Secret): Promise<Check> {
@@ -131,8 +128,7 @@ export async function selfTest(env: RunEnv, v: (name: string) => string | null, 
     checks.push(["settings", settingsCheck]);
     const pinned = v("RAVEN_TEST_API_URL");
     const server = resolveApiUrl(pinned, settings.serverUrl, v("RAVEN_API_URL"), env.isDev);
-    const [tokenCheck, token] = checkToken(settings, v("RAVEN_API_TOKEN"));
-    checks.push(["api token", tokenCheck]);
+    const token = legacyToken(settings, v("RAVEN_API_TOKEN"));
     checks.push(["server", pinned !== null ? await checkPinned(server, token) : ok(`${server} \u00b7 not contacted`)]);
   }
   checks.push(["network guard", await checkGuard()]);

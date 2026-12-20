@@ -21,12 +21,11 @@ Options:
   -V, --version    Print version
 
 Files:
-  ~/.raven/settings.toml  the server, its api token, the openai key, refine, display, graph
+  ~/.raven/settings.toml  the server, the openai key, refine, display, graph
   ~/.raven/raven.db       the notes (dev runs use ~/.raven/dev/)
 
 Environment (wins for its run, never written):
   RAVEN_API_URL         the server, instead of server_url
-  RAVEN_API_TOKEN       the api token, instead of api_token
   RAVEN_USER_DATA_DIR   keep everything in this directory instead of ~/.raven
   IS_DEV=true           use ~/.raven/dev/ and the local server; never the production one
   RAVEN_TEST_API_URL    pin the server to a loopback address (self-test, headless runs)
