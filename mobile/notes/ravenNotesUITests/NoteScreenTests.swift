@@ -51,6 +51,19 @@ final class NoteScreenTests: XCTestCase {
     }
   }
 
+  /// Waits until `element` stops moving (the formatting bar rides on the keyboard, which is
+  /// still sliding in the first time it shows on a cold simulator; a tap then misses).
+  private func waitUntilSettled(_ element: XCUIElement, timeout: TimeInterval = 5) {
+    var last = element.frame
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      Thread.sleep(forTimeInterval: 0.25)
+      let now = element.frame
+      if now == last && element.isHittable { return }
+      last = now
+    }
+  }
+
   /// A note opens ready to read and to take a tap; a tap puts the caret in the text and raises the pill; typed text
   /// is saved locally, shown again on reopening, and pushed.
   func testOpenEditAndTheEditReachesTheServer() throws {
@@ -86,6 +99,8 @@ final class NoteScreenTests: XCTestCase {
     XCTAssertEqual(titleField.value as? String, "new note (1)")
 
     editor.typeText("Plan")
+    waitForMarkdown("Plan")
+    waitUntilSettled(format("heading"))
     format("heading").tap()
     waitForMarkdown("## Plan")
     editor.typeText("\n")
