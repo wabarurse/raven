@@ -18,10 +18,28 @@ type Config struct {
 	S3Bucket         string
 	Port             string
 
+	// PublicAddr is the listen address of the public door: the share pages
+	// (/<note id>, /share/graph), /health and the attachments of public notes.
+	// Read from PUBLIC_ADDR; defaults to ":"+Port. This is what the Dokploy
+	// domain targets, so every /api route answers 404 here.
+	PublicAddr string
+
+	// PrivateAddr is the listen address of the private door: the full API. Read
+	// from PRIVATE_ADDR. The deployment publishes it on 127.0.0.1 only and
+	// `tailscale serve` exposes it to the tailnet. Empty = legacy single
+	// listener: the full API on PublicAddr, exactly as before the split.
+	PrivateAddr string
+
 	// APIPublicBaseURL is the externally reachable base URL of this server,
 	// used to build stable file proxy URLs returned to clients.
 	// Read from API_PUBLIC_BASE_URL; defaults to http://localhost:{Port}.
 	APIPublicBaseURL string
+
+	// APIPrivateBaseURL is the base URL embedded in the file / hnote / sync URLs
+	// the private API returns (/api/files/.../content), so a client on the
+	// tailnet gets links that work there: the public door has no /api. Read from
+	// API_PRIVATE_BASE_URL; defaults to APIPublicBaseURL (the single-door setup).
+	APIPrivateBaseURL string
 
 	// APIToken is the shared bearer token every /api route (except the public
 	// share pages' needs) requires when set. Read from
@@ -104,7 +122,20 @@ func LoadConfig() (*Config, error) {
 	if cfg.APIPublicBaseURL == "" {
 		cfg.APIPublicBaseURL = "http://localhost:" + cfg.Port
 	}
+	cfg.APIPrivateBaseURL = os.Getenv("API_PRIVATE_BASE_URL")
+	if cfg.APIPrivateBaseURL == "" {
+		cfg.APIPrivateBaseURL = cfg.APIPublicBaseURL
+	}
 	cfg.APIToken = strings.TrimSpace(os.Getenv("RAVEN_API_TOKEN"))
+
+	cfg.PublicAddr = os.Getenv("PUBLIC_ADDR")
+	if cfg.PublicAddr == "" {
+		cfg.PublicAddr = ":" + cfg.Port
+	}
+	cfg.PrivateAddr = os.Getenv("PRIVATE_ADDR")
+	if cfg.PrivateAddr != "" && cfg.PrivateAddr == cfg.PublicAddr {
+		return nil, fmt.Errorf("PRIVATE_ADDR and PUBLIC_ADDR are both %q: the two doors need different ports", cfg.PrivateAddr)
+	}
 
 	return cfg, nil
 }
