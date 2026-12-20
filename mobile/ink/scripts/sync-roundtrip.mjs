@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // `npm run test:ravenink:sync`: ravenink's sync client (InkLibrary) against the REAL Go API.
 // Needs Docker, Go and Swift. Starts Postgres and MinIO from docker-compose.dev.yml under a project of its own
-// (ephemeral loopback ports), builds and runs backend/cmd/api on a free loopback port with a bearer token (the
+// (ephemeral loopback ports), builds and runs backend/cmd/api on a free loopback port with no api token (the
 // ink notebooks' tables come from migration 0020), runs InkLibraryTests/RealServerTests and InkImportTests/RealImportTests (the importer of ravenh's hnotes, seeded the way ravenh writes them; two devices, push, pull,
-// conflict, delete, a wrong token, big blobs, a pasted picture moved and undone through the engine: `swift test` on the Mac, no simulator) against it, and removes the
+// conflict, delete, big blobs, a pasted picture moved and undone through the engine: `swift test` on the Mac, no simulator) against it, and removes the
 // stack whatever happens. Never a server that is not on loopback; the database must be empty when the run starts.
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -87,7 +87,6 @@ async function main() {
   execFileSync('go', ['build', '-o', apiBinary, './cmd/api'], { cwd: join(repo, 'backend'), stdio: ['ignore', 'inherit', 'inherit'] })
   const port = await freePort()
   const apiUrl = `http://127.0.0.1:${port}`
-  const token = `ink-sync-${randomBytes(18).toString('hex')}`
   const minio = `http://127.0.0.1:${minioPort}`
   api = spawn(apiBinary, [], {
     cwd: work,
@@ -96,7 +95,7 @@ async function main() {
       PATH: process.env.PATH ?? '', HOME: work, IS_DEV: 'true', PORT: String(port),
       DATABASE_URL: `postgres://twozero:twozero@127.0.0.1:${pgPort}/twozero?sslmode=disable`,
       S3_ENDPOINT: minio, S3_PUBLIC_ENDPOINT: minio, S3_ACCESS_KEY: 'twozero', S3_SECRET_KEY: 'twozero123', S3_BUCKET: 'twozero2',
-      API_PUBLIC_BASE_URL: apiUrl, RAVEN_API_TOKEN: token,
+      API_PUBLIC_BASE_URL: apiUrl,
     },
   })
   const log = createWriteStream(apiLog)
@@ -104,16 +103,15 @@ async function main() {
   api.stderr.pipe(log)
   await waitHealthy(apiUrl)
 
-  const closed = await fetch(`${apiUrl}/api/inknotes/sync/pull?since=0`)
-  const open = await fetch(`${apiUrl}/api/inknotes/sync/pull?since=0`, { headers: { Authorization: `Bearer ${token}` } })
-  if (closed.status !== 401 || open.status !== 200) throw new Error(`the API at ${apiUrl} answered ${closed.status} without the token and ${open.status} with it (wanted 401 and 200)`)
+  const open = await fetch(`${apiUrl}/api/inknotes/sync/pull?since=0`)
+  if (open.status !== 200) throw new Error(`the API at ${apiUrl} answered ${open.status} (wanted 200)`)
   if (!/"notebooks":\[\]/.test(await open.text())) throw new Error('the dev stack is not empty: this is not a database this run created')
-  say(`API on ${apiUrl} (token required, database empty)`)
+  say(`API on ${apiUrl} (no token, database empty)`)
 
   let result
   try {
     result = execFileSync('swift', ['test', '--package-path', root, '--filter', 'RealServerTests|RealImportTests'], {
-      env: { ...process.env, RAVEN_REAL_API: apiUrl, RAVEN_REAL_API_TOKEN: token }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, RAVEN_REAL_API: apiUrl }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 256 * 1024 * 1024,
     })
   } catch (error) {
     const out = `${error.stdout ?? ''}\n${error.stderr ?? ''}`.split('\n').filter((l) => /error:|failed|Fatal|XCTAssert/.test(l)).slice(0, 30).join('\n')
@@ -123,7 +121,7 @@ async function main() {
   console.log(shown.join('\n'))
   const count = (word) => new Set([...result.matchAll(new RegExp(`Test Case '-\\[(\\S+ \\S+)\\]' ${word}`, 'g'))].map((m) => m[1])).size
   const total = { ran: count('passed'), skipped: count('skipped'), failed: count('failed') }
-  if (total.ran < 8 || total.skipped > 0 || total.failed > 0) throw new Error(`the real-server tests did not pass (${JSON.stringify(total)}); a skip is not a pass`)
+  if (total.ran < 7 || total.skipped > 0 || total.failed > 0) throw new Error(`the real-server tests did not pass (${JSON.stringify(total)}); a skip is not a pass`)
 
   await new Promise((r) => setTimeout(r, 600))   // the log streams are flushed
   const lines = existsSync(apiLog) ? readFileSync(apiLog, 'utf8').split('\n') : []

@@ -134,7 +134,7 @@ export function emptyText(app: App): [string[], Style] {
   }
   const error = app.hnotes.error;
   if (error !== null && !app.hnotes.loaded()) {
-    const why = error.tokenRejected ? "api token rejected · check settings (:settings)" : `could not load handwritten notes: ${error.message}`;
+    const why = `could not load handwritten notes: ${error.message}`;
     return [[why, TRY_AGAIN], fg(base, theme.danger)];
   }
   return app.hnotes.loaded() ? [[EMPTY_HNOTES], base] : [[LOADING_HNOTES], base];

@@ -81,7 +81,7 @@ test("offline", () =>
     connect(h, { apiUrl: "http://127.0.0.1:9" });
     await net(h);
     key(h, "tab");
-    event(h, { t: "remote", event: { t: "hnotes", answer: { ok: false, error: { message: "the server could not be reached", tokenRejected: false } } } });
+    event(h, { t: "remote", event: { t: "hnotes", answer: { ok: false, error: { message: "the server could not be reached" } } } });
   }));
 
 test("synced", async () => {

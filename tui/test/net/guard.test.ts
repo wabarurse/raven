@@ -1,41 +1,18 @@
 import { expect, test } from "bun:test";
-import { ApiClient, encodeUriComponent, isTokenRejected } from "../../src/net/api";
+import { ApiClient, encodeUriComponent } from "../../src/net/api";
 import { allows, forDev, HttpClient, policyFromEnv } from "../../src/net/guard";
 import { isLoopbackUrl, isProductionUrl, LOCAL_API_URL, loopbackOrigin, PROD_API_URL, PUBLIC_URL, resolveApiUrl, sameServer, shareBase } from "../../src/net/server";
-import { Secret, serverOrigin } from "../../src/store/settings";
+import { serverOrigin } from "../../src/store/settings";
 
-function client(base: string, token: string): ApiClient {
-  return new ApiClient(new HttpClient("loopbackOnly"), base, new Secret(token));
+function client(base: string): ApiClient {
+  return new ApiClient(new HttpClient("loopbackOnly"), base);
 }
 
-test("the token is attached only on our own origin", () => {
-  const api = client("http://127.0.0.1:8080/", "s3cret");
-  expect(api.base()).toBe("http://127.0.0.1:8080");
-  for (const ours of ["http://127.0.0.1:8080", "http://127.0.0.1:8080/api/sync/pull?cursor=0", "http://127.0.0.1:8080?x=1", "http://127.0.0.1:8080/api/files/a/content"]) {
-    expect(api.authFor(ours)).toBe("Bearer s3cret");
-  }
-  for (const foreign of [
-    "http://127.0.0.1:9000/twozero2/files/a/original.png?X-Amz-Signature=abc",
-    "http://127.0.0.1:80801/api",
-    "http://127.0.0.1:8080.example.com/api",
-    "https://127.0.0.1:8080/api",
-    "http://localhost:8080/api",
-  ]) {
-    expect(api.authFor(foreign)).toBeNull();
-  }
-  expect(client("http://127.0.0.1:8080", "").authFor("http://127.0.0.1:8080/api")).toBeNull();
-  expect(client("", "s3cret").authFor("http://127.0.0.1:8080/api")).toBeNull();
-});
-
-test("a saved token or server reaches the one shared client at once", () => {
-  const api = client("http://127.0.0.1:1", "");
+test("a saved server reaches the one shared client at once", () => {
+  const api = client("http://127.0.0.1:1");
   const other = api;
-  api.setToken(new Secret("new"));
   api.setBase("http://localhost:2/");
-  expect(other.hasToken()).toBe(true);
-  expect(other.authFor("http://localhost:2/api/x")).toBe("Bearer new");
-  expect(Bun.inspect(other)).not.toContain('"new"');
-  expect(JSON.stringify(other)).not.toContain('"new"');
+  expect(other.base()).toBe("http://localhost:2");
 });
 
 test("encodes like encodeURIComponent", () => {
@@ -54,14 +31,6 @@ test("a typed server becomes an origin or a readable error", () => {
   expect(serverOrigin("ftp://notes.example")).toEqual({ ok: false, error: "use an http:// or https:// address." });
   expect(serverOrigin("notes.example")).toEqual({ ok: false, error: "enter a full address, e.g. https://api.example.com" });
   expect(serverOrigin("")).toEqual({ ok: false, error: "enter a full address, e.g. https://api.example.com" });
-});
-
-test("only a 401 reads as a rejected token", () => {
-  expect(isTokenRejected({ t: "tokenRejected", url: "u" })).toBe(true);
-  expect(isTokenRejected({ t: "api", status: 403, code: "UNAUTHORIZED", message: "m" })).toBe(true);
-  expect(isTokenRejected({ t: "status", status: 401, url: "u", body: "" })).toBe(true);
-  expect(isTokenRejected({ t: "status", status: 500, url: "u", body: "" })).toBe(false);
-  expect(isTokenRejected({ t: "network", url: "u", message: "offline" })).toBe(false);
 });
 
 test("unit tests always run under the guard", () => {

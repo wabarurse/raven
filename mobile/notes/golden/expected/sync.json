@@ -1748,204 +1748,6 @@
     "blobs": []
   },
   {
-    "name": "a rejected api token: on a blob upload, on the manifest and on a pull; everything stays queued",
-    "steps": [
-      {
-        "op": "push",
-        "result": null,
-        "error": "token",
-        "requests": [
-          {
-            "method": "PUT",
-            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
-            "rel": "files/f1/original.png",
-            "contentType": "image/svg+xml"
-          }
-        ],
-        "status": "error",
-        "errorKind": "token",
-        "progress": null,
-        "pending": 2
-      },
-      {
-        "op": "push",
-        "result": null,
-        "error": "token",
-        "requests": [
-          {
-            "method": "PUT",
-            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
-            "rel": "files/f1/original.png",
-            "contentType": "image/svg+xml"
-          },
-          {
-            "method": "POST",
-            "url": "http://127.0.0.1:9/api/sync/push",
-            "body": {
-              "clientTime": "2026-11-22T05:00:00.000Z",
-              "notes": [
-                {
-                  "id": "n1",
-                  "title": "A",
-                  "content": "a",
-                  "isPinned": false,
-                  "isPublic": false,
-                  "isDeleted": false,
-                  "createdAt": "2026-11-01T08:00:00.000Z",
-                  "updatedAt": "2026-11-21T11:00:00.000Z",
-                  "baseUpdatedAt": null
-                }
-              ],
-              "files": [
-                {
-                  "id": "f1",
-                  "name": "a b&c.png",
-                  "ext": "png",
-                  "mimeType": "image/svg+xml",
-                  "sizeBytes": 10,
-                  "hasThumbnail": false,
-                  "isPinned": false,
-                  "isDeleted": false,
-                  "createdAt": "2026-11-01T08:00:00.000Z",
-                  "updatedAt": "2026-11-21T11:00:00.000Z"
-                }
-              ]
-            }
-          }
-        ],
-        "status": "error",
-        "errorKind": "token",
-        "progress": null,
-        "pending": 2
-      },
-      {
-        "op": "pull",
-        "result": null,
-        "error": "token",
-        "requests": [
-          {
-            "method": "GET",
-            "url": "http://127.0.0.1:9/api/sync/pull?cursor=a%20b%2Fc%3Fd%3D%C3%A9",
-            "body": null
-          }
-        ],
-        "status": "error",
-        "errorKind": "token",
-        "progress": null,
-        "pending": 2
-      },
-      {
-        "op": "sync",
-        "result": null,
-        "error": null,
-        "requests": [
-          {
-            "method": "PUT",
-            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
-            "rel": "files/f1/original.png",
-            "contentType": "image/svg+xml"
-          },
-          {
-            "method": "POST",
-            "url": "http://127.0.0.1:9/api/sync/push",
-            "body": {
-              "clientTime": "2026-11-22T05:00:00.001Z",
-              "notes": [
-                {
-                  "id": "n1",
-                  "title": "A",
-                  "content": "a",
-                  "isPinned": false,
-                  "isPublic": false,
-                  "isDeleted": false,
-                  "createdAt": "2026-11-01T08:00:00.000Z",
-                  "updatedAt": "2026-11-21T11:00:00.000Z",
-                  "baseUpdatedAt": null
-                }
-              ],
-              "files": [
-                {
-                  "id": "f1",
-                  "name": "a b&c.png",
-                  "ext": "png",
-                  "mimeType": "image/svg+xml",
-                  "sizeBytes": 10,
-                  "hasThumbnail": false,
-                  "isPinned": false,
-                  "isDeleted": false,
-                  "createdAt": "2026-11-01T08:00:00.000Z",
-                  "updatedAt": "2026-11-21T11:00:00.000Z"
-                }
-              ]
-            }
-          }
-        ],
-        "status": "error",
-        "errorKind": "token",
-        "progress": null,
-        "pending": 2
-      },
-      {
-        "op": "sync",
-        "result": null,
-        "error": null,
-        "requests": [
-          {
-            "method": "PUT",
-            "url": "http://127.0.0.1:9/api/sync/files/f1/blob?ext=png&mime=image%2Fsvg%2Bxml",
-            "rel": "files/f1/original.png",
-            "contentType": "image/svg+xml"
-          }
-        ],
-        "status": "error",
-        "errorKind": "other",
-        "progress": null,
-        "pending": 2
-      }
-    ],
-    "notes": [
-      {
-        "id": "n1",
-        "content": "a",
-        "is_pinned": 0,
-        "is_deleted": 0,
-        "created_at": "2026-11-01T08:00:00.000Z",
-        "updated_at": "2026-11-21T11:00:00.000Z",
-        "dirty": 1,
-        "title": "A",
-        "base_updated_at": null,
-        "is_public": 0,
-        "purge_pending": 0
-      }
-    ],
-    "files": [
-      {
-        "id": "f1",
-        "name": "a b&c.png",
-        "ext": "png",
-        "mime_type": "image/svg+xml",
-        "size_bytes": 10,
-        "has_thumbnail": 0,
-        "is_pinned": 0,
-        "is_deleted": 0,
-        "storage_cached": 1,
-        "created_at": "2026-11-01T08:00:00.000Z",
-        "updated_at": "2026-11-21T11:00:00.000Z",
-        "dirty": 1,
-        "blob_dirty": 1
-      }
-    ],
-    "syncState": [
-      {
-        "key": "revision_cursor",
-        "value": "a b/c?d=é"
-      }
-    ],
-    "blobs": [
-      "files/f1/original.png"
-    ]
-  },
-  {
     "name": "a server error and a dropped connection are plain failures; the retry goes through and settles to idle",
     "steps": [
       {
@@ -1957,7 +1759,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.000Z",
+              "clientTime": "2026-11-22T05:00:00.000Z",
               "notes": [
                 {
                   "id": "n1",
@@ -1989,7 +1791,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.001Z",
+              "clientTime": "2026-11-22T05:00:00.001Z",
               "notes": [
                 {
                   "id": "n1",
@@ -2021,7 +1823,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.002Z",
+              "clientTime": "2026-11-22T05:00:00.002Z",
               "notes": [
                 {
                   "id": "n1",
@@ -2053,7 +1855,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T06:00:00.003Z",
+              "clientTime": "2026-11-22T05:00:00.003Z",
               "notes": [
                 {
                   "id": "n1",
@@ -2163,7 +1965,7 @@
             "method": "POST",
             "url": "http://127.0.0.1:9/api/sync/push",
             "body": {
-              "clientTime": "2026-11-22T07:00:00.000Z",
+              "clientTime": "2026-11-22T06:00:00.000Z",
               "notes": [
                 {
                   "id": "n1",

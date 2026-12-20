@@ -2,7 +2,6 @@ import { Scheduler } from "../net/scheduler";
 import { StatusStore, UNREACHABLE_TEXT, type ErrorKind, type Status } from "../net/status";
 import { writeOwnerOnly } from "../store/fsx";
 import type { Command } from "./event";
-import { Secret } from "../store/settings";
 
 export const TRANSIENT_MS = 500;
 export const FOLLOW_MS = 2_000;
@@ -12,13 +11,11 @@ export type Setup = {
   defaultServer: string;
   pinned: boolean;
   dev: boolean;
-  token: Secret;
-  tokenFromEnv: boolean;
   wallBase: number;
 };
 
 export function defaultSetup(): Setup {
-  return { server: "", defaultServer: "", pinned: false, dev: false, token: new Secret(), tokenFromEnv: false, wallBase: 0 };
+  return { server: "", defaultServer: "", pinned: false, dev: false, wallBase: 0 };
 }
 
 const RUN: Command = { t: "sync", request: { t: "run" } };
@@ -58,8 +55,6 @@ export class SyncState {
   defaultServer = "";
   pinned = false;
   dev = false;
-  token = new Secret();
-  tokenFromEnv = false;
   again = false;
   wallBase = 0;
   follower = false;
@@ -70,8 +65,6 @@ export class SyncState {
     this.defaultServer = setup.defaultServer;
     this.pinned = setup.pinned;
     this.dev = setup.dev;
-    this.token = setup.token;
-    this.tokenFromEnv = setup.tokenFromEnv;
     this.wallBase = setup.wallBase;
     this.enabled = true;
     return this.scheduler.start(now) ? [RUN] : [];
@@ -98,7 +91,7 @@ export class SyncState {
       if (this.status.errorKind === "unreachable") {
         return UNREACHABLE_TEXT;
       }
-      return this.status.errorKind === "token" ? "api token rejected · check settings" : "saved locally · retry sync";
+      return "saved locally · retry sync";
     }
     if (this.shownStatus === "pending") {
       return "waiting to sync";

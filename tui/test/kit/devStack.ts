@@ -6,7 +6,6 @@ import { ApiClient } from "../../src/net/api";
 import { HttpClient } from "../../src/net/guard";
 import { StatusStore } from "../../src/net/status";
 import { countPending, Engine } from "../../src/net/sync";
-import { Secret } from "../../src/store/settings";
 import { BlobDir, Store } from "../../src/store/repo";
 import { TempData } from "./tempData";
 
@@ -16,7 +15,7 @@ export function isOnThisMachine(url: string): boolean {
   return ["http://127.0.0.1:", "http://localhost:", "http://[::1]:"].some((p) => url.startsWith(p) && /^\d+$/u.test(url.slice(p.length)));
 }
 
-export const DEV_STACK_SET = (process.env.SYNC_TEST_API_TOKEN ?? "") !== "" && (process.env.RAVEN_TUI_SECOND_CLIENT ?? "") !== "";
+export const DEV_STACK_SET = (process.env.SYNC_TEST_API_URL ?? "") !== "" && (process.env.RAVEN_TUI_SECOND_CLIENT ?? "") !== "";
 
 const Brief = z.object({ id: z.string(), title: z.string(), content: z.string() });
 const State = z.object({
@@ -30,7 +29,6 @@ export type SecondState = z.infer<typeof State>;
 
 export class DevStack {
   readonly url: string;
-  readonly token: string;
   readonly client: string;
 
   constructor() {
@@ -45,7 +43,6 @@ export class DevStack {
     if (!isOnThisMachine(this.url)) {
       throw new Error(`${this.url} is not on this machine — ${HOW}`);
     }
-    this.token = need("SYNC_TEST_API_TOKEN");
     this.client = need("RAVEN_TUI_SECOND_CLIENT");
   }
 
@@ -62,7 +59,7 @@ export class SecondDevice {
 
   run(steps: unknown[]): SecondState {
     const out = Bun.spawnSync([process.execPath, this.stack.client, this.dir, JSON.stringify(steps)], {
-      env: { PATH: process.env.PATH ?? "", SYNC_TEST_API_URL: this.stack.url, SYNC_TEST_API_TOKEN: this.stack.token, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
+      env: { PATH: process.env.PATH ?? "", SYNC_TEST_API_URL: this.stack.url, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" },
     });
     const stdout = new TextDecoder().decode(out.stdout);
     if (out.exitCode !== 0) {
@@ -86,13 +83,13 @@ export class Device {
   readonly engine: Engine;
   readonly status = new StatusStore();
 
-  constructor(stack: DevStack, token: string = stack.token) {
+  constructor(stack: DevStack) {
     const opened = Store.open(this.data.dbPath());
     if (!opened.ok) {
       throw new Error("the database opens");
     }
     this.store = opened.data;
-    this.engine = new Engine(new ApiClient(new HttpClient("loopbackOnly"), stack.url, new Secret(token)), new BlobDir(join(this.data.path, "blobs")));
+    this.engine = new Engine(new ApiClient(new HttpClient("loopbackOnly"), stack.url), new BlobDir(join(this.data.path, "blobs")));
   }
 
   async sync(): Promise<void> {

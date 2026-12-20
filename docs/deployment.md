@@ -33,18 +33,17 @@ Also set `API_PRIVATE_BASE_URL` to that URL, so the file and notebook links the 
 
 ### Deploy order (no gap)
 
-The apps move to the tailnet URL in a later release, so the domain keeps its `/api` until they have:
+The apps move to the tailnet URL first, so the domain keeps its `/api` until they have. Five changes, in this order. They span two releases of the stack: the split release (the backend with two doors and the apps that move to the tailnet URL but still send a token they hold) and the release without the token. Steps 1-3 use the first, steps 4-5 the second.
 
-1. In Dokploy set `BACKEND_PRIVATE_PORT` (e.g. `8443`) and `KEEP_PUBLIC_API=true`, leave `API_PRIVATE_BASE_URL` empty, then deploy this backend. The domain still answers everything it did; the private door is now up on `127.0.0.1`.
-2. On the host run the `tailscale serve` command above.
-3. Check the tailnet side: the `/health` call above answers, and `https://<tailnet url>/api/notes` answers `200` (with your token while `RAVEN_API_TOKEN` is set).
-4. Install the apps that point at the tailnet URL and let each one sync once (raven native, ravenink, raven-tui; each moves a saved old-domain address to the tailnet URL by itself, keeping its place in the sync). Turn Tailscale on on each phone first: off the tailnet an app says "can't reach server — on tailscale?" and keeps your notes locally.
-5. In Dokploy set `API_PRIVATE_BASE_URL` to the tailnet URL, remove `KEEP_PUBLIC_API`, redeploy.
-6. Check the public side: a shared note's link `https://<your-api-domain>/<note id>` opens with its images, `curl -i https://<your-api-domain>/api/notes` answers `404`, and an old `/share/note/<id>` link redirects.
+1. **Deploy the backend with the two doors** (the split release). In Dokploy set `BACKEND_PRIVATE_PORT` (e.g. `8443`) and `KEEP_PUBLIC_API=true`, leave `API_PRIVATE_BASE_URL` empty, then deploy. The domain still answers everything it did, token included; the private door is now up on `127.0.0.1`.
+2. **Put the private door on the tailnet:** on the host run the `tailscale serve` command above, then check from a device on the tailnet: the `/health` call above answers and `https://<tailnet url>/api/notes` answers `200` (with your token while `RAVEN_API_TOKEN` is set).
+3. **Install the apps of the split release** that point at the tailnet URL (raven native, ravenink, raven-tui) and let each one sync once. Not the builds without the token yet: while `RAVEN_API_TOKEN` is set they get `401` (a sync error; notes stay queued on the device) until step 4, and they delete the Keychain token, so going back to an older build needs a server without the token too. Turn Tailscale on first: off the tailnet an app says "can't reach server — on tailscale?" and keeps your notes locally. Each app moves a saved old-domain address to the tailnet URL by itself, keeping its place in the sync, and still sends a token it already holds until step 4.
+4. **Deploy the backend without the token** (the release after the apps). In Dokploy set `API_PRIVATE_BASE_URL` to the tailnet URL, then deploy. `RAVEN_API_TOKEN` and `KEEP_PUBLIC_API` are gone from the code, so delete both from Dokploy's Environment tab (left set, they are ignored). The domain now answers only shared notes, `/health` and the images of shared notes: check that a shared note's link `https://<your-api-domain>/<note id>` opens with its images, `curl -i https://<your-api-domain>/api/notes` answers `404`, and an old `/share/note/<id>` link redirects. The apps of step 3 keep working: the server ignores the token they still send.
+5. **Install the apps without the token** (same release as step 4). They delete their old Keychain token when they start (raven native, ravenink); raven-tui ignores `api_token` in its `settings.toml` (delete the line whenever you like).
 
-`RAVEN_API_TOKEN` still works on the private door, so apps that send it keep working there. A later change removes it.
+An app still pointed at the domain gets `404` after step 4 (it says it can't reach the server), so do step 3 on every device first.
 
-Skipping `KEEP_PUBLIC_API` (steps 1 and 5 in one deploy) works too, but then an app still pointed at the domain gets `404` until it is moved.
+Without `PRIVATE_ADDR` the process refuses to start outside a dev run (`IS_DEV=true`): with no token the API must never share the public listener.
 
 ## 🔧 Environment
 
@@ -58,13 +57,11 @@ Set these in Dokploy's Environment tab. Never create a `.env` in the checkout.
 | `S3_BUCKET` | bucket name | `twozero2` |
 | `API_PUBLIC_BASE_URL` | the Dokploy domain, used in share links and the images of shared notes | `https://<your-api-domain>` |
 | `API_PRIVATE_BASE_URL` | the tailnet URL, used in the file and notebook links the API returns (empty = `API_PUBLIC_BASE_URL`) | `https://<host>.<tailnet>.ts.net:<port>` |
-| `KEEP_PUBLIC_API` | `true` keeps the full API on the domain too, only while the apps move (deploy order) | unset afterwards |
 | `BACKEND_PRIVATE_PORT` | host port of the private door, bound to `127.0.0.1`; must be fixed to match `tailscale serve` (`0` = ephemeral, for local runs) | pick a free port |
-| `RAVEN_API_TOKEN` | the bearer token every `/api/*` call on the private door needs, if set | `openssl rand -hex 32` |
 | `DOKPLOY_NETWORK_EXTERNAL` | join Dokploy's existing network | `true` |
 | `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD` | pgAdmin login | pick two |
 
-The apps no longer ask for a token: the tailnet is the access control. A token a device already holds (raven-tui's `api_token`, the Keychain item of ravenink and raven native) is still sent, so setting `RAVEN_API_TOKEN` keeps working for those devices until a later change removes the token. Until it is set the API is open and logs a warning.
+There is no API token: the tailnet is the access control (the ACL of the machine that runs `tailscale serve`).
 
 ## 🚀 Deploy
 
@@ -93,7 +90,7 @@ It answers `{"data":{"status":"ok"}}`.
 Each step is yours; the build does none of them.
 
 1. In ravenh, check nothing is waiting to sync and restore any trashed notebook you want (the server hides trashed ones).
-2. Deploy the backend with migration `0020_ink_notebooks`; `GET /api/inknotes/sync/snapshot` on the tailnet URL must answer `200` (with your token while `RAVEN_API_TOKEN` is set).
+2. Deploy the backend with migration `0020_ink_notebooks`; `GET /api/inknotes/sync/snapshot` on the tailnet URL must answer `200`.
 3. Install ravenink beside ravenh; its server address is already the tailnet URL (no key to enter).
 4. Settings → Import from ravenh → Import notebooks; open a few and compare. Running it again is safe.
 5. Keep ravenh and the server's hnotes tables for as long as you like.

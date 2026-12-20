@@ -2,7 +2,7 @@ import XCTest
 import InkLibrary
 @testable import InkImport
 
-/// A transport that answers from a table and records every request: the proof the importer's server door sends nothing but GETs, with the token.
+/// A transport that answers from a table and records every request: the proof the importer's server door sends nothing but GETs.
 final class RecordingTransport: ApiTransport {
   var requests: [URLRequest] = []
   var answers: [String: (Int, Data)] = [:]
@@ -15,8 +15,8 @@ final class RecordingTransport: ApiTransport {
 }
 
 final class ServerHnoteSourceTests: XCTestCase {
-  func make(_ transport: RecordingTransport, token: String = "secret") -> ServerHnoteSource {
-    let settings = SyncSettings(defaults: UserDefaults(suiteName: "import.test.\(UUID().uuidString)")!, tokens: MemoryTokenStore(token), isTestRun: true, testURL: "http://127.0.0.1:9")
+  func make(_ transport: RecordingTransport) -> ServerHnoteSource {
+    let settings = SyncSettings(defaults: UserDefaults(suiteName: "import.test.\(UUID().uuidString)")!, isTestRun: true, testURL: "http://127.0.0.1:9")
     return ServerHnoteSource(settings: settings, transport: transport)
   }
 
@@ -37,7 +37,7 @@ final class ServerHnoteSourceTests: XCTestCase {
     XCTAssertNil(hnotes[0].pages[0].previewUrl)
   }
 
-  func testEveryRequestIsAGetWithTheToken() async throws {
+  func testEveryRequestIsAGetAndCarriesNoAuthorization() async throws {
     let t = RecordingTransport()
     t.answers["/api/hnotes/sync/snapshot"] = (200, Data(snapshotJSON.utf8))
     t.answers["/api/hnotes/h1/pages/p1/blobs/drawing"] = (200, Data([1, 2, 3]))
@@ -47,21 +47,21 @@ final class ServerHnoteSourceTests: XCTestCase {
     XCTAssertEqual(drawing, Data([1, 2, 3]))
     _ = try await source.data(of: .image(hnote: "h1", page: "p1", image: "i1"))
     XCTAssertEqual(t.requests.map { $0.httpMethod }, ["GET", "GET", "GET"])
-    XCTAssertTrue(t.requests.allSatisfy { $0.httpBody == nil && $0.value(forHTTPHeaderField: "Authorization") == "Bearer secret" })
+    XCTAssertTrue(t.requests.allSatisfy { $0.httpBody == nil && $0.value(forHTTPHeaderField: "Authorization") == nil })
     XCTAssertEqual(t.requests[2].url?.path, "/api/hnotes/h1/pages/p1/blobs/images/i1")
   }
 
-  func testA404BlobIsNilAndA401IsUnauthorized() async throws {
+  func testA404BlobIsNilAndAnotherFailureThrows() async throws {
     let t = RecordingTransport()
-    t.answers["/api/hnotes/h/pages/p/blobs/drawing"] = (401, Data())
+    t.answers["/api/hnotes/h/pages/p/blobs/drawing"] = (500, Data())
     let source = make(t)
     let missing = try await source.data(of: .background(hnote: "h", page: "p"))
     XCTAssertNil(missing)
-    do { _ = try await source.data(of: .drawing(hnote: "h", page: "p")); XCTFail("401 must throw") } catch { XCTAssertEqual(error as? ApiFailure, .unauthorized) }
+    do { _ = try await source.data(of: .drawing(hnote: "h", page: "p")); XCTFail("500 must throw") } catch { XCTAssertEqual(error as? ApiFailure, .http(500, "")) }
   }
 
   func testNoServerIsNotConfigured() async {
-    let settings = SyncSettings(defaults: UserDefaults(suiteName: "import.test.\(UUID().uuidString)")!, tokens: MemoryTokenStore(), isTestRun: true, testURL: nil)
+    let settings = SyncSettings(defaults: UserDefaults(suiteName: "import.test.\(UUID().uuidString)")!, isTestRun: true, testURL: nil)
     do { _ = try await ServerHnoteSource(settings: settings, transport: RecordingTransport()).snapshot(); XCTFail() } catch { XCTAssertEqual(error as? ApiFailure, .notConfigured) }
   }
 }

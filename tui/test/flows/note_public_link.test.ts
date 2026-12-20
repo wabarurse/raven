@@ -126,9 +126,8 @@ test("nothing else publishes a note", async () => {
 
 test("shift s shares from the editor and the list and the marks follow", async () => {
   await withApi(async (api) => {
-    api.requireToken("share-token");
     const h = Harness.withNotes(120, 40, [["Shared subject", "body"], ["Other", "x"]]);
-    connect(h, { ...pinned(api), apiToken: "share-token" });
+    connect(h, pinned(api));
     await net(h);
     const row = (s: string, title: string): string => s.split("\n").find((l) => l.includes(title)) ?? "";
     const titleAt = (line: string): string => [...line].slice(2).join("");
@@ -160,7 +159,7 @@ test("shift s shares from the editor and the list and the marks follow", async (
     expect(serverPublic(api, id)).toBe(true);
     const pushes = api.calls().filter((c) => c.path() === "/api/sync/push");
     expect(pushes.length).toBeGreaterThan(0);
-    expect(pushes.every((c) => c.authorization === "Bearer share-token")).toBe(true);
+    expect(pushes.every((c) => c.authorization === null)).toBe(true);
     open(h, "Shared subject");
     expect(screen(h).split("\n")[0]).toContain("‹ notes  \u{f0ac} Shared subject");
     vim(h, "S");

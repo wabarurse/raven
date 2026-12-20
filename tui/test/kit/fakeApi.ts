@@ -37,7 +37,6 @@ export type Script = (call: Call) => Reply | null | Promise<Reply | null>;
 
 class State {
   calls: Call[] = [];
-  token: string | null = null;
   down = false;
   revision = 0;
   notes = new Map<string, ServerNote>();
@@ -294,10 +293,6 @@ export class FakeApi {
     if (path === "/health") {
       return replyData({ status: "ok" });
     }
-    const isPublic = path.startsWith("/api/files/") && (path.endsWith("/content") || path.endsWith("/thumbnail"));
-    if (path.startsWith("/api/") && !isPublic && state.token !== null && call.authorization !== `Bearer ${state.token}`) {
-      return replyError(401, "UNAUTHORIZED", "missing or invalid api token");
-    }
     const segments = path.replace(/^\/+|\/+$/g, "").split("/");
     const m = call.method;
     const [s0, s1, s2, s3, s4] = segments;
@@ -337,10 +332,6 @@ export class FakeApi {
 
   url(): string {
     return `http://127.0.0.1:${String(this.port)}`;
-  }
-
-  requireToken(token: string | null): void {
-    this.state.token = token;
   }
 
   setDown(down: boolean): void {

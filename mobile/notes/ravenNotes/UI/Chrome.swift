@@ -446,11 +446,9 @@ struct SyncPill: View {
     case .pulling, .pushing:
       if let progress = sync.progress, progress.total > 0 { return "syncing… \(progress.done)/\(progress.total)" }
       return "syncing…"
-    // A rejected api token is a settings problem, not a connectivity one: retrying alone won't fix it.
     case .error:
       switch sync.errorKind {
-      case .token: return "api token rejected · check settings"
-      case .unreachable: return "saved locally · " + ApiAuth.unreachableMessage
+      case .unreachable: return "saved locally · " + ApiReach.unreachableMessage
       case .other, nil: return "saved locally · retry sync"
       }
     case .pending: return "waiting to sync"
@@ -466,7 +464,6 @@ struct SyncPill: View {
     case .pulling, .pushing: return "syncing…"
     case .error:
       switch sync.errorKind {
-      case .token: return "token rejected"
       case .unreachable: return "can't reach server"
       case .other, nil: return "saved locally"
       }

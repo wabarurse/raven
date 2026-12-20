@@ -3,9 +3,9 @@ import InkCore
 import InkLibrary
 import InkUI
 
-/// What the app is built from, made once at launch from the launch flags: where the library lives, which defaults and token store it uses, which server
+/// What the app is built from, made once at launch from the launch flags: where the library lives, which defaults it uses, which server
 /// a test run may reach. (A test run keeps nothing of the owner's: its library is a throwaway one in the temporary directory, its settings a suite of
-/// their own, its token in memory, and without `RAVEN_TEST_API_URL` it has no server at all.)
+/// their own, and without `RAVEN_TEST_API_URL` it has no server at all.)
 struct AppEnvironment {
   let options: InkLaunchOptions
   let library: NotebookLibrary
@@ -35,8 +35,8 @@ struct AppEnvironment {
     if !testRun { LegacyMigration.run(library: library, legacy: InkNotebookContext.notebookURL(InkNotebookContext.defaultNotebookName)) }
 
     let testURL = ProcessInfo.processInfo.environment["RAVEN_TEST_API_URL"] ?? UserDefaults.standard.string(forKey: "RAVEN_TEST_API_URL")
-    let tokens: TokenStore = testRun ? MemoryTokenStore() : KeychainTokenStore()
-    let settings = SyncSettings(defaults: defaults, tokens: tokens, isTestRun: testRun, testURL: testURL)
+    if !testRun { LegacyApiToken.purge() }
+    let settings = SyncSettings(defaults: defaults, isTestRun: testRun, testURL: testURL)
     let tabs = OpenTabs(persistence: testRun ? MemoryTabPersistence() : DefaultsTabPersistence(defaults: defaults))
     return AppEnvironment(
       options: options, library: library, tabs: tabs, settings: settings, previews: PreviewService(library: library, directory: testRun ? FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-uitest-previews") : nil),

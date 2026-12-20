@@ -47,7 +47,7 @@ enum AppConfig {
     #endif
   }
 
-  /// `-RAVEN_RESET 1`: wipe Documents/, settings and the stored token at launch
+  /// `-RAVEN_RESET 1`: wipe Documents/ and settings at launch
   /// so a test starts empty (Debug builds only).
   static var resetAtLaunch: Bool {
     #if DEBUG

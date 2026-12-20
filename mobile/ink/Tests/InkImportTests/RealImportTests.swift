@@ -6,20 +6,18 @@ import InkLibrary
 import PencilKit
 
 /// The importer against the REAL Go server (backend/cmd/api on a throwaway Postgres + MinIO): `npm run test:ravenink:sync` starts the stack and sets RAVEN_REAL_API
-/// (a loopback URL) and RAVEN_REAL_API_TOKEN. Hnotes are seeded the way ravenh writes them (blobs first with PUT, then ONE manifest push; real PKDrawing bytes), imported
+/// (a loopback URL). Hnotes are seeded the way ravenh writes them (blobs first with PUT, then ONE manifest push; real PKDrawing bytes), imported
 /// through the real `ServerHnoteSource`, compared with what was seeded, then pushed to /api/inknotes and pulled by a second device. Skipped without the env, so `swift test`
 /// never needs a server.
 final class RealImportTests: XCTestCase {
   var url: String!
-  var token: String!
   let session = URLSession(configuration: .ephemeral)
 
   override func setUpWithError() throws {
     let env = ProcessInfo.processInfo.environment
-    guard let url = env["RAVEN_REAL_API"], let token = env["RAVEN_REAL_API_TOKEN"] else { throw XCTSkip("RAVEN_REAL_API is not set") }
+    guard let url = env["RAVEN_REAL_API"] else { throw XCTSkip("RAVEN_REAL_API is not set") }
     guard let host = URL(string: url)?.host, host == "127.0.0.1" || host == "localhost" else { throw XCTSkip("the real-server run is for a loopback server only") }
     self.url = url
-    self.token = token
   }
 
   // MARK: Seeding, the way ravenh writes (Sync/SyncClient.swift: blobs first, then one manifest)
@@ -29,7 +27,6 @@ final class RealImportTests: XCTestCase {
     r.httpMethod = method
     r.httpBody = body
     r.setValue(type, forHTTPHeaderField: "Content-Type")
-    r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
     let (data, response) = try await session.data(for: r)
     return (data, (response as! HTTPURLResponse).statusCode)
   }
@@ -98,7 +95,7 @@ final class RealImportTests: XCTestCase {
     let root = tempDirectory("real-import")
     defer { try? FileManager.default.removeItem(at: root) }
     let library = try NotebookLibrary(root: root)
-    let settings = SyncSettings(defaults: UserDefaults(suiteName: "real-import-\(UUID().uuidString)")!, tokens: MemoryTokenStore(token), isTestRun: true, testURL: url)
+    let settings = SyncSettings(defaults: UserDefaults(suiteName: "real-import-\(UUID().uuidString)")!, isTestRun: true, testURL: url)
     let importer = try HnoteImporter(source: ServerHnoteSource(settings: settings), library: library, decoder: PencilKitDrawingDecoder())
     let summary = await importer.run()
     XCTAssertNil(summary.stopped)

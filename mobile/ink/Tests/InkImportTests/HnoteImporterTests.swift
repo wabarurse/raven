@@ -162,15 +162,6 @@ final class HnoteImporterTests: XCTestCase {
     XCTAssertEqual(summary.imported.count, 3)
   }
 
-  func testAnUnauthorizedTokenStopsTheWholeRun() async throws {
-    let (source, _) = seed()
-    source.failBlob = { _ in ApiFailure.unauthorized }
-    let summary = await (try importer(source)).run()
-    XCTAssertEqual(summary.stopped, "api token rejected")
-    XCTAssertEqual(summary.items.count, 1, "the rest is left for the next run")
-    XCTAssertEqual(library.records.count, 0)
-  }
-
   func testNoConnectionToTheSnapshotStopsWithAReason() async throws {
     let source = FakeHnoteSource()
     source.snapshotError = ApiFailure.offline("no route")

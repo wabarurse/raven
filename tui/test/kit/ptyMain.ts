@@ -162,7 +162,7 @@ export async function until(what: string, ready: () => boolean, timeoutMs = 20_0
 
 export function pill(screen: string): string {
   const header = screen.split("\n")[0] ?? "";
-  const at = ["synced", "syncing", "saved locally", "can't reach server", "waiting to sync", "api token rejected"].map((l) => header.indexOf(l)).filter((i) => i !== -1);
+  const at = ["synced", "syncing", "saved locally", "can't reach server", "waiting to sync"].map((l) => header.indexOf(l)).filter((i) => i !== -1);
   return at.length === 0 ? "" : header.slice(Math.min(...at)).trim();
 }
 

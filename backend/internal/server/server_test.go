@@ -20,7 +20,7 @@ const (
 	deletedNote = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 	publicFile  = "11111111-1111-1111-1111-111111111111"
 	privateFile = "22222222-2222-2222-2222-222222222222"
-	token       = "s3cret"
+	staleToken  = "s3cret"
 )
 
 // fakeNotes is the note store: deleted notes are simply not returned, as the
@@ -69,7 +69,7 @@ func apiStub(r chi.Router) {
 	r.Get("/hnotes", ok)
 }
 
-func doors(tok string) (public, private http.Handler) {
+func doors() (public, private http.Handler) {
 	reader := fakeNotes{all: []notes.Note{
 		{ID: publicNote, Title: "Shared", Content: "hello ![pic](file:" + publicFile + ")", IsPublic: true},
 		{ID: privateNote, Title: "Private", Content: "secret", IsPublic: false},
@@ -79,7 +79,7 @@ func doors(tok string) (public, private http.Handler) {
 	// The same wiring as cmd/api/main.go.
 	pub := []Mount{g.RegisterRoutes, f.RegisterPublicRoutes}
 	api := []Mount{apiStub, f.RegisterRoutes}
-	return PublicRouter(pub...), PrivateRouter(tok, pub, api)
+	return PublicRouter(pub...), PrivateRouter(pub, api)
 }
 
 func do(h http.Handler, method, path, auth string) *httptest.ResponseRecorder {
@@ -93,7 +93,7 @@ func do(h http.Handler, method, path, auth string) *httptest.ResponseRecorder {
 }
 
 func TestPublicDoorHasNoAPI(t *testing.T) {
-	public, _ := doors("")
+	public, _ := doors()
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/notes"},
 		{"GET", "/api/sync/pull"},
@@ -106,7 +106,7 @@ func TestPublicDoorHasNoAPI(t *testing.T) {
 		{"GET", "/api"},
 	} {
 		// 404, not 401: a token (or none) changes nothing, the route is not there.
-		for _, auth := range []string{"", "Bearer " + token} {
+		for _, auth := range []string{"", "Bearer " + staleToken} {
 			if got := do(public, c.method, c.path, auth).Code; got != http.StatusNotFound {
 				t.Errorf("%s %s (auth %q): status = %d, want 404", c.method, c.path, auth, got)
 			}
@@ -115,7 +115,7 @@ func TestPublicDoorHasNoAPI(t *testing.T) {
 }
 
 func TestPublicDoorServesHealthAndASharedNote(t *testing.T) {
-	public, _ := doors("")
+	public, _ := doors()
 	if got := do(public, "GET", "/health", "").Code; got != http.StatusOK {
 		t.Errorf("/health = %d", got)
 	}
@@ -137,7 +137,7 @@ func TestPublicDoorServesHealthAndASharedNote(t *testing.T) {
 }
 
 func TestPrivateDeletedAndMissingNotesAreTheSame404(t *testing.T) {
-	public, _ := doors("")
+	public, _ := doors()
 	private := do(public, "GET", "/"+privateNote, "")
 	deleted := do(public, "GET", "/"+deletedNote, "")
 	missing := do(public, "GET", "/11111111-0000-0000-0000-000000000000", "")
@@ -155,7 +155,7 @@ func TestPrivateDeletedAndMissingNotesAreTheSame404(t *testing.T) {
 }
 
 func TestOldShareLinkRedirects(t *testing.T) {
-	public, _ := doors("")
+	public, _ := doors()
 	res := do(public, "GET", "/share/note/"+publicNote, "")
 	if res.Code != http.StatusMovedPermanently || res.Header().Get("Location") != "/"+publicNote {
 		t.Fatalf("got %d Location %q, want 301 to /%s", res.Code, res.Header().Get("Location"), publicNote)
@@ -163,7 +163,7 @@ func TestOldShareLinkRedirects(t *testing.T) {
 }
 
 func TestPublicAttachmentAllowedOnlyForPublicNotes(t *testing.T) {
-	public, _ := doors("")
+	public, _ := doors()
 	for _, kind := range []string{"content", "thumbnail"} {
 		if got := do(public, "GET", "/files/"+publicFile+"/"+kind, "").Code; got != http.StatusOK {
 			t.Errorf("public file %s = %d, want 200", kind, got)
@@ -181,7 +181,7 @@ func TestPublicAttachmentAllowedOnlyForPublicNotes(t *testing.T) {
 }
 
 func TestPrivateDoorIsTheFullAPI(t *testing.T) {
-	_, private := doors("")
+	_, private := doors()
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/health"},
 		{"GET", "/api/notes"},
@@ -192,26 +192,18 @@ func TestPrivateDoorIsTheFullAPI(t *testing.T) {
 		{"GET", "/" + publicNote},
 	} {
 		if got := do(private, c.method, c.path, "").Code; got != http.StatusOK {
-			t.Errorf("%s %s = %d, want 200 (no token configured)", c.method, c.path, got)
+			t.Errorf("%s %s = %d, want 200 (no token)", c.method, c.path, got)
 		}
 	}
 }
 
-func TestPrivateDoorStillEnforcesTheTokenWhenSet(t *testing.T) {
-	_, private := doors(token)
-	if got := do(private, "GET", "/api/notes", "").Code; got != http.StatusUnauthorized {
-		t.Errorf("no token = %d, want 401", got)
-	}
-	if got := do(private, "GET", "/api/notes", "Bearer nope").Code; got != http.StatusUnauthorized {
-		t.Errorf("wrong token = %d, want 401", got)
-	}
-	if got := do(private, "GET", "/api/notes", "Bearer "+token).Code; got != http.StatusOK {
-		t.Errorf("right token = %d, want 200", got)
-	}
-	// Unchanged exemptions: health, share pages, file content.
-	for _, path := range []string{"/health", "/" + publicNote, "/api/files/" + privateFile + "/content"} {
-		if got := do(private, "GET", path, "").Code; got != http.StatusOK {
-			t.Errorf("%s = %d, want 200 without a token", path, got)
+func TestPrivateDoorHasNoTokenAndIgnoresALeftoverOne(t *testing.T) {
+	_, private := doors()
+	for _, auth := range []string{"", "Bearer nope", "Bearer " + staleToken} {
+		for _, path := range []string{"/health", "/api/notes", "/api/sync/pull", "/api/files/" + privateFile + "/content", "/" + publicNote} {
+			if got := do(private, "GET", path, auth).Code; got != http.StatusOK {
+				t.Errorf("GET %s with %q = %d, want 200 (the tailnet is the only guard)", path, auth, got)
+			}
 		}
 	}
 }
@@ -221,7 +213,7 @@ func TestPrivateDoorStillEnforcesTheTokenWhenSet(t *testing.T) {
 // handler (their stub answers "api ok"), the private files route ("open …") or
 // CORS, and each is a plain 404 (never 401, never 405).
 func TestPublicDoorPathAndMethodTricksAre404(t *testing.T) {
-	public, _ := doors(token)
+	public, _ := doors()
 	paths := []string{
 		"/api", "/api/", "/api/notes", "/api/notes/", "/API/notes", "/api%2Fnotes", "/api%2fnotes",
 		"//api/notes", "/./api/notes", "/x/../api/notes", "/api/./notes", "/api//notes", "/%61pi/notes",
@@ -234,7 +226,7 @@ func TestPublicDoorPathAndMethodTricksAre404(t *testing.T) {
 			req := httptest.NewRequest(method, path, strings.NewReader(""))
 			req.Header.Set("Origin", "https://elsewhere.example")
 			req.Header.Set("Access-Control-Request-Method", "GET")
-			req.Header.Set("Authorization", "Bearer "+token)
+			req.Header.Set("Authorization", "Bearer "+staleToken)
 			res := httptest.NewRecorder()
 			public.ServeHTTP(res, req)
 			body := res.Body.String()

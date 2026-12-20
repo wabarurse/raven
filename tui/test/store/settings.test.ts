@@ -21,7 +21,7 @@ test("the template parses to the defaults and has every key", () => {
 
 test("values are read and secrets stay secret", () => {
   const text = TEMPLATE.replace('server_url = ""', 'server_url = "http://127.0.0.1:9/some/path"')
-    .replace('openai_api_key = ""', 'api_token = " tok-123 "\nopenai_api_key = ""')
+    .replace('openai_api_key = ""', 'openai_api_key = " tok-123 "')
     .replace("labels = 1", "labels = 2")
     .replace('images = "auto"', 'images = "blocks"');
   const p = parsed(text);
@@ -30,17 +30,25 @@ test("values are read and secrets stay secret", () => {
   }
   const s = p.data.settings;
   expect(s.serverUrl).toBe("http://127.0.0.1:9");
-  expect(s.apiToken.expose()).toBe("tok-123");
+  expect(s.openaiApiKey.expose()).toBe("tok-123");
   expect(s.graph.labels).toBe(2);
   expect(s.display.images).toBe("blocks");
   expect(JSON.stringify(s).includes("tok-123")).toBe(false);
-  expect(String(s.apiToken).includes("tok-123")).toBe(false);
+  expect(String(s.openaiApiKey).includes("tok-123")).toBe(false);
 });
 
 function problem(text: string): string {
   const p = parsed(text);
   return p.ok ? "" : problemText(p.error);
 }
+
+test("a token left in the file by an older version is ignored without a word", () => {
+  const p = parsed(TEMPLATE.replace('openai_api_key = ""', 'api_token = "left-behind"\nopenai_api_key = ""'));
+  expect(p.ok && settingsEqual(p.data.settings, defaultSettings())).toBe(true);
+  expect(p.ok ? p.data.unknown : null).toEqual([]);
+  expect(JSON.stringify(p)).not.toContain("left-behind");
+  expect(setInText(TEMPLATE, "api_token", "x").ok).toBe(false);
+});
 
 test("a problem names its line", () => {
   expect(problem(TEMPLATE.replace('server_url = ""', "server_url = 5"))).toBe("settings.toml:2: server_url: expected a string");
@@ -98,14 +106,14 @@ test("the file keeps the last good values and is tightened", () => {
   expect(readFileSync(path, "utf8")).toBe(TEMPLATE);
   expect(mode(path)).toBe(0o600);
   expect(loaded.notices).toEqual([]);
-  expect(setSetting(path, "api_token", "good").ok).toBe(true);
+  expect(setSetting(path, "openai_api_key", "good").ok).toBe(true);
   const r1 = file.reload();
   expect(r1.ok && r1.data.changed).toBe(true);
-  expect(file.current.apiToken.expose()).toBe("good");
-  writeFileSync(path, TEMPLATE.replace('openai_api_key = ""', 'api_token = "unterminated\nopenai_api_key = ""'));
+  expect(file.current.openaiApiKey.expose()).toBe("good");
+  writeFileSync(path, TEMPLATE.replace('openai_api_key = ""', 'openai_api_key = "unterminated'));
   const r2 = file.reload();
   expect(r2.ok && !r2.data.changed && r2.data.problem?.line).toBe(3);
-  expect(file.current.apiToken.expose()).toBe("good");
+  expect(file.current.openaiApiKey.expose()).toBe("good");
   writeFileSync(path, `${TEMPLATE}odd = 1\n`);
   chmodSync(path, 0o644);
   const r3 = file.reload();
@@ -119,13 +127,13 @@ test("the file keeps the last good values and is tightened", () => {
 test("a broken file at launch gives the defaults", () => {
   const dir = mkdtempSync(join(tmpdir(), "raven-settings-"));
   const path = join(dir, "settings.toml");
-  writeFileSync(path, 'server_url = "http://127.0.0.1:1"\napi_token = 7\n');
+  writeFileSync(path, 'server_url = "http://127.0.0.1:1"\nopenai_api_key = 7\n');
   const opened = SettingsFile.open(path);
   if (!opened.ok) {
     throw new Error("opens");
   }
   const [file, loaded] = opened.data;
   expect(settingsEqual(file.current, defaultSettings())).toBe(true);
-  expect(loaded.notices[loaded.notices.length - 1]).toBe("settings.toml:2: api_token: expected a string");
-  expect(readFileSync(path, "utf8").includes("api_token = 7")).toBe(true);
+  expect(loaded.notices[loaded.notices.length - 1]).toBe("settings.toml:2: openai_api_key: expected a string");
+  expect(readFileSync(path, "utf8").includes("openai_api_key = 7")).toBe(true);
 });

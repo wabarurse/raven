@@ -152,10 +152,10 @@ final class AppModelTests: XCTestCase {
   }
 
   func testAServerThatDoesNotAnswerReadsAsOffTheTailnet() {
-    XCTAssertTrue(ApiAuth.isUnreachable(ApiError(status: 0, message: "network error", isNetwork: true)))
-    XCTAssertTrue(ApiAuth.isUnreachable(URLError(.timedOut)))
-    XCTAssertFalse(ApiAuth.isUnreachable(URLError(.cancelled)))
-    XCTAssertFalse(ApiAuth.isUnreachable(ApiError(status: 500, message: "boom")))
+    XCTAssertTrue(ApiReach.isUnreachable(ApiError(status: 0, message: "network error", isNetwork: true)))
+    XCTAssertTrue(ApiReach.isUnreachable(URLError(.timedOut)))
+    XCTAssertFalse(ApiReach.isUnreachable(URLError(.cancelled)))
+    XCTAssertFalse(ApiReach.isUnreachable(ApiError(status: 500, message: "boom")))
     var sync = SyncSnapshot()
     sync.errorKind = .unreachable
     XCTAssertEqual(sync.errorLabel, "can't reach server \u{2014} on tailscale?")
@@ -372,8 +372,6 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(SyncPill.label(shown: .pulling, sync: sync, now: now), "syncing… 24/126")
     sync.progress = nil
     XCTAssertEqual(SyncPill.label(shown: .pushing, sync: sync, now: now), "syncing…")
-    sync.errorKind = .token
-    XCTAssertEqual(SyncPill.label(shown: .error, sync: sync, now: now), "api token rejected · check settings")
     sync.errorKind = .other
     XCTAssertEqual(SyncPill.label(shown: .error, sync: sync, now: now), "saved locally · retry sync")
     XCTAssertEqual(SyncPill.label(shown: .idle, sync: sync, now: now), "synced")

@@ -30,13 +30,12 @@ func strokeCount(in package: URL) throws -> Int {
 }
 
 /// The ink notebooks server in memory: the same rules as backend/internal/inknotes (last-writer-wins per notebook by base revision and edit clock,
-/// tombstones, blobs by name), behind the transport seam. It records every request so a test can see the token and what went up.
+/// tombstones, blobs by name), behind the transport seam. It records every request so a test can see what went up.
 final class FakeInkServer: ApiTransport {
   struct Row {
     var notebook: WireNotebook
     var deleted = false
   }
-  var token: String? = "secret"
   var rows: [String: Row] = [:]
   var blobs: [String: Data] = [:]
   var revision: Int64 = 0
@@ -61,7 +60,6 @@ final class FakeInkServer: ApiTransport {
     requests.append(request)
     if offline { throw URLError(.notConnectedToInternet) }
     guard routesExist else { return answer(404, Data("404 page not found".utf8), for: request) }
-    if let token, request.value(forHTTPHeaderField: "Authorization") != "Bearer " + token { return answer(401, Data(#"{"code":"UNAUTHORIZED","message":"no"}"#.utf8), for: request) }
     let path = request.url!.path.replacingOccurrences(of: "/api/inknotes/", with: "")
     switch (request.httpMethod ?? "GET", path) {
     case ("GET", "sync/pull"):
@@ -135,10 +133,10 @@ final class Device {
   var coverPNG: Data?
   var engine: SyncEngine!
 
-  init(server: ApiTransport, address: String = "http://127.0.0.1:1", clock: TestClock = TestClock(), token: String = "secret") throws {
+  init(server: ApiTransport, address: String = "http://127.0.0.1:1", clock: TestClock = TestClock()) throws {
     self.clock = clock
     library = try NotebookLibrary(root: temporaryDirectory("device"), now: clock.now)
-    settings = SyncSettings(defaults: UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!, tokens: MemoryTokenStore(token))
+    settings = SyncSettings(defaults: UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!)
     settings.serverURL = address
     engine = SyncEngine(library: library, api: InkApi(settings: settings, transport: server), isBusy: { [unowned self] in self.busy.contains($0) }, cover: { [unowned self] _ in self.coverPNG }, now: clock.now)
   }

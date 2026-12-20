@@ -4,8 +4,7 @@
 //
 //   node mobile/notes/scripts/fake-api.mjs [port]        (0 / omitted = an ephemeral port)
 //
-// Prints `FAKE_API http://127.0.0.1:<port>` once it listens. FAKE_API_TOKEN=<token> makes every
-// /api/* route require `Authorization: Bearer <token>` (401 otherwise), like RAVEN_API_TOKEN.
+// Prints `FAKE_API http://127.0.0.1:<port>` once it listens.
 //
 // The sync routes follow backend/internal/sync: GET /api/sync/pull?cursor=N (rows whose revision is
 // past N, the cursor to send next), POST /api/sync/push (last write wins on updatedAt; the reply
@@ -17,7 +16,7 @@
 //   POST /__reset                      forget everything
 //   POST /__seed  { notes, files }     upsert rows as if another device had pushed them
 //   GET  /__state                      { notes, files, requests } as the server holds them
-//   POST /__config { token, fail, delayMs }   change the token, fail routes (substring → status), slow replies
+//   POST /__config { fail, delayMs }   fail routes (substring → status), slow replies
 import { createServer } from 'node:http'
 
 let revision = 0
@@ -25,7 +24,7 @@ let notes = new Map()
 let files = new Map()
 let blobs = new Map()
 let requests = []
-let config = { token: process.env.FAKE_API_TOKEN ?? '', fail: {}, delayMs: 0 }
+let config = { fail: {}, delayMs: 0 }
 
 // A 1×1 PNG, served for any image without uploaded bytes.
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
@@ -71,7 +70,7 @@ const server = createServer(async (req, res) => {
   // ---- test control ----
   if (path === '/__reset') {
     revision = 0; notes = new Map(); files = new Map(); blobs = new Map(); requests = []
-    config = { token: process.env.FAKE_API_TOKEN ?? '', fail: {}, delayMs: 0 }
+    config = { fail: {}, delayMs: 0 }
     return data(res, {})
   }
   if (path === '/__seed') {
@@ -102,10 +101,6 @@ const server = createServer(async (req, res) => {
     if (!file || file.isDeleted) return fail(res, 404, 'NOT_FOUND', 'file not found')
     if (content[2] === 'thumbnail') return send(res, 200, PIXEL, 'image/png')
     return send(res, 200, blobs.get(file.id) ?? PIXEL, blobs.has(file.id) ? file.mimeType : 'image/png')
-  }
-
-  if (path.startsWith('/api/') && config.token && req.headers.authorization !== `Bearer ${config.token}`) {
-    return fail(res, 401, 'UNAUTHORIZED', 'missing or invalid api token')
   }
 
   if (path === '/api/sync/pull' && req.method === 'GET') {

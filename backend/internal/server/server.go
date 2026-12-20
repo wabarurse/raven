@@ -6,8 +6,8 @@
 //
 // The private door is the full API. The deployment publishes it on 127.0.0.1
 // only and `tailscale serve` puts it on the tailnet, so who may reach it is the
-// tailnet ACL. RAVEN_API_TOKEN is still enforced on it when set (removed in a
-// later change), so the apps that send it keep working.
+// tailnet ACL: there is no key and no token, and a request that reaches it is
+// trusted. (A client that still sends an Authorization header is ignored.)
 package server
 
 import (
@@ -40,9 +40,9 @@ func PublicRouter(mounts ...Mount) http.Handler {
 }
 
 // PrivateRouter is the full API: /health, the public routes (so a single
-// listener, the legacy setup, serves everything) and every /api mount behind the
-// shared bearer token (RAVEN_API_TOKEN; empty = open, with a startup warning).
-func PrivateRouter(token string, public []Mount, api []Mount) http.Handler {
+// listener, the dev setup, serves everything) and every /api mount. Nothing
+// guards it but the door's reach (the tailnet ACL).
+func PrivateRouter(public []Mount, api []Mount) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
@@ -52,7 +52,6 @@ func PrivateRouter(token string, public []Mount, api []Mount) http.Handler {
 		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization"},
 		MaxAge:         300,
 	}))
-	r.Use(shared.RequireAPIToken(token))
 	r.Get("/health", health)
 	for _, mount := range public {
 		mount(r)
