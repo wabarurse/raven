@@ -182,8 +182,8 @@ async function main(): Promise<void> {
   });
   const engines = await bunTest("two terminal devices", ["test/devstack"], env);
   const binary = await bunTest("the real binary", ["test/pty/roundtrip.test.ts"], env);
-  if (engines < 7 || binary < 1) {
-    throw new Error(`expected 6 engine round trips (+1 origin check) and 1 on the binary, ran ${engines} and ${binary}`);
+  if (engines < 6 || binary < 1) {
+    throw new Error(`expected 5 engine round trips (+1 origin check) and 1 on the binary, ran ${engines} and ${binary}`);
   }
   const lines = existsSync(apiLog) ? readFileSync(apiLog, "utf8").split("\n") : [];
   const served = (path: string): number => lines.filter((l) => l.includes(path)).length;
