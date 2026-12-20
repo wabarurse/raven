@@ -46,7 +46,7 @@ Architecture and every past decision live in `.claude/memory-bank.md`; per-ticke
 ```bash
 npm run check:tui                               # the terminal app (tui/, Bun + TypeScript + OpenTUI): bun install --frozen-lockfile, tsc --noEmit, eslint --max-warnings 0, bun test (unit incl. test/engine, screen snapshots, scripted flows, the pty suite on the app, golden replays, parity tests in test/parity), then test:tui:golden (golden/expected/vim.json must match a fresh run of the real vim; the other golden files are frozen). Bar: all green; a changed snapshot is a failure until reviewed (SNAP_UPDATE=1 rewrites them; review the diff).
 npm run test:ravenink                           # macOS + Xcode only: the ink engine (mobile/ink): `swift test` on InkCore (pure Swift, on the Mac), then build ravenink for the simulator and run its UI gesture matrix (pan, fling, pinch, pinch + pan, below-fit spring back, pull to add a page, rotate; each asserts the final camera state and a frame budget). `test:ravenink core` is the fast half. Bar: green; no server exists. Not run by `check:*`; the owner installs each PR's build on his iPad.
-npm run test:ravenink:sync                      # optional (Docker + Go + Swift): ravenink's sync client (InkLibrary) against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): InkLibraryTests/RealServerTests (7) and InkImportTests/RealImportTests (1: hnotes seeded the way ravenh writes them with real PKDrawings, imported through the real server door, compared, pushed to /api/inknotes and pulled by a second device; the hnotes snapshot is byte-identical before and after) on the Mac. Bar: 8 passed; a skip FAILS.
+npm run test:ravenink:sync                      # optional (Docker + Go + Swift): ravenink's sync client (InkLibrary) against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, no token, removed afterwards): InkLibraryTests/RealServerTests (6) and InkImportTests/RealImportTests (1: hnotes seeded the way ravenh writes them with real PKDrawings, imported through the real server door, compared, pushed to /api/inknotes and pulled by a second device; the hnotes snapshot is byte-identical before and after) on the Mac. Bar: 7 passed; a skip FAILS.
 npm run test:ravennotes                         # macOS + Xcode only: build raven native (mobile/notes, the SwiftUI notes app) for the simulator, run its XCTest unit tests (store, sync replayed against its frozen golden files in mobile/notes/golden) and UI tests. Bar: green; no server contacted.
 npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, no token: the tailnet is the access control, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
@@ -95,22 +95,16 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   that `/files/…` path (`share.PublicFilesPath`), never at `/api`. The **private door** (`PRIVATE_ADDR`, container :8081) is
   the full API as before (plus the public routes). The compose files publish it on `127.0.0.1:${BACKEND_PRIVATE_PORT}` only; the host
   runs `sudo tailscale serve --bg --https <port> http://127.0.0.1:<port>` (docs/deployment.md), so who may reach it is the tailnet
-  ACL — no Tailscale sidecar, no auth key, nothing in the app talks to Tailscale. `PRIVATE_ADDR` unset = the old single listener
-  (everything on `PUBLIC_ADDR`/`PORT`, what `make dev` and the sync scripts use). `API_PUBLIC_BASE_URL` = the public domain
+  ACL — no Tailscale sidecar, no auth key, nothing in the app talks to Tailscale. `PRIVATE_ADDR` unset = one listener
+  (everything on `PUBLIC_ADDR`/`PORT`, what `make dev` and the sync scripts use): only with `IS_DEV=true`, otherwise the process exits, because nothing but the door guards the API. `API_PUBLIC_BASE_URL` = the public domain
   (share links); `API_PRIVATE_BASE_URL` = the tailnet URL embedded in file/hnote/sync URLs (empty = the public one).
-  `KEEP_PUBLIC_API=true` (with `PRIVATE_ADDR`) keeps the full API on the public door too, only during the move (docs/deployment.md, deploy order).
   A new route is private by default: add it to the public door only on purpose (and with a test in `internal/server`).
-- API auth is one shared bearer token: `RAVEN_API_TOKEN` (`backend/internal/shared/auth.go`,
-  `RequireAPIToken`). Set → every `/api/*` route needs `Authorization: Bearer <token>` (401
-  `UNAUTHORIZED` otherwise) except `GET /api/files/{id}/content|thumbnail`
-  (older share pages embedded them; they now use the public door's `/files/…`); `/health` and the share pages mount at the root and stay open.
-  The token only guards the private door and is on its way out (the tailnet is the access control).
-  Unset → open API + startup warning (never break an updating deployment). **No app asks for a token any more**
-  (no box in ravenink / raven native settings, no `api_token` in raven-tui's template, help or README); one a device
-  already holds (`api_token` in raven-tui's settings.toml or `RAVEN_API_TOKEN`, the Keychain in ravenink and raven native) is
-  still sent silently from every API call (raven-tui's `src/net/api.ts`, ravenink's `InkApi`, raven native's `ApiTransport` /
-  `BlobStore`) while the server enforces it; a 401 still surfaces as "api token rejected". An unreachable server reads
-  "can't reach server — on tailscale?" in each app's sync status. Any new HTTP call to the API must still send the token if present.
+- **No API auth, no token** (owner 2026-12-20: "as long as youre connected to the tailnet you can access it with no key, no auth"). Who may reach
+  the private door is the tailnet ACL and nothing else; every `/api/*` route answers anyone who gets there. `RAVEN_API_TOKEN`, `RequireAPIToken`
+  (`internal/shared/auth.go`) and `KEEP_PUBLIC_API` were removed once the three apps moved to the tailnet URL (deploy order in docs/deployment.md);
+  an `Authorization` header a client still sends is ignored. The apps keep no token: raven-tui ignores a leftover `api_token` in settings.toml,
+  ravenink and raven native delete their old Keychain item (`LegacyApiToken.purge()`) when they start. An unreachable server reads
+  "can't reach server — on tailscale?" in each app's sync status. Do not add a key, a login or a per-route guard back without the owner.
 - **No external connections** (owner 2026-12-16: "there should be no external connections at all"): neither the server
   nor any of the three apps calls a third-party service, except where the owner says otherwise (the owner's own
   server — the Go API and its MinIO / Postgres — is not a third party). No OAuth, no account linking, no API
@@ -167,7 +161,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `Documents/SQLite/twozero.db`; `NotesRepo` = `repo.ts`; `BlobStore` / `FileBlobStore` = the blob
   cache under `Documents/files/{id}/…`), `ravenNotes/Sync` (`SyncEngine`, an actor = `sync/push.ts`
   + `pull.ts` + `scheduler.ts`, statement for statement; `SyncStatusStore` = `statusStore.ts`;
-  `ApiClient` behind the `ApiTransport` protocol = `apiFetch.ts`; `ApiTokenStore` = the Keychain;
+  `ApiClient` behind the `ApiTransport` protocol = `apiFetch.ts`; `LegacyApiToken` deletes the old Keychain token at launch;
   `Wire` = `sync/wire.ts`), `ravenNotes/Engine` (framework-free ports: `EngineClock` = `nowISO`),
   `ravenNotes/App` (`AppModel`: the one state object, every write goes repo → `changed()` → debounced
   push; `AppConfig`), `ravenNotes/Screens` (`Root` = first run, then `Shell`; `Shell/EditorShell` = the one screen, direction D "editor first" (owner 2026-12-19): the open note fills it and the library (`Library`, slides over from the left, edge drag; pinned group, sort, trash with restore), the command palette (`Palette`: ⌘K, notes + commands from `CommandCatalog`), settings and a toast with undo are layers over it; `ShellModel` = open note, back history and every command; no navigation stack), `NotesList` = `NotesListModel` (order, groups), `Note` (editor + `FormatPill`), `Settings`, `ravenNotes/UI` (`Theme` = ravenink's Mono tokens (black, white, greys; `mobile/ink/ravenink/Theme/Mono.swift`), never hex in a screen; `Mono` = round buttons, pills, toast; `Chrome` = header, buttons, the
@@ -246,7 +240,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `NotebookScreenModel`, `PreviewService` = covers and thumbnails), `Screens/` (Library + the scan inbox, Notebook = header + tab row + tool row + the engine's view, the page overview, Settings; plan §26), `Theme/`;
   `ravenink.xcodeproj` (synchronized folders; the package is a local reference). PR 9 adds: library sort (`LibrarySort`: modified / created / title, bookmarked first, `ravenink.sort`), "Go to content" in the notebook menu (`ContentFraming`, `NotebookViewController.jumpToContent`; an imported infinite canvas opens on its content: `NotebookRecord.landsOnContent`), the cover upload (`SyncEngine` PUTs `blobs/cover` from `PreviewService.currentCoverPNG`, row `hasCover`) so raven-tui can preview a notebook, and the importer `InkImport` (section "ravenh (deleted …)" above).
   `InkLibrary` (pure Swift, `swift test`): `NotebookLibrary` (index.json + one `NotebookPackage` per notebook under `Documents/ink-library`), `LegacyMigration` (the old single notebook moves in once),
-  `OpenTabs`, `SyncSettings` (+ Keychain `TokenStore`), `InkApi` (the ONLY code that knows a URL; bearer token on every call), `SyncEngine` (pull, then push; notebook-level last-writer-wins,
+  `OpenTabs`, `SyncSettings`, `InkApi` (the ONLY code that knows a URL), `SyncEngine` (pull, then push; notebook-level last-writer-wins,
   the loser kept as a "(conflict copy)"), `SyncCoordinator`. Server side: `backend/internal/inknotes` (migration 0020, table `ink_notebooks`, `/api/inknotes/…`; never the hnotes tables, ravenh reads those).
   Scanning (plan §25): `ScanSource` (InkCore) with `DocumentCameraSource` (VisionKit) / `GeneratedScanSource` (`-RAVENINK_FAKE_SCANS`), `ScanStore` (InkLibrary, the "scanned pages" pool, device-only), `ScanPDFBuilder` (scans become ONE PDF imported through the PDF path: no new page kind, no format change, syncs as an asset).
   Moving pages (plan §27): the overview's Move sends pages to ANOTHER notebook: `MovePagesToNotebookCommand` + `PageTransferDestination` (InkCore), `NotebookPageDestination` (InkLibrary: writes the target's package, copies assets by hash, marks it dirty); undo takes them out of the target again. The image tool's photos live in the tool row's sizes/colours area (no row of their own).
