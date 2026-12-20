@@ -244,6 +244,7 @@ final class LibraryTests: XCTestCase {
     XCTAssertEqual(moved.serverURL, "https://0x2e82a.tailc92ff8.ts.net:8443")
     XCTAssertEqual(moved.effectiveBaseURL?.absoluteString, SyncSettings.productionURL)
     moved.serverURL = "https://twozero-api.wq0x2e82a.com"
+    XCTAssertEqual(moved.serverURL, SyncSettings.productionURL, "the old domain typed in settings means the tailnet address at once")
     XCTAssertEqual(SyncSettings(defaults: defaults).serverURL, SyncSettings.productionURL, "an address typed later is moved on the next launch too")
     defaults.set("http://192.168.1.5:8080", forKey: "ravenink.serverURL")
     XCTAssertEqual(SyncSettings(defaults: defaults).serverURL, "http://192.168.1.5:8080", "another server is left alone")

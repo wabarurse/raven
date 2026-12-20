@@ -44,7 +44,8 @@ public final class SyncSettings {
   public var serverURL: String {
     get { defaults.string(forKey: key) ?? Self.productionURL }
     set {
-      defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: key)
+      // The old domain typed again means the tailnet address (the default), as on launch.
+      if Self.isLegacy(newValue) { defaults.removeObject(forKey: key) } else { defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: key) }
       observers.notify { $0.syncSettingsDidChange(self) }
     }
   }

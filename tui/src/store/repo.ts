@@ -361,8 +361,7 @@ export class Store {
       return ok(false);
     }
     if (bound !== null && sameServer(bound, server)) {
-      const r = this.setSyncState(SYNC_SERVER, server);
-      return r.ok ? ok(false) : r;
+      return ok(false);
     }
     const cursor = this.syncState(REVISION_CURSOR);
     const moved = bound !== null || (cursor !== null && cursor !== "0");
