@@ -93,7 +93,7 @@ It answers `{"data":{"status":"ok"}}`.
 Each step is yours; the build does none of them.
 
 1. In ravenh, check nothing is waiting to sync and restore any trashed notebook you want (the server hides trashed ones).
-2. Deploy the backend with migration `0020_ink_notebooks`; `GET /api/inknotes/sync/snapshot` on the tailnet URL must answer `200`.
+2. Deploy the backend with migration `0020_ink_notebooks`; `GET /api/inknotes/sync/snapshot` on the tailnet URL must answer `200` (with your token while `RAVEN_API_TOKEN` is set).
 3. Install ravenink beside ravenh; its server address is already the tailnet URL (no key to enter).
 4. Settings → Import from ravenh → Import notebooks; open a few and compare. Running it again is safe.
 5. Keep ravenh and the server's hnotes tables for as long as you like.
