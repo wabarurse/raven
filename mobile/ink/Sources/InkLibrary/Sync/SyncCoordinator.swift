@@ -7,7 +7,6 @@ public enum SyncStatus: Equatable {
   case idle(lastSync: Date?)
   case syncing
   case offline(String)
-  case unauthorized
   case serverUnsupported
   case failed(String)
 
@@ -17,7 +16,6 @@ public enum SyncStatus: Equatable {
     case .idle(let last): return last.map { "synced " + Self.relative($0) } ?? "not synced yet"
     case .syncing: return "syncing…"
     case .offline: return SyncText.unreachable
-    case .unauthorized: return "api token rejected"
     case .serverUnsupported: return "this server has no ink notebooks yet"
     case .failed(let why): return "sync failed: \(why)"
     }
@@ -34,7 +32,7 @@ public enum SyncStatus: Equatable {
   /// A problem the owner can fix in settings or that needs the server.
   public var isProblem: Bool {
     switch self {
-    case .unauthorized, .serverUnsupported, .failed, .offline: return true
+    case .serverUnsupported, .failed, .offline: return true
     default: return false
     }
   }
@@ -133,7 +131,6 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
         if report.deferred > 0 { requestSync(after: retryPeriod) }
       case .failure(let error):
         switch error as? ApiFailure {
-        case .unauthorized?: set(.unauthorized)
         case .serverLacksInkNotebooks?: set(.serverUnsupported)
         case .offline(let why)?: set(.offline(why)); requestSync(after: retryPeriod * 2)
         case .some(let failure): set(.failed(failure.description))
@@ -159,7 +156,7 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
 
   public func syncSettingsDidChange(_ settings: SyncSettings) {
     if !settings.isSyncAvailable { set(.disabled("no server address")) } else if case .disabled = status { set(.idle(lastSync: lastSync)) }
-    // A new address or token: try at once (a rejected token is cleared by a good one).
+    // A new address: try at once.
     requestSync(after: 0.5)
   }
 }

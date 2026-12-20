@@ -107,10 +107,10 @@ final class SyncTests: XCTestCase {
     XCTAssertTrue(try NotebookStorage.readAll(at: b.library.packageURL(made.id)).strokes.values.joined().contains { $0.color == InkColor(hex: UInt32(0x102030 + 9)) })
   }
 
-  func testEveryRequestCarriesTheBearerToken() async throws {
+  func testNoRequestCarriesAnAuthorization() async throws {
     _ = try await publish()
     XCTAssertFalse(server.requests.isEmpty)
-    for request in server.requests { XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret", "\(request.url!.path)") }
+    for request in server.requests { XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"), "\(request.url!.path)") }
   }
 
   func testOnlyChangedFilesGoUp() async throws {
@@ -328,13 +328,6 @@ final class SyncTests: XCTestCase {
   }
 
   // MARK: Failures
-
-  func testAWrongTokenIsReportedAsRejected() async throws {
-    _ = try a.library.create(template: .gridDark)
-    server.token = "other"
-    do { _ = try await a.sync(); XCTFail("must throw") } catch { XCTAssertEqual(error as? ApiFailure, .unauthorized) }
-    XCTAssertTrue(a.library.records[0].sync.dirty, "nothing is lost: it is sent when the token is right")
-  }
 
   func testAServerWithoutTheRoutesIsReportedAsSuch() async throws {
     server.routesExist = false

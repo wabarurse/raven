@@ -30,7 +30,7 @@ public struct ImportItem: Equatable {
 
 public struct ImportSummary: Equatable {
   public var items: [ImportItem] = []
-  /// The run stopped before the end (a rejected token, no connection, cancelled): the rest is for the next run.
+  /// The run stopped before the end (no connection, cancelled): the rest is for the next run.
   public var stopped: String?
   public var total = 0
 
@@ -261,13 +261,11 @@ public final class HnoteImporter {
     return HnoteBundle(hnote: hnote, blobs: blobs, previewPixels: previewPixels, deviceShortSide: deviceShortSide)
   }
 
-  /// A fetch with retries for a connection that drops; a 401 is not retried.
+  /// A fetch with retries for a connection that drops.
   private func get(_ blob: HnoteBlob) async throws -> Data? {
     var attempt = 0
     while true {
-      do { return try await source.data(of: blob) } catch ApiFailure.unauthorized {
-        throw ApiFailure.unauthorized
-      } catch {
+      do { return try await source.data(of: blob) } catch {
         attempt += 1
         if attempt >= retries { throw error }
         await backoff(attempt)
@@ -295,6 +293,6 @@ public final class HnoteImporter {
 
   /// A failure that every other notebook would meet too.
   static func stopsTheRun(_ why: String) -> Bool {
-    why == ApiFailure.unauthorized.description || why.hasPrefix(SyncText.unreachable) || why == ApiFailure.notConfigured.description
+    why.hasPrefix(SyncText.unreachable) || why == ApiFailure.notConfigured.description
   }
 }

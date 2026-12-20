@@ -29,7 +29,7 @@ public protocol HnoteSource {
   func data(of blob: HnoteBlob) async throws -> Data?
 }
 
-/// The real server, through the app's own transport seam and the sync settings (address, token on every call). Only GET requests are ever made.
+/// The real server, through the app's own transport seam and the sync settings (its address). Only GET requests are ever made.
 public final class ServerHnoteSource: HnoteSource {
   private let settings: SyncSettings
   private let transport: ApiTransport
@@ -55,8 +55,6 @@ public final class ServerHnoteSource: HnoteSource {
     var request = URLRequest(url: url, timeoutInterval: timeout)
     request.httpMethod = "GET"
     request.setValue("application/json", forHTTPHeaderField: "Accept")
-    let token = settings.token.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
     let data: Data, response: HTTPURLResponse
     do {
       (data, response) = try await transport.send(request)
@@ -67,7 +65,6 @@ public final class ServerHnoteSource: HnoteSource {
     }
     switch response.statusCode {
     case 200..<300: return (data, response)
-    case 401: throw ApiFailure.unauthorized
     case 404: return nil
     default: throw ApiFailure.http(response.statusCode, "")
     }

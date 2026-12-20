@@ -221,8 +221,7 @@ final class LibraryTests: XCTestCase {
 
   func testSettingsPinATestRunToItsOwnServer() {
     let defaults = UserDefaults(suiteName: "ink-settings-\(UUID().uuidString)")!
-    let tokens = MemoryTokenStore()
-    let prod = SyncSettings(defaults: defaults, tokens: tokens)
+    let prod = SyncSettings(defaults: defaults)
     XCTAssertEqual(prod.effectiveBaseURL?.absoluteString, SyncSettings.productionURL)
     prod.serverURL = "  http://192.168.1.5:8080/  "
     XCTAssertEqual(prod.effectiveBaseURL?.absoluteString, "http://192.168.1.5:8080")
@@ -231,35 +230,31 @@ final class LibraryTests: XCTestCase {
     prod.serverURL = "ftp://x"
     XCTAssertNil(prod.effectiveBaseURL)
 
-    let noServer = SyncSettings(defaults: defaults, tokens: tokens, isTestRun: true)
+    let noServer = SyncSettings(defaults: defaults, isTestRun: true)
     XCTAssertNil(noServer.effectiveBaseURL, "a test run without a test server has none: it can never reach production")
     XCTAssertFalse(noServer.isSyncAvailable)
-    let pinned = SyncSettings(defaults: defaults, tokens: tokens, isTestRun: true, testURL: "http://127.0.0.1:9999")
+    let pinned = SyncSettings(defaults: defaults, isTestRun: true, testURL: "http://127.0.0.1:9999")
     XCTAssertEqual(pinned.effectiveBaseURL?.absoluteString, "http://127.0.0.1:9999", "the test server wins over whatever is stored")
-    XCTAssertEqual(noServer.token, "")
-    noServer.token = " abc "
-    XCTAssertEqual(tokens.token(), " abc ", "the token store keeps what it is given (the keychain one trims)")
   }
 
   func testASavedOldDomainMovesToTheTailnetOnceAndAnythingElseStays() {
     let defaults = UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!
     defaults.set(" https://twozero-api.wq0x2e82a.com/ ", forKey: "ravenink.serverURL")
-    let moved = SyncSettings(defaults: defaults, tokens: MemoryTokenStore("kept"))
+    let moved = SyncSettings(defaults: defaults)
     XCTAssertEqual(moved.serverURL, "https://0x2e82a.tailc92ff8.ts.net:8443")
     XCTAssertEqual(moved.effectiveBaseURL?.absoluteString, SyncSettings.productionURL)
-    XCTAssertEqual(moved.token, "kept", "a token already on the device is still sent")
     moved.serverURL = "https://twozero-api.wq0x2e82a.com"
-    XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore()).serverURL, SyncSettings.productionURL, "an address typed later is moved on the next launch too")
+    XCTAssertEqual(SyncSettings(defaults: defaults).serverURL, SyncSettings.productionURL, "an address typed later is moved on the next launch too")
     defaults.set("http://192.168.1.5:8080", forKey: "ravenink.serverURL")
-    XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore()).serverURL, "http://192.168.1.5:8080", "another server is left alone")
+    XCTAssertEqual(SyncSettings(defaults: defaults).serverURL, "http://192.168.1.5:8080", "another server is left alone")
   }
 
   func testATestRunReachesOnlyALoopbackServer() {
     let defaults = UserDefaults(suiteName: "ink-test-\(UUID().uuidString)")!
-    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true).effectiveBaseURL, "no test server: no sync")
-    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: SyncSettings.productionURL).effectiveBaseURL)
-    XCTAssertNil(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: "http://192.168.1.5:8080").effectiveBaseURL)
-    XCTAssertEqual(SyncSettings(defaults: defaults, tokens: MemoryTokenStore(), isTestRun: true, testURL: "http://127.0.0.1:5000").effectiveBaseURL?.absoluteString, "http://127.0.0.1:5000")
+    XCTAssertNil(SyncSettings(defaults: defaults, isTestRun: true).effectiveBaseURL, "no test server: no sync")
+    XCTAssertNil(SyncSettings(defaults: defaults, isTestRun: true, testURL: SyncSettings.productionURL).effectiveBaseURL)
+    XCTAssertNil(SyncSettings(defaults: defaults, isTestRun: true, testURL: "http://192.168.1.5:8080").effectiveBaseURL)
+    XCTAssertEqual(SyncSettings(defaults: defaults, isTestRun: true, testURL: "http://127.0.0.1:5000").effectiveBaseURL?.absoluteString, "http://127.0.0.1:5000")
   }
 }
 

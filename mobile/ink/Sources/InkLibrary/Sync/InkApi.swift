@@ -34,8 +34,6 @@ public enum SyncText {
 }
 
 public enum ApiFailure: Error, Equatable, CustomStringConvertible {
-  /// 401: the token is missing or wrong.
-  case unauthorized
   /// 404 on a route: the server has no ink notebook support (it was not updated yet).
   case serverLacksInkNotebooks
   case notFound
@@ -47,7 +45,6 @@ public enum ApiFailure: Error, Equatable, CustomStringConvertible {
 
   public var description: String {
     switch self {
-    case .unauthorized: return "api token rejected"
     case .serverLacksInkNotebooks: return "this server does not know ink notebooks yet"
     case .notFound: return "not found on the server"
     case .http(let code, let message): return "server error \(code)\(message.isEmpty ? "" : ": " + message)"
@@ -58,7 +55,7 @@ public enum ApiFailure: Error, Equatable, CustomStringConvertible {
   }
 }
 
-/// The ink notebooks API (`/api/inknotes`), with the bearer token on every call. The sync engine's only door to the network; nothing else in the app
+/// The ink notebooks API (`/api/inknotes`), The sync engine's only door to the network; nothing else in the app
 /// knows a URL.
 public final class InkApi {
   private let settings: SyncSettings
@@ -123,8 +120,6 @@ public final class InkApi {
     request.httpBody = body
     if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
     request.setValue("application/json", forHTTPHeaderField: "Accept")
-    let token = settings.token.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !token.isEmpty { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
     let data: Data, response: HTTPURLResponse
     do {
       (data, response) = try await transport.send(request)
@@ -135,7 +130,6 @@ public final class InkApi {
     }
     switch response.statusCode {
     case 200..<300: return (data, response)
-    case 401: throw ApiFailure.unauthorized
     case 404:
       // A blob that is not there is a 404 with the server's error body; a route that does not exist is a 404 without one.
       if (try? JSONDecoder().decode(WireError.self, from: data))?.code == "NOT_FOUND" { throw ApiFailure.notFound }
