@@ -55,7 +55,7 @@ public enum ApiFailure: Error, Equatable, CustomStringConvertible {
   }
 }
 
-/// The ink notebooks API (`/api/inknotes`), The sync engine's only door to the network; nothing else in the app
+/// The ink notebooks API (`/api/inknotes`). The sync engine's only door to the network; nothing else in the app
 /// knows a URL.
 public final class InkApi {
   private let settings: SyncSettings

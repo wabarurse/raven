@@ -105,9 +105,10 @@ test("settings open in the editor, apply on save and the sync carries on", guard
   const s = start(data, 100, 30, { RAVEN_TEST_API_URL: api.url(), EDITOR: editor, VISUAL: "", RAVEN_TUI_STATS_FILE: stats });
   await waitForPill(s, "synced");
   await ex(s, "settings");
+  const path = join(data.path, "settings.toml");
+  await until("the editor's change to be saved", () => readFileSync(path, "utf8").includes('images = "blocks"'));
   await waitForPill(s, "synced");
   expect(s.modes().alternateScreen).toBe(true);
-  const path = join(data.path, "settings.toml");
   const toml = readFileSync(path, "utf8");
   expect(toml).toContain('images = "blocks"');
   expect(toml).toContain("# refine (Shift+R)");

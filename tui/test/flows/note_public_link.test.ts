@@ -159,7 +159,7 @@ test("shift s shares from the editor and the list and the marks follow", async (
     expect(serverPublic(api, id)).toBe(true);
     const pushes = api.calls().filter((c) => c.path() === "/api/sync/push");
     expect(pushes.length).toBeGreaterThan(0);
-    expect(pushes.every((c) => c.authorization === "Bearer share-token")).toBe(true);
+    expect(pushes.every((c) => c.authorization === null)).toBe(true);
     open(h, "Shared subject");
     expect(screen(h).split("\n")[0]).toContain("‹ notes  \u{f0ac} Shared subject");
     vim(h, "S");
