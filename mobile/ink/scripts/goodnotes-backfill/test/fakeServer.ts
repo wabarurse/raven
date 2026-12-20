@@ -39,6 +39,7 @@ export type FakeServer = {
   log: string[];
   failPushFor: Set<string>;
   failBlobsFor: Set<string>;
+  loseNextPushAnswerFor: Set<string>;
   stop: () => void;
 };
 
@@ -52,6 +53,7 @@ export const startFakeServer = (): FakeServer => {
   const log: string[] = [];
   const failPushFor = new Set<string>();
   const failBlobsFor = new Set<string>();
+  const loseNextPushAnswerFor = new Set<string>();
   let revision = 0;
 
   const server = Bun.serve({
@@ -95,16 +97,17 @@ export const startFakeServer = (): FakeServer => {
         const tombstone = deleted.get(first.id);
         const current = existing?.revision ?? tombstone;
         if (current !== undefined && first.baseRevision !== current && Date.parse(first.editedAt) <= Date.parse(existing?.editedAt ?? "1970-01-01T00:00:00Z")) {
-          return envelope({ results: [{ id: first.id, status: "rejected", revision: current }] });
+          return envelope({ results: [{ id: first.id, status: "rejected", revision: current, conflict: true, server: existing }] });
         }
         revision += 1;
         deleted.delete(first.id);
         rows.set(first.id, { ...first, revision });
+        if (loseNextPushAnswerFor.delete(first.id)) return problem(502, "BAD_GATEWAY", "the answer was lost on the way back");
         return envelope({ results: [{ id: first.id, status: "applied", revision }] });
       }
       return new Response("not found", { status: 404 });
     },
   });
 
-  return { url: `http://localhost:${String(server.port)}`, rows, deleted, blobs, log, failPushFor, failBlobsFor, stop: () => { void server.stop(true); } };
+  return { url: `http://localhost:${String(server.port)}`, rows, deleted, blobs, log, failPushFor, failBlobsFor, loseNextPushAnswerFor, stop: () => { void server.stop(true); } };
 };

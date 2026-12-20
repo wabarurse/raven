@@ -169,6 +169,38 @@ describe("--apply", () => {
     expect(errors.some((error) => error.includes("notebook was not recorded"))).toBe(true);
   });
 
+  test("a push whose answer is lost on the way back is retried and counts as written, not failed", async () => {
+    const probe = await mustRun(optionsFor({ apply: true }));
+    const [first] = [...server.rows.keys()];
+    if (first === undefined) throw new Error("no rows");
+    server.rows.clear();
+    server.blobs.clear();
+    server.loseNextPushAnswerFor.add(first);
+    const { result } = await mustRun(optionsFor({ apply: true }));
+    expect(probe.result.summary.imported).toBe(3);
+    expect(result.exitCode).toBe(0);
+    expect(result.summary).toMatchObject({ imported: 3, failed: 0, verified: 3 });
+    expect(server.rows.size).toBe(3);
+  });
+
+  test("a notebook a device changed on the server during the run is not overwritten", async () => {
+    await mustRun(optionsFor({ apply: true }));
+    await writeSource("x/Top.goodnotes", "doc-3\nink three, changed");
+    const recording = recorder();
+    const deviceEdit = (): void => {
+      for (const row of server.rows.values()) {
+        if (row.title === "x / Top") server.rows.set(row.id, { ...row, title: "Top (on the iPad)", editedAt: "2030-01-01T00:00:00Z", revision: row.revision + 100 });
+      }
+    };
+    const { result } = await mustRun(optionsFor({ apply: true, update: true }), {
+      ...recording,
+      reporter: { ...recording.reporter, notebookStarted: (index, title) => { if (title === "x / Top") deviceEdit(); recording.reporter.notebookStarted(index, title); } },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(recording.finished.find((report) => report.title === "x / Top")?.error).toContain("holds a newer edit");
+    expect([...server.rows.values()].map((row) => row.title)).toContain("Top (on the iPad)");
+  });
+
   test("the same Goodnotes notebook twice in one run is written once", async () => {
     await writeSource("x/copy/Set 1 copy.goodnotes", "doc-1\nink one");
     const { result, recording } = await mustRun(optionsFor({ apply: true }));

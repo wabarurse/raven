@@ -10,7 +10,7 @@ import type { Decision, Existence } from "./plan.ts";
 import { fail, messageOf, ok } from "./result.ts";
 import type { Result } from "./result.ts";
 import { createServer } from "./server.ts";
-import type { BlobRef, InkServer, RemoteNotebook } from "./server.ts";
+import type { BlobRef, InkServer, RemoteNotebook, Snapshot } from "./server.ts";
 
 export type RunOptions = {
   input: string;
@@ -110,7 +110,8 @@ const writeNotebook = async (
     baseRevision: decision.baseRevision,
   });
   if (!pushed.ok) return fail(`the files are up but the notebook was not recorded: ${pushed.error}. A rerun is safe`);
-  if (pushed.data.status !== "applied") return fail(`the server did not accept the notebook (${pushed.data.status}): it holds a newer edit`);
+  const alreadyThere = pushed.data.server !== null && sameContent(pushed.data.server, local);
+  if (pushed.data.status !== "applied" && !alreadyThere) return fail(`the server did not accept the notebook (${pushed.data.status}): it holds a newer edit`);
   reporter.stageDone("upload", `${String(uploads.length)} files, ${sizeText(totalBytes)}`);
   return ok(true);
 };
@@ -141,6 +142,77 @@ const noteOf = (existence: Existence, decision: Decision, apply: boolean): strin
   if (decision.action === "skip") return decision.reason;
   if (decision.action === "update") return apply ? "replaced on the server" : "would replace it on the server";
   return existence === "new" ? (apply ? "added to the server" : "would add to the server") : apply ? "added" : "would add";
+};
+
+type RunContext = { options: RunOptions; server: InkServer; snapshot: Snapshot; seen: Set<string>; reporter: Reporter };
+
+type SourceOutcome = { report: NotebookReport; written: Converted | null };
+
+const planAndWrite = async (context: RunContext, base: NotebookReport, local: Converted): Promise<SourceOutcome> => {
+  const { options, snapshot, seen } = context;
+  const existence = classify(local, snapshot, seen);
+  seen.add(local.notebookId);
+  const decision = decide(existence, local, snapshot, options);
+  const report: NotebookReport = {
+    ...base,
+    outcome: decision.action,
+    existence,
+    pages: local.pageCount,
+    stats: local.stats,
+    bytes: local.bytes,
+    note: noteOf(existence, decision, options.apply),
+  };
+  if (!options.apply || decision.action === "skip") return { report, written: null };
+  const done = await writeNotebook(context.server, local, decision, snapshot.notebooks.get(local.notebookId), context.reporter);
+  return done.ok ? { report: { ...report, written: true }, written: local } : { report: failed(report, done.error), written: null };
+};
+
+const processSource = async (context: RunContext, index: number, source: Source, workDirectory: string): Promise<SourceOutcome> => {
+  const { options, reporter } = context;
+  const base = blank(index, source);
+  try {
+    reporter.stageProgress("convert", 0, 1, "converting");
+    const converted = await convertFile({
+      converter: options.converter,
+      file: source.file,
+      title: source.title,
+      workDirectory,
+      strict: options.strict,
+      onOutput: (text) => { reporter.converterOutput(source.title, text); },
+    });
+    if (!converted.ok) return { report: failed(base, converted.error), written: null };
+    const local = converted.data;
+    reporter.stageDone("convert", `${String(local.pageCount)} pages, ${String(local.stats.strokes)} strokes`);
+    if (local.stats.leftOut > 0) await keepLeftOut(workDirectory, options.leftOutDirectory, index);
+    return await planAndWrite(context, base, local);
+  } catch (error) {
+    return { report: failed(base, `unexpected: ${messageOf(error)}`), written: null };
+  }
+};
+
+const verifyWritten = async (
+  server: InkServer,
+  written: readonly { local: Converted; position: number }[],
+  reports: NotebookReport[],
+  reporter: Reporter,
+): Promise<number | null> => {
+  const after = await server.pull();
+  if (!after.ok) {
+    reporter.notice(`could not read the server back to verify: ${after.error}`);
+    return null;
+  }
+  let verified = 0;
+  for (const { local, position } of written) {
+    const remote = after.data.notebooks.get(local.notebookId);
+    if (remote !== undefined && sameContent(remote, local)) {
+      verified += 1;
+      continue;
+    }
+    const original = reports[position];
+    if (original !== undefined) reports[position] = failed(original, "pushed, but reading the server back does not show it as pushed");
+    reporter.notice(`verify failed: ${local.title} is not on the server as pushed`);
+  }
+  return verified;
 };
 
 export const run = async (options: RunOptions, reporter: Reporter): Promise<Result<RunResult>> => {
@@ -179,78 +251,18 @@ export const run = async (options: RunOptions, reporter: Reporter): Promise<Resu
   const seen = new Set<string>();
 
   for (const [position, source] of sources.entries()) {
-    const index = position + 1;
     const begun = Date.now();
-    const base = blank(index, source);
-    reporter.notebookStarted(index, source.title);
-    const workDirectory = join(options.workRoot, String(index).padStart(3, "0"));
-    let report: NotebookReport;
-    try {
-      reporter.stageProgress("convert", 0, 1, "converting");
-      const converted = await convertFile({
-        converter: options.converter,
-        file: source.file,
-        title: source.title,
-        workDirectory,
-        strict: options.strict,
-        onOutput: (text) => { reporter.converterOutput(source.title, text); },
-      });
-      if (!converted.ok) {
-        report = failed(base, converted.error);
-      } else {
-        const local = converted.data;
-        reporter.stageDone("convert", `${String(local.pageCount)} pages, ${String(local.stats.strokes)} strokes`);
-        if (local.stats.leftOut > 0) await keepLeftOut(workDirectory, options.leftOutDirectory, index);
-        const existence = classify(local, snapshot.data, seen);
-        seen.add(local.notebookId);
-        const decision = decide(existence, local, snapshot.data, options);
-        report = {
-          ...base,
-          outcome: decision.action,
-          existence,
-          pages: local.pageCount,
-          stats: local.stats,
-          bytes: local.bytes,
-          note: noteOf(existence, decision, options.apply),
-        };
-        if (options.apply && decision.action !== "skip") {
-          const done = await writeNotebook(server, local, decision, snapshot.data.notebooks.get(local.notebookId), reporter);
-          if (done.ok) {
-            report = { ...report, written: true };
-            written.push({ local, position });
-          } else {
-            report = failed(report, done.error);
-          }
-        }
-      }
-    } catch (error) {
-      report = failed(base, `unexpected: ${messageOf(error)}`);
-    }
+    const workDirectory = join(options.workRoot, String(position + 1).padStart(3, "0"));
+    reporter.notebookStarted(position + 1, source.title);
+    const outcome = await processSource({ options, server, snapshot: snapshot.data, seen, reporter }, position + 1, source, workDirectory);
     if (!options.keepWork) await rm(workDirectory, { recursive: true, force: true });
-    report = { ...report, seconds: (Date.now() - begun) / 1000 };
+    if (outcome.written !== null) written.push({ local: outcome.written, position });
+    const report = { ...outcome.report, seconds: (Date.now() - begun) / 1000 };
     reports.push(report);
     reporter.notebookFinished(report);
   }
 
-  let verified: number | null = null;
-  if (options.apply && written.length > 0) {
-    const after = await server.pull();
-    if (!after.ok) {
-      reporter.notice(`could not read the server back to verify: ${after.error}`);
-    } else {
-      verified = 0;
-      for (const { local, position } of written) {
-        const remote = after.data.notebooks.get(local.notebookId);
-        if (remote !== undefined && sameContent(remote, local)) {
-          verified += 1;
-          continue;
-        }
-        const original = reports[position];
-        if (original !== undefined) reports[position] = failed(original, "pushed, but reading the server back does not show it as pushed");
-        reporter.notice(`verify failed: ${local.title} is not on the server as pushed`);
-      }
-    }
-  }
+  const verified = options.apply && written.length > 0 ? await verifyWritten(server, written, reports, reporter) : null;
 
   const summary = totalsOf(reports, mode, (Date.now() - started) / 1000, verified);
   reporter.runFinished(summary);

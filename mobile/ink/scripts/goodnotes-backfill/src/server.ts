@@ -29,7 +29,7 @@ const pullSchema = z.object({
 
 const pushSchema = z.object({
   data: z.object({
-    results: z.array(z.object({ id: z.string(), status: z.string(), revision: z.number().default(0) })),
+    results: z.array(z.object({ id: z.string(), status: z.string(), revision: z.number().default(0), server: remoteNotebookSchema.optional() })),
   }),
 });
 
@@ -57,7 +57,7 @@ export type BlobRef =
   | { kind: "page"; id: string; hash: string }
   | { kind: "asset"; hash: string };
 
-export type PushOutcome = { status: string; revision: number };
+export type PushOutcome = { status: string; revision: number; server: RemoteNotebook | null };
 
 export type InkServer = {
   readonly url: string;
@@ -96,35 +96,41 @@ const readError = async (response: Response): Promise<string> => {
   return `server answered ${String(response.status)}${detail.length > 0 ? `: ${detail}` : ""}`;
 };
 
+type CallInit = { body?: string | Uint8Array; contentType?: string; timeoutMs: number };
+
+type Attempt = { done: true; result: Result<Response> } | { done: false; error: string };
+
+const attemptOnce = async (doFetch: typeof fetch, method: string, address: string, init: CallInit): Promise<Attempt> => {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (init.contentType !== undefined) headers["Content-Type"] = init.contentType;
+  try {
+    const response = await doFetch(address, {
+      method,
+      headers,
+      ...(init.body !== undefined ? { body: init.body } : {}),
+      signal: AbortSignal.timeout(init.timeoutMs),
+    });
+    if (response.status >= 500) return { done: false, error: await readError(response) };
+    return { done: true, result: response.ok ? ok(response) : fail(await readError(response)) };
+  } catch (error) {
+    return { done: false, error: `${UNREACHABLE} (${messageOf(error)})` };
+  }
+};
+
 export const createServer = (baseUrl: string, options: ServerOptions = {}): InkServer => {
   const url = baseUrl.replace(/\/+$/, "");
   const doFetch = options.fetch ?? fetch;
-  const attempts = options.attempts ?? 3;
-  const retryDelayMs = options.retryDelayMs ?? 500;
+  const attempts = options.attempts ?? 5;
+  const retryDelayMs = options.retryDelayMs ?? 1000;
   const now = options.now ?? ((): Date => new Date());
 
-  const request = async (method: string, path: string, init: { body?: string | Uint8Array; contentType?: string; timeoutMs: number }): Promise<Result<Response>> => {
+  const request = async (method: string, path: string, init: CallInit): Promise<Result<Response>> => {
     let lastError = UNREACHABLE;
     for (let attempt = 1; attempt <= attempts; attempt++) {
-      if (attempt > 1) await Bun.sleep(retryDelayMs * (attempt - 1));
-      try {
-        const headers: Record<string, string> = { Accept: "application/json" };
-        if (init.contentType !== undefined) headers["Content-Type"] = init.contentType;
-        const response = await doFetch(`${url}/api/inknotes/${path}`, {
-          method,
-          headers,
-          ...(init.body !== undefined ? { body: init.body } : {}),
-          signal: AbortSignal.timeout(init.timeoutMs),
-        });
-        if (response.status >= 500) {
-          lastError = await readError(response);
-          continue;
-        }
-        if (!response.ok) return fail(await readError(response));
-        return ok(response);
-      } catch (error) {
-        lastError = `${UNREACHABLE} (${messageOf(error)})`;
-      }
+      if (attempt > 1) await Bun.sleep(retryDelayMs * 2 ** (attempt - 2));
+      const outcome = await attemptOnce(doFetch, method, `${url}/api/inknotes/${path}`, init);
+      if (outcome.done) return outcome.result;
+      lastError = outcome.error;
     }
     return fail(lastError);
   };
@@ -171,7 +177,7 @@ export const createServer = (baseUrl: string, options: ServerOptions = {}): InkS
       const parsed = pushSchema.safeParse(answer.data);
       const first = parsed.success ? parsed.data.data.results[0] : undefined;
       if (first === undefined) return fail("unexpected answer to the push");
-      return ok({ status: first.status, revision: first.revision });
+      return ok({ status: first.status, revision: first.revision, server: first.server ?? null });
     },
   };
 };
