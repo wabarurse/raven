@@ -76,7 +76,8 @@ final class RealApiTests: XCTestCase {
     XCTAssertEqual(try pulled().notes.count, 0, "the stack is this run's own, empty")
 
     let app = TestApp.launch(server: server)
-    let pill = app.buttons["sync-pill"]
+    app.openLibrary()
+    let pill = app.buttons["library-sync-pill"]
     waitFor(pill.waitToExist(15), "value BEGINSWITH %@", "api token rejected", "no token yet: the sync says the token was rejected")
 
     // The token goes in the way a user enters it.
@@ -86,20 +87,20 @@ final class RealApiTests: XCTestCase {
     field.tap()
     field.typeText(token)
     app.buttons["save-token-button"].tap()
-    app.buttons["done"].tap()
+    app.buttons["done-button"].tap()
     app.otherElements["sheet"].waitToVanish()
     waitFor(pill, "value BEGINSWITH %@", "synced", "with the token the sync goes through")
 
     // Phone → server.
-    app.buttons["new-note-button"].tap()
+    app.buttons["library-new-button"].tap()
     let editor = app.textViews["note-editor"]
     editor.waitToExist()
     editor.typeText("written on the phone")
-    app.buttons["format-dismiss-keyboard"].tap()
+    app.buttons["format-dismiss-keyboard"].waitToExist().tap()
     let mine = try waitForServerNote { $0["content"] as? String == "written on the phone" }
     XCTAssertEqual(mine["title"] as? String, "new note (1)")
     let mineId = try XCTUnwrap(mine["id"] as? String)
-    app.buttons["back-button"].tap()
+    app.openLibrary()
 
     // Server → phone: another device pushes a picture, a note that embeds it, and an edit to the phone's note.
     let format = UIGraphicsImageRendererFormat()
@@ -132,13 +133,12 @@ final class RealApiTests: XCTestCase {
     // The picture comes from the real API (MinIO behind it), with the token; a tap on it opens the attachment.
     Thread.sleep(forTimeInterval: 2.5)
     Shots.save("real-api-picture")
-    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: 71 + 2 * 25.6 + 80)).tap()
+    editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: 95 + 2 * 25.6 + 80)).tap()
     XCTAssertEqual(app.staticTexts["file-name"].waitToExist().label, "harbour.png")
     XCTAssertTrue(app.descendants(matching: .any)["file-image"].waitForExistence(timeout: 8), "the picture was fetched from the real API and is shown")
-    app.buttons["back-button"].tap()
+    app.buttons["file-back-button"].tap()
     editor.waitToExist()
-    app.buttons["back-button"].tap()
-
+    app.openLibrary()
     app.buttons.matching(identifier: "note-row").matching(NSPredicate(format: "label == %@", "new note (1)")).firstMatch.waitToExist().tap()
     waitFor(editor.waitToExist(), "value == %@", "written on the phone\nand edited elsewhere", "the edit made on the other device replaced the phone's copy")
 
