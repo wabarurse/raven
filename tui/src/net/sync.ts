@@ -5,7 +5,7 @@ import { err, errorText, ok, type Result } from "../result";
 import type { StoreError } from "../store/errors";
 import { BlobDir, originalRel, REVISION_CURSOR, Store, thumbnailRel } from "../store/repo";
 import { stableFileUrl, stableThumbnailUrl } from "../core/attachments";
-import { ApiClient, apiErrorText, encodeUriComponent, isTokenRejected, type ApiError } from "./api";
+import { ApiClient, apiErrorText, encodeUriComponent, type ApiError } from "./api";
 import type { ErrorKind, Observer } from "./status";
 import { noteToWire, PullResponse, PushResponse, type SyncFilePush, type SyncNote } from "./wire";
 
@@ -14,9 +14,6 @@ export type SyncError = { t: "api"; error: ApiError } | { t: "store"; error: Sto
 export function syncErrorKind(e: SyncError): ErrorKind {
   if (e.t !== "api") {
     return "other";
-  }
-  if (isTokenRejected(e.error)) {
-    return "token";
   }
   return e.error.t === "network" ? "unreachable" : "other";
 }

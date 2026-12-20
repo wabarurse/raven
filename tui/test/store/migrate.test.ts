@@ -61,12 +61,12 @@ function assertMoved(c: Case): void {
   const toml = readFileSync(join(base, "settings.toml"), "utf8");
   const parsed = must(parseSettings(toml)).settings;
   expect(parsed.serverUrl).toBe(legacy.SERVER);
-  expect(parsed.apiToken.expose()).toBe(legacy.TOKEN);
+  expect(toml.includes(legacy.TOKEN)).toBe(false);
   expect(parsed.display.images).toBe("blocks");
   expect([parsed.graph.tags, parsed.graph.attachments, parsed.graph.orphans]).toEqual([false, true, false]);
-  expect(toml.split("\n").length).toBe(TEMPLATE.split("\n").length + 1);
+  expect(toml.split("\n").length).toBe(TEMPLATE.split("\n").length);
   const dev = must(parseSettings(readFileSync(join(base, "dev/settings.toml"), "utf8"))).settings;
-  expect([dev.serverUrl, dev.apiToken.expose()]).toEqual([legacy.DEV_SERVER, legacy.DEV_TOKEN]);
+  expect(dev.serverUrl).toBe(legacy.DEV_SERVER);
   for (const [rel, b64] of legacy.snapshot(base)) {
     expect(Buffer.from(b64, "base64").toString("utf8")).not.toContain(legacy.ANTHROPIC_KEY);
     expect(rel).not.toContain("anthropic");

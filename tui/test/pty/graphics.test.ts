@@ -14,7 +14,6 @@ import type { TempData } from "../kit/tempData";
 
 const temp = tempDirs();
 const TITLE = "pictures";
-const TOKEN = "pty-v6-token";
 const PREVIEW = "/api/hnotes/hn-a/pages/p1/blobs/preview";
 const COLS = 100;
 const ROWS = 64;
@@ -60,7 +59,6 @@ const setup = (data: TempData, api: FakeApi): void => {
     throw new Error("a note");
   }
   opened.data.close();
-  api.requireToken(TOKEN);
   const remote = api.remote();
   remote.setHnotes([{ id: "hn-a", title: "Whiteboard", previewUrl: null, isPinned: false, createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-03T00:00:00Z" }]);
   remote.setPages("hn-a", [{ id: "p1", hnoteId: "hn-a", position: 0, previewUrl: `{origin}${PREVIEW}?v=1`, drawingUrl: null, backgroundUrl: null, template: "blank", images: [], createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-03T00:00:00Z" }]);
@@ -128,7 +126,7 @@ const run = async (t: Terminal): Promise<void> => {
   try {
     const data = temp();
     setup(data, api);
-    const s = start(data, COLS, ROWS, { ...t.env, RAVEN_TUI_IMAGES: "auto", RAVEN_TEST_API_URL: api.url(), RAVEN_API_TOKEN: TOKEN });
+    const s = start(data, COLS, ROWS, { ...t.env, RAVEN_TUI_IMAGES: "auto", RAVEN_TEST_API_URL: api.url() });
     if (t.answers !== null) {
       s.respond(answering({ sizing: false, kitty: false, cell: CELL, size: [COLS, ROWS], ...t.answers }));
     }
@@ -225,7 +223,7 @@ test("Apple Terminal gets half blocks and Quick Look opens and closes from raven
       return readLog();
     };
     const count = (text: string, needle: string): number => text.split(needle).length - 1;
-    const s = start(data, COLS, ROWS, { TERM_PROGRAM: "Apple_Terminal", RAVEN_TUI_IMAGES: "auto", RAVEN_TEST_API_URL: api.url(), RAVEN_API_TOKEN: TOKEN, RAVEN_TUI_OPENER: script });
+    const s = start(data, COLS, ROWS, { TERM_PROGRAM: "Apple_Terminal", RAVEN_TUI_IMAGES: "auto", RAVEN_TEST_API_URL: api.url(), RAVEN_TUI_OPENER: script });
     s.respond(answering({ sizing: false, kitty: false, cell: CELL, size: [COLS, ROWS], da: "\x1b[?1;2c" }));
     await s.waitForText(TITLE);
     await Bun.sleep(500);

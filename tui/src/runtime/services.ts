@@ -5,11 +5,10 @@ import { HttpClient, type Policy } from "../net/guard";
 import { Engine } from "../net/sync";
 import { tryLock, type FileLock } from "../store/locks";
 import { BlobDir, Store } from "../store/repo";
-import type { Secret } from "../store/settings";
 import { handle as remoteHandle } from "./remoteWorker";
 import { handle as syncHandle, readShared, writeShared } from "./syncWorker";
 
-export type SyncLaunch = { dbPath: string; blobsDir: string; policy: Policy; server: string; token: Secret; leader: [string, string] | null };
+export type SyncLaunch = { dbPath: string; blobsDir: string; policy: Policy; server: string; leader: [string, string] | null };
 
 export class SyncService {
   private engine: Engine;
@@ -23,7 +22,7 @@ export class SyncService {
     private launch: SyncLaunch,
     private send: (e: Event) => void,
   ) {
-    this.engine = new Engine(new ApiClient(new HttpClient(launch.policy), launch.server, launch.token), new BlobDir(launch.blobsDir));
+    this.engine = new Engine(new ApiClient(new HttpClient(launch.policy), launch.server), new BlobDir(launch.blobsDir));
   }
 
   request(r: SyncRequest): void {
@@ -85,8 +84,8 @@ export class RemoteService {
   private api: ApiClient;
   private blobs: BlobDir;
 
-  constructor(blobsDir: string, policy: Policy, server: string, token: Secret, private send: (e: Event) => void) {
-    this.api = new ApiClient(new HttpClient(policy), server, token);
+  constructor(blobsDir: string, policy: Policy, server: string, private send: (e: Event) => void) {
+    this.api = new ApiClient(new HttpClient(policy), server);
     this.blobs = new BlobDir(blobsDir);
   }
 

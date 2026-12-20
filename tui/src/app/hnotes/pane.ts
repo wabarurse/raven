@@ -159,7 +159,7 @@ export function render(app: App, frame: Frame, area: Rect): void {
   if (pages === undefined) {
     buffer.setString(body.x + 1, body.y + 1, LOADING_PAGES, quiet);
   } else if (!pages.ok) {
-    const why = pages.error.tokenRejected ? "api token rejected \u00b7 check settings" : `${PAGES_FAILED} ${pages.error.message}`;
+    const why = `${PAGES_FAILED} ${pages.error.message}`;
     buffer.setStringn(body.x + 1, body.y + 1, why, Math.max(0, body.width - 2), fg(base, theme.danger));
     const again = "[ try again ]";
     buffer.setString(body.x + 1, body.y + 3, again, bg(base, theme.hover));

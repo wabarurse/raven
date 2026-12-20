@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiClient, isTokenRejected } from "../../src/net/api";
+import { ApiClient } from "../../src/net/api";
 import { HttpClient } from "../../src/net/guard";
 import { getHandwritten, handwrittenPages, INK_VIEW_ONLY, isInkNotebook, listHandwritten } from "../../src/net/handwritten";
 import { hnoteImage, hnoteLabel } from "../../src/net/remote";
@@ -12,7 +12,6 @@ import { Secret } from "../../src/store/settings";
 import { FakeApi } from "../kit/fakeApi";
 import { must } from "./device";
 
-const TOKEN = "ink-token";
 const apis: FakeApi[] = [];
 const dirs: string[] = [];
 
@@ -27,13 +26,12 @@ afterEach(() => {
 
 function start(): FakeApi {
   const a = FakeApi.start();
-  a.requireToken(TOKEN);
   apis.push(a);
   return a;
 }
 
-function client(api: FakeApi, token = TOKEN): ApiClient {
-  return new ApiClient(new HttpClient("loopbackOnly"), api.url(), new Secret(token));
+function client(api: FakeApi): ApiClient {
+  return new ApiClient(new HttpClient("loopbackOnly"), api.url());
 }
 
 const hnote = (id: string, title: string, created: string) => ({ id, title, createdAt: created, updatedAt: created });
@@ -90,7 +88,7 @@ test("an untitled notebook is untitled", async () => {
   expect(hnoteLabel(list[0] ?? hnote("x", "", ""))).toBe("untitled");
 });
 
-test("a notebook has one page, its cover, fetched with the token", async () => {
+test("a notebook has one page, its cover", async () => {
   const api = start();
   api.remote().setInknotes([notebook("n", "Covered", "2026-12-01T00:00:00Z", { hasCover: true }), notebook("m", "Bare", "2026-12-02T00:00:00Z")]);
   api.remote().setBlob("/api/inknotes/n/blobs/cover", "image/png", new TextEncoder().encode("cover png"));
@@ -100,7 +98,7 @@ test("a notebook has one page, its cover, fetched with the token", async () => {
   expect(pages.length).toBe(1);
   const url = pages[0]?.previewUrl ?? "";
   expect(new TextDecoder().decode(must(await hnoteImage(c, url)))).toBe("cover png");
-  expect(api.apiCalls().filter((call) => call.path().endsWith("/cover")).every((call) => call.authorization === `Bearer ${TOKEN}`)).toBe(true);
+  expect(api.apiCalls().filter((call) => call.path().endsWith("/cover")).length).toBeGreaterThan(0);
   expect(must(await handwrittenPages(c, "m"))[0]?.previewUrl).toBeNull();
   expect(hnoteLabel(must(await getHandwritten(c, "n")))).toBe("Covered");
 });
@@ -132,11 +130,4 @@ test("an ink notebook is never bookmarked from the terminal; an hnote still is",
   const done = await handle(c, blobs, { t: "bookmarkHnote", id: "hn-a", on: true });
   expect(done?.t === "bookmarked" && done.answer.ok).toBe(true);
   expect(api.apiCalls().some((call) => call.method === "PATCH")).toBe(true);
-});
-
-test("a rejected token is reported, not mistaken for a missing route", async () => {
-  const api = start();
-  api.remote().setInknotes([notebook("n", "Ink", "2026-12-01T00:00:00Z")]);
-  const r = await listHandwritten(client(api, "wrong"));
-  expect(!r.ok && isTokenRejected(r.error)).toBe(true);
 });

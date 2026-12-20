@@ -45,21 +45,19 @@ test("the self-test passes on an empty data dir and leaves it clean", async () =
 test("the self-test names the server it would use without contacting it", async () => {
   const dir = temp();
   writeFileSync(join(dir, "settings.toml"), 'server_url = "https://notes.example.invalid"\n');
-  const out = await selfTest(dir, { RAVEN_API_TOKEN: "sekret-from-env" });
+  const out = await selfTest(dir);
   expect(out.code).toBe(0);
   expect(out.stdout).toContain("https://notes.example.invalid \u00b7 not contacted");
-  expect(out.stdout.includes("sekret-from-env") || out.stderr.includes("sekret-from-env")).toBe(false);
-  expect(readFileSync(join(dir, "settings.toml"), "utf8")).not.toContain("sekret-from-env");
 });
 
-test("the self-test reports a rejected token on the pinned server", async () => {
+test("the self-test says when the pinned server does not answer", async () => {
   const dir = temp();
   const api = FakeApi.start();
   apis.push(api);
-  api.requireToken("right");
-  const out = await selfTest(dir, { RAVEN_TEST_API_URL: api.url(), RAVEN_API_TOKEN: "wrong" });
+  api.stop();
+  const out = await selfTest(dir, { RAVEN_TEST_API_URL: api.url() });
   expect(out.code).toBe(1);
-  expect(out.stdout).toContain("the server rejected this api token.");
+  expect(out.stdout).toContain("can't reach server \u2014 on tailscale?");
   expect(out.stdout.endsWith("self-test FAILED\n")).toBe(true);
 });
 

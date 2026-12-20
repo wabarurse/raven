@@ -7,7 +7,7 @@ import { testConnection } from "../runtime/syncWorker";
 import { storeErrorText } from "../store/errors";
 import { APP_NAME, DataDir, type RunEnv } from "../store/paths";
 import { SCHEMA_VERSION, Store, userVersion } from "../store/repo";
-import { defaultSettings, parseSettings, problemText, Secret, type Settings } from "../store/settings";
+import { defaultSettings, parseSettings, problemText, type Settings } from "../store/settings";
 
 export type Report = { text: string; passed: boolean };
 
@@ -102,13 +102,8 @@ function checkSettings(path: string): [Check, Settings] {
   return parsed.ok ? [ok(`${path} \u00b7 parses`), parsed.data.settings] : [err(problemText(parsed.error)), defaultSettings()];
 }
 
-function legacyToken(settings: Settings, envToken: string | null): Secret {
-  const fromEnv = new Secret(envToken ?? "");
-  return fromEnv.isEmpty() ? settings.apiToken : fromEnv;
-}
-
-async function checkPinned(server: string, token: Secret): Promise<Check> {
-  const [answer, failed] = await testConnection(new HttpClient("loopbackOnly"), server, token.expose());
+async function checkPinned(server: string): Promise<Check> {
+  const [answer, failed] = await testConnection(new HttpClient("loopbackOnly"), server);
   const line = `${server} \u00b7 pinned by RAVEN_TEST_API_URL \u00b7 ${answer}`;
   return failed ? err(line) : ok(line);
 }
@@ -128,8 +123,7 @@ export async function selfTest(env: RunEnv, v: (name: string) => string | null, 
     checks.push(["settings", settingsCheck]);
     const pinned = v("RAVEN_TEST_API_URL");
     const server = resolveApiUrl(pinned, settings.serverUrl, v("RAVEN_API_URL"), env.isDev);
-    const token = legacyToken(settings, v("RAVEN_API_TOKEN"));
-    checks.push(["server", pinned !== null ? await checkPinned(server, token) : ok(`${server} \u00b7 not contacted`)]);
+    checks.push(["server", pinned !== null ? await checkPinned(server) : ok(`${server} \u00b7 not contacted`)]);
   }
   checks.push(["network guard", await checkGuard()]);
   const passed = checks.every(([, c]) => c.ok);

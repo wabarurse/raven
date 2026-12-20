@@ -14,16 +14,9 @@ import { FakeApi, type Call } from "../kit/fakeApi";
 import { set } from "../kit/graph";
 import { blocked, connect, Harness, net, type Env } from "../kit/harness";
 
-const TOKEN = "flows-terminal-token";
-const BEARER = `Bearer ${TOKEN}`;
-
 const calls = (api: FakeApi): Call[] => api.apiCalls();
 const pulled = (api: FakeApi): boolean => calls(api).some((c) => c.path() === "/api/sync/pull");
 const settingsPath = (h: Harness): string => join(h.dir, "settings.toml");
-const storedToken = (h: Harness): string => {
-  const r = parseSettings(readFileSync(settingsPath(h), "utf8"));
-  return r.ok ? r.data.settings.apiToken.expose() : "";
-};
 const pill = (h: Harness): string => {
   const label = h.app.sync.enabled ? h.app.sync.label(h.now) : "";
   return label !== "" && screen(h).includes(label) ? label : "";
@@ -63,25 +56,7 @@ const withApis = async (n: number, body: (apis: FakeApi[]) => Promise<void>): Pr
   }
 };
 
-test("a token in settings.toml is sent with every api request", async () => {
-  await withApis(1, async ([api]) => {
-    if (api === undefined) {
-      return;
-    }
-    api.requireToken(TOKEN);
-    const h = Harness.withNotes(100, 30);
-    set(h, "api_token", TOKEN);
-    await live(h, server(api));
-    expect(pulled(api)).toBe(true);
-    expect(pill(h)).toBe("synced · just now");
-    expect(calls(api).length).toBeGreaterThan(0);
-    expect(calls(api).every((c) => c.authorization === BEARER)).toBe(true);
-    expect(screen(h)).not.toContain(TOKEN);
-    expect(blocked(h)).toEqual([]);
-  });
-});
-
-test("without a token nothing is sent and an open server syncs as before", async () => {
+test("no authorization header is sent and the server syncs", async () => {
   await withApis(1, async ([api]) => {
     if (api === undefined) {
       return;
@@ -93,36 +68,6 @@ test("without a token nothing is sent and an open server syncs as before", async
     expect(pill(h).startsWith("synced")).toBe(true);
     expect(readFileSync(settingsPath(h), "utf8")).toBe(TEMPLATE);
     expect(fileMode(settingsPath(h))).toBe(0o600);
-  });
-});
-
-test("a 401 reads as api token rejected and saving the right token recovers the sync", async () => {
-  await withApis(1, async ([api]) => {
-    if (api === undefined) {
-      return;
-    }
-    api.requireToken(TOKEN);
-    const h = Harness.withNotes(100, 30);
-    await live(h, server(api));
-    expect(pill(h)).toBe("api token rejected · check settings");
-    editorSets(h, "api_token", TOKEN);
-    await exNet(h, "settings");
-    expect(h.edits).toBe(1);
-    expect(storedToken(h)).toBe(TOKEN);
-    expect(pill(h)).toBe("synced · just now");
-    expect(screen(h)).not.toContain(TOKEN);
-    let before = calls(api).length;
-    await exNet(h, "sync");
-    expect(pill(h).startsWith("synced")).toBe(true);
-    let after = calls(api).slice(before);
-    expect(after.length).toBeGreaterThan(0);
-    expect(after.every((c) => c.authorization === BEARER)).toBe(true);
-    before = calls(api).length;
-    const again = h.relaunch();
-    await live(again, server(api));
-    expect(pill(again).startsWith("synced")).toBe(true);
-    after = calls(api).slice(before);
-    expect(after.length > 0 && after.every((c) => c.authorization === BEARER)).toBe(true);
   });
 });
 
@@ -150,21 +95,20 @@ test("the environment wins, is never written, and a save does not override it", 
     if (api === undefined || elsewhere === undefined) {
       return;
     }
-    api.requireToken(TOKEN);
     const h = Harness.withNotes(100, 30);
-    set(h, "api_token", "stored-and-wrong");
     set(h, "server_url", elsewhere.url());
-    await live(h, { ...server(api), apiToken: TOKEN });
+    await live(h, server(api));
     expect(pill(h)).toBe("synced · just now");
-    expect(calls(api).every((c) => c.authorization === BEARER)).toBe(true);
+    expect(h.app.sync.server).toBe(api.url());
     expect(elsewhere.calls()).toEqual([]);
-    editorSets(h, "api_token", "also-wrong");
+    editorSets(h, "display.icons", "ascii");
     await exNet(h, "settings");
     await exNet(h, "sync");
-    expect(calls(api).every((c) => c.authorization === BEARER)).toBe(true);
+    expect(h.app.sync.server).toBe(api.url());
+    expect(elsewhere.calls()).toEqual([]);
     const text = readFileSync(settingsPath(h), "utf8");
-    expect(text).not.toContain(TOKEN);
-    expect(text).toContain("also-wrong");
+    expect(text).toContain(elsewhere.url());
+    expect(text).not.toContain(api.url());
   });
 });
 
@@ -173,9 +117,7 @@ test("a broken save keeps the last good values and says where", async () => {
     if (api === undefined) {
       return;
     }
-    api.requireToken(TOKEN);
     const h = Harness.withNotes(100, 30);
-    set(h, "api_token", TOKEN);
     await live(h, server(api));
     expect(pill(h)).toBe("synced · just now");
     h.editor = (path) => writeFileSync(path, readFileSync(path, "utf8").replace('server_url = ""', "server_url = 7"));
@@ -183,7 +125,7 @@ test("a broken save keeps the last good values and says where", async () => {
     expect(flat(h)).toContain("settings.toml:2: server_url: expected a string");
     const before = calls(api).length;
     await exNet(h, "sync");
-    expect(calls(api).slice(before).every((c) => c.authorization === BEARER)).toBe(true);
+    expect(calls(api).slice(before).length).toBeGreaterThan(0);
     expect(pill(h)).toBe("synced · just now");
     h.editor = (path) => writeFileSync(path, readFileSync(path, "utf8").replace("server_url = 7", 'server_url = ""'));
     await exNet(h, "settings");
@@ -219,7 +161,7 @@ test("colon settings opens settings.toml from any page", () => {
 });
 
 const PREVIEW_PATH = "/api/hnotes/hn-a/pages/p1/blobs/preview?v=2026-09-03";
-type Guard = "all" | "preview" | "none";
+type Guard = "preview" | "none";
 
 const previewApi = (guard: Guard): FakeApi => {
   const api = FakeApi.start();
@@ -228,15 +170,14 @@ const previewApi = (guard: Guard): FakeApi => {
   remote.setPages("hn-a", [{ id: "p1", hnoteId: "hn-a", position: 0, previewUrl: `{origin}${PREVIEW_PATH}`, drawingUrl: null, backgroundUrl: null, template: "blank", images: [], createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-03T00:00:00Z" }]);
   remote.setBlob(PREVIEW_PATH.split("?")[0] ?? "", "image/png", writtenPagePng(612, 792));
   api.script((call) => {
-    const guarded = guard === "all" || (guard === "preview" && call.url.startsWith(PREVIEW_PATH));
-    return guarded && call.authorization !== BEARER ? replyError(401, "UNAUTHORIZED", "missing or invalid api token") : null;
+    return guard === "preview" && call.url.startsWith(PREVIEW_PATH) ? replyError(500, "INTERNAL", "the preview could not be made") : null;
   });
   return api;
 };
 
-const launchPreview = async (api: FakeApi, token: string | null): Promise<Harness> => {
+const launchPreview = async (api: FakeApi): Promise<Harness> => {
   const h = Harness.withNotes(120, 40, []);
-  await live(h, token === null ? { testApiUrl: api.url() } : { testApiUrl: api.url(), apiToken: token });
+  await live(h, { testApiUrl: api.url() });
   await openHnoteRow(h, "Whiteboard");
   return h;
 };
@@ -249,35 +190,22 @@ const rendered = async (h: Harness): Promise<boolean> => {
   return decoded && painted;
 };
 
-test("a handwritten page preview on the api is fetched with the stored token and renders", async () => {
-  const api = previewApi("all");
+test("a handwritten page preview on the api is fetched plainly and renders, and again on retry", async () => {
+  const api = previewApi("none");
   try {
-    const h = await launchPreview(api, TOKEN);
+    const h = await launchPreview(api);
     expect(await rendered(h)).toBe(true);
     let seen = previewCalls(api);
     expect(seen.length).toBe(1);
-    expect(seen[0]?.authorization).toBe(BEARER);
+    expect(seen[0]?.authorization).toBeNull();
     key(h, "r");
     await net(h);
     expect(await rendered(h)).toBe(true);
     seen = previewCalls(api);
     expect(seen.length).toBe(2);
     expect(seen[1]?.url).toContain("retry=1");
-    expect(seen[1]?.authorization).toBe(BEARER);
+    expect(seen[1]?.authorization).toBeNull();
     expect(blocked(h)).toEqual([]);
-  } finally {
-    api.stop();
-  }
-});
-
-test("without a token the preview is fetched plainly and still renders against an open server", async () => {
-  const api = previewApi("none");
-  try {
-    const h = await launchPreview(api, null);
-    expect(await rendered(h)).toBe(true);
-    const seen = previewCalls(api);
-    expect(seen.length).toBe(1);
-    expect(seen[0]?.authorization).toBeNull();
   } finally {
     api.stop();
   }
@@ -286,7 +214,7 @@ test("without a token the preview is fetched plainly and still renders against a
 test("a preview the server rejects shows the retry placeholder, not a broken image", async () => {
   const api = previewApi("preview");
   try {
-    const h = await launchPreview(api, null);
+    const h = await launchPreview(api);
     const s = screen(h);
     expect(s).toContain("page 1 — preview could not load");
     expect(s).toContain("[ retry page 1 ]");

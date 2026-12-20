@@ -468,10 +468,6 @@ function carrySettings(legacy: string, dir: string, names: Names, report: Report
   } else {
     report.notes.push(`${names.settings} was not carried over: ${storeErrorText(old.error)}`);
   }
-  const token = readText(join(legacy, names.token));
-  if (token !== null && token.trim().length > 0) {
-    set("api_token", token.trim());
-  }
   const anthropic = join(legacy, names.db === DEV.db ? "anthropic-api-key-dev" : "anthropic-api-key");
   if (existsSync(anthropic) && !report.notes.some((n) => n.startsWith("refine now uses OpenAI"))) {
     report.notes.push("refine now uses OpenAI: the anthropic key was left behind; add openai_api_key to settings.toml (:settings)");

@@ -1,8 +1,7 @@
 import { UNREACHABLE_TEXT } from "../../net/status";
-import type { Secret } from "../../store/settings";
 import type { Hnote, HnotePage, Link, LinkBody } from "../../net/remote";
 
-export type RemoteError = { message: string; tokenRejected: boolean };
+export type RemoteError = { message: string };
 
 export const UNREACHABLE = UNREACHABLE_TEXT;
 
@@ -18,8 +17,7 @@ export type RemoteRequest =
   | { t: "linksFor"; kind: string; id: string }
   | { t: "createLink"; body: LinkBody }
   | { t: "deleteLink"; id: string }
-  | { t: "setServer"; server: string }
-  | { t: "setToken"; token: Secret };
+  | { t: "setServer"; server: string };
 
 export type RemoteEvent =
   | { t: "hnotes"; answer: Answer<Hnote[]> }

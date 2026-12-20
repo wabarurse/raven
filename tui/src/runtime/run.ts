@@ -128,8 +128,8 @@ export async function run(config: RunConfig): Promise<string | null> {
     process.exit(PANIC_EXIT);
   };
   process.on("uncaughtException", crash);
-  const sync = new SyncService({ dbPath: data.dbPath(), blobsDir: data.blobsDir(), policy, server: eff.server, token: eff.token, leader: [data.syncLockPath(), data.syncStatusPath()] }, send);
-  const remote = new RemoteService(data.blobsDir(), policy, eff.server, eff.token, send);
+  const sync = new SyncService({ dbPath: data.dbPath(), blobsDir: data.blobsDir(), policy, server: eff.server, leader: [data.syncLockPath(), data.syncStatusPath()] }, send);
+  const remote = new RemoteService(data.blobsDir(), policy, eff.server, send);
   const refine = new RefineHandle(new RefineService(new HttpClient(policy), apiBase(config.testOpenaiUrl), eff.refine), (e) => send({ t: "refine", event: e }));
   const filesService = new FilesService(store.data, new BlobDir(data.blobsDir()), printer, systemPictures, envVar(RENDERER_ENV));
   const files = new FilesRunner(filesService, send);
@@ -157,7 +157,7 @@ export async function run(config: RunConfig): Promise<string | null> {
     };
     sync.stop().then(close, close);
   };
-  loop.run([...app.init(), ...app.startSync({ server: eff.server, defaultServer: eff.defaultServer, pinned: config.env.testApiUrl !== null, dev: data.isDev, token: eff.token, tokenFromEnv: eff.tokenFromEnv, wallBase })]);
+  loop.run([...app.init(), ...app.startSync({ server: eff.server, defaultServer: eff.defaultServer, pinned: config.env.testApiUrl !== null, dev: data.isDev, wallBase })]);
   askTerminal(renderer, graphics, send);
   return done;
 }

@@ -11,7 +11,6 @@ import type { Session } from "../kit/pty";
 import type { TempData } from "../kit/tempData";
 
 const temp = tempDirs();
-const TOKEN = "pty-terminal-token";
 const apis: FakeApi[] = [];
 const api0 = (): FakeApi => {
   const a = FakeApi.start();
@@ -98,20 +97,19 @@ test("typing while an upload is in flight does not create a conflict copy", guar
   await done(s);
 }), 60_000);
 
-test("a rejected token is fixed through settings and the pill follows", guarded(async () => {
+test("settings open in the editor, apply on save and the sync carries on", guarded(async () => {
   const api = api0();
-  api.requireToken(TOKEN);
   const data = temp();
-  const editor = editorScript(data, "editor", "api_token", TOKEN);
+  const editor = editorScript(data, "editor", "images", "blocks");
   const stats = join(data.path, "stats.json");
   const s = start(data, 100, 30, { RAVEN_TEST_API_URL: api.url(), EDITOR: editor, VISUAL: "", RAVEN_TUI_STATS_FILE: stats });
-  await waitForPill(s, "api token rejected · check settings");
+  await waitForPill(s, "synced");
   await ex(s, "settings");
   await waitForPill(s, "synced");
   expect(s.modes().alternateScreen).toBe(true);
   const path = join(data.path, "settings.toml");
   const toml = readFileSync(path, "utf8");
-  expect(toml).toContain(`api_token = "${TOKEN}"`);
+  expect(toml).toContain('images = "blocks"');
   expect(toml).toContain("# refine (Shift+R)");
   expect(mode(path)).toBe(0o600);
   expect(listed(data.path, ["stats.json"])).toEqual(["blobs", "locks", "logs", "raven.db", "settings.toml"]);
@@ -120,9 +118,8 @@ test("a rejected token is fixed through settings and the pill follows", guarded(
   s.send("from the terminal");
   await api.waitFor("the note on the server", (a) => a.notes().some((n) => noteContent(n) === "from the terminal"));
   const pushes = api.apiCalls().filter((c) => c.path() === "/api/sync/push");
-  expect(pushes.length > 0 && pushes.every((c) => c.authorization === `Bearer ${TOKEN}`)).toBe(true);
+  expect(pushes.length > 0 && pushes.every((c) => c.authorization === null)).toBe(true);
   expect(internetSockets(s.pid()).every(isLoopbackSocket)).toBe(true);
-  expect(s.rawText()).not.toContain(TOKEN);
   await done(s);
   const parsed: unknown = JSON.parse(readFileSync(stats, "utf8"));
   const reload = typeof parsed === "object" && parsed !== null && "reloadMs" in parsed ? parsed.reloadMs : null;
@@ -160,7 +157,6 @@ test("without a pinned server a guarded run sends nothing at all", async () => {
 
 test("a dev run uses none of what a normal run saved and saves nothing a normal run reads", guarded(async () => {
   const real = api0();
-  real.requireToken(TOKEN);
   const dev = api0();
   const data = temp();
   const normal = join(data.path, "settings.toml");
@@ -168,7 +164,6 @@ test("a dev run uses none of what a normal run saved and saves nothing a normal 
     expect(r.ok).toBe(true);
   };
   must(setSetting(normal, "server_url", real.url()));
-  must(setSetting(normal, "api_token", TOKEN));
   mkdirSync(join(data.path, "dev"), { recursive: true });
   must(setSetting(join(data.path, "dev", "settings.toml"), "server_url", dev.url()));
   const other = api0();
@@ -195,7 +190,7 @@ test("a dev run uses none of what a normal run saved and saves nothing a normal 
   await waitForPill(s, "synced");
   expect(await s.waitForText("no notes yet")).not.toContain("new note (1)");
   const calls = real.apiCalls();
-  expect(calls.length > 0 && calls.every((c) => c.authorization === `Bearer ${TOKEN}`)).toBe(true);
+  expect(calls.length > 0 && calls.every((c) => c.authorization === null)).toBe(true);
   expect(real.notes().length).toBe(0);
   expect(internetSockets(s.pid()).every(isLoopbackSocket)).toBe(true);
   await done(s);

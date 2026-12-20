@@ -61,6 +61,7 @@ depth = 1                  # a local graph (:graph in a note) reaches this many 
 `;
 
 export const FILE_NAME = "settings.toml";
+const LEFTOVER_KEYS = ["api_token"];
 export const EFFORTS = ["none", "low", "medium", "high"];
 export const GRAPH_SCOPES = ["all", "notes"];
 export const IMAGES = ["auto", "kitty", "iterm2", "sixel", "blocks", "off"];
@@ -70,7 +71,6 @@ export const ICONS = ["nerd", "ascii"];
 
 export type Settings = {
   serverUrl: string;
-  apiToken: Secret;
   openaiApiKey: Secret;
   refine: { model: string; effort: string };
   display: { images: string; enterOnAttachment: string; inlineMaxRows: number; lineNumbers: string; icons: string };
@@ -80,7 +80,6 @@ export type Settings = {
 export function defaultSettings(): Settings {
   return {
     serverUrl: "",
-    apiToken: new Secret(),
     openaiApiKey: new Secret(),
     refine: { model: "gpt-6-luna", effort: "low" },
     display: { images: "auto", enterOnAttachment: "auto", inlineMaxRows: 24, lineNumbers: "off", icons: "nerd" },
@@ -91,7 +90,6 @@ export function defaultSettings(): Settings {
 export function settingsEqual(a: Settings, b: Settings): boolean {
   return (
     a.serverUrl === b.serverUrl &&
-    a.apiToken.equals(b.apiToken) &&
     a.openaiApiKey.equals(b.openaiApiKey) &&
     JSON.stringify([a.refine, a.display, a.graph]) === JSON.stringify([b.refine, b.display, b.graph])
   );
@@ -213,7 +211,6 @@ export function parseSettings(text: string): Result<Parsed, Problem> {
       s.serverUrl = origin.data;
       return null;
     },
-    () => step(r.string(root, "api_token", "api_token", ""), (v) => (s.apiToken = new Secret(v))),
     () => step(r.string(root, "openai_api_key", "openai_api_key", ""), (v) => (s.openaiApiKey = new Secret(v))),
   ];
   for (const p of problems) {
@@ -222,7 +219,7 @@ export function parseSettings(text: string): Result<Parsed, Problem> {
       return err(problem);
     }
   }
-  r.noteUnknown(root, "", ["server_url", "api_token", "openai_api_key", "refine", "display", "graph"]);
+  r.noteUnknown(root, "", ["server_url", "openai_api_key", "refine", "display", "graph", ...LEFTOVER_KEYS]);
   const refine = r.table(root, "refine");
   if (!refine.ok) {
     return refine;
@@ -295,7 +292,6 @@ type Kind = "text" | "bool" | "integer";
 
 export const KEYS = [
   "server_url",
-  "api_token",
   "openai_api_key",
   "refine.model",
   "refine.effort",
@@ -330,7 +326,7 @@ export function canonicalKey(key: string): string {
 }
 
 export function isSecret(key: string): boolean {
-  return key === "api_token" || key === "openai_api_key";
+  return key === "openai_api_key";
 }
 
 function valueEnd(line: string, start: number): number {

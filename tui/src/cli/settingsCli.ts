@@ -49,7 +49,7 @@ export function settingsEnv(variable: Variable, dev: boolean): SettingsEnv {
     const s = v === null ? null : new Secret(v);
     return s !== null && !s.isEmpty() ? s : null;
   };
-  return { testApiUrl: variable("RAVEN_TEST_API_URL"), envApiUrl: variable("RAVEN_API_URL"), envToken: secret("RAVEN_API_TOKEN"), dev, envOpenaiKey: secret(KEY_ENV) };
+  return { testApiUrl: variable("RAVEN_TEST_API_URL"), envApiUrl: variable("RAVEN_API_URL"), dev, envOpenaiKey: secret(KEY_ENV) };
 }
 
 export type SettingsAction = { t: "path" } | { t: "set"; key: string; value: string } | { t: "check" } | { t: "edit" };
@@ -114,7 +114,7 @@ async function check(data: DataDir, variable: Variable): Promise<Result<number, 
   const testOpenai = variable(TEST_URL_ENV);
   const pinned = env.testApiUrl !== null || testOpenai !== null;
   const http = new HttpClient(forDev(pinned ? "loopbackOnly" : policyFromEnv(), data.isDev));
-  const [answer, error] = await testConnection(http, eff.server, eff.token.expose());
+  const [answer, error] = await testConnection(http, eff.server);
   out(`${error ? "FAIL" : "ok  "}  server    ${eff.server} · ${answer}`);
   failed = failed || error;
   const refine = eff.refine;

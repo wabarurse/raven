@@ -1,13 +1,11 @@
 import { z } from "zod";
 import { err, ok, type Result } from "../result";
-import { Secret } from "../store/settings";
 import { HttpClient, netErrorText, type HttpFailure, type NetError } from "./guard";
 
 export const REQUEST_TIMEOUT_MS = 20_000;
 export const BLOB_TIMEOUT_MS = 300_000;
 
 export type ApiError =
-  | { t: "tokenRejected"; url: string }
   | { t: "network"; url: string; message: string }
   | { t: "api"; status: number; code: string; message: string }
   | { t: "status"; status: number; url: string; body: string }
@@ -16,8 +14,6 @@ export type ApiError =
 
 export function apiErrorText(e: ApiError): string {
   switch (e.t) {
-    case "tokenRejected":
-      return `the server rejected the api token (401) for ${e.url}`;
     case "network":
       return `network error for ${e.url}: ${e.message}`;
     case "api":
@@ -29,16 +25,6 @@ export function apiErrorText(e: ApiError): string {
     case "guard":
       return netErrorText(e.error);
   }
-}
-
-export function isTokenRejected(e: ApiError): boolean {
-  if (e.t === "tokenRejected") {
-    return true;
-  }
-  if (e.t === "api") {
-    return e.status === 401 || e.code === "UNAUTHORIZED";
-  }
-  return e.t === "status" && e.status === 401;
 }
 
 export function encodeUriComponent(text: string): string {
@@ -63,12 +49,10 @@ const Described = z.object({ code: z.string(), message: z.string() });
 export class ApiClient {
   readonly http: HttpClient;
   private baseUrl: string;
-  private token: Secret;
 
-  constructor(http: HttpClient, base: string, token: Secret) {
+  constructor(http: HttpClient, base: string) {
     this.http = http;
     this.baseUrl = base.replace(/\/+$/, "");
-    this.token = token;
   }
 
   base(): string {
@@ -79,33 +63,11 @@ export class ApiClient {
     this.baseUrl = base.replace(/\/+$/, "");
   }
 
-  setToken(token: Secret): void {
-    this.token = token;
-  }
-
-  hasToken(): boolean {
-    return !this.token.isEmpty();
-  }
-
-  authFor(url: string): string | null {
-    const base = this.baseUrl;
-    if (base === "") {
-      return null;
-    }
-    const rest = url.startsWith(base) ? url.slice(base.length) : null;
-    const ours = url === base || (rest !== null && (rest.startsWith("/") || rest.startsWith("?")));
-    return ours && !this.token.isEmpty() ? `Bearer ${this.token.expose()}` : null;
-  }
-
   async fetchJson<T>(method: string, path: string, body: string | null, schema: z.ZodType<T>, accept: string | null = null): Promise<Result<T, ApiError>> {
     const url = `${this.baseUrl}${path}`;
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (accept !== null) {
       headers.accept = accept;
-    }
-    const auth = this.authFor(url);
-    if (auth !== null) {
-      headers.authorization = auth;
     }
     const res = await this.http.request(url, { method, headers, body: body ?? undefined, timeoutMs: REQUEST_TIMEOUT_MS });
     if (!res.ok) {
@@ -113,9 +75,6 @@ export class ApiClient {
     }
     const response = res.data;
     if (!response.ok) {
-      if (response.status === 401) {
-        return err({ t: "tokenRejected", url });
-      }
       const text = await response.text().catch(() => "");
       let described: unknown = null;
       try {
@@ -150,10 +109,6 @@ export class ApiClient {
 
   async upload(url: string, bytes: Uint8Array, contentType: string): Promise<Result<null, ApiError>> {
     const headers: Record<string, string> = { "content-type": contentType };
-    const auth = this.authFor(url);
-    if (auth !== null) {
-      headers.authorization = auth;
-    }
     const res = await this.http.request(url, { method: "PUT", headers, body: bytes, timeoutMs: BLOB_TIMEOUT_MS });
     if (!res.ok) {
       return err(failure(url, res.error));
@@ -162,12 +117,7 @@ export class ApiClient {
   }
 
   async download(url: string): Promise<Result<Uint8Array, ApiError>> {
-    const headers: Record<string, string> = {};
-    const auth = this.authFor(url);
-    if (auth !== null) {
-      headers.authorization = auth;
-    }
-    const res = await this.http.request(url, { method: "GET", headers, timeoutMs: BLOB_TIMEOUT_MS });
+    const res = await this.http.request(url, { method: "GET", headers: {}, timeoutMs: BLOB_TIMEOUT_MS });
     if (!res.ok) {
       return err(failure(url, res.error));
     }
@@ -185,9 +135,6 @@ export class ApiClient {
   private static blobStatus(url: string, status: number): Result<null, ApiError> {
     if (status >= 200 && status < 300) {
       return ok(null);
-    }
-    if (status === 401) {
-      return err({ t: "tokenRejected", url });
     }
     return err({ t: "status", status, url, body: "" });
   }
