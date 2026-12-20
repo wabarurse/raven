@@ -88,7 +88,7 @@ export function renderHeader(app: App, frame: Frame, area: Rect): void {
   const buffer = frame.buffer;
   buffer.setString(area.x + 1, area.y, BACK, fg(base, theme.accent));
   const titleX = area.x + 1 + strWidth(BACK) + 2;
-  const sync = fit(app.sync.enabled ? app.sync.pill(app.now) : "", Math.floor(area.width / 3));
+  const sync = fit(app.sync.enabled ? app.sync.pill(app.now) : "", Math.ceil((area.width * 7) / 20));
   if (sync !== "") {
     const s = app.sync.shown() === "error" ? fg(base, theme.danger) : quiet;
     buffer.setString(right(area) - 1 - strWidth(sync), area.y, sync, s);
