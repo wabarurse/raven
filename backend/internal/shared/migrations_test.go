@@ -595,3 +595,111 @@ func TestRemoveLinearConnectionsMigration(t *testing.T) {
 		t.Fatalf("re-apply 0022: %v", err)
 	}
 }
+
+// Migration 0023 (ravenink's folders) is expand-only: the previous binary's notebook statements (explicit column lists, no folder_id) keep
+// running on the new schema, existing notebooks stay at the top of the library, folders share the notebooks' revision sequence and the
+// triggers, the sibling-name index treats the root as one group, and the down file removes the table, the column and the indexes.
+func TestInkFoldersMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(22); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO ink_notebooks (id, title) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'before')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(23); err != nil {
+		t.Fatalf("apply 0023: %v", err)
+	}
+
+	// The previous binary (inknotes/repository.go before 0023): its column list, its insert and its update.
+	const oldColumns = "id, title, bookmarked, page_count, cover_tone, has_cover, manifest_hash, pages, assets, created_at, edited_at, sync_revision, deleted_at"
+	if _, err := db.Exec(`SELECT ` + oldColumns + ` FROM ink_notebooks WHERE deleted_at IS NULL AND sync_revision > 0 ORDER BY sync_revision`); err != nil {
+		t.Fatalf("old binary's pull must still run: %v", err)
+	}
+	var rev1, rev2 int64
+	if err := db.QueryRow(`INSERT INTO ink_notebooks (id, title, bookmarked, page_count, cover_tone, has_cover, manifest_hash, pages, assets, created_at, edited_at, deleted_at)
+		VALUES ('aaaaaaaa-0000-4000-8000-000000000002', 'old insert', false, 1, 'dark', false, '', '[]', '[]', NOW(), NOW(), NULL) RETURNING sync_revision`).Scan(&rev1); err != nil {
+		t.Fatalf("old binary's insert must still run: %v", err)
+	}
+	if err := db.QueryRow(`UPDATE ink_notebooks SET title = 'old update', bookmarked = false, page_count = 1, cover_tone = 'dark', has_cover = false,
+		manifest_hash = '', pages = '[]', assets = '[]', edited_at = NOW(), deleted_at = NULL WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001' RETURNING sync_revision`).Scan(&rev2); err != nil {
+		t.Fatalf("old binary's update must still run: %v", err)
+	}
+	var folder sql.NullString
+	if err := db.QueryRow(`SELECT folder_id FROM ink_notebooks WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001'`).Scan(&folder); err != nil || folder.Valid {
+		t.Fatalf("an existing notebook stays at the top: %v %v", folder, err)
+	}
+
+	// A folder takes its revision from the notebooks' sequence, and the update trigger stamps both columns.
+	var f1, f2 int64
+	var before, after string
+	if err := db.QueryRow(`INSERT INTO ink_folders (id, name) VALUES ('bbbbbbbb-0000-4000-8000-000000000001', 'Math') RETURNING sync_revision, updated_at::text`).Scan(&f1, &before); err != nil {
+		t.Fatal(err)
+	}
+	if f1 <= rev2 {
+		t.Fatalf("folders and notebooks share one revision sequence: folder %d after notebook %d", f1, rev2)
+	}
+	if _, err := db.Exec(`SELECT pg_sleep(0.01)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`UPDATE ink_folders SET name = 'Maths', updated_at = '2000-01-01' WHERE id = 'bbbbbbbb-0000-4000-8000-000000000001' RETURNING sync_revision, updated_at::text`).Scan(&f2, &after); err != nil {
+		t.Fatal(err)
+	}
+	if f2 <= f1 || after == before || strings.HasPrefix(after, "2000") {
+		t.Fatalf("the triggers stamp revision and updated_at: %d→%d, %s→%s", f1, f2, before, after)
+	}
+
+	// Rules: root siblings share one name group; a tombstone frees the name; the foreign key holds; deleting a folder row by hand puts its notebooks at the top.
+	if _, err := db.Exec(`INSERT INTO ink_folders (id, name) VALUES ('bbbbbbbb-0000-4000-8000-000000000002', 'MATHS')`); err == nil {
+		t.Fatal("two live root folders with one name (case-insensitive) must violate the unique index")
+	}
+	if _, err := db.Exec(`UPDATE ink_folders SET deleted_at = NOW() WHERE id = 'bbbbbbbb-0000-4000-8000-000000000001'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO ink_folders (id, name) VALUES ('bbbbbbbb-0000-4000-8000-000000000002', 'MATHS')`); err != nil {
+		t.Fatalf("a deleted folder frees its name: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE ink_notebooks SET folder_id = 'bbbbbbbb-0000-4000-8000-000000000009' WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001'`); err == nil {
+		t.Fatal("folder_id must reference a folder")
+	}
+	if _, err := db.Exec(`UPDATE ink_notebooks SET folder_id = 'bbbbbbbb-0000-4000-8000-000000000002' WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM ink_folders WHERE id = 'bbbbbbbb-0000-4000-8000-000000000002'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT folder_id FROM ink_notebooks WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001'`).Scan(&folder); err != nil || folder.Valid {
+		t.Fatalf("ON DELETE SET NULL: %v %v", folder, err)
+	}
+
+	for _, index := range []string{"ink_folders_sync_revision_idx", "ink_folders_sibling_name_uniq", "ink_notebooks_folder_idx"} {
+		var def string
+		if err := db.QueryRow(`SELECT indexdef FROM pg_indexes WHERE indexname = $1`, index).Scan(&def); err != nil {
+			t.Fatalf("index %s: %v", index, err)
+		}
+		if index != "ink_folders_sync_revision_idx" && !strings.Contains(def, "WHERE") {
+			t.Fatalf("index %s must be partial: %s", index, def)
+		}
+		if index == "ink_folders_sibling_name_uniq" && !strings.Contains(def, "NULLS NOT DISTINCT") {
+			t.Fatalf("the sibling index must treat the root as one group: %s", def)
+		}
+	}
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := db.Exec(`SELECT 1 FROM ink_folders`); err == nil {
+		t.Fatal("the down file must drop ink_folders")
+	}
+	if _, err := db.Exec(`SELECT folder_id FROM ink_notebooks`); err == nil {
+		t.Fatal("the down file must drop ink_notebooks.folder_id")
+	}
+	var notebooks int
+	if err := db.QueryRow(`SELECT count(*) FROM ink_notebooks`).Scan(&notebooks); err != nil || notebooks != 2 {
+		t.Fatalf("the notebooks survive the down file: %d %v", notebooks, err)
+	}
+	if err := m.Migrate(23); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
