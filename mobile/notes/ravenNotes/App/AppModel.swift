@@ -29,9 +29,6 @@ final class AppModel: ObservableObject {
   /// The server address in use, no trailing slash (the engine reads it per request).
   private let server: Shared<String>
   @Published private(set) var serverUrlSetting: String
-  /// The api token (server env RAVEN_API_TOKEN), Keychain-backed; "" = none.
-  /// Transfers read the Keychain per request, so a save applies to the next sync.
-  @Published private(set) var apiTokenSetting: String
 
   /// Builds the stack. `api` / `blobs` are injectable so tests run against fakes;
   /// the defaults talk to the configured server over `session`.
@@ -44,11 +41,13 @@ final class AppModel: ObservableObject {
       for key in [AppConfig.serverUrlKey, AppConfig.sortKey, NoteScreenModel.modesKey, NoteScreenModel.positionsKey, NotesListModel.attachmentsCollapsedKey] { UserDefaults.standard.removeObject(forKey: key) }
       ApiTokenStore.write(nil)
     }
-    let setting = AppConfig.normalizedServerUrl(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey) ?? "") ?? AppConfig.defaultServerUrl
+    let saved = AppConfig.normalizedServerUrl(UserDefaults.standard.string(forKey: AppConfig.serverUrlKey) ?? "")
+    // A device that saved the old domain moves to the tailnet address once. It is the same server's data, so the pull cursor stays.
+    let setting = saved.map(AppConfig.canonicalServerUrl) ?? AppConfig.defaultServerUrl
+    if let saved, saved != setting { UserDefaults.standard.set(setting, forKey: AppConfig.serverUrlKey) }
     let server = Shared(AppConfig.testServerUrl.flatMap(AppConfig.normalizedServerUrl) ?? setting)
     self.server = server
     serverUrlSetting = setting
-    apiTokenSetting = ApiTokenStore.read() ?? ""
 
     db = try SQLiteDatabase(url: AppConfig.databaseUrl(in: root))
     try NotesSchema.migrate(db)
@@ -79,7 +78,7 @@ final class AppModel: ObservableObject {
   /// so it is dropped: the next sync re-reads everything from the new server.
   @discardableResult
   func setServerUrl(_ raw: String) -> Bool {
-    guard let url = AppConfig.normalizedServerUrl(raw) else { return false }
+    guard let url = AppConfig.normalizedServerUrl(raw).map(AppConfig.canonicalServerUrl) else { return false }
     guard url != serverUrlSetting else { return true }
     UserDefaults.standard.set(url, forKey: AppConfig.serverUrlKey)
     serverUrlSetting = url
@@ -87,12 +86,6 @@ final class AppModel: ObservableObject {
     _ = try? db.run("DELETE FROM sync_state WHERE key = ?", [SyncEngine.cursorKey])
     syncSoon()
     return true
-  }
-
-  func setApiToken(_ token: String?) {
-    ApiTokenStore.write(token)
-    apiTokenSetting = ApiTokenStore.read() ?? ""
-    syncSoon()
   }
 
   // MARK: - Data
@@ -181,8 +174,8 @@ final class AppModel: ObservableObject {
   /// Create the note a link to a missing title asked for.
   func createNote(title: String) -> Note? { write("could not create note.") { try repo.createNote(title: title) } }
 
-  /// The note's read-only web page (shareLinks.ts `shareNoteUrl`): served only while the note is public.
-  func shareUrl(_ id: String) -> URL? { URL(string: serverUrl + "/share/note/" + id) }
+  /// The note's read-only web page, `<public domain>/<note id>`: served only while the note is public.
+  func shareUrl(_ id: String) -> URL? { URL(string: AppConfig.shareBaseUrl(server: serverUrl) + "/" + id) }
 
   // MARK: Attachments
 

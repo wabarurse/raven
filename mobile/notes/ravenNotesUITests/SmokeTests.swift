@@ -100,25 +100,14 @@ final class SmokeTests: XCTestCase {
     XCTAssertEqual(app.buttons["library-sync-pill"].value as? String, "saved locally · retry sync")
   }
 
-  /// Settings: the server is pinned for the run and shown read-only; the api
-  /// token is saved to the Keychain and can be cleared.
-  func testSettingsStoresAndClearsTheApiToken() {
+  /// Settings: the server is pinned for the run and shown read-only; there is no api token box.
+  func testSettingsShowTheServerAndNoTokenBox() {
     let app = TestApp.launch()
     app.openLibrary()
     app.buttons["settings-button"].waitToExist().tap()
     XCTAssertEqual(app.staticTexts["server-url"].waitToExist().label, TestApp.closedServer)
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("No token stored on this device"))
-    XCTAssertFalse(app.buttons["clear-token-button"].isEnabled)
-
-    let field = app.secureTextFields["api-token-field"]
-    field.tap()
-    field.typeText("test-token-123")
-    app.buttons["save-token-button"].tap()
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("A token is stored on this device"))
-    XCTAssertEqual(app.staticTexts["settings-note"].waitToExist().label, "api token saved. syncing now.")
-
-    app.buttons["clear-token-button"].tap()
-    XCTAssertTrue(app.staticTexts["api-token-stored"].label.hasPrefix("No token stored on this device"))
+    XCTAssertFalse(app.secureTextFields["api-token-field"].exists)
+    XCTAssertFalse(app.buttons["save-token-button"].exists)
     app.buttons["done-button"].tap()
     app.otherElements["sheet"].waitToVanish()
   }

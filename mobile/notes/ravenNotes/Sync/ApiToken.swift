@@ -62,5 +62,13 @@ enum ApiAuth {
     return error.localizedDescription.contains("(401)")
   }
 
+  /// The server did not answer: the apps reach it over the tailnet, so say so.
+  static func isUnreachable(_ error: Error) -> Bool {
+    if let api = error as? ApiError { return api.isNetwork }
+    if let url = error as? URLError { return url.code != .cancelled }
+    return false
+  }
+
+  static let unreachableMessage = "can't reach server \u{2014} on tailscale?"
   static let rejectedMessage = "api token rejected — check settings"
 }

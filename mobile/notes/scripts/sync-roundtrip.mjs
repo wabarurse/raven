@@ -2,7 +2,7 @@
 // `npm run test:ravennotes:sync`: the native notes app (mobile/notes) against the REAL Go API.
 // Needs Docker, Go and Xcode. Starts Postgres and MinIO from docker-compose.dev.yml under a
 // project of its own (ephemeral loopback ports), builds and runs backend/cmd/api on a free
-// loopback port with a bearer token, runs ravenNotesUITests/RealApiTests on the simulator against
+// loopback port with no api token (the tailnet is the access control; a token a device still holds is covered by TransportTests), runs ravenNotesUITests/RealApiTests on the simulator against
 // it, and removes the stack (containers and volumes) whatever happens. Never a server that is not
 // on loopback; the database must be empty when the run starts.
 import { execFileSync, spawn } from 'node:child_process'
@@ -107,7 +107,6 @@ async function main() {
   execFileSync('go', ['build', '-o', apiBinary, './cmd/api'], { cwd: join(repo, 'backend'), stdio: ['ignore', 'inherit', 'inherit'] })
   const port = await freePort()
   const apiUrl = `http://127.0.0.1:${port}`
-  const token = `notes-sync-${randomBytes(18).toString('hex')}`
   const minio = `http://127.0.0.1:${minioPort}`
   api = spawn(apiBinary, [], {
     cwd: work,
@@ -116,7 +115,7 @@ async function main() {
       PATH: process.env.PATH ?? '', HOME: work, IS_DEV: 'true', PORT: String(port),
       DATABASE_URL: `postgres://twozero:twozero@127.0.0.1:${pgPort}/twozero?sslmode=disable`,
       S3_ENDPOINT: minio, S3_PUBLIC_ENDPOINT: minio, S3_ACCESS_KEY: 'twozero', S3_SECRET_KEY: 'twozero123', S3_BUCKET: 'twozero2',
-      API_PUBLIC_BASE_URL: apiUrl, RAVEN_API_TOKEN: token,
+      API_PUBLIC_BASE_URL: apiUrl,
     },
   })
   const log = createWriteStream(apiLog)
@@ -124,12 +123,11 @@ async function main() {
   api.stderr.pipe(log)
   await waitHealthy(apiUrl)
 
-  const closed = await fetch(`${apiUrl}/api/sync/pull?cursor=0`)
-  const open = await fetch(`${apiUrl}/api/sync/pull?cursor=0`, { headers: { Authorization: `Bearer ${token}` } })
-  if (closed.status !== 401 || open.status !== 200) throw new Error(`the API at ${apiUrl} answered ${closed.status} without the token and ${open.status} with it (wanted 401 and 200)`)
+  const open = await fetch(`${apiUrl}/api/sync/pull?cursor=0`)
+  if (open.status !== 200) throw new Error(`the API at ${apiUrl} answered ${open.status} without a token (wanted 200)`)
   const body = await open.text()
   if (!/"notes":\[\]/.test(body) || !/"files":\[\]/.test(body)) throw new Error('the dev stack is not empty: this is not a database this run created')
-  say(`API on ${apiUrl} (token required, database empty)`)
+  say(`API on ${apiUrl} (no token, database empty)`)
 
   const device = simulator()
   const booted = device.state === 'Booted'
@@ -140,7 +138,7 @@ async function main() {
     if (build.status !== 0) throw new Error('build-for-testing failed:\n' + build.log.split('\n').filter((l) => /error:|BUILD FAILED/.test(l)).join('\n'))
     say(`app built; running RealApiTests on ${device.name}`)
     // xcodebuild hands TEST_RUNNER_<NAME> to the test runner as <NAME>.
-    const env = { ...process.env, TEST_RUNNER_RAVEN_REAL_API: apiUrl, TEST_RUNNER_RAVEN_REAL_API_TOKEN: token }
+    const env = { ...process.env, TEST_RUNNER_RAVEN_REAL_API: apiUrl }
     if (process.env.RAVEN_SHOTS_DIR) env.TEST_RUNNER_RAVEN_SHOTS_DIR = resolve(process.env.RAVEN_SHOTS_DIR)
     const run = await xcodebuild('test-without-building', [...destination, '-only-testing:ravenNotesUITests/RealApiTests'], env)
     const shown = run.log.split('\n').filter((l) => /Test Case .* (passed|failed|skipped)|error:|Executed \d+ tests?,|\*\* TEST/.test(l))

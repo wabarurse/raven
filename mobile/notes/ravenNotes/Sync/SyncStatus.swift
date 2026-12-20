@@ -6,9 +6,9 @@ import Foundation
 struct SyncSnapshot: Equatable {
   enum Status: String { case idle, pulling, pushing, pending, error }
   /// Why the last run ended in `.error`: the server rejected our api token
-  /// (fix it in settings; retrying won't help) or anything else (offline,
-  /// 5xx: the next run retries).
-  enum ErrorKind: String { case token, other }
+  /// (a server that still enforces one), did not answer (this phone is not on
+  /// the tailnet) or anything else (5xx: the next run retries).
+  enum ErrorKind: String { case token, unreachable, other }
   struct Progress: Equatable { var done: Int; var total: Int }
 
   var status: Status = .pending
@@ -24,6 +24,7 @@ struct SyncSnapshot: Equatable {
   var errorLabel: String? {
     switch errorKind {
     case .token: return "api token rejected"
+    case .unreachable: return ApiAuth.unreachableMessage
     case .other: return "sync failed"
     case nil: return nil
     }

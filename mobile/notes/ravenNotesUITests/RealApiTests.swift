@@ -3,29 +3,27 @@ import XCTest
 /// The app against the REAL Go API (backend/cmd/api), not the fake one:
 /// `npm run test:ravennotes:sync` (mobile/notes/scripts/sync-roundtrip.mjs)
 /// starts Postgres and MinIO from docker-compose.dev.yml under a project of
-/// its own, the API on a loopback port with a bearer token, runs this class
+/// its own, the API on a loopback port (no token: the tailnet is the access
+/// control), runs this class
 /// and removes the stack. Skipped everywhere else; never a server that is
 /// not on loopback. "Another device" here is plain HTTP on the same API.
 final class RealApiTests: XCTestCase {
   private var server = ""
-  private var token = ""
 
   override func setUpWithError() throws {
     continueAfterFailure = false
     let env = ProcessInfo.processInfo.environment
-    guard let url = env["RAVEN_REAL_API"], url.hasPrefix("http://127.0.0.1:"), let token = env["RAVEN_REAL_API_TOKEN"], !token.isEmpty else {
+    guard let url = env["RAVEN_REAL_API"], url.hasPrefix("http://127.0.0.1:") else {
       throw XCTSkip("no real API on loopback: run `npm run test:ravennotes:sync`")
     }
     server = url
-    self.token = token
   }
 
-  private func call(_ method: String, _ path: String, body: Data? = nil, contentType: String = "application/json", auth: Bool = true) throws -> (status: Int, data: Data) {
+  private func call(_ method: String, _ path: String, body: Data? = nil, contentType: String = "application/json") throws -> (status: Int, data: Data) {
     var request = URLRequest(url: try XCTUnwrap(URL(string: server + path)))
     request.httpMethod = method
     request.httpBody = body
     if body != nil { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-    if auth { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
     var result: Result<(Int, Data), Error> = .failure(URLError(.unknown))
     let done = DispatchSemaphore(value: 0)
     URLSession.shared.dataTask(with: request) { data, response, error in
@@ -67,29 +65,21 @@ final class RealApiTests: XCTestCase {
     if XCTWaiter().wait(for: [matches], timeout: timeout) != .completed { XCTFail("\(message) (it is \(element.value ?? "nil"))") }
   }
 
-  /// Without the token the real server refuses and the app says so; with it,
-  /// a note written on the phone reaches the server, a note and a picture
-  /// pushed by another device reach the phone, and an edit made elsewhere
-  /// replaces the phone's copy.
+  /// With no key to enter, a note written on the phone reaches the server, a
+  /// note and a picture pushed by another device reach the phone, and an edit
+  /// made elsewhere replaces the phone's copy.
   func testNotesAndAPictureRoundTripThroughTheRealApi() throws {
-    XCTAssertEqual(try call("GET", "/api/sync/pull?cursor=0", auth: false).status, 401, "the real API requires the token")
     XCTAssertEqual(try pulled().notes.count, 0, "the stack is this run's own, empty")
 
     let app = TestApp.launch(server: server)
     app.openLibrary()
     let pill = app.buttons["library-sync-pill"]
-    waitFor(pill.waitToExist(15), "value BEGINSWITH %@", "api token rejected", "no token yet: the sync says the token was rejected")
-
-    // The token goes in the way a user enters it.
+    waitFor(pill.waitToExist(15), "value BEGINSWITH %@", "synced", "with no token the sync goes through")
     app.buttons["settings-button"].tap()
     XCTAssertEqual(app.staticTexts["server-url"].waitToExist().label, server)
-    let field = app.secureTextFields["api-token-field"]
-    field.tap()
-    field.typeText(token)
-    app.buttons["save-token-button"].tap()
+    XCTAssertFalse(app.secureTextFields["api-token-field"].exists, "there is no key to enter")
     app.buttons["done-button"].tap()
     app.otherElements["sheet"].waitToVanish()
-    waitFor(pill, "value BEGINSWITH %@", "synced", "with the token the sync goes through")
 
     // Phone → server.
     app.buttons["library-new-button"].tap()
@@ -130,7 +120,7 @@ final class RealApiTests: XCTestCase {
     other.waitToExist(15).tap()
     editor.waitToExist()
     XCTAssertEqual(editor.value as? String, "A picture:\n\n![harbour.png](\(server)/api/files/\(fileId)/content)\n")
-    // The picture comes from the real API (MinIO behind it), with the token; a tap on it opens the attachment.
+    // The picture comes from the real API (MinIO behind it); a tap on it opens the attachment.
     Thread.sleep(forTimeInterval: 2.5)
     Shots.save("real-api-picture")
     editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: 95 + 2 * 25.6 + 80)).tap()
