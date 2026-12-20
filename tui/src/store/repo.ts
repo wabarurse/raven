@@ -6,6 +6,7 @@ import { MIGRATIONS } from "../engine/schema";
 import { nextTitleSql } from "../engine/titles";
 import { NoteIndex, renameReferences, type Note } from "../core/knowledge";
 import { err, errorText, ok, type Result } from "../result";
+import { sameServer } from "../net/server";
 import { ioError, type StoreError } from "./errors";
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -357,6 +358,9 @@ export class Store {
   bindSyncServer(server: string): Result<boolean, StoreError> {
     const bound = this.syncState(SYNC_SERVER);
     if (bound === server) {
+      return ok(false);
+    }
+    if (bound !== null && sameServer(bound, server)) {
       return ok(false);
     }
     const cursor = this.syncState(REVISION_CURSOR);

@@ -28,6 +28,11 @@ public struct URLSessionTransport: ApiTransport {
   }
 }
 
+/// What the owner reads when the server does not answer: the server is on the tailnet, so the usual cause is the phone not being on it.
+public enum SyncText {
+  public static let unreachable = "can't reach server \u{2014} on tailscale?"
+}
+
 public enum ApiFailure: Error, Equatable, CustomStringConvertible {
   /// 401: the token is missing or wrong.
   case unauthorized
@@ -35,7 +40,7 @@ public enum ApiFailure: Error, Equatable, CustomStringConvertible {
   case serverLacksInkNotebooks
   case notFound
   case http(Int, String)
-  /// No connection, a timeout, a bad address.
+  /// No connection, a timeout, a bad address (off the tailnet, the server does not answer).
   case offline(String)
   case badResponse(String)
   case notConfigured
@@ -46,7 +51,7 @@ public enum ApiFailure: Error, Equatable, CustomStringConvertible {
     case .serverLacksInkNotebooks: return "this server does not know ink notebooks yet"
     case .notFound: return "not found on the server"
     case .http(let code, let message): return "server error \(code)\(message.isEmpty ? "" : ": " + message)"
-    case .offline(let why): return "offline (\(why))"
+    case .offline(let why): return "\(SyncText.unreachable) (\(why))"
     case .badResponse(let why): return "unexpected answer (\(why))"
     case .notConfigured: return "no server address"
     }

@@ -50,7 +50,7 @@ const listed = (dir: string, drop: string[] = []): string[] =>
 
 export function editorScript(data: TempData, name: string, key: string, value: string): string {
   const path = join(data.path, `${name}.sh`);
-  writeFileSync(path, `#!/bin/sh\nawk '{ if ($0 ~ /^${key} = /) print "${key} = \\"${value}\\""; else print }' "$1" > "$1.new" && cat "$1.new" > "$1" && rm "$1.new"\n`);
+  writeFileSync(path, `#!/bin/sh\nawk '{ if ($0 ~ /^${key} = /) { print "${key} = \\"${value}\\""; done = 1 } else { if ($0 ~ /^\\[/ && !done) { print "${key} = \\"${value}\\""; done = 1 } print } }' "$1" > "$1.new" && cat "$1.new" > "$1" && rm "$1.new"\n`);
   chmodSync(path, 0o755);
   return path;
 }
@@ -135,7 +135,7 @@ test("an unreachable server keeps the note here and sync now uploads it later", 
   api.setDown(true);
   const data = temp();
   const s = start(data, 100, 30, { RAVEN_TEST_API_URL: api.url() });
-  await waitForPill(s, "saved locally · retry sync");
+  await waitForPill(s, "can't reach server — on tailscale?");
   s.send(keys.NEW);
   await s.waitForText("new note (1)");
   s.send("written offline");

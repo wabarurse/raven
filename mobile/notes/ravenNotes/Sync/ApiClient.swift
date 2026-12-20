@@ -5,6 +5,8 @@ struct ApiError: Error, LocalizedError {
   let message: String
   /// The JSON error envelope's `code` (e.g. `UNAUTHORIZED`), when the body had one.
   var code: String?
+  /// The server did not answer at all (no route, a timeout, a refused connection): off the tailnet, the usual cause.
+  var isNetwork = false
   var errorDescription: String? { message }
 }
 
@@ -57,7 +59,7 @@ struct ApiClient: ApiTransport {
     do {
       (data, response) = try await session.data(for: request)
     } catch {
-      throw ApiError(status: 0, message: "network error for \(url.absoluteString): \(error.localizedDescription)")
+      throw ApiError(status: 0, message: "network error for \(url.absoluteString): \(error.localizedDescription)", isNetwork: true)
     }
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {

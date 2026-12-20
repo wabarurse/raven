@@ -320,14 +320,14 @@ final class AppUITests: XCTestCase {
 
   // MARK: Settings
 
-  func testSettingsKeepTheAddressAndTheTokenAndSyncIsOffInATestRun() {
+  func testSettingsShowTheTailnetAddressWithoutATokenBoxAndSyncIsOffInATestRun() {
     launch()
     app.buttons["settings-button"].tap()
     let url = app.textFields["settings-url"]
     exists(url, "the server address")
-    XCTAssertEqual(url.value as? String, "https://twozero-api.wq0x2e82a.com")
+    XCTAssertEqual(url.value as? String, "https://0x2e82a.tailc92ff8.ts.net:8443")
     XCTAssertFalse(app.buttons["settings-sync-now"].isEnabled, "a test run has no server: sync now is off")
-    exists(app.secureTextFields["settings-token"], "the token field")
+    XCTAssertFalse(app.secureTextFields["settings-token"].exists, "there is no key to enter on the tailnet")
     snap("settings")
     app.buttons["settings-done"].tap()
     XCTAssertTrue(app.staticTexts["sync is off: test run"].exists || app.buttons["sync-status"].exists)

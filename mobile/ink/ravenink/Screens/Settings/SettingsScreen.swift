@@ -2,14 +2,12 @@ import SwiftUI
 import InkImport
 import InkLibrary
 
-/// Settings (from "more" in a notebook or the library's header): the server address, the API token (kept in the Keychain, never shown again after it
-/// is typed), "sync now", and the sync's status.
+/// Settings (from "more" in a notebook or the library's header): the server address (your server on the tailnet; there is no key to enter), "sync now",
+/// and the sync's status.
 struct SettingsScreen: View {
   @ObservedObject var app: AppModel
   @ObservedObject private var hnoteImport: ImportModel
   @State private var url = ""
-  @State private var token = ""
-  @State private var tokenSaved = false
   @Environment(\.dismiss) private var dismiss
 
   init(app: AppModel) {
@@ -34,11 +32,7 @@ struct SettingsScreen: View {
                 .accessibilityIdentifier("settings-url")
             }
             if app.settings.isTestRun { note("A test run: the server is pinned to \(app.settings.testURL ?? "none (sync is off)").") }
-            field("API token") {
-              SecureField(tokenSaved ? "Saved in the Keychain — type to replace" : "Paste the token", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done).onSubmit(commit)
-                .accessibilityIdentifier("settings-token")
-            }
-            note("The token goes in the Keychain of this device and is sent as a bearer token with every sync request.")
+            note("Your server on the tailnet. Turn Tailscale on to sync; there is no key to enter.")
           }
           section("Sync") {
             HStack(spacing: 10) {
@@ -77,7 +71,6 @@ struct SettingsScreen: View {
     .preferredColorScheme(.dark)
     .onAppear {
       url = app.settings.serverURL
-      tokenSaved = !app.settings.token.isEmpty
       hnoteImport.refresh()
     }
   }
@@ -140,14 +133,9 @@ struct SettingsScreen: View {
     }
   }
 
-  /// Saves what was typed (the address; a token only when something was typed).
+  /// Saves what was typed (the address).
   private func commit() {
     if url != app.settings.serverURL { app.settings.serverURL = url }
-    if !token.isEmpty {
-      app.settings.token = token
-      token = ""
-      tokenSaved = true
-    }
   }
 
   private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {

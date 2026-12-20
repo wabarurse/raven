@@ -1,9 +1,7 @@
 import SwiftUI
 
-/// Settings (direction D): the server address and the api token (the server's RAVEN_API_TOKEN, kept in the Keychain),
-/// the sync state, the notes' sort order and the trash. A bottom sheet on a phone, a panel from the right on an iPad
-/// (`EditorShell` places it). Saving hands the token to the next request at once, so a sync that failed with "api
-/// token rejected" recovers straight away.
+/// Settings (direction D): the server address (your server on the tailnet; there is no key to enter), the sync state,
+/// the notes' sort order and the trash. A bottom sheet on a phone, a panel from the right on an iPad (`EditorShell` places it).
 struct SettingsSheet: View {
   @EnvironmentObject private var app: AppModel
   @EnvironmentObject private var shell: ShellModel
@@ -11,10 +9,9 @@ struct SettingsSheet: View {
   let onClose: () -> Void
 
   @State private var server = ""
-  @State private var token = ""
   @State private var note: String?
   @FocusState private var focus: Field?
-  private enum Field { case server, token }
+  private enum Field { case server }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -49,7 +46,6 @@ struct SettingsSheet: View {
     .accessibilityIdentifier("sheet")
     .onAppear {
       server = app.serverUrlSetting
-      token = app.apiTokenSetting
     }
   }
 
@@ -77,26 +73,8 @@ struct SettingsSheet: View {
           pillButton("Use this server", solid: true, disabled: AppConfig.normalizedServerUrl(server) == nil || AppConfig.normalizedServerUrl(server) == app.serverUrlSetting, id: "save-server-button", action: saveServer)
         }
       }
-      VStack(alignment: .leading, spacing: 6) {
-        label("API token")
-        field {
-          SecureField("Paste the token", text: $token)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .submitLabel(.done)
-            .focused($focus, equals: .token)
-            .onSubmit { saveToken(token) }
-            .accessibilityLabel("api token")
-            .accessibilityIdentifier("api-token-field")
-        }
-        small((app.apiTokenSetting.isEmpty ? "No token stored on this device" : "A token is stored on this device") + ". The token goes in the Keychain of this device and is sent as a bearer token with every sync request; leave it empty for a server without one.")
-          .accessibilityIdentifier("api-token-stored")
-        HStack(spacing: 10) {
-          pillButton("Save token", solid: true, id: "save-token-button") { saveToken(token) }
-          pillButton("Clear token", disabled: app.apiTokenSetting.isEmpty, id: "clear-token-button") { saveToken(nil) }
-        }
-        if let note {
-          small(note).accessibilityIdentifier("settings-note")
-        }
+      if let note {
+        small(note).accessibilityIdentifier("settings-note")
       }
     }
   }
@@ -166,14 +144,6 @@ struct SettingsSheet: View {
     } else {
       note = "that is not a server address (https://…)."
     }
-  }
-
-  private func saveToken(_ value: String?) {
-    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-    focus = nil
-    app.setApiToken(value)
-    token = app.apiTokenSetting
-    note = app.apiTokenSetting.isEmpty ? "api token cleared. syncs are sent without one." : "api token saved. syncing now."
   }
 
   // MARK: Pieces (`.set` in the prototype)

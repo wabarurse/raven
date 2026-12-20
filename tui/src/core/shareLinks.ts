@@ -1,5 +1,5 @@
 export function shareNotePath(id: string): string {
-  return `/share/note/${id}`;
+  return `/${id}`;
 }
 
 export const SHARE_GRAPH_PATH = "/share/graph";

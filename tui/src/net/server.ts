@@ -1,4 +1,6 @@
-export const PROD_API_URL = "https://twozero-api.wq0x2e82a.com";
+export const PROD_API_URL = "https://0x2e82a.tailc92ff8.ts.net:8443";
+export const PUBLIC_URL = "https://twozero-api.wq0x2e82a.com";
+export const LEGACY_API_URL = PUBLIC_URL;
 export const LOCAL_API_URL = "http://localhost:8080";
 
 function parse(url: string): URL | null {
@@ -28,7 +30,21 @@ function hostOf(url: string): string | null {
 
 export function isProductionUrl(url: string): boolean {
   const h = hostOf(url);
-  return h !== null && h === hostOf(PROD_API_URL);
+  return h !== null && (h === hostOf(PROD_API_URL) || h === hostOf(PUBLIC_URL));
+}
+
+function isLegacyUrl(url: string): boolean {
+  const h = hostOf(url);
+  return h !== null && h === hostOf(LEGACY_API_URL);
+}
+
+export function sameServer(a: string, b: string): boolean {
+  const norm = (url: string): string => (isLegacyUrl(url) ? PROD_API_URL : url);
+  return norm(a) === norm(b);
+}
+
+export function shareBase(server: string): string {
+  return isProductionUrl(server) ? PUBLIC_URL : server;
 }
 
 export function loopbackOrigin(requested: string): string {
@@ -51,7 +67,7 @@ export function resolveApiUrl(testApiUrl: string | null, saved: string | null, e
   }
   const choice = given(envApiUrl) ?? given(saved);
   if (choice !== null && !(isDev && isProductionUrl(choice))) {
-    return choice;
+    return isLegacyUrl(choice) ? PROD_API_URL : choice;
   }
   return isDev ? LOCAL_API_URL : PROD_API_URL;
 }

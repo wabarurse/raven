@@ -16,7 +16,7 @@ public enum SyncStatus: Equatable {
     case .disabled(let why): return "sync is off: \(why)"
     case .idle(let last): return last.map { "synced " + Self.relative($0) } ?? "not synced yet"
     case .syncing: return "syncing…"
-    case .offline(let why): return "offline (\(why))"
+    case .offline: return SyncText.unreachable
     case .unauthorized: return "api token rejected"
     case .serverUnsupported: return "this server has no ink notebooks yet"
     case .failed(let why): return "sync failed: \(why)"
