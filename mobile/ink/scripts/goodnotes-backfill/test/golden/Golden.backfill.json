@@ -7,6 +7,13 @@
   "package" : "Golden.inkbook",
   "pageCount" : 2,
   "source" : "g.goodnotes",
+  "stats" : {
+    "leftOut" : 0,
+    "pdfFiles" : 1,
+    "pdfPages" : 2,
+    "pictures" : 0,
+    "strokes" : 3
+  },
   "title" : "Golden",
-  "version" : 1
+  "version" : 2
 }

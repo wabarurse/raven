@@ -71,10 +71,10 @@ public struct ImportRunner {
         result.error = "\(decoded.allUnknown.count + decoded.pageProblems.count) record(s) or page(s) the decoder does not understand (--strict): nothing written"
         return result
       }
-      let package = outputDirectory.appendingPathComponent(Self.uniqueName(for: document.title, used: &used) + ".inkbook")
+      let package = outputDirectory.appendingPathComponent(Self.uniqueName(for: converted.title, used: &used) + ".inkbook")
       try NotebookWriter.write(converted, to: package, overwrite: overwrite)
       result.package = package
-      let metadata = BackfillMetadata(source: source.lastPathComponent, goodnotesDocumentId: document.id?.uuidString.lowercased(), notebook: converted, package: package.lastPathComponent)
+      let metadata = BackfillMetadata(source: source.lastPathComponent, goodnotesDocumentId: document.id?.uuidString.lowercased(), notebook: converted, package: package.lastPathComponent, leftOut: decoded.allUnknown.count + decoded.pageProblems.count)
       try metadata.write(to: outputDirectory.appendingPathComponent(BackfillMetadata.fileName(forPackage: package.lastPathComponent)))
       result.metadata = metadata
       if !decoded.allUnknown.isEmpty {
