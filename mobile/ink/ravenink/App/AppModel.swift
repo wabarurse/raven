@@ -89,7 +89,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     reconcile()
     // A test run drives the sync itself (or has none); the app syncs at launch and when it comes to the front.
     if !options.uiTest { sync.requestSync(after: 1.5) }
-    if options.uiTest { sync.setAutomatic(false) }
+    if options.uiTest { sync.setAutomatic(options.syncInTest); if options.syncInTest { sync.requestSync(after: 1.5) } }
     // (A launch flag stands in for the picker in a UI test: several paths are separated by "|".)
     if let paths = options.importGoodnotes { goodnotes.importFiles(paths.split(separator: "|").map { URL(fileURLWithPath: String($0)) }) }
   }

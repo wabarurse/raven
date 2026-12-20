@@ -34,7 +34,7 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
     if (current === null) return 0;
     const convertDone = current.convert?.finished === true;
     const upload = current.upload;
-    if (info?.mode !== "apply") return convertDone ? 1 : 0;
+    if (info?.mode !== "apply") return convertDone ? 0.9 : 0;
     const uploadFraction = upload === null ? 0 : upload.finished ? 1 : upload.total > 0 ? upload.done / upload.total : 0;
     return (convertDone ? 0.2 : 0) + 0.8 * uploadFraction;
   };
