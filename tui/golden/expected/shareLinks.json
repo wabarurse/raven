@@ -10,37 +10,37 @@
   "paths": [
     {
       "id": "abc-123",
-      "note": "/share/note/abc-123",
+      "note": "/abc-123",
       "subgraph": "/share/graph/abc-123"
     },
     {
       "id": "abc",
-      "note": "/share/note/abc",
+      "note": "/abc",
       "subgraph": "/share/graph/abc"
     },
     {
       "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-      "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+      "note": "/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
       "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
     },
     {
       "id": "",
-      "note": "/share/note/",
+      "note": "/",
       "subgraph": "/share/graph/"
     },
     {
       "id": "a b",
-      "note": "/share/note/a b",
+      "note": "/a b",
       "subgraph": "/share/graph/a b"
     },
     {
       "id": "ünï/x",
-      "note": "/share/note/ünï/x",
+      "note": "/ünï/x",
       "subgraph": "/share/graph/ünï/x"
     },
     {
       "id": "?q#h",
-      "note": "/share/note/?q#h",
+      "note": "/?q#h",
       "subgraph": "/share/graph/?q#h"
     }
   ],
@@ -51,37 +51,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "https://twozero.example/share/note/abc-123",
+          "note": "https://twozero.example/abc-123",
           "subgraph": "https://twozero.example/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "https://twozero.example/share/note/abc",
+          "note": "https://twozero.example/abc",
           "subgraph": "https://twozero.example/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "https://twozero.example/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "https://twozero.example/share/note/",
+          "note": "https://twozero.example/",
           "subgraph": "https://twozero.example/share/graph/"
         },
         {
           "id": "a b",
-          "note": "https://twozero.example/share/note/a b",
+          "note": "https://twozero.example/a b",
           "subgraph": "https://twozero.example/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "https://twozero.example/share/note/ünï/x",
+          "note": "https://twozero.example/ünï/x",
           "subgraph": "https://twozero.example/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "https://twozero.example/share/note/?q#h",
+          "note": "https://twozero.example/?q#h",
           "subgraph": "https://twozero.example/share/graph/?q#h"
         }
       ]
@@ -92,37 +92,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "https://twozero.example/share/note/abc-123",
+          "note": "https://twozero.example/abc-123",
           "subgraph": "https://twozero.example/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "https://twozero.example/share/note/abc",
+          "note": "https://twozero.example/abc",
           "subgraph": "https://twozero.example/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "https://twozero.example/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "https://twozero.example/share/note/",
+          "note": "https://twozero.example/",
           "subgraph": "https://twozero.example/share/graph/"
         },
         {
           "id": "a b",
-          "note": "https://twozero.example/share/note/a b",
+          "note": "https://twozero.example/a b",
           "subgraph": "https://twozero.example/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "https://twozero.example/share/note/ünï/x",
+          "note": "https://twozero.example/ünï/x",
           "subgraph": "https://twozero.example/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "https://twozero.example/share/note/?q#h",
+          "note": "https://twozero.example/?q#h",
           "subgraph": "https://twozero.example/share/graph/?q#h"
         }
       ]
@@ -133,37 +133,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "https://twozero.example/share/note/abc-123",
+          "note": "https://twozero.example/abc-123",
           "subgraph": "https://twozero.example/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "https://twozero.example/share/note/abc",
+          "note": "https://twozero.example/abc",
           "subgraph": "https://twozero.example/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "https://twozero.example/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "https://twozero.example/share/note/",
+          "note": "https://twozero.example/",
           "subgraph": "https://twozero.example/share/graph/"
         },
         {
           "id": "a b",
-          "note": "https://twozero.example/share/note/a b",
+          "note": "https://twozero.example/a b",
           "subgraph": "https://twozero.example/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "https://twozero.example/share/note/ünï/x",
+          "note": "https://twozero.example/ünï/x",
           "subgraph": "https://twozero.example/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "https://twozero.example/share/note/?q#h",
+          "note": "https://twozero.example/?q#h",
           "subgraph": "https://twozero.example/share/graph/?q#h"
         }
       ]
@@ -174,37 +174,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "http://127.0.0.1:8080/share/note/abc-123",
+          "note": "http://127.0.0.1:8080/abc-123",
           "subgraph": "http://127.0.0.1:8080/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "http://127.0.0.1:8080/share/note/abc",
+          "note": "http://127.0.0.1:8080/abc",
           "subgraph": "http://127.0.0.1:8080/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "http://127.0.0.1:8080/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "http://127.0.0.1:8080/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "http://127.0.0.1:8080/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "http://127.0.0.1:8080/share/note/",
+          "note": "http://127.0.0.1:8080/",
           "subgraph": "http://127.0.0.1:8080/share/graph/"
         },
         {
           "id": "a b",
-          "note": "http://127.0.0.1:8080/share/note/a b",
+          "note": "http://127.0.0.1:8080/a b",
           "subgraph": "http://127.0.0.1:8080/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "http://127.0.0.1:8080/share/note/ünï/x",
+          "note": "http://127.0.0.1:8080/ünï/x",
           "subgraph": "http://127.0.0.1:8080/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "http://127.0.0.1:8080/share/note/?q#h",
+          "note": "http://127.0.0.1:8080/?q#h",
           "subgraph": "http://127.0.0.1:8080/share/graph/?q#h"
         }
       ]
@@ -215,37 +215,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "http://localhost:8080/api/share/note/abc-123",
+          "note": "http://localhost:8080/api/abc-123",
           "subgraph": "http://localhost:8080/api/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "http://localhost:8080/api/share/note/abc",
+          "note": "http://localhost:8080/api/abc",
           "subgraph": "http://localhost:8080/api/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "http://localhost:8080/api/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "http://localhost:8080/api/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "http://localhost:8080/api/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "http://localhost:8080/api/share/note/",
+          "note": "http://localhost:8080/api/",
           "subgraph": "http://localhost:8080/api/share/graph/"
         },
         {
           "id": "a b",
-          "note": "http://localhost:8080/api/share/note/a b",
+          "note": "http://localhost:8080/api/a b",
           "subgraph": "http://localhost:8080/api/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "http://localhost:8080/api/share/note/ünï/x",
+          "note": "http://localhost:8080/api/ünï/x",
           "subgraph": "http://localhost:8080/api/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "http://localhost:8080/api/share/note/?q#h",
+          "note": "http://localhost:8080/api/?q#h",
           "subgraph": "http://localhost:8080/api/share/graph/?q#h"
         }
       ]
@@ -256,37 +256,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "http://localhost:8080/api/share/note/abc-123",
+          "note": "http://localhost:8080/api/abc-123",
           "subgraph": "http://localhost:8080/api/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "http://localhost:8080/api/share/note/abc",
+          "note": "http://localhost:8080/api/abc",
           "subgraph": "http://localhost:8080/api/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "http://localhost:8080/api/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "http://localhost:8080/api/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "http://localhost:8080/api/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "http://localhost:8080/api/share/note/",
+          "note": "http://localhost:8080/api/",
           "subgraph": "http://localhost:8080/api/share/graph/"
         },
         {
           "id": "a b",
-          "note": "http://localhost:8080/api/share/note/a b",
+          "note": "http://localhost:8080/api/a b",
           "subgraph": "http://localhost:8080/api/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "http://localhost:8080/api/share/note/ünï/x",
+          "note": "http://localhost:8080/api/ünï/x",
           "subgraph": "http://localhost:8080/api/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "http://localhost:8080/api/share/note/?q#h",
+          "note": "http://localhost:8080/api/?q#h",
           "subgraph": "http://localhost:8080/api/share/graph/?q#h"
         }
       ]
@@ -297,37 +297,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "https://twozero.example/ /share/note/abc-123",
+          "note": "https://twozero.example/ /abc-123",
           "subgraph": "https://twozero.example/ /share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "https://twozero.example/ /share/note/abc",
+          "note": "https://twozero.example/ /abc",
           "subgraph": "https://twozero.example/ /share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "https://twozero.example/ /share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "https://twozero.example/ /6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "https://twozero.example/ /share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "https://twozero.example/ /share/note/",
+          "note": "https://twozero.example/ /",
           "subgraph": "https://twozero.example/ /share/graph/"
         },
         {
           "id": "a b",
-          "note": "https://twozero.example/ /share/note/a b",
+          "note": "https://twozero.example/ /a b",
           "subgraph": "https://twozero.example/ /share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "https://twozero.example/ /share/note/ünï/x",
+          "note": "https://twozero.example/ /ünï/x",
           "subgraph": "https://twozero.example/ /share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "https://twozero.example/ /share/note/?q#h",
+          "note": "https://twozero.example/ /?q#h",
           "subgraph": "https://twozero.example/ /share/graph/?q#h"
         }
       ]
@@ -338,37 +338,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "/share/note/abc-123",
+          "note": "/abc-123",
           "subgraph": "/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "/share/note/abc",
+          "note": "/abc",
           "subgraph": "/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "/share/note/",
+          "note": "/",
           "subgraph": "/share/graph/"
         },
         {
           "id": "a b",
-          "note": "/share/note/a b",
+          "note": "/a b",
           "subgraph": "/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "/share/note/ünï/x",
+          "note": "/ünï/x",
           "subgraph": "/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "/share/note/?q#h",
+          "note": "/?q#h",
           "subgraph": "/share/graph/?q#h"
         }
       ]
@@ -379,37 +379,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "/share/note/abc-123",
+          "note": "/abc-123",
           "subgraph": "/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "/share/note/abc",
+          "note": "/abc",
           "subgraph": "/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "/share/note/",
+          "note": "/",
           "subgraph": "/share/graph/"
         },
         {
           "id": "a b",
-          "note": "/share/note/a b",
+          "note": "/a b",
           "subgraph": "/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "/share/note/ünï/x",
+          "note": "/ünï/x",
           "subgraph": "/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "/share/note/?q#h",
+          "note": "/?q#h",
           "subgraph": "/share/graph/?q#h"
         }
       ]
@@ -420,37 +420,37 @@
       "ids": [
         {
           "id": "abc-123",
-          "note": "/share/note/abc-123",
+          "note": "/abc-123",
           "subgraph": "/share/graph/abc-123"
         },
         {
           "id": "abc",
-          "note": "/share/note/abc",
+          "note": "/abc",
           "subgraph": "/share/graph/abc"
         },
         {
           "id": "6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
-          "note": "/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
+          "note": "/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9",
           "subgraph": "/share/graph/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
         },
         {
           "id": "",
-          "note": "/share/note/",
+          "note": "/",
           "subgraph": "/share/graph/"
         },
         {
           "id": "a b",
-          "note": "/share/note/a b",
+          "note": "/a b",
           "subgraph": "/share/graph/a b"
         },
         {
           "id": "ünï/x",
-          "note": "/share/note/ünï/x",
+          "note": "/ünï/x",
           "subgraph": "/share/graph/ünï/x"
         },
         {
           "id": "?q#h",
-          "note": "/share/note/?q#h",
+          "note": "/?q#h",
           "subgraph": "/share/graph/?q#h"
         }
       ]
@@ -466,7 +466,7 @@
       "base": "https://twozero.example",
       "bridgeFails": false,
       "opened": [
-        "https://twozero.example/share/note/abc"
+        "https://twozero.example/abc"
       ],
       "copied": [],
       "toasts": []
@@ -533,7 +533,7 @@
       "base": "https://twozero.example",
       "bridgeFails": false,
       "opened": [
-        "https://twozero.example/share/note/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
+        "https://twozero.example/6f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9"
       ],
       "copied": [],
       "toasts": []
@@ -566,7 +566,7 @@
       "base": "https://twozero.example",
       "bridgeFails": false,
       "opened": [
-        "https://twozero.example/share/note/"
+        "https://twozero.example/"
       ],
       "copied": [],
       "toasts": []

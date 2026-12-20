@@ -117,13 +117,13 @@ test("a server that cannot be reached keeps the note here and a later run upload
     newNote(h);
     typeText(h, "written offline");
     await pass(h, 800 + 1500);
-    expect(pill(h)).toBe("saved locally · retry sync");
+    expect(pill(h)).toBe("can't reach server — on tailscale?");
     expect(stored(h, "new note (1)")).toBe("written offline");
     expect(dirty(h)).toBe(1);
     expect(serverTitles(api)).toEqual([]);
     const again = h.relaunch();
     await live(api, again);
-    expect(pill(again)).toBe("saved locally · retry sync");
+    expect(pill(again)).toBe("can't reach server — on tailscale?");
     expect(dirty(again)).toBe(1);
     api.setDown(false);
     await exNet(again, "sync");
@@ -140,7 +140,7 @@ test("the pill says how long ago the last sync was", async () => {
     expect(pill(h)).toBe("synced · just now");
     api.setDown(true);
     await pass(h, 30_000);
-    expect(pill(h)).toBe("saved locally · retry sync");
+    expect(pill(h)).toBe("can't reach server — on tailscale?");
     api.setDown(false);
     await pass(h, 30_000);
     expect(pill(h)).toBe("synced · just now");

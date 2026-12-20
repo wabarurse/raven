@@ -64,7 +64,7 @@ test("handwritten notes, links and sharing work in a real terminal", async () =>
     }
     const lines = log.split("\n").filter((l) => l !== "");
     expect(lines.length).toBe(1);
-    expect(lines[0]?.startsWith(`${api.url()}/share/note/`)).toBe(true);
+    expect(lines[0]?.startsWith(`${api.url()}/`)).toBe(true);
     await quit(s);
     expect(await s.waitExit()).toBe(0);
     const calls = api.apiCalls();

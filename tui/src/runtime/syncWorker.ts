@@ -4,7 +4,7 @@ import type { SyncEvent, SyncRequest, SyncShared } from "../app/event";
 import { isoFromMillis } from "../core/time";
 import { encodeUriComponent, REQUEST_TIMEOUT_MS } from "../net/api";
 import type { HttpClient } from "../net/guard";
-import type { ErrorKind, Observer, Progress, Status } from "../net/status";
+import { UNREACHABLE_TEXT, type ErrorKind, type Observer, type Progress, type Status } from "../net/status";
 import type { Engine } from "../net/sync";
 import { writeOwnerOnly } from "../store/fsx";
 import type { Store } from "../store/repo";
@@ -29,7 +29,7 @@ class Forward implements Observer {
   }
 }
 
-const UNREACHABLE = "could not reach that server.";
+const UNREACHABLE = UNREACHABLE_TEXT;
 
 export async function testConnection(http: HttpClient, server: string, token: string): Promise<[string, boolean]> {
   const health = await http.request(`${server}/health`, { method: "GET", headers: {}, timeoutMs: REQUEST_TIMEOUT_MS });
@@ -48,7 +48,7 @@ export async function testConnection(http: HttpClient, server: string, token: st
   }
   const status = probe.data.status;
   if (status >= 200 && status < 300) {
-    return [typed ? "connected — the server accepted the api token." : "connected — the server answered without an api token.", false];
+    return ["connected.", false];
   }
   if (status === 401) {
     return [typed ? "the server rejected this api token." : "this server requires an api token.", true];
@@ -89,7 +89,7 @@ export function sharedFromJson(text: string): SyncShared | null {
   }
   const v = parsed.data;
   const status: Status = v.status === "idle" ? "idle" : v.status === "error" ? "error" : "pending";
-  const kind: ErrorKind | null = typeof v.error === "string" ? (v.error === "token" ? "token" : "other") : null;
+  const kind: ErrorKind | null = typeof v.error === "string" ? (v.error === "token" || v.error === "unreachable" ? v.error : "other") : null;
   const synced = typeof v.syncedAt === "number" && Number.isInteger(v.syncedAt) && v.syncedAt >= 0 ? v.syncedAt : null;
   return { status, kind, syncedAt: synced };
 }

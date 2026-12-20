@@ -68,9 +68,8 @@ function settings(app: App, args: string): Command[] {
   if (args === "check") {
     const file = app.notice !== null && app.notice.startsWith("settings.toml") ? app.notice : "settings.toml ok";
     const server = app.sync.server === "" ? "no server" : app.sync.server;
-    const token = app.sync.token.isEmpty() ? "no api_token" : "api_token set";
     const sync = app.sync.enabled ? app.sync.pill(app.now) : "sync off";
-    toast.info(app, `${file} · ${server} · ${token} · ${sync}`);
+    toast.info(app, `${file} · ${server} · ${sync}`);
     return app.runCommand("sync.now");
   }
   toast.error(app, `:settings takes nothing or \`check\`, not “${args}”`);

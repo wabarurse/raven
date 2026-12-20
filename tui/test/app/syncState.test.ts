@@ -23,6 +23,8 @@ test("the labels are the desktop pills", () => {
   expect(sync.label(0)).toBe("api token rejected · check settings");
   sync.setStatus("error", "other", 0);
   expect(sync.label(0)).toBe("saved locally · retry sync");
+  sync.setStatus("error", "unreachable", 0);
+  expect(sync.label(0)).toBe("can't reach server — on tailscale?");
   sync.setStatus("idle", null, 0);
   expect(sync.label(0)).toBe("synced");
   sync.status.markSynced(sync.wall(0));

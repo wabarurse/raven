@@ -115,7 +115,7 @@ async function check(data: DataDir, variable: Variable): Promise<Result<number, 
   const pinned = env.testApiUrl !== null || testOpenai !== null;
   const http = new HttpClient(forDev(pinned ? "loopbackOnly" : policyFromEnv(), data.isDev));
   const [answer, error] = await testConnection(http, eff.server, eff.token.expose());
-  out(`${error ? "FAIL" : "ok  "}  server    ${eff.server} · ${answer}${eff.tokenFromEnv ? " (token from RAVEN_API_TOKEN)" : ""}`);
+  out(`${error ? "FAIL" : "ok  "}  server    ${eff.server} · ${answer}`);
   failed = failed || error;
   const refine = eff.refine;
   if (refine.key.isEmpty()) {

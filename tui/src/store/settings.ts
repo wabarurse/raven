@@ -37,8 +37,7 @@ export class Secret {
 }
 
 export const TEMPLATE = `# raven-tui settings. Edit with \`:settings\` or \`raven-tui settings\`; changes apply on save.
-server_url = ""            # empty = the production server (http://localhost:8080 under IS_DEV)
-api_token = ""             # the server's RAVEN_API_TOKEN, sent as Authorization: Bearer
+server_url = ""            # empty = your server on the tailnet (http://localhost:8080 under IS_DEV)
 openai_api_key = ""        # refine (Shift+R)
 
 [refine]
@@ -418,12 +417,15 @@ export function setInText(text: string, keyIn: string, valueIn: string): Result<
     const end = valueEnd(line, prefix.length);
     lines[found] = prefix + repr + line.slice(end);
   } else if (tableName === null) {
-    let at = 0;
-    while (at < lines.length && !/^\s*\[/.test(lines[at] ?? "") && (lines[at] ?? "").trim() !== "") {
-      at++;
-    }
     const firstHeader = lines.findIndex((l) => /^\s*\[/.test(l));
-    const insertAt = firstHeader < 0 ? lines.length - (text.endsWith("\n") ? 1 : 0) : firstHeader;
+    const topEnd = firstHeader < 0 ? lines.length : firstHeader;
+    let lastKey = -1;
+    lines.slice(0, topEnd).forEach((l, i) => {
+      if (/^\s*[A-Za-z0-9_-]+\s*=/.test(l)) {
+        lastKey = i;
+      }
+    });
+    const insertAt = lastKey >= 0 ? lastKey + 1 : firstHeader < 0 ? lines.length - (text.endsWith("\n") ? 1 : 0) : firstHeader;
     lines.splice(insertAt, 0, `${name} = ${repr}`);
   } else if (tableSeen) {
     lines.splice(tableEnd + 1, 0, `${name} = ${repr}`);

@@ -2,7 +2,7 @@
 source: crates/raven-tui/tests/screens/sync_pill.rs
 expression: harness.snapshot()
 ---
- raven   [notes]  hnotes                                                           3 notes · saved locally · retry sync
+ raven   [notes]  hnotes                                                   3 notes · can't reach server — on tailscale?
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   today  3 notes
 ▌ standup                                                                                                         02:13
@@ -48,7 +48,7 @@ cursor: hidden
   0    1..6    #dadada on - bold
   0    9..16   #a88bfa on - bold
   0   18..24   #999999 on -
-  0   83..119  #dc2626 on -
+  0   75..119  #dc2626 on -
   1    0..120  #303030 on -
   2    1..2    #999999 on -
   2    3..8    #999999 on - bold
