@@ -57,6 +57,9 @@ services:
       # The two doors of the one process (public 8080, private 8081).
       PUBLIC_ADDR: ":8080"
       PRIVATE_ADDR: ":8081"
+      # true = the full API stays on the public door too, only while the apps
+      # move to the tailnet URL (docs/deployment.md, deploy order). Unset after.
+      KEEP_PUBLIC_API: ${KEEP_PUBLIC_API:-}
 
       # ── optional ──────────────────────────────────────────────────────────
       # Base URL embedded in the file/hnote/sync URLs the private API returns:

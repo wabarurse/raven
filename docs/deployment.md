@@ -31,17 +31,20 @@ curl https://0x2e82a.tailc92ff8.ts.net:8443/health
 
 Also set `API_PRIVATE_BASE_URL` to that URL, so the file and notebook links the API hands out work on the tailnet.
 
-### Deploy order
+### Deploy order (no gap)
 
-1. In Dokploy set `BACKEND_PRIVATE_PORT` and `API_PRIVATE_BASE_URL`, then deploy this backend.
+The apps move to the tailnet URL in a later release, so the domain keeps its `/api` until they have:
+
+1. In Dokploy set `BACKEND_PRIVATE_PORT` (e.g. `8443`) and `KEEP_PUBLIC_API=true`, leave `API_PRIVATE_BASE_URL` empty, then deploy this backend. The domain still answers everything it did; the private door is now up on `127.0.0.1`.
 2. On the host run the `tailscale serve` command above.
-3. Check the public side: a shared note's link `https://<your-api-domain>/<note id>` opens with its images, `curl -i https://<your-api-domain>/api/notes` answers `404`, and an old `/share/note/<id>` link redirects.
-4. Check the tailnet side: the `/health` call above answers, and `https://<tailnet url>/api/notes` answers `200` (with your token while `RAVEN_API_TOKEN` is set).
-5. Then install the apps that point at the tailnet URL.
+3. Check the tailnet side: the `/health` call above answers, and `https://<tailnet url>/api/notes` answers `200` (with your token while `RAVEN_API_TOKEN` is set).
+4. Install the apps that point at the tailnet URL and let each one sync once.
+5. In Dokploy set `API_PRIVATE_BASE_URL` to the tailnet URL, remove `KEEP_PUBLIC_API`, redeploy.
+6. Check the public side: a shared note's link `https://<your-api-domain>/<note id>` opens with its images, `curl -i https://<your-api-domain>/api/notes` answers `404`, and an old `/share/note/<id>` link redirects.
 
 `RAVEN_API_TOKEN` still works on the private door, so apps that send it keep working there. A later change removes it.
 
-Heads up: once step 1 is live, the domain no longer has `/api`, so an app still pointed at it gets `404` until step 5. For a gap-free move, deploy first without `PRIVATE_ADDR` (one listener, nothing changes), run step 2, move the apps, then set `PRIVATE_ADDR=:8081`.
+Skipping `KEEP_PUBLIC_API` (steps 1 and 5 in one deploy) works too, but then an app still pointed at the domain gets `404` until it is moved.
 
 ## 🔧 Environment
 
@@ -55,6 +58,7 @@ Set these in Dokploy's Environment tab. Never create a `.env` in the checkout.
 | `S3_BUCKET` | bucket name | `twozero2` |
 | `API_PUBLIC_BASE_URL` | the Dokploy domain, used in share links and the images of shared notes | `https://<your-api-domain>` |
 | `API_PRIVATE_BASE_URL` | the tailnet URL, used in the file and notebook links the API returns (empty = `API_PUBLIC_BASE_URL`) | `https://<host>.<tailnet>.ts.net:<port>` |
+| `KEEP_PUBLIC_API` | `true` keeps the full API on the domain too, only while the apps move (deploy order) | unset afterwards |
 | `BACKEND_PRIVATE_PORT` | host port of the private door, bound to `127.0.0.1`; must be fixed to match `tailscale serve` (`0` = ephemeral, for local runs) | pick a free port |
 | `RAVEN_API_TOKEN` | the bearer token every `/api/*` call on the private door needs, if set | `openssl rand -hex 32` |
 | `DOKPLOY_NETWORK_EXTERNAL` | join Dokploy's existing network | `true` |

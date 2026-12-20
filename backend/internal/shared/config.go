@@ -30,6 +30,12 @@ type Config struct {
 	// listener: the full API on PublicAddr, exactly as before the split.
 	PrivateAddr string
 
+	// KeepPublicAPI keeps the full API on the public door too while the apps
+	// move to the tailnet URL (KEEP_PUBLIC_API=true; only with PRIVATE_ADDR).
+	// It is the bridge of the gap-free deploy order in docs/deployment.md and
+	// is switched off again once every app talks to the private door.
+	KeepPublicAPI bool
+
 	// APIPublicBaseURL is the externally reachable base URL of this server,
 	// used to build stable file proxy URLs returned to clients.
 	// Read from API_PUBLIC_BASE_URL; defaults to http://localhost:{Port}.
@@ -136,6 +142,7 @@ func LoadConfig() (*Config, error) {
 	if cfg.PrivateAddr != "" && cfg.PrivateAddr == cfg.PublicAddr {
 		return nil, fmt.Errorf("PRIVATE_ADDR and PUBLIC_ADDR are both %q: the two doors need different ports", cfg.PrivateAddr)
 	}
+	cfg.KeepPublicAPI = strings.EqualFold(strings.TrimSpace(os.Getenv("KEEP_PUBLIC_API")), "true")
 
 	return cfg, nil
 }

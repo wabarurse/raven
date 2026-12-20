@@ -24,9 +24,12 @@ import (
 type Mount func(r chi.Router)
 
 // PublicRouter is the public door: /health plus the given root mounts (the share
-// pages and the public attachment routes). Anything else is chi's plain 404.
+// pages and the public attachment routes). Anything else is chi's plain 404,
+// whatever the method: a POST or HEAD on /api (which /{id} matches) is a 404
+// too, not a 405, so no method tells this door's routes apart.
 func PublicRouter(mounts ...Mount) http.Handler {
 	r := chi.NewRouter()
+	r.MethodNotAllowed(http.NotFound)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Get("/health", health)

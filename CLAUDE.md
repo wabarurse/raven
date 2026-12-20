@@ -94,6 +94,7 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   ACL — no Tailscale sidecar, no auth key, nothing in the app talks to Tailscale. `PRIVATE_ADDR` unset = the old single listener
   (everything on `PUBLIC_ADDR`/`PORT`, what `make dev` and the sync scripts use). `API_PUBLIC_BASE_URL` = the public domain
   (share links); `API_PRIVATE_BASE_URL` = the tailnet URL embedded in file/hnote/sync URLs (empty = the public one).
+  `KEEP_PUBLIC_API=true` (with `PRIVATE_ADDR`) keeps the full API on the public door too, only during the move (docs/deployment.md, deploy order).
   A new route is private by default: add it to the public door only on purpose (and with a test in `internal/server`).
 - API auth is one shared bearer token: `RAVEN_API_TOKEN` (`backend/internal/shared/auth.go`,
   `RequireAPIToken`). Set → every `/api/*` route needs `Authorization: Bearer <token>` (401

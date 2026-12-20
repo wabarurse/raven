@@ -215,3 +215,38 @@ func TestPrivateDoorStillEnforcesTheTokenWhenSet(t *testing.T) {
 		}
 	}
 }
+
+// Path and method tricks on the public door: encoded slashes, doubled or dotted
+// segments, case, trailing slashes and every method. None may reach an /api
+// handler (their stub answers "api ok"), the private files route ("open …") or
+// CORS, and each is a plain 404 (never 401, never 405).
+func TestPublicDoorPathAndMethodTricksAre404(t *testing.T) {
+	public, _ := doors(token)
+	paths := []string{
+		"/api", "/api/", "/api/notes", "/api/notes/", "/API/notes", "/api%2Fnotes", "/api%2fnotes",
+		"//api/notes", "/./api/notes", "/x/../api/notes", "/api/./notes", "/api//notes", "/%61pi/notes",
+		"/api/files/" + privateFile + "/content", "/files/" + privateFile + "/content",
+		"/files/" + privateFile + "%2Fcontent", "/FILES/" + publicFile + "/content", "/files/" + publicFile + "/content/",
+		"/" + publicNote + "/", "/" + privateNote, "/share/graph/" + privateNote,
+	}
+	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+		for _, path := range paths {
+			req := httptest.NewRequest(method, path, strings.NewReader(""))
+			req.Header.Set("Origin", "https://elsewhere.example")
+			req.Header.Set("Access-Control-Request-Method", "GET")
+			req.Header.Set("Authorization", "Bearer "+token)
+			res := httptest.NewRecorder()
+			public.ServeHTTP(res, req)
+			body := res.Body.String()
+			if res.Code != http.StatusNotFound {
+				t.Errorf("%s %s = %d, want 404", method, path, res.Code)
+			}
+			if strings.Contains(body, "api ok") || strings.Contains(body, "open ") || strings.Contains(body, "secret") {
+				t.Errorf("%s %s leaked: %q", method, path, body)
+			}
+			if res.Header().Get("Access-Control-Allow-Origin") != "" {
+				t.Errorf("%s %s sent CORS headers on the public door", method, path)
+			}
+		}
+	}
+}

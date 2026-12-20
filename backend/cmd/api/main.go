@@ -91,8 +91,18 @@ func main() {
 			"Set PRIVATE_ADDR (and publish it on 127.0.0.1 only) to give /api its own door.")
 		servers = append(servers, newServer(cfg.PublicAddr, private))
 	} else {
+		publicDoor := server.PublicRouter(public...)
+		if cfg.KeepPublicAPI {
+			slog.Warn("KEEP_PUBLIC_API=true: the full API is still on the public door as well. " +
+				"Remove it once every app uses the private door (docs/deployment.md, deploy order).")
+			publicDoor = private
+		}
+		if cfg.APIPrivateBaseURL == cfg.APIPublicBaseURL && !cfg.KeepPublicAPI {
+			slog.Warn("API_PRIVATE_BASE_URL is not set: the file and notebook URLs the private API returns " +
+				"point at the public door, which has no /api. Set it to the tailnet URL.")
+		}
 		servers = append(servers,
-			newServer(cfg.PublicAddr, server.PublicRouter(public...)),
+			newServer(cfg.PublicAddr, publicDoor),
 			newServer(cfg.PrivateAddr, private),
 		)
 	}

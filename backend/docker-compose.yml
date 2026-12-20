@@ -93,6 +93,9 @@ services:
       # PRIVATE_ADDR is the full API (published on 127.0.0.1 only, see ports).
       PUBLIC_ADDR: ":8080"
       PRIVATE_ADDR: ":8081"
+      # true = the full API stays on the public door too, only while the apps
+      # move to the tailnet URL (docs/deployment.md, deploy order). Unset after.
+      KEEP_PUBLIC_API: ${KEEP_PUBLIC_API:-}
       # Public base URL: the Dokploy domain. Share pages build their attachment
       # links from it. MUST be set in Dokploy, else it defaults to
       # http://localhost:8080 and every embed breaks off-machine.
