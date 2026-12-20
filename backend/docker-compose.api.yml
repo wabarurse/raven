@@ -4,8 +4,10 @@
 #
 # Dokploy: its own Compose service `raven-api` (Docker Compose, not Stack),
 # compose path ./backend/docker-compose.api.yml. Domain set in the Domains
-# tab (service raven-api, port 8080); Dokploy adds the Traefik labels, so
-# there are none here and no host port is published.
+# tab (service raven-api, port 8080 = the public door: share pages, /health,
+# public attachments; no /api); Dokploy adds the Traefik labels, so there are
+# none here. The only host port is the private door (container 8081, the full
+# API) on 127.0.0.1; `tailscale serve` puts it on the tailnet.
 #
 # Every value comes from Dokploy's Environment tab. Required values use
 # ${VAR:?}, so a missing one fails the deploy (compose refuses to render)
@@ -27,6 +29,10 @@ services:
       args:
         CMD: api
     restart: unless-stopped
+    ports:
+      # Private door: loopback only. Set BACKEND_PRIVATE_PORT to the fixed port
+      # `tailscale serve` is given; 0 = ephemeral.
+      - "127.0.0.1:${BACKEND_PRIVATE_PORT:-0}:8081"
     environment:
       # ── required ──────────────────────────────────────────────────────────
       # postgres://raven:<pw>@infra-postgres:5432/raven?sslmode=disable
@@ -43,13 +49,20 @@ services:
       # returned to clients (the server would otherwise use
       # http://localhost:8080, which breaks every embed off-machine).
       API_PUBLIC_BASE_URL: ${API_PUBLIC_BASE_URL:?set API_PUBLIC_BASE_URL, e.g. https://twozero-api.wq0x2e82a.com}
-      # Shared bearer token for every /api route. Required here: unset would
-      # leave the API open to anyone who finds the domain.
+      # Shared bearer token for every /api route on the private door. Required
+      # here while the apps still send it; a later change removes it.
       RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:?set RAVEN_API_TOKEN (same as old raven)}
       # Container port Dokploy routes the domain to. Fixed, not from env.
       PORT: "8080"
+      # The two doors of the one process (public 8080, private 8081).
+      PUBLIC_ADDR: ":8080"
+      PRIVATE_ADDR: ":8081"
 
       # ── optional ──────────────────────────────────────────────────────────
+      # Base URL embedded in the file/hnote/sync URLs the private API returns:
+      # the tailnet URL, https://<host>.<tailnet>.ts.net:<private port>.
+      # Empty = API_PUBLIC_BASE_URL (the domain, which has no /api).
+      API_PRIVATE_BASE_URL: ${API_PRIVATE_BASE_URL:-}
       # Endpoint signed into presigned/public object URLs. Empty = S3_ENDPOINT.
       # No current code path hands such a URL to clients (files and hnotes are
       # proxied through API_PUBLIC_BASE_URL), so MinIO needs no public route.
