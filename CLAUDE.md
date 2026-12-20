@@ -47,7 +47,7 @@ npm run test:ravennotes                         # macOS + Xcode only: build rave
 npm run test:ravennotes:sync                    # optional (Docker + Go + Xcode): raven native against the REAL Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, token required, removed afterwards): ravenNotesUITests/RealApiTests on the simulator. Bar: 1 passed; a skip FAILS.
 npm run test:tui:perf                           # optional: builds the compiled binary (bun build --compile) and prints the terminal app's figures next to their budgets (keystroke, frame, launch, typing frames, binary size, memory, idle CPU, graph step / settle, index, search); plan 2026-11-19-raven-tui-bun-opentui §5.2 has them next to the Rust app's.
 npm run test:tui:sync                           # optional (Docker + Go): the terminal app's sync against the real Go API on a throwaway docker-compose.dev.yml stack (own -p, ephemeral loopback ports, removed afterwards). Bar: 6 round trips between two terminal devices (the second is test/kit/secondClient.ts) + 1 on the real binary.
-(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (files, hnotes, inknotes, notes, share, shared and sync have tests; every other package prints "no test files".)
+(cd backend && go vet ./... && go test ./...)   # Bar: vet clean. (files, hnotes, inknotes, notes, server, share, shared and sync have tests; every other package prints "no test files".)
 ```
 - Deployable containers are only proven by running them. Every compose file is a complete project
   on its own (the local file `extends` the prod one) and all of them publish EPHEMERAL host ports by
@@ -83,10 +83,24 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
 - Backend: `updated_at` is set by DB trigger only; every list query filters `deleted_at IS NULL`;
   migrations are `.up.sql`/`.down.sql` pairs under `backend/internal/shared/migrations/` and run
   from `twozero-api` only.
+- **Two doors, one process** (owner 2026-12-20, plan: tailnet-private API; `backend/internal/server`, `cmd/api/main.go`).
+  The **public door** (`PUBLIC_ADDR`, container :8080, what the Dokploy domain reaches) serves only `GET /<note id>`
+  (the share page: only `is_public` and not deleted, otherwise the same 404 for private, deleted and missing),
+  `301 /share/note/<id>` → `/<id>`, `/share/graph[/<id>]`, `/health` and `GET /files/<uuid>/content|thumbnail` for a file a
+  public note references (`files.Service.Public*`); every `/api/*` path is **404, not 401**. Share pages point their images at
+  that `/files/…` path (`share.PublicFilesPath`), never at `/api`. The **private door** (`PRIVATE_ADDR`, container :8081) is
+  the full API as before (plus the public routes). The compose files publish it on `127.0.0.1:${BACKEND_PRIVATE_PORT}` only; the host
+  runs `sudo tailscale serve --bg --https <port> http://127.0.0.1:<port>` (docs/deployment.md), so who may reach it is the tailnet
+  ACL — no Tailscale sidecar, no auth key, nothing in the app talks to Tailscale. `PRIVATE_ADDR` unset = the old single listener
+  (everything on `PUBLIC_ADDR`/`PORT`, what `make dev` and the sync scripts use). `API_PUBLIC_BASE_URL` = the public domain
+  (share links); `API_PRIVATE_BASE_URL` = the tailnet URL embedded in file/hnote/sync URLs (empty = the public one).
+  `KEEP_PUBLIC_API=true` (with `PRIVATE_ADDR`) keeps the full API on the public door too, only during the move (docs/deployment.md, deploy order).
+  A new route is private by default: add it to the public door only on purpose (and with a test in `internal/server`).
 - API auth is one shared bearer token: `RAVEN_API_TOKEN` (`backend/internal/shared/auth.go`,
   `RequireAPIToken`). Set → every `/api/*` route needs `Authorization: Bearer <token>` (401
   `UNAUTHORIZED` otherwise) except `GET /api/files/{id}/content|thumbnail`
-  (the public share pages embed them); `/health` and `/share/…` mount at the root and stay open.
+  (older share pages embedded them; they now use the public door's `/files/…`); `/health` and the share pages mount at the root and stay open.
+  The token only guards the private door and is on its way out (the tailnet is the access control).
   Unset → open API + startup warning (never break an updating deployment). Clients keep the token
   per device (`api_token` in raven-tui's settings.toml, the Keychain in ravenink and raven native) and
   send it from every API call (raven-tui's `src/net/api.ts`,

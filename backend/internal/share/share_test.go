@@ -81,12 +81,12 @@ func TestRenderTable(t *testing.T) {
 
 func TestAttachmentsResolveToTheStableProxy(t *testing.T) {
 	contains(t, render(t, "![diagram](file:abc123)"),
-		`<img alt="diagram" src="`+testBase+`/api/files/abc123/content" />`)
+		`<img alt="diagram" src="`+testBase+`/files/abc123/content" />`)
 	contains(t, render(t, "[[file:abc123|Report.png]]"),
-		`<a class="note-attachment" href="`+testBase+`/api/files/abc123/content">Report.png</a>`)
+		`<a class="note-attachment" href="`+testBase+`/files/abc123/content">Report.png</a>`)
 	// A PDF cannot be rasterised server-side, so it degrades to a link.
 	contains(t, render(t, `![📄 Report.pdf](file:abc123 "open:file:abc123")`),
-		`<a class="note-attachment" href="`+testBase+`/api/files/abc123/content">`)
+		`<a class="note-attachment" href="`+testBase+`/files/abc123/content">`)
 }
 
 func TestEmbedSizeSuffix(t *testing.T) {
@@ -96,14 +96,14 @@ func TestEmbedSizeSuffix(t *testing.T) {
 
 func TestWikilinkPointsAtTheTargetSharePage(t *testing.T) {
 	other := Document{ID: "note-2", Title: "Other", Content: "body"}
-	contains(t, render(t, "see [[Other]]", other), `<a class="note-reference" href="/share/note/note-2">Other</a>`)
-	contains(t, render(t, "see [[Other|elsewhere]]", other), `href="/share/note/note-2">elsewhere</a>`)
+	contains(t, render(t, "see [[Other]]", other), `<a class="note-reference" href="/note-2">Other</a>`)
+	contains(t, render(t, "see [[Other|elsewhere]]", other), `href="/note-2">elsewhere</a>`)
 	contains(t, render(t, "see [[Nowhere]]", other), `<span class="note-reference is-unresolved">Nowhere</span>`)
 }
 
 func TestWikilinkResolvesAnAlias(t *testing.T) {
 	other := Document{ID: "note-2", Title: "Other", Content: "---\naliases: [Nickname]\n---\nbody"}
-	contains(t, render(t, "see [[Nickname]]", other), `href="/share/note/note-2"`)
+	contains(t, render(t, "see [[Nickname]]", other), `href="/note-2"`)
 }
 
 func TestAmbiguousTitleStaysUnresolved(t *testing.T) {
@@ -135,7 +135,7 @@ func TestCircularEmbedStops(t *testing.T) {
 }
 
 func TestNoteURL(t *testing.T) {
-	if got := NoteURL("https://twozero.example/", "abc"); got != "https://twozero.example/share/note/abc" {
+	if got := NoteURL("https://twozero.example/", "abc"); got != "https://twozero.example/abc" {
 		t.Fatalf("NoteURL = %q", got)
 	}
 }
@@ -174,7 +174,7 @@ func serve(t *testing.T, reader NoteReader, path string) *httptest.ResponseRecor
 
 func TestNotePageServesReadOnlyHTML(t *testing.T) {
 	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Meeting/Kickoff", Content: "# Agenda\n- one", IsPublic: true}}}
-	res := serve(t, reader, "/share/note/abc")
+	res := serve(t, reader, "/abc")
 
 	if res.Code != http.StatusOK {
 		t.Fatalf("status = %d", res.Code)
@@ -200,7 +200,7 @@ func TestNotePageServesReadOnlyHTML(t *testing.T) {
 
 func TestNotePageHidesFrontmatter(t *testing.T) {
 	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Subject", Content: "---\ntags: [x]\n---\nbody", IsPublic: true}}}
-	body := serve(t, reader, "/share/note/abc").Body.String()
+	body := serve(t, reader, "/abc").Body.String()
 	contains(t, body, "body")
 	if strings.Contains(body, "tags: [x]") {
 		t.Errorf("frontmatter leaked into the page:\n%s", body)
@@ -212,7 +212,7 @@ func TestNotePageStillRendersWhenTheListFails(t *testing.T) {
 		notes:   []notes.Note{{ID: "abc", Title: "Subject", Content: "body", IsPublic: true}},
 		listErr: errors.New("boom"),
 	}
-	res := serve(t, reader, "/share/note/abc")
+	res := serve(t, reader, "/abc")
 	if res.Code != http.StatusOK {
 		t.Fatalf("status = %d", res.Code)
 	}
@@ -220,7 +220,7 @@ func TestNotePageStillRendersWhenTheListFails(t *testing.T) {
 }
 
 func TestMissingNoteRendersAnErrorPage(t *testing.T) {
-	res := serve(t, &fakeNotes{}, "/share/note/nope")
+	res := serve(t, &fakeNotes{}, "/nope")
 	if res.Code != http.StatusNotFound {
 		t.Fatalf("status = %d", res.Code)
 	}
@@ -234,7 +234,7 @@ func TestMissingNoteRendersAnErrorPage(t *testing.T) {
 
 func TestPrivateNoteHasNoPage(t *testing.T) {
 	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Private thoughts", Content: "secret", IsPublic: false}}}
-	res := serve(t, reader, "/share/note/abc")
+	res := serve(t, reader, "/abc")
 
 	if res.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", res.Code)
@@ -247,7 +247,7 @@ func TestPrivateNoteHasNoPage(t *testing.T) {
 	}
 	// Indistinguishable from a note that never existed, so a link cannot be
 	// used to probe which ids are real.
-	missing := serve(t, reader, "/share/note/11111111-1111-1111-1111-111111111111")
+	missing := serve(t, reader, "/11111111-1111-1111-1111-111111111111")
 	if missing.Body.String() != body {
 		t.Error("an unshared note answers differently from an unknown one")
 	}
@@ -255,11 +255,11 @@ func TestPrivateNoteHasNoPage(t *testing.T) {
 
 func TestUnpublishingBreaksTheLink(t *testing.T) {
 	reader := &fakeNotes{notes: []notes.Note{{ID: "abc", Title: "Subject", Content: "body", IsPublic: true}}}
-	if got := serve(t, reader, "/share/note/abc").Code; got != http.StatusOK {
+	if got := serve(t, reader, "/abc").Code; got != http.StatusOK {
 		t.Fatalf("published status = %d", got)
 	}
 	reader.notes[0].IsPublic = false
-	if got := serve(t, reader, "/share/note/abc").Code; got != http.StatusNotFound {
+	if got := serve(t, reader, "/abc").Code; got != http.StatusNotFound {
 		t.Fatalf("unpublished status = %d, want 404", got)
 	}
 }
@@ -269,14 +269,14 @@ func TestAPublicPageNeverExposesAPrivateNote(t *testing.T) {
 		{ID: "pub", Title: "Public", Content: "link [[Private]] and embed:\n\n![[Private]]", IsPublic: true},
 		{ID: "priv", Title: "Private", Content: "the private body", IsPublic: false},
 	}}
-	body := serve(t, reader, "/share/note/pub").Body.String()
+	body := serve(t, reader, "/pub").Body.String()
 
 	// The embed must inline nothing …
 	if strings.Contains(body, "the private body") {
 		t.Errorf("an embed leaked the private note's content:\n%s", body)
 	}
 	// … and the link must not offer a way in.
-	if strings.Contains(body, `href="/share/note/priv"`) {
+	if strings.Contains(body, `href="/priv"`) {
 		t.Errorf("a wikilink pointed at the private note:\n%s", body)
 	}
 	// The link text the author typed stays, as inert text.
@@ -288,7 +288,7 @@ func TestAPublicPageStillLinksPublicNotes(t *testing.T) {
 		{ID: "a", Title: "Alpha", Content: "see [[Beta]]", IsPublic: true},
 		{ID: "b", Title: "Beta", Content: "beta body", IsPublic: true},
 	}}
-	contains(t, serve(t, reader, "/share/note/a").Body.String(), `href="/share/note/b">Beta</a>`)
+	contains(t, serve(t, reader, "/a").Body.String(), `href="/b">Beta</a>`)
 }
 
 func TestTheGraphStillShowsPrivateNotes(t *testing.T) {
@@ -308,10 +308,44 @@ func TestVideoEmbeds(t *testing.T) {
 	} {
 		got := render(t, md)
 		contains(t, got, `<video controls playsinline preload="metadata"`)
-		contains(t, got, `src="`+testBase+`/api/files/clip/content" width="320"`)
+		contains(t, got, `src="`+testBase+`/files/clip/content" width="320"`)
 		if strings.Contains(got, "<img") {
 			t.Fatal(got)
 		}
 	}
 	contains(t, render(t, "`![clip.mp4](file:clip)`"), "<code>")
+}
+
+// ── the public door's routes ───────────────────────────────────────────────
+
+func TestLegacyNoteLinkRedirectsToTheNoteRoute(t *testing.T) {
+	// A note's link used to be /share/note/<id>; links already pasted must land
+	// on /<id>, whether the note exists or not (the target answers for itself).
+	for _, id := range []string{"abc", "11111111-1111-1111-1111-111111111111"} {
+		res := serve(t, &fakeNotes{}, "/share/note/"+id)
+		if res.Code != http.StatusMovedPermanently {
+			t.Fatalf("%s: status = %d, want 301", id, res.Code)
+		}
+		if got := res.Header().Get("Location"); got != "/"+id {
+			t.Fatalf("%s: Location = %q, want %q", id, got, "/"+id)
+		}
+	}
+}
+
+func TestPrivateDeletedAndMissingNotesAnswerIdentically(t *testing.T) {
+	// "deleted" is a note the repository no longer returns, the same as "missing".
+	reader := &fakeNotes{notes: []notes.Note{{ID: "priv", Title: "Private thoughts", Content: "secret", IsPublic: false}}}
+	private := serve(t, reader, "/priv")
+	missing := serve(t, reader, "/gone")
+	if private.Code != http.StatusNotFound || missing.Code != http.StatusNotFound {
+		t.Fatalf("private = %d, missing = %d, want 404 both", private.Code, missing.Code)
+	}
+	if private.Body.String() != missing.Body.String() {
+		t.Errorf("private and missing notes answer differently:\n%s\n---\n%s", private.Body.String(), missing.Body.String())
+	}
+	for key, want := range private.Header() {
+		if got := missing.Header()[key]; len(got) != len(want) || (len(got) > 0 && got[0] != want[0]) {
+			t.Errorf("header %s differs: %v vs %v", key, want, got)
+		}
+	}
 }

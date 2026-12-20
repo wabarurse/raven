@@ -9,15 +9,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
-	"github.com/go-chi/cors"
-
 	"github.com/wabarurse/raven/internal/files"
 	"github.com/wabarurse/raven/internal/hnotes"
 	"github.com/wabarurse/raven/internal/inknotes"
 	"github.com/wabarurse/raven/internal/links"
 	"github.com/wabarurse/raven/internal/notes"
+	"github.com/wabarurse/raven/internal/server"
 	sharepkg "github.com/wabarurse/raven/internal/share"
 	"github.com/wabarurse/raven/internal/shared"
 	syncpkg "github.com/wabarurse/raven/internal/sync"
@@ -57,70 +54,90 @@ func main() {
 	}
 	slog.Info("storage ready", "bucket", cfg.S3Bucket)
 
-	// Router.
-	r := chi.NewRouter()
-	r.Use(middleware.Logger)
-	r.Use(middleware.Recoverer)
-	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins: []string{"*"},
-		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization"},
-		MaxAge:         300,
-	}))
-	// Shared bearer token for every /api route (RAVEN_API_TOKEN); /health, the
-	// share pages and the few public /api paths listed in shared/auth.go stay
-	// open. Unset = open API + loud warning (see RequireAPIToken).
-	r.Use(shared.RequireAPIToken(cfg.APIToken))
-
-	r.Get("/health", shared.Handler(func(w http.ResponseWriter, req *http.Request) error {
-		return shared.WriteData(w, http.StatusOK, map[string]string{"status": "ok"})
-	}))
-
 	notesService := notes.NewService(notes.NewRepository(pool))
+	// The base URL in file/hnote/sync URLs is the one a client of the private API
+	// can reach (API_PRIVATE_BASE_URL, e.g. the tailnet URL); the share pages use
+	// the public one, since their readers are on the public domain.
+	privateBase := cfg.APIPrivateBaseURL
 
-	// Public, read-only web view of a note ("copy link" in the desktop app).
-	// Outside /api because it answers with HTML, not the JSON envelope.
-	sharepkg.NewHandler(sharepkg.NewService(notesService, cfg.APIPublicBaseURL)).RegisterRoutes(r)
+	// Public door: read-only web view of a shared note ("copy link"), at
+	// /<note id>, and the attachments of public notes. HTML, not the JSON
+	// envelope, so it sits outside /api.
+	filesHandler := files.NewHandler(files.NewService(files.NewRepository(pool), store, privateBase))
+	public := []server.Mount{
+		sharepkg.NewHandler(sharepkg.NewService(notesService, cfg.APIPublicBaseURL)).RegisterRoutes,
+		filesHandler.RegisterPublicRoutes,
+	}
 
-	r.Route("/api", func(api chi.Router) {
-		notes.NewHandler(notesService).RegisterRoutes(api)
-		hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, cfg.APIPublicBaseURL)
-		hnotes.NewHandler(hnoteService).RegisterRoutes(api)
-		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes(api)
+	// Private door: the full API.
+	hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, privateBase)
+	api := []server.Mount{
+		notes.NewHandler(notesService).RegisterRoutes,
+		hnotes.NewHandler(hnoteService).RegisterRoutes,
+		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes,
 		// ravenink's notebooks (mobile/ink): their own table and object keys, never the hnotes ones ravenh reads.
-		inknotes.NewHandler(inknotes.NewService(inknotes.NewRepository(pool)), store).RegisterRoutes(api)
-		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes(api)
-		files.NewHandler(files.NewService(files.NewRepository(pool), store, cfg.APIPublicBaseURL)).RegisterRoutes(api)
+		inknotes.NewHandler(inknotes.NewService(inknotes.NewRepository(pool)), store).RegisterRoutes,
+		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes,
+		filesHandler.RegisterRoutes,
 		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
-		syncpkg.NewHandler(syncpkg.NewService(pool, store, cfg.APIPublicBaseURL), store).RegisterRoutes(api)
-	})
+		syncpkg.NewHandler(syncpkg.NewService(pool, store, privateBase), store).RegisterRoutes,
+	}
+	private := server.PrivateRouter(cfg.APIToken, public, api)
 
-	srv := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      r,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 30 * time.Second,
-		IdleTimeout:  60 * time.Second,
+	var servers []*http.Server
+	if cfg.PrivateAddr == "" {
+		// Legacy single listener: everything on one port, as before the split.
+		slog.Warn("PRIVATE_ADDR is not set: the full API shares the public listener. " +
+			"Set PRIVATE_ADDR (and publish it on 127.0.0.1 only) to give /api its own door.")
+		servers = append(servers, newServer(cfg.PublicAddr, private))
+	} else {
+		publicDoor := server.PublicRouter(public...)
+		if cfg.KeepPublicAPI {
+			slog.Warn("KEEP_PUBLIC_API=true: the full API is still on the public door as well. " +
+				"Remove it once every app uses the private door (docs/deployment.md, deploy order).")
+			publicDoor = private
+		}
+		if cfg.APIPrivateBaseURL == cfg.APIPublicBaseURL && !cfg.KeepPublicAPI {
+			slog.Warn("API_PRIVATE_BASE_URL is not set: the file and notebook URLs the private API returns " +
+				"point at the public door, which has no /api. Set it to the tailnet URL.")
+		}
+		servers = append(servers,
+			newServer(cfg.PublicAddr, publicDoor),
+			newServer(cfg.PrivateAddr, private),
+		)
 	}
 
 	// Graceful shutdown.
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 
-	go func() {
-		slog.Info("api listening", "port", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			slog.Error("server error", "err", err)
-			os.Exit(1)
-		}
-	}()
+	for _, srv := range servers {
+		go func() {
+			slog.Info("api listening", "addr", srv.Addr)
+			if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				slog.Error("server error", "addr", srv.Addr, "err", err)
+				os.Exit(1)
+			}
+		}()
+	}
 
 	<-quit
 	slog.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		slog.Error("shutdown error", "err", err)
+	for _, srv := range servers {
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			slog.Error("shutdown error", "addr", srv.Addr, "err", err)
+		}
 	}
+}
 
+func newServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:         addr,
+		Handler:      handler,
+		ReadTimeout:  15 * time.Second,
+		WriteTimeout: 30 * time.Second,
+		IdleTimeout:  60 * time.Second,
+	}
 }

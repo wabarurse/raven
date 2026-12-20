@@ -2,11 +2,16 @@ package share
 
 import "strings"
 
-// NotePath is the share route for a note. The desktop "Copy link" action
-// builds the same path onto the API's public base URL, so the two must agree.
-func NotePath(id string) string { return "/share/note/" + id }
+// NotePath is the public route of a shared note: <public domain>/<note id>.
+// The apps' "copy link" builds the same path onto the public base URL, so the
+// two must agree. Old links, /share/note/<id>, redirect here (LegacyNotePath).
+func NotePath(id string) string { return "/" + id }
 
-// NoteURL is the full link the desktop app copies to the clipboard.
+// LegacyNotePath is the route shared notes had before the public door: it
+// answers 301 to NotePath, so links already pasted somewhere keep working.
+const LegacyNotePath = "/share/note"
+
+// NoteURL is the full link the apps copy to the clipboard.
 func NoteURL(base, id string) string { return strings.TrimSuffix(base, "/") + NotePath(id) }
 
 // pageCSS mirrors the desktop reading view: the workspace palette from

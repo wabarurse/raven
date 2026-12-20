@@ -14,7 +14,7 @@ type Note struct {
 	Title    string `json:"title"`
 	Content  string `json:"content"`
 	IsPinned bool   `json:"isPinned"`
-	// IsPublic gates the read-only web page at /share/note/{id} (WAB-45).
+	// IsPublic gates the read-only web page at /<id> on the public door (WAB-45).
 	// False by default: a note is private until the user publishes it.
 	IsPublic  bool      `json:"isPublic"`
 	CreatedAt time.Time `json:"createdAt"`

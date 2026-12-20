@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
@@ -21,11 +22,19 @@ func NewHandler(svc Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// RegisterRoutes mounts the share routes onto the given (root) router.
+// RegisterRoutes mounts the share routes onto the given (root) router. These
+// are the routes of the public door: a note is served at /<id> and nothing
+// else is guessable from the path.
 func (h *Handler) RegisterRoutes(r chi.Router) {
-	r.Get("/share/note/{id}", h.note)
+	r.Get("/{id}", h.note)
+	r.Get(LegacyNotePath+"/{id}", h.legacyNote)
 	r.Get(GraphPath, h.graph)
 	r.Get(GraphPath+"/{id}", h.subgraph)
+}
+
+// legacyNote moves a pre-split link, /share/note/<id>, to /<id>.
+func (h *Handler) legacyNote(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, NotePath(url.PathEscape(chi.URLParam(r, "id"))), http.StatusMovedPermanently)
 }
 
 func (h *Handler) note(w http.ResponseWriter, r *http.Request) {

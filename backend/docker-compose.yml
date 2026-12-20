@@ -74,7 +74,14 @@ services:
         CMD: api
     restart: unless-stopped
     ports:
+      # Public door (container 8080): share pages, /health, public attachments.
+      # Dokploy's domain targets it (Traefik label below); no /api here.
       - "127.0.0.1:${BACKEND_API_PORT:-0}:8080"
+      # Private door (container 8081): the full API, on the host's loopback only.
+      # Not reachable from outside the host until `tailscale serve` exposes it to
+      # the tailnet (docs/deployment.md). Set BACKEND_PRIVATE_PORT to a fixed port
+      # in Dokploy, the same one `tailscale serve` is given; 0 = ephemeral.
+      - "127.0.0.1:${BACKEND_PRIVATE_PORT:-0}:8081"
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgres://twozero:twozero@postgres:5432/twozero?sslmode=disable}
       S3_ENDPOINT: http://minio:9000
@@ -82,13 +89,24 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-twozero123}
       S3_BUCKET: ${S3_BUCKET:-twozero2}
       PORT: "8080"
-      # Public base URL embedded in file/hnote proxy URLs returned to clients.
-      # MUST be set to the public API domain in Dokploy, else it defaults to
-      # http://localhost:8080 and every embed/blob URL breaks off-machine.
+      # The two doors of the one process. PUBLIC_ADDR is what the domain reaches;
+      # PRIVATE_ADDR is the full API (published on 127.0.0.1 only, see ports).
+      PUBLIC_ADDR: ":8080"
+      PRIVATE_ADDR: ":8081"
+      # true = the full API stays on the public door too, only while the apps
+      # move to the tailnet URL (docs/deployment.md, deploy order). Unset after.
+      KEEP_PUBLIC_API: ${KEEP_PUBLIC_API:-}
+      # Public base URL: the Dokploy domain. Share pages build their attachment
+      # links from it. MUST be set in Dokploy, else it defaults to
+      # http://localhost:8080 and every embed breaks off-machine.
       API_PUBLIC_BASE_URL: ${API_PUBLIC_BASE_URL:-}
-      # Shared bearer token for every /api route (`openssl rand -hex 32`).
-      # Unset = open API + a startup warning; set it in Dokploy once every
-      # client (desktop, mobile notes, ravenh) has the token in Settings.
+      # Base URL embedded in the file/hnote/sync URLs the private API returns:
+      # the tailnet URL, e.g. https://<host>.<tailnet>.ts.net:<private port>.
+      # Empty = API_PUBLIC_BASE_URL.
+      API_PRIVATE_BASE_URL: ${API_PRIVATE_BASE_URL:-}
+      # Shared bearer token for every /api route on the private door
+      # (`openssl rand -hex 32`). Still enforced when set, so current apps keep
+      # working during the tailnet rollout; a later change removes it.
       RAVEN_API_TOKEN: ${RAVEN_API_TOKEN:-}
     depends_on:
       postgres:

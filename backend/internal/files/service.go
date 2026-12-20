@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 
@@ -43,6 +44,12 @@ type Service interface {
 	ContentBytes(ctx context.Context, id string) (data []byte, contentType string, err error)
 	// ThumbnailBytes fetches the raw bytes of the file's thumbnail (PDF only).
 	ThumbnailBytes(ctx context.Context, id string) (data []byte, err error)
+	// PublicContentBytes and PublicThumbnailBytes are ContentBytes and
+	// ThumbnailBytes for the public door: they answer only for a file that a
+	// shared (public, not deleted) note references, and the same 404 for a file
+	// that is missing, deleted, unreferenced or only used by private notes.
+	PublicContentBytes(ctx context.Context, id string) (data []byte, contentType string, err error)
+	PublicThumbnailBytes(ctx context.Context, id string) (data []byte, err error)
 }
 
 type service struct {
@@ -157,6 +164,41 @@ func (s *service) ContentBytes(ctx context.Context, id string) ([]byte, string, 
 		return nil, "", err
 	}
 	return s.storage.GetObject(ctx, row.StorageKey)
+}
+
+func (s *service) PublicContentBytes(ctx context.Context, id string) ([]byte, string, error) {
+	if err := s.requirePublic(ctx, id); err != nil {
+		return nil, "", err
+	}
+	return s.ContentBytes(ctx, id)
+}
+
+func (s *service) PublicThumbnailBytes(ctx context.Context, id string) ([]byte, error) {
+	if err := s.requirePublic(ctx, id); err != nil {
+		return nil, err
+	}
+	return s.ThumbnailBytes(ctx, id)
+}
+
+// uuidRe is the id shape the public door accepts. The reference check is a
+// substring match, so anything else (an empty or one-letter id) must never reach it.
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// errNotPublic is the one answer for every file the public door will not serve.
+func errNotPublic() error { return shared.NotFound("file not found") }
+
+func (s *service) requirePublic(ctx context.Context, id string) error {
+	if !uuidRe.MatchString(id) {
+		return errNotPublic()
+	}
+	ok, err := s.repo.IsReferencedByPublicNote(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errNotPublic()
+	}
+	return nil
 }
 
 func (s *service) ThumbnailBytes(ctx context.Context, id string) ([]byte, error) {

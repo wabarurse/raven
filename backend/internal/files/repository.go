@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -41,6 +42,10 @@ type Repository interface {
 	Create(ctx context.Context, params CreateParams) (FileRow, error)
 	Delete(ctx context.Context, id string) (string, error)
 	SetThumbnailKey(ctx context.Context, id, thumbnailKey string) (FileRow, error)
+	// IsReferencedByPublicNote reports whether the (live) file is mentioned by id
+	// in the content of a live note that is shared. It is the only thing that
+	// opens a file on the public door.
+	IsReferencedByPublicNote(ctx context.Context, id string) (bool, error)
 }
 
 type pgRepository struct {
@@ -144,4 +149,26 @@ func (r *pgRepository) SetThumbnailKey(ctx context.Context, id, thumbnailKey str
 		return FileRow{}, shared.DBError(err)
 	}
 	return f, nil
+}
+
+// IsReferencedByPublicNote matches the id anywhere in the note text, so every
+// way a note can point at a file counts: `file:<id>`, a `/api/files/<id>/content`
+// link or a legacy storage URL. The id is a UUID, so a text match cannot hit by
+// accident; callers must pass a validated UUID (the match is a plain substring).
+func (r *pgRepository) IsReferencedByPublicNote(ctx context.Context, id string) (bool, error) {
+	var ok bool
+	err := r.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM files f
+			WHERE f.id = $1 AND f.deleted_at IS NULL
+			  AND EXISTS (
+				SELECT 1 FROM notes n
+				WHERE n.is_public AND n.deleted_at IS NULL AND strpos(lower(n.content), $2) > 0
+			  )
+		)
+	`, id, strings.ToLower(id)).Scan(&ok)
+	if err != nil {
+		return false, shared.DBError(err)
+	}
+	return ok, nil
 }
