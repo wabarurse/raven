@@ -49,11 +49,15 @@ struct EditorTheme {
   var muted = Theme.UIKit.muted
   var accent = Theme.UIKit.accent
   var codeText = UIColor(hex: "#cccccc")
+  /// Links and wiki links: white, underlined in grey (nothing is tinted).
+  var linkUnderline = UIColor(hex: "#777777")
   var codeBackground = Theme.UIKit.panel
-  var highlight = UIColor(red: 0xA1 / 255, green: 0x84 / 255, blue: 0x20 / 255, alpha: 0x55 / 255.0)
-  var selection = UIColor(red: 0x6C / 255, green: 0x4D / 255, blue: 0xB7 / 255, alpha: 0x55 / 255.0)
+  var highlight = UIColor(white: 1, alpha: 0.2)
+  var selection = UIColor(white: 1, alpha: 0.28)
   var rule = UIColor(hex: "#363636")
-  var checkbox = UIColor(hex: "#8b5cf6")
+  /// A ticked task box: a white fill with a black tick.
+  var checkbox = UIColor.white
+  var checkboxTick = UIColor.black
   /// `--heading-N-size` (notes.css), then the editor's defaults for h4–h6.
   var headingScale: [CGFloat] = [1.625, 1.45, 1.25, 1.1, 1, 1]
   /// The width given to a task box (`.cm-task-checkbox` 15px + 5px margin).
@@ -67,7 +71,10 @@ struct EditorTheme {
     theme.fontSize = 12
     theme.text = UIColor(hex: "#1a1a1a")
     theme.muted = UIColor(hex: "#6b6b6b")
-    theme.accent = UIColor(hex: "#5b3fb8")
+    theme.accent = UIColor(hex: "#1a1a1a")
+    theme.linkUnderline = UIColor(hex: "#999999")
+    theme.checkbox = UIColor(hex: "#1a1a1a")
+    theme.checkboxTick = UIColor.white
     theme.codeText = UIColor(hex: "#222222")
     theme.codeBackground = UIColor(hex: "#f1f1f1")
     theme.rule = UIColor(hex: "#cfcfcf")
@@ -219,9 +226,9 @@ struct MarkdownStyler {
       case .done:
         storage.addAttributes([.foregroundColor: theme.muted, .strikethroughStyle: NSUnderlineStyle.single.rawValue, .strikethroughColor: theme.muted], range: span.range)
       case .link(let url):
-        storage.addAttributes([.foregroundColor: theme.accent, .ravenLink: url], range: span.range)
+        storage.addAttributes([.foregroundColor: theme.accent, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: theme.linkUnderline, .ravenLink: url], range: span.range)
       case .wikiLink(let target):
-        storage.addAttributes([.foregroundColor: theme.accent, .ravenWiki: target], range: span.range)
+        storage.addAttributes([.foregroundColor: theme.accent, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: theme.linkUnderline, .ravenWiki: target], range: span.range)
         if !linkExists(target) {
           // `.note-link-missing`.
           storage.addAttributes([

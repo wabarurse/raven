@@ -71,8 +71,14 @@ final class NoteScreenModel: ObservableObject {
   private let app: AppModel
   private var draft: NoteDraft?
 
-  @Published private(set) var mode = EditorMode.read
+  @Published private(set) var mode = EditorMode.live
   @Published private(set) var editing = false
+  /// The body (not the title) has the keyboard: the format pill is for it.
+  @Published private(set) var bodyEditing = false
+  /// Which formats the caret is in.
+  @Published private(set) var formatState = EditorCommands.FormatState()
+  /// Typing: the pill steps aside until the hand rests (or something is selected).
+  @Published private(set) var typing = false
   @Published private(set) var titleHidden = false
   @Published var error: String?
   /// A fade over the swap between reading and editing, so it is not a cut.
@@ -123,9 +129,8 @@ final class NoteScreenModel: ObservableObject {
     self.id = id
     self.app = app
     let stored = (UserDefaults.standard.dictionary(forKey: Self.modesKey) as? [String: String])?[id].flatMap(EditorMode.init)
-    // A note tapped in the list opens in reading view: a tap on a row should
-    // never drop a caret mid-word with the keyboard up.
-    mode = stored ?? initialMode ?? .read
+    // Editor first: a note opens live-styled and ready to take a tap, with no keyboard until the text is touched.
+    mode = stored ?? initialMode ?? .live
 
     guard let note = app.note(id) else { return }
     draft = NoteDraft(content: note.content) { [weak app] text in app?.saveContent(id, text) ?? false }
@@ -137,10 +142,16 @@ final class NoteScreenModel: ObservableObject {
     editor.setMode(mode)
     refreshEmbeds()
 
-    editor.onChange = { [weak self] text in self?.draft?.change(text) }
+    editor.onChange = { [weak self] text in
+      self?.draft?.change(text)
+      self?.noteTyping()
+    }
+    editor.onFormatState = { [weak self] state in self?.formatState = state }
+    refreshMeta()
     editor.onEditingChange = { [weak self] editing in
       guard let self else { return }
       self.editing = editing
+      self.bodyEditing = self.editor.textView.isFirstResponder
       // Giving up the keyboard is a good moment to save.
       if !editing { self.draft?.flush() }
     }
@@ -159,6 +170,37 @@ final class NoteScreenModel: ObservableObject {
     } else if let saved = Self.position(for: id) {
       DispatchQueue.main.async { [editor] in editor.position = (NSRange(location: saved.selection, length: 0), saved.scroll) }
     }
+  }
+
+  // MARK: The pill, the line under the title
+
+  var pillVisible: Bool { bodyEditing && mode == .live && (!typing || editor.hasSelection) }
+
+  private var typingTask: Task<Void, Never>?
+
+  private func noteTyping() {
+    typing = true
+    typingTask?.cancel()
+    typingTask = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(900))
+      if !Task.isCancelled { self?.typing = false }
+    }
+  }
+
+  /// "Dec 19, 14:02 · public · pinned · 12 words" (`updateMeta` in the prototype).
+  func refreshMeta() {
+    guard let note = app.note(id) else { return }
+    editor.setMeta(Self.meta(note: note, text: editor.text))
+  }
+
+  static func meta(note: Note, text: String) -> String {
+    var parts: [String] = []
+    if let date = Timestamps.date(note.updatedAt) { parts.append(date.formatted(.dateTime.month(.abbreviated).day().hour(.twoDigits(amPM: .omitted)).minute())) }
+    if note.isPublic { parts.append("public") }
+    if note.isBookmarked { parts.append("pinned") }
+    let words = text.replacingOccurrences(of: "[#*>`\\[\\]!()-]", with: " ", options: .regularExpression).split(whereSeparator: \.isWhitespace).count
+    parts.append("\(words) word\(words == 1 ? "" : "s")")
+    return parts.joined(separator: " · ")
   }
 
   // MARK: Mode
@@ -192,6 +234,7 @@ final class NoteScreenModel: ObservableObject {
   /// The stored note changed under the screen (a sync, a rename elsewhere).
   func noteChanged(_ note: Note?) {
     guard let note else { return }
+    defer { refreshMeta() }
     if let text = draft?.receive(note.content) {
       editor.receive(text: text)
       refreshEmbeds()
@@ -322,4 +365,22 @@ final class NoteScreenModel: ObservableObject {
     all[id] = ["anchor": Double(position.selection.location), "scrollTop": Double(position.scroll)]
     UserDefaults.standard.set(all, forKey: Self.positionsKey)
   }
+}
+
+// MARK: - What the shell asks of the open note
+
+extension NoteScreenModel: NoteActions {
+  var noteId: String { id }
+
+  func beginRename() {
+    setMode(.live)
+    editor.beginRename()
+  }
+
+  func findInNote() { editor.find() }
+  func attach() { editor.dismissKeyboard(); onAttach() }
+  func undo() { editor.run(.undo) }
+  func redo() { editor.run(.redo) }
+  func dismissKeyboard() { editor.dismissKeyboard() }
+  func jump(to offset: Int) { editor.jump(to: offset) }
 }

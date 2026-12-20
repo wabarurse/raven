@@ -13,57 +13,38 @@ struct NoteRoute: Hashable {
   var offset: Int?
 }
 
-/// One note on the phone (NoteScreen.svelte): back to the list, the native
-/// editor (live-styled Markdown, with a reading-view toggle), the formatting
-/// bar while editing, and one actions sheet: find, bookmark, publish, open
-/// the web page, delete.
+/// The editor of the open note (direction D: it fills the screen): a thin header (library, search, new, menu), the native
+/// editor, and the format pill floating over its bottom edge while it is being edited. Everything that is not the
+/// note, the library, the palette and settings, is a layer of `EditorShell` over this.
 struct NoteScreen: View {
   @EnvironmentObject private var app: AppModel
-  @Environment(\.dismiss) private var dismiss
-  @Environment(\.scenePhase) private var scenePhase
   let route: NoteRoute
-  let onNavigate: (NoteRoute) -> Void
-  let onOpenFile: (String) -> Void
-  /// Decided once, when the screen opens: a note trashed from its own actions
-  /// sheet keeps its editor on screen while the screen slides away.
-  @State private var missing: Bool?
 
   var body: some View {
-    Group {
-      if missing ?? (app.note(route.id) == nil) {
-        VStack(spacing: 16) {
-          Text("this note is in trash or is unavailable.").font(Type.empty).foregroundStyle(Theme.muted)
-          TextButton(title: "back to notes") { dismiss() }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.panel)
-      } else {
-        NoteBody(model: NoteScreenModel(id: route.id, app: app, initialMode: route.mode, focusBody: route.focusBody, offset: route.offset), onNavigate: onNavigate, onOpenFile: onOpenFile)
-      }
+    if app.note(route.id) == nil {
+      Theme.bg.accessibilityIdentifier("note-unavailable")
+    } else {
+      NoteBody(model: NoteScreenModel(id: route.id, app: app, initialMode: route.mode, focusBody: route.focusBody, offset: route.offset))
     }
-    .onAppear { if missing == nil { missing = app.note(route.id) == nil } }
   }
 }
 
 private struct NoteBody: View {
   @EnvironmentObject private var app: AppModel
-  @Environment(\.dismiss) private var dismiss
+  @EnvironmentObject private var shell: ShellModel
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.horizontalSizeClass) private var sizeClass
   @StateObject private var model: NoteScreenModel
-  let onNavigate: (NoteRoute) -> Void
-  let onOpenFile: (String) -> Void
-  @State private var menu = false
-  @State private var actionSheet: ActionSheetRequest?
+  @State private var menu: CGRect?
   /// The "attach" sheet, then the system picker it opens.
   @State private var attach = false
   @State private var photoPicker = false
   @State private var filePicker = false
   @State private var photos: [PhotosPickerItem] = []
+  @State private var frames: [String: CGRect] = [:]
 
-  init(model: @autoclosure @escaping () -> NoteScreenModel, onNavigate: @escaping (NoteRoute) -> Void, onOpenFile: @escaping (String) -> Void) {
+  init(model: @autoclosure @escaping () -> NoteScreenModel) {
     _model = StateObject(wrappedValue: model())
-    self.onNavigate = onNavigate
-    self.onOpenFile = onOpenFile
   }
 
   private var note: Note? { app.note(model.id) }
@@ -83,10 +64,15 @@ private struct NoteBody: View {
       NoteEditor(controller: model.editor)
         .opacity(model.swapping ? 0 : 1)
         .animation(.easeOut(duration: 0.12), value: model.swapping)
+        .overlay(alignment: .bottom) { pill }
     }
     .background(Theme.bg)
-    .ravenSheet(presented: menu || attach) { if attach { attachSheet } else { actions } }
-    .ravenActionSheet($actionSheet)
+    // A layer over the editor is modal: nothing of the note behind it is reachable.
+    .accessibilityHidden(shell.overlayOpen)
+    .coordinateSpace(name: "note")
+    .onPreferenceChange(FrameKey.self) { frames = $0 }
+    .overlay { if let anchor = menu { AnchoredMenu(entries: entries, anchor: anchor) { menu = nil } } }
+    .ravenSheet(presented: attach) { attachSheet }
     .photosPicker(isPresented: $photoPicker, selection: $photos, matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
     .onChange(of: photos) { _, picked in
       guard !picked.isEmpty else { return }
@@ -97,17 +83,19 @@ private struct NoteBody: View {
       if case .success(let urls) = result { importDocuments(urls) }
     }
     .onAppear {
-      model.onNavigate = { id, offset in onNavigate(NoteRoute(id: id, offset: offset)) }
-      model.onOpenFile = onOpenFile
+      shell.activeNote = model
+      model.onNavigate = { id, offset in shell.open(id: id, offset: offset) }
+      model.onOpenFile = { shell.file = FileRoute(id: $0) }
       model.onAttach = {
         model.editor.dismissKeyboard()
         attach = true
       }
     }
     .onDisappear {
-      // Leaving saves; the pop itself never waits for it.
+      // Leaving saves; the switch itself never waits for it.
       model.flush()
       model.savePosition()
+      if shell.activeNote === model { shell.activeNote = nil }
     }
     .onChange(of: note) { _, next in model.noteChanged(next) }
     .onChange(of: app.notes.map(\.title)) { _, _ in model.refreshLinks() }
@@ -122,120 +110,82 @@ private struct NoteBody: View {
     }
   }
 
-  // MARK: Header (`.mobile-header`)
+  // MARK: The pill
+
+  @ViewBuilder
+  private var pill: some View {
+    if model.pillVisible && !shell.overlayOpen {
+      FormatPill(state: model.formatState, compactWidth: sizeClass != .regular, run: { model.editor.run($0) }, attach: { model.onAttach() }, dismiss: { model.editor.dismissKeyboard() })
+        .padding(.bottom, 12)
+        .transition(.opacity.combined(with: .offset(y: 16)))
+    }
+  }
+
+  // MARK: Header (`.dnav`)
 
   private var header: some View {
     HStack(spacing: 0) {
-      Button { back() } label: {
-        HStack(spacing: 2) {
-          LucideIcon(name: "chevron-left", size: 20)
-          Text("notes")
-        }
-        .font(Type.textButton).foregroundStyle(Theme.accent)
-        .padding(.horizontal, 12).frame(minHeight: 44)
+      if shell.canGoBack {
+        NavIconButton(icon: "chevron-left", label: "back", size: 22) { back() }
+          .accessibilityIdentifier("back-button")
       }
-      .buttonStyle(.raven)
-      .accessibilityLabel("back to notes")
-      .accessibilityIdentifier("back-button")
-
-      // The title only appears here once the note's own title has scrolled
-      // under the header.
-      Text(note?.title ?? "")
-        .font(Type.headerTitle).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.tail)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 4)
-        .opacity(model.titleHidden ? 1 : 0)
-        .animation(.easeOut(duration: 0.16), value: model.titleHidden)
-        .accessibilityHidden(!model.titleHidden)
-
-      if model.editing {
-        Button { model.editor.dismissKeyboard() } label: {
-          Text("done").font(Type.textButton).foregroundStyle(Theme.accent).padding(.horizontal, 12).frame(minHeight: 44)
-        }
-        .buttonStyle(.raven)
-        .accessibilityLabel("dismiss keyboard")
-        .accessibilityIdentifier("done-button")
-      } else {
-        headerIcon(model.mode == .read ? "pencil" : "book-open", size: 20, label: model.mode == .read ? "edit note" : "reading view") { model.toggleMode() }
+      NavIconButton(icon: "layout-grid", label: "open library", size: 21) { shell.openLibrary() }
+        .accessibilityIdentifier("library-button")
+      VStack(spacing: 2) {
+        Text(note?.title ?? "").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.strong).lineLimit(1).truncationMode(.tail)
+          .accessibilityIdentifier("header-title")
+        SyncPill(sync: app.sync, compact: true) { Task { await app.syncNow() } }
+      }
+      .frame(maxWidth: .infinity)
+      NavIconButton(icon: "search", label: "search", size: 21) { shell.openPalette() }
+        .accessibilityIdentifier("palette-button")
+      if sizeClass == .regular {
+        NavIconButton(icon: model.mode == .read ? "pencil" : "eye", label: model.mode == .read ? "edit note" : "reading view", size: 21) { model.toggleMode() }
           .accessibilityIdentifier("mode-button")
       }
-      headerIcon("ellipsis", size: 21, label: "note actions") {
+      RoundButton(icon: "plus", label: "+ new", small: true) { shell.createNote() }
+        .accessibilityIdentifier("new-note-button")
+      NavIconButton(icon: "ellipsis", label: "note actions", size: 21) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         model.editor.dismissKeyboard()
-        menu = true
+        menu = frames["more"] ?? .zero
       }
+      .reportFrame("more", in: "note")
       .accessibilityIdentifier("note-actions-button")
     }
-    .frame(minHeight: 48)
+    .frame(minHeight: 52)
     .padding(.horizontal, 4)
     .background(Theme.bg)
     .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
   }
 
-  /// `.mobile-icon`: 44pt, #c4c4c4.
-  private func headerIcon(_ icon: String, size: CGFloat, label: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      LucideIcon(name: icon, size: size).foregroundStyle(Theme.icon).frame(width: 44, height: 44)
-    }
-    .buttonStyle(.raven)
-    .accessibilityLabel(label)
-  }
-
   private func back() {
     model.flush()
-    dismiss()
+    shell.back()
   }
 
-  // MARK: Actions sheet
+  // MARK: The note's menu
 
-  @ViewBuilder
-  private var actions: some View {
-    if let note {
-      BottomSheet(title: "note actions", onClose: { menu = false }) {
-        SheetRow("find in note", first: true) {
-          menu = false
-          model.editor.find()
-        }
-        SheetRow("attach photo, video or file", detail: model.mode == .read ? "switch to editing first" : nil, disabled: model.mode == .read || model.attaching) {
-          menu = false
-          attach = true
-        }
-        .accessibilityIdentifier("action-attach")
-        SheetRow(note.isBookmarked ? "remove bookmark" : "bookmark") {
-          UIImpactFeedbackGenerator(style: .light).impactOccurred()
-          app.setBookmarked(note.id, !note.isBookmarked)
-          menu = false
-        }
-        .accessibilityIdentifier("action-bookmark")
-        SheetRow(note.isPublic ? "make private" : "make public") {
-          UIImpactFeedbackGenerator(style: .light).impactOccurred()
-          app.setPublic(note.id, !note.isPublic)
-          menu = false
-        }
-        .accessibilityIdentifier("action-public")
-        // A greyed-out row says why it is greyed out; a bare one reads as broken.
-        SheetRow("open in browser", detail: note.isPublic ? nil : "make the note public first", disabled: !note.isPublic) {
-          menu = false
-          if let url = app.shareUrl(note.id) { UIApplication.shared.open(url) }
-        }
-        .accessibilityIdentifier("action-open")
-        SheetRow("export pdf") {
-          menu = false
-          model.exportPdf()
-        }
-        .accessibilityIdentifier("action-export")
-        SheetRow("delete", destructive: true) {
-          menu = false
-          UINotificationFeedbackGenerator().notificationOccurred(.warning)
-          actionSheet = .confirmDestructive("delete this note?", "it moves to trash; restore it from the notes list.", "delete") {
-            model.flush()
-            app.moveToTrash(note.id)
-            dismiss()
-          }
-        }
-        .accessibilityIdentifier("action-delete")
-      }
-    }
+  private var entries: [MenuEntry] {
+    guard let note else { return [] }
+    let reading = model.mode == .read
+    return [
+      MenuEntry(label: "Find in note", icon: "search", identifier: "action-find") { model.editor.find() },
+      MenuEntry(label: "Attach photo, video or file", icon: "paperclip", disabled: reading || model.attaching, identifier: "action-attach") { attach = true },
+      MenuEntry(label: note.isBookmarked ? "Unpin" : "Pin", icon: "bookmark", identifier: "action-pin") { shell.togglePin(note.id) },
+      MenuEntry(label: note.isPublic ? "Make private" : "Make public", icon: "globe", identifier: "action-public") { shell.togglePublic(note.id) },
+      MenuEntry(label: "Open in browser", icon: "share", disabled: !note.isPublic, identifier: "action-open") {
+        if let url = app.shareUrl(note.id) { UIApplication.shared.open(url) }
+      },
+      MenuEntry(label: "Export PDF", icon: "file-text", identifier: "action-export") { model.exportPdf() },
+      MenuEntry(label: "Rename", icon: "pencil", identifier: "action-rename") { model.beginRename() },
+      MenuEntry(label: reading ? "Edit" : "Reading view", icon: reading ? "pencil" : "eye", identifier: "action-mode") { model.toggleMode() },
+      MenuEntry(label: "Move to trash", icon: "trash-2", destructive: true, separatorBefore: true, identifier: "action-delete") {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        model.flush()
+        shell.trash(note.id)
+      },
+    ]
   }
 }
 

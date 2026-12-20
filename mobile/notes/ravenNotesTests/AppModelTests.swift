@@ -137,7 +137,9 @@ final class AppModelTests: XCTestCase {
     XCTAssertEqual(ids(.files, .updated), ["c", "b", "d", "a"], "bookmarked first, then newest edit; equal stamps keep the store's order")
     XCTAssertEqual(ids(.files, .created), ["c", "d", "a", "b"])
     XCTAssertEqual(ids(.files, .title), ["c", "d", "b", "a"], "titles compare like localeCompare: apple, Apple, banana")
-    XCTAssertEqual(ids(.bookmarks, .updated), ["c"])
+    let groups = NotesListModel.groups(notes, sort: .updated)
+    XCTAssertEqual(groups.pinned.map(\.id), ["c"])
+    XCTAssertEqual(groups.rest.map(\.id), ["b", "d", "a"])
     XCTAssertEqual(ids(.trash, .updated), ["c", "b", "d", "a"])
   }
 
@@ -304,7 +306,7 @@ final class AppModelTests: XCTestCase {
     list.sort = .title
     XCTAssertEqual(UserDefaults.standard.string(forKey: "twozero.notes.sort"), "title")
     XCTAssertEqual(NotesListModel().sort, .title)
-    XCTAssertEqual(NoteSort.allCases.map(\.label), ["file name (a to z)", "modified time (new to old)", "created time (new to old)"])
+    XCTAssertEqual(NoteSort.allCases.map(\.label), ["Title (A to Z)", "Modified (new to old)", "Created (new to old)"])
   }
 
   /// The golden comparisons stand on this helper: prove it sees differences.
