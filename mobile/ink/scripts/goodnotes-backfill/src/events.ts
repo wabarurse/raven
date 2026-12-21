@@ -1,5 +1,5 @@
 import type { NotebookStats } from "./convert.ts";
-import type { Existence } from "./plan.ts";
+import type { Existence, FolderState } from "./plan.ts";
 
 export type Mode = "dry-run" | "apply";
 
@@ -8,6 +8,7 @@ export type Outcome = "import" | "update" | "skip" | "fail";
 export type NotebookReport = {
   index: number;
   title: string;
+  folder: string[];
   source: string;
   outcome: Outcome;
   written: boolean;
@@ -20,7 +21,7 @@ export type NotebookReport = {
   seconds: number;
 };
 
-export type Stage = "convert" | "upload";
+export type Stage = "folders" | "convert" | "upload";
 
 export type RunInfo = {
   mode: Mode;
@@ -31,10 +32,22 @@ export type RunInfo = {
   logPath: string;
   update: boolean;
   folders: number;
+  metaFolders: number;
 };
+
+export type FolderLine = {
+  path: string[];
+  depth: number;
+  state: FolderState;
+  notebooks: number;
+  fromMeta: boolean;
+};
+
+export type FolderTotals = { created: number; existing: number; skipped: number; verified: number | null };
 
 export type RunSummary = {
   mode: Mode;
+  folders: FolderTotals;
   imported: number;
   updated: number;
   skipped: number;
@@ -52,6 +65,7 @@ export type RunSummary = {
 
 export type Reporter = {
   runStarted: (info: RunInfo) => void;
+  foldersPlanned: (lines: readonly FolderLine[]) => void;
   notebookStarted: (index: number, title: string) => void;
   stageProgress: (stage: Stage, done: number, total: number, detail: string) => void;
   stageDone: (stage: Stage, detail: string) => void;
@@ -59,10 +73,12 @@ export type Reporter = {
   notice: (text: string) => void;
   converterOutput: (title: string, text: string) => void;
   runFinished: (summary: RunSummary) => void;
+  runAborted: (message: string) => void;
 };
 
 export const silentReporter: Reporter = {
   runStarted: () => undefined,
+  foldersPlanned: () => undefined,
   notebookStarted: () => undefined,
   stageProgress: () => undefined,
   stageDone: () => undefined,
@@ -70,6 +86,7 @@ export const silentReporter: Reporter = {
   notice: () => undefined,
   converterOutput: () => undefined,
   runFinished: () => undefined,
+  runAborted: () => undefined,
 };
 
 export const fanOut = (reporters: readonly Reporter[]): Reporter => {
@@ -78,6 +95,7 @@ export const fanOut = (reporters: readonly Reporter[]): Reporter => {
   };
   return {
     runStarted: (info) => { each((reporter) => { reporter.runStarted(info); }); },
+    foldersPlanned: (lines) => { each((reporter) => { reporter.foldersPlanned(lines); }); },
     notebookStarted: (index, title) => { each((reporter) => { reporter.notebookStarted(index, title); }); },
     stageProgress: (stage, done, total, detail) => { each((reporter) => { reporter.stageProgress(stage, done, total, detail); }); },
     stageDone: (stage, detail) => { each((reporter) => { reporter.stageDone(stage, detail); }); },
@@ -85,5 +103,6 @@ export const fanOut = (reporters: readonly Reporter[]): Reporter => {
     notice: (text) => { each((reporter) => { reporter.notice(text); }); },
     converterOutput: (title, text) => { each((reporter) => { reporter.converterOutput(title, text); }); },
     runFinished: (summary) => { each((reporter) => { reporter.runFinished(summary); }); },
+    runAborted: (message) => { each((reporter) => { reporter.runAborted(message); }); },
   };
 };

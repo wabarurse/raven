@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 
 describe("discover", () => {
-  test("titles start at the folder that holds .goodnotesmeta, and subfolders are recursed", async () => {
+  test("folders start at the folder that holds .goodnotesmeta, and subfolders are recursed", async () => {
     await touch(join(root, "export", ".goodnotesmeta"), meta);
     await touch(join(root, "export", "math117", "polar.goodnotes"));
     await touch(join(root, "export", "math117", "Problems Sets", "Midterm", "117 Problem Set 1.goodnotes"));
@@ -32,31 +32,32 @@ describe("discover", () => {
     const found = await discover(join(root, "export"));
     expect(found.ok).toBe(true);
     if (!found.ok) return;
-    expect(found.data.sources.map((source) => source.title)).toEqual([
-      "math117 / Midterm / Past Exams / 2019 blank",
-      "math117 / polar",
-      "math117 / Problems Sets / Midterm / 117 Problem Set 1",
+    expect(found.data.sources.map((source) => [source.folders.join(" / "), source.title])).toEqual([
+      ["math117 / Midterm / Past Exams", "2019 blank"],
+      ["math117", "polar"],
+      ["math117 / Problems Sets / Midterm", "117 Problem Set 1"],
     ]);
-    expect(found.data.metaFolders).toEqual(["math117", "math117/Midterm"]);
+    expect(found.data.metaFolders).toEqual([["math117"], ["math117", "Midterm"]]);
   });
 
-  test("a subfolder of an export still gets the export's root in its titles", async () => {
+  test("a subfolder of an export still gets the export's root as its first folder, and only its own listed folders", async () => {
     await touch(join(root, "export", ".goodnotesmeta"), meta);
     await touch(join(root, "export", "math117", "Midterm", "prep.goodnotes"));
     const found = await discover(join(root, "export", "math117", "Midterm"));
-    expect(found.ok && found.data.sources.map((source) => source.title)).toEqual(["math117 / Midterm / prep"]);
+    expect(found.ok && found.data.sources.map((source) => [source.folders, source.title])).toEqual([[["math117", "Midterm"], "prep"]]);
+    expect(found.ok && found.data.metaFolders).toEqual([["math117"], ["math117", "Midterm"]]);
   });
 
-  test("without a folder list the titles start at the folder you gave", async () => {
+  test("without a folder list the folders start at the folder you gave", async () => {
     await touch(join(root, "math117", "Problems Sets", "Problem Set 8.goodnotes"));
     const found = await discover(join(root, "math117"));
-    expect(found.ok && found.data.sources.map((source) => source.title)).toEqual(["math117 / Problems Sets / Problem Set 8"]);
+    expect(found.ok && found.data.sources.map((source) => [source.folders, source.title])).toEqual([[["math117", "Problems Sets"], "Problem Set 8"]]);
   });
 
-  test("one file is just its name", async () => {
+  test("one file has a title and no folder", async () => {
     await touch(join(root, "a", "Solo.goodnotes"));
     const found = await discover(join(root, "a", "Solo.goodnotes"));
-    expect(found.ok && found.data.sources.map((source) => source.title)).toEqual(["Solo"]);
+    expect(found.ok && found.data.sources.map((source) => [source.folders, source.title])).toEqual([[[], "Solo"]]);
   });
 
   test("a folder list that is not one is an error, a missing path too", async () => {

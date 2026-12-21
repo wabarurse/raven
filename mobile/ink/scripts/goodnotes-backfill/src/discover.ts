@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { fail, messageOf, ok } from "./result.ts";
 import type { Result } from "./result.ts";
-import { notebookTitle } from "./title.ts";
+import { folderSegments, notebookTitle } from "./paths.ts";
 
 export const META_FILE = ".goodnotesmeta";
 export const SOURCE_EXTENSION = ".goodnotes";
@@ -21,7 +21,7 @@ export type Discovery = {
   input: string;
   base: string;
   metaFile: string | null;
-  metaFolders: string[];
+  metaFolders: string[][];
   sources: Source[];
 };
 
@@ -63,6 +63,12 @@ const readMeta = async (path: string): Promise<Result<string[]>> => {
   }
 };
 
+const inScope = (path: readonly string[], scope: readonly string[]): boolean => {
+  const shared = Math.min(path.length, scope.length);
+  for (let index = 0; index < shared; index++) if (path[index]?.toLowerCase() !== scope[index]?.toLowerCase()) return false;
+  return path.length > 0;
+};
+
 const walk = async (directory: string): Promise<string[]> => {
   const entries = await readdir(directory, { withFileTypes: true });
   const found: string[] = [];
@@ -84,9 +90,9 @@ const sourceOf = async (file: string, base: string): Promise<Source> => {
   return {
     file,
     relative: relative(base, file),
-    folders,
+    folders: folderSegments(folders),
     name,
-    title: notebookTitle({ folders, name }),
+    title: notebookTitle(name),
     bytes: info.size,
   };
 };
@@ -105,13 +111,14 @@ export const discover = async (inputPath: string): Promise<Result<Discovery>> =>
     return ok({ input, base, metaFile: null, metaFolders: [], sources: [await sourceOf(input, base)] });
   }
   const metaFile = await findMeta(input);
-  let metaFolders: string[] = [];
+  let metaFolders: string[][] = [];
+  const base = metaFile !== null ? dirname(metaFile) : dirname(input);
   if (metaFile !== null) {
     const meta = await readMeta(metaFile);
     if (!meta.ok) return meta;
-    metaFolders = meta.data;
+    const scope = folderSegments(relative(base, input).split(sep));
+    metaFolders = meta.data.map((path) => folderSegments(path.split("/"))).filter((path) => inScope(path, scope));
   }
-  const base = metaFile !== null ? dirname(metaFile) : dirname(input);
   const files = await walk(input);
   const sources = await Promise.all(files.map((file) => sourceOf(file, base)));
   return ok({ input, base, metaFile, metaFolders, sources });

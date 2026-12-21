@@ -1,5 +1,5 @@
 import { bar, bytesText, durationText, fit, plural, thousands } from "./format.ts";
-import { contentText, glyphOf, leftOutText, verbOf } from "./describe.ts";
+import { contentText, displayName, folderTreeText, glyphOf, leftOutText, verbOf } from "./describe.ts";
 import type { NotebookReport, Reporter, RunInfo, RunSummary, Stage } from "./events.ts";
 
 export type Screen = {
@@ -23,6 +23,7 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
   let info: RunInfo | null = null;
   let current: Current | null = null;
   let finished = 0;
+  let foldersStage: StageState | null = null;
   let regionLines = 0;
   let lastDraw = 0;
   let startedAt = now();
@@ -57,6 +58,7 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
     const lines = [
       `${"overall".padEnd(8)} ${paint("cyan", bar(fraction, barWidth))}  ${String(finished)}/${String(total)} notebooks · ${String(Math.round(fraction * 100))}% · ${elapsed}  ${tallies}`,
     ];
+    if (foldersStage !== null && info.mode === "apply") lines.push(stageLine("folders", foldersStage, width));
     if (current === null) return lines;
     lines.push(`${"now".padEnd(8)} ${fit(`[${String(current.index)}/${String(total)}] ${current.title}`, width - 9)}`);
     lines.push(stageLine("convert", current.convert, width));
@@ -95,7 +97,7 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
   const finishedBlock = (report: NotebookReport, width: number): string => {
     const tone: Tone = report.outcome === "fail" ? "red" : report.outcome === "skip" ? "dim" : "green";
     const verb = verbOf(report.outcome, report.written);
-    const head = `${paint(tone, `${glyphOf(report.outcome)} ${verb.padEnd(13)}`)} ${fit(report.title, Math.max(20, width - 24))}`;
+    const head = `${paint(tone, `${glyphOf(report.outcome)} ${verb.padEnd(13)}`)} ${fit(displayName(report), Math.max(20, width - 24))}`;
     const lines = [`${head}  ${paint("dim", durationText(report.seconds))}`];
     if (report.outcome === "fail") {
       lines.push(...(report.error ?? "failed").split("\n").map((line) => `    ${paint("red", line)}`));
@@ -123,12 +125,14 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
     lines.push(
       `  ${dry ? "to write" : "written"}: ${plural(summary.pages, "page")} · ${plural(summary.strokes, "stroke")} · ${plural(summary.pictures, "picture")} · ${plural(summary.pdfFiles, "PDF")} · ${bytesText(summary.bytes)}`,
     );
+    const f = summary.folders;
+    lines.push(`  folders: ${String(f.created)} ${dry ? "would be created" : "created"}, ${String(f.existing)} already there${f.skipped > 0 ? `, ${String(f.skipped)} deleted on the server (not recreated)` : ""}${f.verified !== null ? ` · ${String(f.verified)} read back` : ""}`);
     if (summary.leftOut > 0) lines.push(paint("yellow", `  ${thousands(summary.leftOut)} records left out of notebooks (kept beside the log)`));
     if (summary.verified !== null) lines.push(`  read back from the server: ${String(summary.verified)} of ${String(summary.imported + summary.updated)} as pushed`);
     if (summary.failures.length > 0) {
       lines.push("", paint("red", `${plural(summary.failures.length, "failure")}:`));
       for (const failure of summary.failures) {
-        lines.push(`  ${paint("red", "✗")} ${failure.title}`, ...(failure.error ?? "failed").split("\n").map((line) => `      ${line}`));
+        lines.push(`  ${paint("red", "✗")} ${displayName(failure)}`, ...(failure.error ?? "failed").split("\n").map((line) => `      ${line}`));
       }
     }
     if (info !== null) lines.push("", `log: ${info.logPath}`);
@@ -145,7 +149,7 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
           paint("bold", `goodnotes backfill — ${dry ? "DRY RUN (nothing is written)" : "APPLY (writes to the server)"}`),
           `  server  ${started.server}`,
           `  from    ${started.input}`,
-          `  found   ${plural(started.total, "notebook")}, ${bytesText(started.totalBytes)}${started.folders > 0 ? `, ${plural(started.folders, "folder")} in .goodnotesmeta` : ""}`,
+          `  found   ${plural(started.total, "notebook")}, ${bytesText(started.totalBytes)}${started.folders > 0 ? `, ${plural(started.folders, "folder")}${started.metaFolders > 0 ? ` (${String(started.metaFolders)} listed in .goodnotesmeta)` : ""}` : ""}`,
           `  log     ${started.logPath}`,
           started.update ? "  --update: notebooks already on the server are replaced" : "  notebooks already on the server are skipped",
           "",
@@ -158,18 +162,34 @@ export const createScreenReporter = (screen: Screen, now: () => number = Date.no
       redrawSoon(true);
     },
     stageProgress: (stage: Stage, done, total, detail) => {
-      if (current === null) return;
       const state: StageState = { done, total, detail, finished: false };
-      if (stage === "convert") current.convert = state;
+      if (stage === "folders") foldersStage = state;
+      else if (current === null) return;
+      else if (stage === "convert") current.convert = state;
       else current.upload = state;
       redrawSoon(false);
     },
     stageDone: (stage: Stage, detail) => {
-      if (current === null) return;
       const state: StageState = { done: 1, total: 1, detail, finished: true };
-      if (stage === "convert") current.convert = state;
+      if (stage === "folders") foldersStage = state;
+      else if (current === null) return;
+      else if (stage === "convert") current.convert = state;
       else current.upload = state;
       redrawSoon(true);
+    },
+    foldersPlanned: (lines) => {
+      const rows = folderTreeText(lines, info?.mode ?? "dry-run");
+      const [headline = "", ...tree] = rows;
+      const painted = tree.map((row, index) => {
+        const line = lines[index];
+        return line === undefined ? row : paint(line.state === "new" ? "green" : "dim", row);
+      });
+      print([paint("bold", headline), ...painted, ""].join("\n"));
+    },
+    runAborted: (message) => {
+      clearRegion();
+      current = null;
+      screen.write(`${paint("red", `stopped: ${message}`)}\n`);
     },
     notebookFinished: (report) => {
       finished += 1;

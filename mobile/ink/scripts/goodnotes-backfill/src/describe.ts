@@ -1,5 +1,5 @@
 import { bytesText, plural, thousands } from "./format.ts";
-import type { NotebookReport, Outcome } from "./events.ts";
+import type { FolderLine, Mode, NotebookReport, Outcome } from "./events.ts";
 
 export const verbOf = (outcome: Outcome, written: boolean): string => {
   switch (outcome) {
@@ -42,4 +42,42 @@ export const contentText = (report: NotebookReport): string => {
 export const leftOutText = (report: NotebookReport): string | null => {
   const count = report.stats?.leftOut ?? 0;
   return count > 0 ? `${thousands(count)} ${count === 1 ? "record" : "records"} left out of the notebook` : null;
+};
+
+export const displayName = (report: NotebookReport): string => [...report.folder, report.title].join(" / ");
+
+const folderGlyph = (state: FolderLine["state"]): string => {
+  switch (state) {
+    case "new":
+      return "+";
+    case "exists":
+    case "sibling":
+      return "=";
+    case "deleted":
+      return "-";
+  }
+};
+
+const folderNote = (line: FolderLine, mode: Mode): string => {
+  const count = plural(line.notebooks, "notebook");
+  switch (line.state) {
+    case "new":
+      return `${mode === "apply" ? "created" : "would create"}, ${count}${line.fromMeta && line.notebooks === 0 ? " (empty folder from .goodnotesmeta)" : ""}`;
+    case "exists":
+      return `already on the server, ${count}`;
+    case "sibling":
+      return `a folder with this name is already there and is reused, ${count}`;
+    case "deleted":
+      return `deleted on the server, not recreated: its notebooks go to the folder above, ${count}`;
+  }
+};
+
+export const folderTreeText = (lines: readonly FolderLine[], mode: Mode): string[] => {
+  const fresh = lines.filter((line) => line.state === "new").length;
+  const out = [`folders: ${String(lines.length)} (${String(fresh)} ${mode === "apply" ? "to create" : "new"}, ${String(lines.length - fresh)} already there)`];
+  for (const line of lines) {
+    const indent = "  ".repeat(line.depth);
+    out.push(`${indent}${folderGlyph(line.state)} ${line.path[line.path.length - 1] ?? ""}  —  ${folderNote(line, mode)}`);
+  }
+  return out;
 };

@@ -22,9 +22,9 @@ export const HELP = `goodnotes backfill: put a folder of .goodnotes files into r
 usage: bun mobile/ink/scripts/goodnotes-backfill/src/main.ts <folder or file> [options]
 
   default is a DRY RUN: it converts everything, checks the server read-only and writes nothing.
-  --apply                     write: upload every new notebook (files first, then the notebook, like the app's sync)
+  --apply                     write: create the folders, then upload every new notebook (files first, then the notebook, like the app's sync)
   --server <url>              the private API, default ${DEFAULT_SERVER}
-  --update                    replace a notebook that is already on the server (default: skip it)
+  --update                    replace a notebook that is already on the server but different: new title, folder or files (default: skip it)
   --overwrite-device-edits    with --update: also replace one edited on a device after the Goodnotes file (those edits are lost)
   --strict                    a file with a record the converter does not understand fails (default: the record is left out and reported)
   --converter <path>          the converter (default: mobile/ink/.build/release/ravenink-goodnotes-import, built on first use)
@@ -34,9 +34,10 @@ usage: bun mobile/ink/scripts/goodnotes-backfill/src/main.ts <folder or file> [o
   --plain                     no live progress bars, one line per notebook
   -h, --help
 
-notebook title = the folder path + the file name, joined with " / ", e.g. "math117 / Problems Sets / Problem Set 8".
-the path starts at the folder that holds .goodnotesmeta (the export's root); without one, at the folder you gave.
-a notebook's id comes from the Goodnotes file, so running it again skips what is there.
+folders: the folder tree under the export's root is created (the folders listed in .goodnotesmeta too, empty ones included) and each notebook goes in its folder.
+notebook title = the file name only, e.g. "Problem Set 8" in the folder "math117 / Problems Sets".
+the root is the folder that holds .goodnotesmeta (looked for in the folder you gave and its parents); without one, the folder you gave is the first folder.
+a notebook's id and a folder's id come from the Goodnotes file / the folder's path, so running it again finds what is there and changes nothing.
 exit status: 0 everything fine, 1 any notebook failed or the server could not be read, 2 bad usage.
 `;
 

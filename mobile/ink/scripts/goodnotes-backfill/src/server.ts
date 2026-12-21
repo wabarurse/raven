@@ -17,12 +17,23 @@ const remoteNotebookSchema = z.object({
   assets: z.array(z.string()).default([]),
   editedAt: z.string(),
   revision: z.number().default(0),
+  folderId: z.string().nullable().default(null),
+});
+
+const remoteFolderSchema = z.object({
+  id: z.string(),
+  parentId: z.string().nullable().default(null),
+  name: z.string().default(""),
+  editedAt: z.string(),
+  revision: z.number().default(0),
 });
 
 const pullSchema = z.object({
   data: z.object({
     notebooks: z.array(remoteNotebookSchema).default([]),
     deleted: z.array(z.object({ id: z.string(), revision: z.number().default(0) })).default([]),
+    folders: z.array(remoteFolderSchema).default([]),
+    deletedFolders: z.array(z.object({ id: z.string(), revision: z.number().default(0) })).default([]),
     revision: z.number().default(0),
   }),
 });
@@ -30,6 +41,7 @@ const pullSchema = z.object({
 const pushSchema = z.object({
   data: z.object({
     results: z.array(z.object({ id: z.string(), status: z.string(), revision: z.number().default(0), server: remoteNotebookSchema.optional() })),
+    folderResults: z.array(z.object({ id: z.string(), status: z.string(), revision: z.number().default(0), server: remoteFolderSchema.optional() })).default([]),
   }),
 });
 
@@ -37,7 +49,24 @@ const errorSchema = z.object({ message: z.string().optional(), code: z.string().
 
 export type RemoteNotebook = z.infer<typeof remoteNotebookSchema>;
 export type Tombstone = { id: string; revision: number };
-export type Snapshot = { notebooks: Map<string, RemoteNotebook>; deleted: Map<string, Tombstone> };
+export type RemoteFolder = z.infer<typeof remoteFolderSchema>;
+export type Snapshot = {
+  notebooks: Map<string, RemoteNotebook>;
+  deleted: Map<string, Tombstone>;
+  folders: Map<string, RemoteFolder>;
+  deletedFolders: Map<string, Tombstone>;
+};
+
+export type PushFolder = {
+  id: string;
+  parentId: string | null;
+  name: string;
+  createdAt: string;
+  editedAt: string;
+  baseRevision: number;
+};
+
+export type FolderPushOutcome = { id: string; status: string; revision: number; server: RemoteFolder | null };
 
 export type PushNotebook = {
   id: string;
@@ -50,6 +79,7 @@ export type PushNotebook = {
   createdAt: string;
   editedAt: string;
   baseRevision: number;
+  folderId: string | null;
 };
 
 export type BlobRef =
@@ -64,6 +94,7 @@ export type InkServer = {
   pull: () => Promise<Result<Snapshot>>;
   putBlob: (notebookId: string, blob: BlobRef, data: Uint8Array) => Promise<Result<true>>;
   push: (notebook: PushNotebook) => Promise<Result<PushOutcome>>;
+  pushFolders: (folders: readonly PushFolder[]) => Promise<Result<FolderPushOutcome[]>>;
 };
 
 export type ServerOptions = {
@@ -155,6 +186,8 @@ export const createServer = (baseUrl: string, options: ServerOptions = {}): InkS
       return ok({
         notebooks: new Map(parsed.data.data.notebooks.map((notebook) => [notebook.id.toLowerCase(), notebook])),
         deleted: new Map(parsed.data.data.deleted.map((tombstone) => [tombstone.id.toLowerCase(), tombstone])),
+        folders: new Map(parsed.data.data.folders.map((folder) => [folder.id.toLowerCase(), folder])),
+        deletedFolders: new Map(parsed.data.data.deletedFolders.map((tombstone) => [tombstone.id.toLowerCase(), tombstone])),
       });
     },
     putBlob: async (notebookId, blob, data) => {
@@ -178,6 +211,22 @@ export const createServer = (baseUrl: string, options: ServerOptions = {}): InkS
       const first = parsed.success ? parsed.data.data.results[0] : undefined;
       if (first === undefined) return fail("unexpected answer to the push");
       return ok({ status: first.status, revision: first.revision, server: first.server ?? null });
+    },
+    pushFolders: async (folders) => {
+      const body = JSON.stringify({
+        clientTime: now().toISOString(),
+        folders: folders.map((folder) => ({ ...folder, deleted: false })),
+        notebooks: [],
+      });
+      const response = await request("POST", "sync/push", { body, contentType: "application/json", timeoutMs: 60_000 });
+      if (!response.ok) return response;
+      const answer = await json(response.data);
+      if (!answer.ok) return answer;
+      const parsed = pushSchema.safeParse(answer.data);
+      if (!parsed.success || parsed.data.data.folderResults.length !== folders.length) {
+        return fail("unexpected answer to the folder push: this server may not know folders yet");
+      }
+      return ok(parsed.data.data.folderResults.map((result) => ({ id: result.id, status: result.status, revision: result.revision, server: result.server ?? null })));
     },
   };
 };
