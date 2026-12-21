@@ -81,6 +81,8 @@ public struct InkLaunchOptions: Equatable {
   public var fakeScans: String?
   /// `-RAVENINK_FAKE_HNOTES`: the importer reads generated notebooks (UI tests).
   public var fakeHnotes = false
+  /// `-RAVENINK_SEED_FOLDERS`: a test run's library starts with generated folders and notebooks (UI tests, screenshots).
+  public var seedFolders = false
 
   public init() {}
 
@@ -138,6 +140,7 @@ public struct InkLaunchOptions: Equatable {
     libraryTest = defaults.bool(forKey: "RAVENINK_LIBRARY")
     fakeScans = defaults.string(forKey: "RAVENINK_FAKE_SCANS")
     fakeHnotes = defaults.bool(forKey: "RAVENINK_FAKE_HNOTES")
+    seedFolders = defaults.bool(forKey: "RAVENINK_SEED_FOLDERS")
   }
 
   /// The bytes the pdf button imports in a test run, if one is asked for: a generated sample of `testPDF` pages, an encrypted PDF, or junk.

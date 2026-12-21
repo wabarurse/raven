@@ -106,12 +106,15 @@ func TestBlobKey(t *testing.T) {
 
 // memoryRepo is the repository's contract in memory: the same rules the SQL applies.
 type memoryRepo struct {
-	mu   sync.Mutex
-	rev  int64
-	rows map[string]*Stored
+	mu      sync.Mutex
+	rev     int64
+	rows    map[string]*Stored
+	folders map[string]*StoredFolder
 }
 
-func newMemoryRepo() *memoryRepo { return &memoryRepo{rows: map[string]*Stored{}} }
+func newMemoryRepo() *memoryRepo {
+	return &memoryRepo{rows: map[string]*Stored{}, folders: map[string]*StoredFolder{}}
+}
 
 func (m *memoryRepo) Apply(ctx context.Context, in Notebook, decide func(existing *Stored) Decision) (PushResult, error) {
 	m.mu.Lock()
@@ -154,23 +157,60 @@ func (m *memoryRepo) Apply(ctx context.Context, in Notebook, decide func(existin
 	return res, nil
 }
 
-func (m *memoryRepo) Changes(ctx context.Context, since int64) ([]Notebook, []Tombstone, int64, error) {
+func (m *memoryRepo) ApplyFolder(ctx context.Context, in Folder, decide func(existing *StoredFolder) Decision) (FolderResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var live []Notebook
-	var dead []Tombstone
+	existing := m.folders[in.ID]
+	d := decide(existing)
+	res := FolderResult{ID: in.ID, Status: StatusApplied, Conflict: d.Conflict}
+	switch d.Action {
+	case ActionNone:
+		if existing != nil {
+			res.Revision = existing.Revision
+		}
+	case ActionReject:
+		res.Status, res.Revision = StatusRejected, existing.Revision
+		server := existing.Folder
+		server.Deleted = existing.Deleted
+		res.Server = &server
+	case ActionWrite:
+		m.rev++
+		row := StoredFolder{Folder: in, Deleted: in.Deleted}
+		row.Revision = m.rev
+		row.Folder.Deleted = false
+		m.folders[in.ID] = &row
+		res.Revision = m.rev
+	}
+	return res, nil
+}
+
+func (m *memoryRepo) Changes(ctx context.Context, since int64) (ChangeSet, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := ChangeSet{Highest: m.rev}
 	for _, r := range m.rows {
 		if r.Revision <= since {
 			continue
 		}
 		if r.Deleted {
-			dead = append(dead, Tombstone{ID: r.ID, Revision: r.Revision, EditedAt: r.EditedAt})
+			out.Deleted = append(out.Deleted, Tombstone{ID: r.ID, Revision: r.Revision, EditedAt: r.EditedAt})
 		} else {
-			live = append(live, r.Notebook)
+			out.Notebooks = append(out.Notebooks, r.Notebook)
 		}
 	}
-	sort.Slice(live, func(i, j int) bool { return live[i].Revision < live[j].Revision })
-	return live, dead, m.rev, nil
+	for _, f := range m.folders {
+		if f.Revision <= since {
+			continue
+		}
+		if f.Deleted {
+			out.DeletedFolders = append(out.DeletedFolders, Tombstone{ID: f.ID, Revision: f.Revision, EditedAt: f.EditedAt})
+		} else {
+			out.Folders = append(out.Folders, f.Folder)
+		}
+	}
+	sort.Slice(out.Notebooks, func(i, j int) bool { return out.Notebooks[i].Revision < out.Notebooks[j].Revision })
+	sort.Slice(out.Folders, func(i, j int) bool { return out.Folders[i].Revision < out.Folders[j].Revision })
+	return out, nil
 }
 
 func TestPushPullTwoDevices(t *testing.T) {

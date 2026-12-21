@@ -48,6 +48,9 @@ public struct NotebookRecord: Codable, Equatable, Identifiable {
   public var sync = SyncMark()
   /// The first open lands on the first page's content (a notebook imported from an infinite canvas, whose one page is big): cleared once it has.
   public var landsOnContent: Bool?
+  /// The folder the notebook is in (nil: the top of the library). A folder that is not in the library (deleted, not yet pulled) counts as the top:
+  /// see `NotebookLibrary.folderOf(_:)`.
+  public var folderID: UUID?
 
   public init(id: UUID = UUID(), title: String, now: Date) {
     self.id = id

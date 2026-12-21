@@ -37,10 +37,14 @@ final class FakeInkServer: ApiTransport {
     var deleted = false
   }
   var rows: [String: Row] = [:]
+  /// Folders, as the server keeps them (flat, with tombstones).
+  var folders: [String: (folder: WireFolder, deleted: Bool)] = [:]
   var blobs: [String: Data] = [:]
   var revision: Int64 = 0
   var requests: [URLRequest] = []
   var routesExist = true
+  /// A server from before folders: it never sends them, ignores the ones pushed and stores no folder on a notebook.
+  var legacy = false
   var offline = false
   /// The next pull answers as if nothing had changed (another device pushed between this device's pull and its push).
   var hidePullOnce = false
@@ -70,14 +74,18 @@ final class FakeInkServer: ApiTransport {
       let since = Int64(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "since" }!.value!)!
       let live = rows.values.filter { !$0.deleted && $0.notebook.revision > since }.map { $0.notebook }.sorted { $0.revision < $1.revision }
       let dead = rows.values.filter { $0.deleted && $0.notebook.revision > since }.map { WireTombstone(id: $0.notebook.id, revision: $0.notebook.revision, editedAt: $0.notebook.editedAt) }
-      return answer(200, data(WirePullResponse(notebooks: live, deleted: dead, revision: max(revision, since))), for: request)
+      let liveFolders = folders.values.filter { !$0.deleted && $0.folder.revision > since }.map { $0.folder }.sorted { $0.revision < $1.revision }
+      let deadFolders = folders.values.filter { $0.deleted && $0.folder.revision > since }.map { WireTombstone(id: $0.folder.id, revision: $0.folder.revision, editedAt: $0.folder.editedAt) }
+      return answer(200, data(WirePullResponse(notebooks: live, deleted: dead, folders: liveFolders, deletedFolders: deadFolders, revision: max(revision, since))), for: request)
     case ("POST", "sync/push"):
       let body = try WireDates.decoder().decode(WirePushRequest.self, from: request.httpBody!)
       var results: [WirePushResult] = []
-      for incoming in body.notebooks {
+      let folderResults = legacy ? [] : body.folders.map { apply(folder: $0) }
+      for var incoming in body.notebooks {
+        if legacy { incoming.folderId = nil }
         results.append(apply(incoming))
       }
-      return answer(200, data(WirePushResponse(results: results)), for: request)
+      return answer(200, data(WirePushResponse(results: results, folderResults: folderResults)), for: request)
     default:
       let parts = path.split(separator: "/").map(String.init)
       guard parts.count >= 3, parts[1] == "blobs" else { return answer(404, Data(), for: request) }
@@ -119,7 +127,86 @@ final class FakeInkServer: ApiTransport {
       if incoming.deleted, var e = existing { e.notebook.revision = revision; e.notebook.editedAt = incoming.editedAt; e.deleted = true; row = e }
       rows[incoming.id] = row
     }
-    return WirePushResult(id: incoming.id, status: "applied", revision: rows[incoming.id]?.notebook.revision ?? 0, conflict: conflict, server: replaced)
+    return WirePushResult(id: incoming.id, status: "applied", revision: rows[incoming.id]?.notebook.revision ?? 0, conflict: conflict, server: replaced, folderId: rows[incoming.id]?.notebook.folderId)
+  }
+
+  private func nameTaken(_ name: String, under parent: String?, except: String) -> Bool {
+    folders.values.contains { !$0.deleted && $0.folder.id != except && $0.folder.parentId == parent && $0.folder.name.lowercased() == name.lowercased() }
+  }
+
+  private func freeName(_ name: String, under parent: String?, except: String) -> String {
+    var candidate = name, n = 2
+    while nameTaken(candidate, under: parent, except: except) { candidate = "\(name) \(n)"; n += 1 }
+    return candidate
+  }
+
+  private func liveParent(_ id: String?) -> String? {
+    var at = id
+    while let current = at, let row = folders[current], row.deleted { at = row.folder.parentId }
+    return at
+  }
+
+  /// The folder rules of backend/internal/inknotes (last-writer-wins, the very same folder again is nothing, a taken name gets a suffix, a delete moves its contents up
+  /// or deletes them too), without the tree checks the Go tests cover.
+  private func apply(folder incoming: WireFolder) -> WireFolderResult {
+    let existing = folders[incoming.id]
+    if let e = existing, !e.deleted, !incoming.deleted, e.folder.name == incoming.name, e.folder.parentId == incoming.parentId {
+      return WireFolderResult(id: incoming.id, status: "applied", revision: e.folder.revision)
+    }
+    var write = false, conflict = false
+    switch existing {
+    case nil: write = !incoming.deleted
+    case let e?:
+      if e.deleted && incoming.deleted { break }
+      if incoming.baseRevision == e.folder.revision { write = true }
+      else if incoming.editedAt > e.folder.editedAt { write = true; conflict = true }
+      else {
+        var server = e.folder
+        server.deleted = e.deleted
+        return WireFolderResult(id: incoming.id, status: "rejected", revision: e.folder.revision, conflict: true, server: server)
+      }
+    }
+    guard write else { return WireFolderResult(id: incoming.id, status: "applied", revision: existing?.folder.revision ?? 0) }
+    if incoming.deleted, let e = existing {
+      let parent = liveParent(e.folder.parentId)
+      if incoming.deleteContents {
+        var ids: Set<String> = [incoming.id]
+        var grew = true
+        while grew { grew = false; for f in folders.values where !f.deleted && f.folder.parentId.map({ ids.contains($0) }) == true && ids.insert(f.folder.id).inserted { grew = true } }
+        for id in ids where id != incoming.id { revision += 1; folders[id]?.deleted = true; folders[id]?.folder.revision = revision; folders[id]?.folder.editedAt = incoming.editedAt }
+        for (id, row) in rows where !row.deleted && row.notebook.folderId.map({ ids.contains($0) }) == true {
+          revision += 1; rows[id]?.deleted = true; rows[id]?.notebook.revision = revision; rows[id]?.notebook.editedAt = incoming.editedAt
+        }
+      } else {
+        folders[incoming.id]?.deleted = true
+        for f in folders.values.filter({ !$0.deleted && $0.folder.parentId == incoming.id }).sorted(by: { $0.folder.name < $1.folder.name }) {
+          revision += 1
+          folders[f.folder.id]?.folder.name = freeName(f.folder.name, under: parent, except: f.folder.id)
+          folders[f.folder.id]?.folder.parentId = parent
+          folders[f.folder.id]?.folder.revision = revision
+        }
+        for (id, row) in rows where !row.deleted && row.notebook.folderId == incoming.id {
+          revision += 1; rows[id]?.notebook.folderId = parent; rows[id]?.notebook.revision = revision
+        }
+      }
+      revision += 1
+      folders[incoming.id]?.deleted = true
+      folders[incoming.id]?.folder.revision = revision
+      folders[incoming.id]?.folder.editedAt = incoming.editedAt
+      return WireFolderResult(id: incoming.id, status: "applied", revision: revision, conflict: conflict)
+    }
+    let parent = liveParent(incoming.parentId)
+    var stored = incoming
+    stored.parentId = parent
+    stored.name = freeName(incoming.name, under: parent, except: incoming.id)
+    stored.baseRevision = 0
+    stored.deleted = false
+    revision += 1
+    stored.revision = revision
+    if let e = existing { stored.createdAt = e.folder.createdAt }
+    folders[incoming.id] = (stored, false)
+    let adjusted = stored.name != incoming.name || stored.parentId != incoming.parentId
+    return WireFolderResult(id: incoming.id, status: "applied", revision: revision, conflict: conflict, server: adjusted ? stored : nil)
   }
 }
 

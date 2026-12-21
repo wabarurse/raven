@@ -74,9 +74,14 @@ public final class InkApi {
   }
 
   public func push(_ notebooks: [WireNotebook], now: Date) async throws -> [WirePushResult] {
-    let body = try WireDates.encoder().encode(WirePushRequest(clientTime: now, notebooks: notebooks))
+    try await push(folders: [], notebooks: notebooks, now: now).results
+  }
+
+  /// Folders first (a parent before its children), then notebooks, in one request.
+  public func push(folders: [WireFolder], notebooks: [WireNotebook], now: Date) async throws -> WirePushResponse {
+    let body = try WireDates.encoder().encode(WirePushRequest(clientTime: now, folders: folders, notebooks: notebooks))
     let (data, _) = try await call("POST", "sync/push", body: body, contentType: "application/json")
-    return try decode(WirePushResponse.self, data).results
+    return try decode(WirePushResponse.self, data)
   }
 
   // MARK: Blobs

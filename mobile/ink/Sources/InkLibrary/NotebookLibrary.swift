@@ -16,9 +16,9 @@ public protocol NotebookLibraryObserver: AnyObject {
 public final class NotebookLibrary {
   public let root: URL
   public let observers = ObserverList<NotebookLibraryObserver>()
-  private let lock = NSRecursiveLock()
-  private let now: () -> Date
-  private var index: Index
+  let lock = NSRecursiveLock()
+  let now: () -> Date
+  var index: Index
 
   struct Index: Codable {
     var version = 1
@@ -27,10 +27,30 @@ public final class NotebookLibrary {
     /// The highest server revision pulled.
     var syncCursor: Int64 = 0
     var notebooks: [NotebookRecord] = []
+    /// The folders of the library (flat; the tree is built from `parentID`). An index written before folders has none.
+    var folders: [FolderRecord] = []
+
+    init() {}
+
+    enum CodingKeys: String, CodingKey { case version, legacyMigrated, syncCursor, notebooks, folders }
+
+    init(from decoder: Decoder) throws {
+      let c = try decoder.container(keyedBy: CodingKeys.self)
+      version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
+      legacyMigrated = try c.decodeIfPresent(Bool.self, forKey: .legacyMigrated) ?? false
+      syncCursor = try c.decodeIfPresent(Int64.self, forKey: .syncCursor) ?? 0
+      notebooks = try c.decodeIfPresent([NotebookRecord].self, forKey: .notebooks) ?? []
+      folders = try c.decodeIfPresent([FolderRecord].self, forKey: .folders) ?? []
+    }
   }
 
   public enum Failure: Error, Equatable, CustomStringConvertible {
     case unreadableIndex(String)
+    case folderNameTaken(String)
+    case missingFolder(UUID)
+    case folderCycle
+    case folderTooDeep
+    case emptyFolderName
     case missing(UUID)
     case notAPackage(String)
     case exists(UUID)
@@ -38,6 +58,11 @@ public final class NotebookLibrary {
     public var description: String {
       switch self {
       case .unreadableIndex(let why): return "the library's index could not be read: \(why)"
+      case .folderNameTaken(let name): return "a folder called “\(name)” is already here"
+      case .missingFolder(let id): return "no folder \(id)"
+      case .folderCycle: return "a folder cannot go into itself or one of its folders"
+      case .folderTooDeep: return "folders are nested too deep"
+      case .emptyFolderName: return "a folder needs a name"
       case .missing(let id): return "no notebook \(id)"
       case .notAPackage(let path): return "\(path) is not a notebook"
       case .exists(let id): return "notebook \(id) is already in the library"
@@ -116,8 +141,9 @@ public final class NotebookLibrary {
 
   /// A new notebook of one page of `template`.
   @discardableResult
-  public func create(title: String = "Untitled", template: PageTemplate) throws -> NotebookRecord {
+  public func create(title: String = "Untitled", template: PageTemplate, in folder: UUID? = nil) throws -> NotebookRecord {
     var record = NotebookRecord(title: Self.clean(title), now: now())
+    record.folderID = folder.flatMap { folderOf($0)?.id }
     let document = Document(pageCount: 1, template: template)
     _ = try NotebookStorage.open(at: packageURL(record.id), makePages: { document.pages }, newPageTemplate: template)
     apply(NotebookSummary(pages: document.pages), to: &record)
@@ -165,6 +191,7 @@ public final class NotebookLibrary {
   public func makeConflictCopy(of id: UUID) throws -> NotebookRecord {
     guard let original = record(id) else { throw Failure.missing(id) }
     var copy = NotebookRecord(title: Self.clean(original.title + " (conflict copy)"), now: now())
+    copy.folderID = original.folderID
     copy.pageCount = original.pageCount
     copy.coverTone = original.coverTone
     copy.hasPDF = original.hasPDF
@@ -257,7 +284,7 @@ public final class NotebookLibrary {
 
   // MARK: Internals
 
-  private func edit(_ id: UUID, _ change: (inout NotebookRecord) -> Void) {
+  func edit(_ id: UUID, _ change: (inout NotebookRecord) -> Void) {
     update(id) { record in
       change(&record)
       record.editedAt = self.now()
@@ -271,23 +298,23 @@ public final class NotebookLibrary {
     record.hasPDF = summary.hasPDF
   }
 
-  private static func clean(_ title: String) -> String {
+  static func clean(_ title: String) -> String {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.isEmpty ? "Untitled" : String(trimmed.prefix(200))
   }
 
-  private func locked<T>(_ body: () throws -> T) rethrows -> T {
+  func locked<T>(_ body: () throws -> T) rethrows -> T {
     lock.lock(); defer { lock.unlock() }
     return try body()
   }
 
   /// Writes the index. A failure is not fatal here (the next change writes it again) and never loses a package.
-  private func save() {
+  func save() {
     guard let data = try? JSONEncoder().encode(index) else { return }
     try? data.write(to: root.appendingPathComponent(Self.indexName), options: .atomic)
   }
 
-  private func notifyChanged() {
+  func notifyChanged() {
     if Thread.isMainThread {
       observers.notify { $0.libraryDidChange(self) }
     } else {
