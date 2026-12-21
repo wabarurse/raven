@@ -27,7 +27,7 @@ extension NotebookLibrary {
   public func folderID(of record: NotebookRecord) -> UUID? { locked { record.folderID.flatMap { liveFolder($0)?.id } } }
 
   /// The folder a folder is shown in: its parent when that is a live folder, else the top.
-  public func parentID(of folder: FolderRecord) -> UUID? { locked { folder.parentID.flatMap { liveFolder($0)?.id } } }
+  public func parentID(of folder: FolderRecord) -> UUID? { locked { parent(of: folder) } }
 
   /// The folders from the top down to `id`, `id` last (empty for the top).
   public func path(to id: UUID?) -> [FolderRecord] {
@@ -180,9 +180,19 @@ extension NotebookLibrary {
     notifyChanged()
   }
 
-  /// Forgets a folder entirely (the server confirmed its deletion, or deleted it).
+  /// Forgets a folder entirely (the server confirmed its deletion, or deleted it). Whatever still points at it here goes to its nearest live parent, as the
+  /// server does with a deleted folder's contents: a notebook moved into it offline on this device then reaches the server in that parent, not at the top.
+  /// Not a local edit: a notebook that was already waiting to sync sends its new place, the others get theirs from the server's own move.
   public func purgeFolder(_ id: UUID) {
     locked {
+      var parent = index.folders.first { $0.id == id }?.parentID
+      for _ in 0..<Self.maxFolderDepth {
+        guard let above = parent, liveFolder(above) == nil else { break }
+        parent = index.folders.first { $0.id == above }?.parentID
+      }
+      if let above = parent, liveFolder(above) == nil { parent = nil }
+      for at in index.notebooks.indices where index.notebooks[at].folderID == id { index.notebooks[at].folderID = parent }
+      for at in index.folders.indices where index.folders[at].parentID == id { index.folders[at].parentID = parent }
       index.folders.removeAll { $0.id == id }
       save()
     }
@@ -216,13 +226,29 @@ extension NotebookLibrary {
   /// Callers hold the lock.
   func liveFolder(_ id: UUID) -> FolderRecord? { index.folders.first { $0.id == id && !$0.isDeleted } }
 
-  private func parent(of folder: FolderRecord) -> UUID? { folder.parentID.flatMap { liveFolder($0)?.id } }
+  /// A folder's live parent; nil (the top) also for a folder caught in a loop. The server never stores one, but between a pull and the push that follows,
+  /// this device can briefly hold another device's move next to its own opposite one (X under Y from the server, Y under X here): the push resolves it, and
+  /// until then both folders show at the top instead of vanishing with everything in them.
+  private func parent(of folder: FolderRecord) -> UUID? {
+    guard let parent = folder.parentID.flatMap({ liveFolder($0)?.id }) else { return nil }
+    var at: UUID? = parent
+    for _ in 0..<Self.maxFolderDepth {
+      guard let current = at else { return parent }
+      if current == folder.id { return nil }
+      at = liveFolder(current)?.parentID
+    }
+    return parent
+  }
 
   static func cleanFolderName(_ raw: String) throws -> String {
     let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if name.isEmpty { throw Failure.emptyFolderName }
     if name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) { throw Failure.emptyFolderName }
-    return String(name.prefix(maxFolderNameLength))
+    // The server counts Unicode scalars (Go runes), not characters: "é" typed as e + accent is one character and two scalars. Whole characters
+    // are dropped from the end until it fits, so a name the server would refuse (and the sync re-send forever) never leaves this device.
+    var cut = name.prefix(maxFolderNameLength)
+    while cut.unicodeScalars.count > maxFolderNameLength { cut = cut.dropLast() }
+    return String(cut).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   private func nameTaken(_ name: String, under parent: UUID?, except: UUID?) -> Bool {

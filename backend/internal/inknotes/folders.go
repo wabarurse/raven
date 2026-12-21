@@ -21,6 +21,13 @@ const (
 	maxFolderDepth = 32
 )
 
+// The two tree rules a move can break because of what ANOTHER device did meanwhile (see writeFolder): for a folder the server already has,
+// they are not an error but a lost move.
+var (
+	errFolderCycle   = shared.Validation("a folder cannot be moved into itself or one of its subfolders")
+	errFolderTooDeep = shared.Validation("folders are nested too deep (32 levels at most)")
+)
+
 // FolderRef is a notebook's folder in JSON: a key that is absent (Set false), null (Set, ID nil: the top of the library) or an id.
 type FolderRef struct {
 	Set bool
@@ -181,12 +188,12 @@ func Place(chain []Link, self string) (Placement, error) {
 	}
 	for _, link := range chain {
 		if self != "" && link.ID == self {
-			return Placement{}, shared.Validation("a folder cannot be moved into itself or one of its subfolders")
+			return Placement{}, errFolderCycle
 		}
 	}
 	last := chain[len(chain)-1]
 	if len(chain) >= maxFolderDepth && last.Above != nil {
-		return Placement{}, shared.Validation("folders are nested too deep (32 levels at most)")
+		return Placement{}, errFolderTooDeep
 	}
 	for i, link := range chain {
 		if link.Live {

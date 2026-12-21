@@ -211,18 +211,22 @@ func (r *pgRepository) ApplyFolder(ctx context.Context, in Folder, decide func(e
 // writeFolder creates a folder, or renames / moves it (a push of a live folder revives a deleted one). It returns the revision and, when the
 // stored folder differs from the pushed one, the stored one.
 func writeFolder(ctx context.Context, tx pgx.Tx, in Folder, existing *StoredFolder) (int64, *Folder, error) {
-	place, err := placeUnder(ctx, tx, in.ParentID, in.ID)
-	if err != nil {
-		return 0, nil, err
-	}
 	height := 0
 	if existing != nil {
+		var err error
 		if height, err = subtreeHeight(ctx, tx, in.ID); err != nil {
 			return 0, nil, err
 		}
 	}
-	if place.Depth+1+height > maxFolderDepth {
-		return 0, nil, shared.Validation("folders are nested too deep (32 levels at most)")
+	place, err := placeWithin(ctx, tx, in.ParentID, in.ID, height)
+	if existing != nil && (errors.Is(err, errFolderCycle) || errors.Is(err, errFolderTooDeep)) {
+		// Two devices moved folders under each other (or made the tree too deep) while offline, and the other one's move arrived first. The
+		// device cannot know, and a refused push would be re-sent on every sync and stop it for good: the move loses instead, the folder stays
+		// where the server has it (the rest of the edit, a rename, still applies) and the answer's `server` row tells the device.
+		place, err = placeWithin(ctx, tx, existing.ParentID, in.ID, height)
+	}
+	if err != nil {
+		return 0, nil, err
 	}
 	name, err := freeName(ctx, tx, place.Parent, in.Name, in.ID)
 	if err != nil {
@@ -245,6 +249,18 @@ func writeFolder(ctx context.Context, tx pgx.Tx, in Folder, existing *StoredFold
 		return stored.Revision, nil, nil
 	}
 	return stored.Revision, &stored, nil
+}
+
+// placeWithin is placeUnder plus the depth cap for a folder with `height` levels of folders below it.
+func placeWithin(ctx context.Context, tx pgx.Tx, parent *string, self string, height int) (Placement, error) {
+	place, err := placeUnder(ctx, tx, parent, self)
+	if err != nil {
+		return Placement{}, err
+	}
+	if place.Depth+1+height > maxFolderDepth {
+		return Placement{}, errFolderTooDeep
+	}
+	return place, nil
 }
 
 func sameParent(a, b *string) bool {

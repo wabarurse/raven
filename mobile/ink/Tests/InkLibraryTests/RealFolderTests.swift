@@ -93,4 +93,35 @@ final class RealFolderTests: XCTestCase {
     let after = try await api.pull(since: 0).revision
     XCTAssertEqual(before, after, "re-pushing an identical folder writes nothing")
   }
+
+  /// A puts X under Y and B puts Y under X, both offline. A syncs first. B's move would make a cycle: it loses, B's sync still succeeds (a refused push would be
+  /// re-sent on every sync and stop B's sync for good), and both devices end with X under Y and Y at the top, nothing hidden.
+  func testOppositeMovesOnTwoDevicesNeverStopTheSyncAndConverge() async throws {
+    let clock = TestClock()
+    clock.time = Date()
+    let a = try device(clock: clock), b = try device(clock: clock)
+    let tag = UUID().uuidString.prefix(6)
+    let x = try a.library.createFolder(name: "x \(tag)")
+    let y = try a.library.createFolder(name: "y \(tag)")
+    let note = try a.library.create(title: "in x", template: .gridDark, in: x.id)
+    clock.tick()
+    _ = try await a.sync()
+    _ = try await b.sync()
+
+    clock.tick(10)
+    try a.library.moveFolder(x.id, to: y.id)
+    clock.tick(30)
+    try b.library.moveFolder(y.id, to: x.id)
+    _ = try await a.sync()
+    _ = try await b.sync()
+    _ = try await a.sync()
+
+    for (name, device) in [("A", a), ("B", b)] {
+      XCTAssertEqual(device.library.folder(x.id)?.parentID, y.id, "\(name): X under Y")
+      XCTAssertNil(device.library.folder(y.id)?.parentID, "\(name): Y at the top")
+      XCTAssertTrue(device.library.listing(in: nil).folders.contains { $0.id == y.id }, "\(name): the tree is reachable from the top")
+      XCTAssertEqual(device.library.record(note.id)?.folderID, x.id, "\(name): the notebook stays in X")
+      XCTAssertFalse(device.library.hasUnsynced, "\(name): nothing left waiting")
+    }
+  }
 }

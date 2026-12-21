@@ -109,6 +109,25 @@ final class FolderLibraryTests: XCTestCase {
     XCTAssertTrue(reopened.folders.isEmpty)
   }
 
+  /// The server counts a name's length in Unicode scalars (Go runes) and refuses more than 200, and a refused folder push is re-sent on every sync. A name of
+  /// 150 "é" typed as e + combining accent is 150 characters but 300 scalars: the library must cut it to what the server takes.
+  func testANameIsCutToWhatTheServerAccepts() throws {
+    let decomposed = String(repeating: "e\u{0301}", count: 150)
+    let folder = try library.createFolder(name: decomposed)
+    XCTAssertLessThanOrEqual(folder.name.unicodeScalars.count, NotebookLibrary.maxFolderNameLength)
+    XCTAssertFalse(folder.name.isEmpty)
+  }
+
+  func testFoldersCaughtInALoopShowAtTheTopInsteadOfVanishing() throws {
+    let x = try library.createFolder(name: "X")
+    let y = try library.createFolder(name: "Y")
+    let note = try make("inside", in: x.id)
+    library.updateFolder(x.id) { $0.parentID = y.id }
+    library.updateFolder(y.id) { $0.parentID = x.id }
+    XCTAssertEqual(Set(library.listing(in: nil).folders.map { $0.name }), ["X", "Y"])
+    XCTAssertEqual(library.listing(in: x.id).notebooks.map { $0.id }, [note.id])
+  }
+
   func testAFolderThatIsNotThereShowsItsNotebooksAtTheTop() throws {
     let gone = try library.createFolder(name: "gone")
     let note = try make("orphan", in: gone.id)
@@ -263,5 +282,24 @@ final class FolderSyncTests: XCTestCase {
     XCTAssertEqual(pull.revision, 4)
     let push = try WireDates.decoder().decode(WireEnvelope<WirePushResponse>.self, from: Data(#"{"data":{"results":[]}}"#.utf8)).data
     XCTAssertEqual(push.folderResults, [])
+  }
+
+  /// A deletes folder F (inside P) while B, offline, moves a notebook into F. The notebook must end in P, where the server puts what was in F, not at the top.
+  func testANotebookMovedIntoAFolderAnotherDeviceDeletedEndsInItsParent() async throws {
+    let p = try a.library.createFolder(name: "P")
+    let f = try a.library.createFolder(name: "F", in: p.id)
+    let note = try a.library.create(title: "loose", template: .gridDark)
+    try await a.sync()
+    try await b.sync()
+    a.clock.tick(10)
+    a.library.deleteFolder(f.id)
+    b.clock.tick(30)
+    try b.library.moveNotebook(note.id, to: f.id)
+    try await a.sync()
+    try await b.sync()
+    try await a.sync()
+    XCTAssertEqual(b.library.folderID(of: b.library.record(note.id)!), p.id, "B: in P")
+    XCTAssertEqual(server.rows[note.id.uuidString.lowercased()]?.notebook.folderId, p.id.uuidString.lowercased(), "the server: in P")
+    XCTAssertEqual(a.library.folderID(of: a.library.record(note.id)!), p.id, "A: in P")
   }
 }

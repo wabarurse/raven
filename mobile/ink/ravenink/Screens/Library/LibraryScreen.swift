@@ -131,10 +131,11 @@ struct LibraryScreen: View {
   private var header: some View {
     Group {
       if compact {
-        VStack(spacing: 12) {
+        // Six round buttons and the title do not fit one phone row (the title would shrink to "L…"): the title gets its own.
+        VStack(alignment: .leading, spacing: 12) {
+          title
           HStack(spacing: 10) {
-            title
-            Spacer()
+            Spacer(minLength: 0)
             buttons
           }
           searchField.frame(maxWidth: .infinity)

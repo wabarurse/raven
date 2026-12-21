@@ -35,11 +35,18 @@ before) and `folderResults`: `{ id, status: "applied" | "rejected", revision, co
 * **Ids are the client's.** Any UUID (a v5 id derived from a path works). The server lower-cases it.
 * **Idempotent.** Pushing a folder the server already has with the same `name` and `parentId` is a no-op: `applied`, the stored revision,
   nothing written, no revision spent. A client can therefore create its whole tree (parents first) with `baseRevision: 0` as often as it likes.
+  A script that does (the Goodnotes backfill) must send the SAME `editedAt` on every run, derived from its source and not from the clock: once
+  the owner has renamed or moved one of its folders, the stored row differs, the no-op no longer applies, and a newer `editedAt` would win and
+  undo the owner's change, while an unchanged older one loses (`rejected`, nothing written).
 * **Last-writer-wins** on `editedAt`, as for notebooks: `baseRevision` equal to the stored revision wins; otherwise the later `editedAt`
   wins (a tie goes to the server). A rejected push carries the winning row in `server`.
 * **Rules** (a violation is a 400, nothing is applied for that folder): `name` is 1 to 200 characters after trimming, no control characters;
-  `parentId` must be an existing folder; a folder cannot be moved into itself or its subfolders; at most 32 levels. A parent another device
-  deleted meanwhile is replaced by the nearest folder above it that is still there.
+  `parentId` must be an existing folder; a new folder is at most at the 32nd level. A parent another device deleted meanwhile is replaced
+  by the nearest folder above it that is still there.
+* **A move that would make a loop or a tree deeper than 32 levels** (two devices moved folders under each other offline, and the other move
+  arrived first) is not an error, since a refused push would be re-sent on every sync and stop that device for good: for a folder the server
+  already has, the move loses, the folder stays where it is stored (a rename in the same push still applies), status `applied`, and `server`
+  carries the stored row; the device takes it. Concurrent pushes cannot both pass the check: every folder write holds one advisory lock.
 * **Sibling names are unique**, whatever the case. When a push would make a second one, the server stores it as `name 2`, `name 3` … and
   returns the stored row in `server` (status `applied`); the device takes it. (A client that wants to *reuse* an existing folder looks it up in
   its pulled list first, as the Goodnotes backfill does, and pushes that folder's id.)

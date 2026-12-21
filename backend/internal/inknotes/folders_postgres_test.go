@@ -153,11 +153,14 @@ var treeRules = []struct {
 	run  func(tr *tree)
 }{
 	{"a parent that does not exist is refused", func(tr *tree) { tr.refuse(tr.folder(1, ptr(fid(99)), "x"), "missing parent") }},
-	{"a cycle is refused", func(tr *tree) {
+	{"a cycle is never stored: the move loses, the rename applies, and the device is told where the folder stays", func(tr *tree) {
 		tr.pushFolders(tr.folder(1, nil, "a"), tr.folder(2, ptr(fid(1)), "b"), tr.folder(3, ptr(fid(2)), "c"))
-		f := tr.folder(1, ptr(fid(3)), "a")
+		f := tr.folder(1, ptr(fid(3)), "a renamed")
 		f.BaseRevision = tr.pull(0).Folders[0].Revision
-		tr.refuse(f, "a under its own grandchild")
+		res := tr.pushOne(f)
+		eq(tr.t, res.Status, StatusApplied, "a under its own grandchild: not a failed push")
+		eq(tr.t, res.Server != nil && res.Server.ParentID == nil && res.Server.Name == "a renamed", true, "stays at the top, renamed, and says so")
+		eq(tr.t, tr.names(nil), "[a renamed]", "stored")
 		tr.refuse(tr.folder(2, ptr(fid(2)), "b"), "a folder in itself")
 	}},
 	{"names are unique among siblings whatever the case: the second gets a suffix", func(tr *tree) {
@@ -197,7 +200,9 @@ var treeRules = []struct {
 		tr.pushOne(tr.folder(40, nil, "loose"))
 		moved := tr.folder(1, ptr(fid(40)), "l1")
 		moved.BaseRevision = tr.revisionOf(1)
-		tr.refuse(moved, "moving a 32-level subtree under another folder")
+		res := tr.pushOne(moved)
+		eq(tr.t, res.Server != nil && res.Server.ParentID == nil, true, "moving a 32-level subtree under another folder: the move loses, l1 stays at the top")
+		eq(tr.t, tr.names(ptr(fid(40))), "[]", "nothing went under loose")
 	}},
 	{"a push of a folder under a parent another device deleted lands above it", func(tr *tree) {
 		tr.pushFolders(tr.folder(1, nil, "a"), tr.folder(2, ptr(fid(1)), "b"))
@@ -397,4 +402,78 @@ func TestPullNeverSkipsAFolderWriteInFlightAndNeverDeadlocksWithFolderDeletes(t 
 	if err := tr.pool.QueryRow(ctx, `SELECT count(*) FROM ink_notebooks n JOIN ink_folders f ON f.id = n.folder_id WHERE n.deleted_at IS NULL AND f.deleted_at IS NOT NULL`).Scan(&stranded); err != nil || stranded != 0 {
 		t.Fatalf("a live notebook is left in a deleted folder: %d %v", stranded, err)
 	}
+}
+
+// Two devices, offline, move two folders under each other: A puts X under Y, B puts Y under X. Both pushes arrive at once. The server must
+// never store a cycle, and neither push may fail: a failed folder push is re-sent on every sync, so a 400 would stop that device's sync for good.
+// The move that arrives second loses (its folder stays where the server has it) and the device is told where the folder is.
+func TestOppositeMovesAtOnceNeverMakeACycleAndNeverFailThePush(t *testing.T) {
+	tr := newTree(t)
+	ctx := context.Background()
+	for round := 0; round < 20; round++ {
+		x, y := 200+round*2, 201+round*2
+		tr.pushFolders(tr.folder(x, nil, fmt.Sprintf("x%d", round)), tr.folder(y, nil, fmt.Sprintf("y%d", round)))
+		xUnderY := Folder{ID: fid(x), ParentID: ptr(fid(y)), Name: fmt.Sprintf("x%d", round), EditedAt: tr.tick(), BaseRevision: tr.revisionOf(x)}
+		yUnderX := Folder{ID: fid(y), ParentID: ptr(fid(x)), Name: fmt.Sprintf("y%d", round), EditedAt: tr.tick(), BaseRevision: tr.revisionOf(y)}
+		results := make(chan FolderResult, 2)
+		errs := make(chan error, 2)
+		var wg sync.WaitGroup
+		for _, f := range []Folder{xUnderY, yUnderX} {
+			wg.Add(1)
+			go func(f Folder) {
+				defer wg.Done()
+				r, err := tr.svc.Push(ctx, PushRequest{Folders: []Folder{f}})
+				if err != nil {
+					errs <- err
+					return
+				}
+				results <- r.FolderResults[0]
+			}(f)
+		}
+		wg.Wait()
+		close(errs)
+		close(results)
+		for err := range errs {
+			t.Fatalf("round %d: a push failed: %v", round, err)
+		}
+		told := 0
+		for r := range results {
+			if r.Server != nil && r.Server.ParentID == nil {
+				told++
+			}
+		}
+		eq(t, told, 1, fmt.Sprintf("round %d: exactly one move lost and its device is told the folder stays at the top", round))
+	}
+	var cycles int
+	if err := tr.pool.QueryRow(ctx, `
+		WITH RECURSIVE up AS (
+			SELECT id AS start, parent_id, 1 AS depth FROM ink_folders
+			UNION ALL
+			SELECT up.start, f.parent_id, up.depth + 1 FROM ink_folders f JOIN up ON f.id = up.parent_id WHERE up.depth < 64
+		)
+		SELECT count(DISTINCT start) FROM up WHERE parent_id = start`).Scan(&cycles); err != nil {
+		t.Fatal(err)
+	}
+	eq(t, cycles, 0, "folders in a cycle")
+}
+
+// What the Goodnotes backfill (#160) relies on: it pushes its tree with v5 ids, baseRevision 0 and an editedAt taken from its source, on every run. A
+// rerun writes nothing; after the owner renamed or moved one of its folders on the iPad, a rerun with that same editedAt loses and undoes nothing.
+func TestABackfillRerunNeverUndoesTheOwnersRenameOrMove(t *testing.T) {
+	tr := newTree(t)
+	source := t0.Add(-24 * time.Hour)
+	course := Folder{ID: fid(1), Name: "math117", CreatedAt: source, EditedAt: source}
+	sets := Folder{ID: fid(2), ParentID: ptr(fid(1)), Name: "Problem Sets", CreatedAt: source, EditedAt: source}
+	tr.pushFolders(course, sets)
+	rerun := tr.pushFolders(course, sets)
+	eq(t, rerun[0].Status+rerun[1].Status, "appliedapplied", "a rerun is a no-op")
+
+	renamed := Folder{ID: fid(2), ParentID: nil, Name: "Sets", CreatedAt: source, EditedAt: tr.tick(), BaseRevision: tr.revisionOf(2)}
+	tr.pushOne(renamed)
+	before := tr.pull(0).Revision
+	again := tr.pushFolders(course, sets)
+	eq(t, again[1].Status, StatusRejected, "the backfill's older edit loses")
+	eq(t, again[1].Server != nil && again[1].Server.Name == "Sets" && again[1].Server.ParentID == nil, true, "and is told the owner's version")
+	eq(t, tr.names(nil), "[Sets math117]", "the owner's rename and move stand")
+	eq(t, tr.pull(0).Revision, before, "nothing written")
 }
