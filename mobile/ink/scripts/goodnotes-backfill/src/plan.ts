@@ -1,5 +1,6 @@
 import type { Converted } from "./convert.ts";
 import type { FolderNode } from "./folders.ts";
+import { folderKey } from "./paths.ts";
 import type { RemoteNotebook, Snapshot } from "./server.ts";
 
 export type Existence = "new" | "same" | "differs" | "deleted" | "duplicate";
@@ -29,7 +30,7 @@ export const resolveFolders = (nodes: readonly FolderNode[], server: Snapshot): 
   for (const node of nodes) {
     const parentId = node.parentKey === null ? null : (resolved.get(node.parentKey)?.effectiveId ?? null);
     const byId = server.folders.get(node.id);
-    const sibling = byId === undefined ? live.find((folder) => (folder.parentId?.toLowerCase() ?? null) === parentId && folder.name.normalize("NFC").trim().toLowerCase() === node.name.toLowerCase()) : undefined;
+    const sibling = byId === undefined ? live.find((folder) => (folder.parentId?.toLowerCase() ?? null) === parentId && folderKey([folder.name]) === folderKey([node.name])) : undefined;
     let entry: ResolvedFolder;
     if (byId !== undefined) entry = { node, state: "exists", effectiveId: node.id, parentId };
     else if (sibling !== undefined) entry = { node, state: "sibling", effectiveId: sibling.id.toLowerCase(), parentId };

@@ -131,6 +131,17 @@ describe("which folders a run creates", () => {
     ]);
   });
 
+  test.each([
+    ["case", "MATH 117", "math 117"],
+    ["extra inner spaces", "Problems  Sets", "Problems Sets"],
+    ["spaces around", "  math 117 ", "math 117"],
+    ["decomposed accents", "Re\u0301sume\u0301", "R\u00e9sum\u00e9"],
+  ])("a hand-made folder that differs only by %s is reused, not made twice", (_label, ownerName, goodnotesName) => {
+    const mine = "66666666-6666-4666-8666-666666666666";
+    const resolved = resolveFolders(tree([goodnotesName]), withFolders([remoteFolder(["x"], { id: mine, name: ownerName })]));
+    expect(resolved.map((entry) => [entry.state, entry.effectiveId])).toEqual([["sibling", mine]]);
+  });
+
   test("a same-named folder under another parent is not a sibling", () => {
     const other = "44444444-4444-4444-8444-444444444444";
     const resolved = resolveFolders(nodes, withFolders([remoteFolder(["x"], { id: other, name: "math117" }), remoteFolder(["x"], { id: "55555555-5555-4555-8555-555555555555", name: "Midterm", parentId: other })]));

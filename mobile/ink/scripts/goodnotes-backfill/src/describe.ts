@@ -74,7 +74,9 @@ const folderNote = (line: FolderLine, mode: Mode): string => {
 
 export const folderTreeText = (lines: readonly FolderLine[], mode: Mode): string[] => {
   const fresh = lines.filter((line) => line.state === "new").length;
-  const out = [`folders: ${String(lines.length)} (${String(fresh)} ${mode === "apply" ? "to create" : "new"}, ${String(lines.length - fresh)} already there)`];
+  const gone = lines.filter((line) => line.state === "deleted").length;
+  const goneText = gone > 0 ? `, ${String(gone)} deleted on the server` : "";
+  const out = [`folders: ${String(lines.length)} (${String(fresh)} ${mode === "apply" ? "to create" : "new"}, ${String(lines.length - fresh - gone)} already there${goneText})`];
   for (const line of lines) {
     const indent = "  ".repeat(line.depth);
     out.push(`${indent}${folderGlyph(line.state)} ${line.path[line.path.length - 1] ?? ""}  —  ${folderNote(line, mode)}`);

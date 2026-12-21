@@ -107,6 +107,16 @@ describe("the terminal view", () => {
     expect(out).toContain("folders: 2 created, 1 already there · 2 read back");
   });
 
+  test("a folder deleted on the server is not counted as already there", () => {
+    const { reporter, text } = capture(false);
+    reporter.runStarted(info);
+    reporter.foldersPlanned([
+      { path: ["math117"], depth: 1, state: "exists", notebooks: 2, fromMeta: false },
+      { path: ["math117", "Gone"], depth: 2, state: "deleted", notebooks: 3, fromMeta: false },
+    ]);
+    expect(text()).toContain("folders: 2 (0 to create, 1 already there, 1 deleted on the server)");
+  });
+
   test("a run that stops says why", () => {
     const { reporter, text } = capture(true);
     reporter.runStarted(info);
