@@ -29,6 +29,7 @@ export class Remote {
   private blobs = new Map<string, { contentType: string; bytes: Uint8Array }>();
   private linkRows: Json[] = [];
   private inkRows: JsonObject[] | null = null;
+  private inkFolderRows: JsonObject[] = [];
   private nextLink = 0;
 
   addHnote(hnote: JsonObject): void {
@@ -46,6 +47,10 @@ export class Remote {
 
   hnotes(): JsonObject[] {
     return [...this.hnoteRows];
+  }
+
+  setInkFolders(rows: JsonObject[]): void {
+    this.inkFolderRows = rows;
   }
 
   setInknotes(rows: JsonObject[] | null): void {
@@ -85,7 +90,7 @@ export class Remote {
     const n = segments.length;
     if (a === "inknotes" && this.inkRows !== null) {
       if (method === "GET" && n === 3 && b === "sync" && c === "snapshot") {
-        return replyData({ notebooks: withOrigin(this.inkRows, origin), revision: this.inkRows.length, serverTime: nowIso() });
+        return replyData({ notebooks: withOrigin(this.inkRows, origin), folders: this.inkFolderRows, revision: this.inkRows.length, serverTime: nowIso() });
       }
       if (method === "GET" && n >= 3) {
         const blob = this.blobs.get(call.path());

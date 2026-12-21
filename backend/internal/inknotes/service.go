@@ -48,6 +48,9 @@ type Notebook struct {
 	BaseRevision int64 `json:"baseRevision,omitempty"`
 	// Deleted (push: the device deleted it; pull: only in a rejected push's copy of the server's row).
 	Deleted bool `json:"deleted"`
+	// FolderID is the folder the notebook is in (null: the top of the library). In a push, a key that is absent leaves the stored folder
+	// alone (a build from before folders never sends it), null moves the notebook to the top, an id moves it into that folder.
+	FolderID FolderRef `json:"folderId"`
 }
 
 // Tombstone says a notebook was deleted, at which revision, and when by the deleting device's clock (what a device that edited the
@@ -59,8 +62,11 @@ type Tombstone struct {
 }
 
 type PushRequest struct {
-	ClientTime time.Time  `json:"clientTime"`
-	Notebooks  []Notebook `json:"notebooks"`
+	ClientTime time.Time `json:"clientTime"`
+	// Folders are applied before Notebooks, in the order given (a parent before its children), so a notebook can be pushed into a folder
+	// created in the same request.
+	Folders   []Folder   `json:"folders"`
+	Notebooks []Notebook `json:"notebooks"`
 }
 
 // Result statuses of one pushed notebook.
@@ -79,22 +85,31 @@ type PushResult struct {
 	// Conflict: another device changed the notebook since the device's base, and the device's edit was the
 	// later one, so it won (applied) or lost (rejected).
 	Conflict bool `json:"conflict"`
+	// FolderID is the folder the server stored the notebook in. It differs from the pushed one when that folder was deleted meanwhile (the
+	// notebook goes to the nearest folder above it that is still there); a device takes it.
+	FolderID *string `json:"folderId"`
 	// Server: for a rejected push, the server's row (the device takes it); for a push applied over a conflict, the row it replaced (the
 	// device keeps it as a copy).
 	Server *Notebook `json:"server,omitempty"`
 }
 
 type PushResponse struct {
-	Results    []PushResult `json:"results"`
-	ServerTime time.Time    `json:"serverTime"`
+	Results       []PushResult   `json:"results"`
+	FolderResults []FolderResult `json:"folderResults"`
+	ServerTime    time.Time      `json:"serverTime"`
 }
 
 // PullResponse: the live notebooks changed after the cursor, the notebooks deleted after it, and the new cursor.
+//
+// The folders travel in the same response and under the same cursor (one sequence stamps both), as the flat list of what changed: a device
+// builds the tree from it.
 type PullResponse struct {
-	Notebooks  []Notebook  `json:"notebooks"`
-	Deleted    []Tombstone `json:"deleted"`
-	Revision   int64       `json:"revision"`
-	ServerTime time.Time   `json:"serverTime"`
+	Notebooks      []Notebook  `json:"notebooks"`
+	Deleted        []Tombstone `json:"deleted"`
+	Folders        []Folder    `json:"folders"`
+	DeletedFolders []Tombstone `json:"deletedFolders"`
+	Revision       int64       `json:"revision"`
+	ServerTime     time.Time   `json:"serverTime"`
 }
 
 // Action is what a push does to the stored row.
@@ -127,18 +142,32 @@ type Decision struct {
 //   - a delete pushed over a row already deleted is nothing to do.
 func Decide(existing *Stored, in Notebook) Decision {
 	if existing == nil {
-		if in.Deleted {
+		return decide(nil, in.Deleted, in.BaseRevision, in.EditedAt)
+	}
+	return decide(&rowState{Revision: existing.Revision, EditedAt: existing.EditedAt, Deleted: existing.Deleted}, in.Deleted, in.BaseRevision, in.EditedAt)
+}
+
+// rowState is what the decision needs of a stored row, notebook or folder.
+type rowState struct {
+	Revision int64
+	EditedAt time.Time
+	Deleted  bool
+}
+
+func decide(existing *rowState, inDeleted bool, inBase int64, inEdited time.Time) Decision {
+	if existing == nil {
+		if inDeleted {
 			return Decision{Action: ActionNone}
 		}
 		return Decision{Action: ActionWrite}
 	}
-	if existing.Deleted && in.Deleted {
+	if existing.Deleted && inDeleted {
 		return Decision{Action: ActionNone}
 	}
-	if in.BaseRevision == existing.Revision {
+	if inBase == existing.Revision {
 		return Decision{Action: ActionWrite}
 	}
-	if in.EditedAt.After(existing.EditedAt) {
+	if inEdited.After(existing.EditedAt) {
 		return Decision{Action: ActionWrite, Conflict: true}
 	}
 	return Decision{Action: ActionReject, Conflict: true}
@@ -149,8 +178,21 @@ type Repository interface {
 	// Apply runs `decide` against the stored row (nil when none) under a lock on the id and, when it says
 	// write, stores `in` (insert, or update with deleted_at set when in.Deleted, cleared otherwise).
 	Apply(ctx context.Context, in Notebook, decide func(existing *Stored) Decision) (PushResult, error)
-	// Changes returns the live rows with revision > since, the rows deleted after it, and the highest revision stored.
-	Changes(ctx context.Context, since int64) (live []Notebook, deleted []Tombstone, highest int64, err error)
+	// ApplyFolder is Apply for a folder, and also enforces the tree's rules (see folders_repository.go): the parent exists, no cycle, the depth cap,
+	// sibling names unique; a delete moves the folder's notebooks and subfolders up one level in the same transaction (or deletes them too).
+	ApplyFolder(ctx context.Context, in Folder, decide func(existing *StoredFolder) Decision) (FolderResult, error)
+	// Changes returns what changed after `since`: the live rows, the tombstones, and the highest revision stored, notebooks and folders in one
+	// consistent read.
+	Changes(ctx context.Context, since int64) (ChangeSet, error)
+}
+
+// ChangeSet is the result of one pull's read.
+type ChangeSet struct {
+	Notebooks      []Notebook
+	Deleted        []Tombstone
+	Folders        []Folder
+	DeletedFolders []Tombstone
+	Highest        int64
 }
 
 // Service validates and applies pushes and serves pulls.
@@ -175,10 +217,11 @@ var (
 )
 
 const (
-	maxTitle    = 500
-	maxPages    = 20000
-	maxAssets   = 20000
-	maxPushSize = 200
+	maxTitle       = 500
+	maxPages       = 20000
+	maxAssets      = 20000
+	maxPushSize    = 200
+	maxPushFolders = 500
 )
 
 // Validate checks a pushed notebook; the message is safe to show a client.
@@ -190,6 +233,13 @@ func Validate(n *Notebook) error {
 	n.Title = strings.TrimSpace(n.Title)
 	if len(n.Title) > maxTitle {
 		return shared.Validation("title is too long")
+	}
+	if n.FolderID.ID != nil {
+		if !uuidRE.MatchString(*n.FolderID.ID) {
+			return shared.Validation("folderId must be a UUID or null")
+		}
+		lower := strings.ToLower(*n.FolderID.ID)
+		n.FolderID.ID = &lower
 	}
 	if n.CoverTone == "" {
 		n.CoverTone = "dark"
@@ -237,6 +287,14 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 	if len(req.Notebooks) > maxPushSize {
 		return PushResponse{}, shared.Validation("too many notebooks in one push")
 	}
+	if len(req.Folders) > maxPushFolders {
+		return PushResponse{}, shared.Validation("too many folders in one push")
+	}
+	for i := range req.Folders {
+		if err := ValidateFolder(&req.Folders[i]); err != nil {
+			return PushResponse{}, err
+		}
+	}
 	for i := range req.Notebooks {
 		if err := Validate(&req.Notebooks[i]); err != nil {
 			return PushResponse{}, err
@@ -245,7 +303,14 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 			return PushResponse{}, shared.Validation("editedAt is required")
 		}
 	}
-	out := PushResponse{Results: make([]PushResult, 0, len(req.Notebooks))}
+	out := PushResponse{Results: make([]PushResult, 0, len(req.Notebooks)), FolderResults: make([]FolderResult, 0, len(req.Folders))}
+	for _, f := range req.Folders {
+		res, err := s.repo.ApplyFolder(ctx, f, func(existing *StoredFolder) Decision { return DecideFolder(existing, f) })
+		if err != nil {
+			return PushResponse{}, err
+		}
+		out.FolderResults = append(out.FolderResults, res)
+	}
 	for _, n := range req.Notebooks {
 		res, err := s.repo.Apply(ctx, n, func(existing *Stored) Decision { return Decide(existing, n) })
 		if err != nil {
@@ -258,29 +323,37 @@ func (s *service) Push(ctx context.Context, req PushRequest) (PushResponse, erro
 }
 
 func (s *service) Pull(ctx context.Context, since int64) (PullResponse, error) {
-	live, deleted, highest, err := s.repo.Changes(ctx, since)
+	c, err := s.repo.Changes(ctx, since)
 	if err != nil {
 		return PullResponse{}, err
 	}
-	if live == nil {
-		live = []Notebook{}
+	out := PullResponse{Notebooks: c.Notebooks, Deleted: c.Deleted, Folders: c.Folders, DeletedFolders: c.DeletedFolders, Revision: c.Highest, ServerTime: s.now()}
+	if out.Notebooks == nil {
+		out.Notebooks = []Notebook{}
 	}
-	if deleted == nil {
-		deleted = []Tombstone{}
+	if out.Deleted == nil {
+		out.Deleted = []Tombstone{}
 	}
-	if highest < since {
-		highest = since
+	if out.Folders == nil {
+		out.Folders = []Folder{}
 	}
-	return PullResponse{Notebooks: live, Deleted: deleted, Revision: highest, ServerTime: s.now()}, nil
+	if out.DeletedFolders == nil {
+		out.DeletedFolders = []Tombstone{}
+	}
+	if out.Revision < since {
+		out.Revision = since
+	}
+	return out, nil
 }
 
-// Snapshot is the hydration read: every live notebook, no tombstones (a fresh device has nothing to delete).
+// Snapshot is the hydration read: every live notebook and folder, no tombstones (a fresh device has nothing to delete).
 func (s *service) Snapshot(ctx context.Context) (PullResponse, error) {
 	resp, err := s.Pull(ctx, 0)
 	if err != nil {
 		return PullResponse{}, err
 	}
 	resp.Deleted = []Tombstone{}
+	resp.DeletedFolders = []Tombstone{}
 	return resp, nil
 }
 
