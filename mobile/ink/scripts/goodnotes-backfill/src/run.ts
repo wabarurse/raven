@@ -352,7 +352,7 @@ export const run = async (options: RunOptions, reporter: Reporter): Promise<Resu
   }
 
   const createdFolders = options.apply ? resolved.filter((entry) => entry.state === "new") : [];
-  const verified = options.apply ? await verifyWritten(server, written, createdFolders, reports, reporter) : null;
+  const verified = options.apply && (written.length > 0 || createdFolders.length > 0) ? await verifyWritten(server, written, createdFolders, reports, reporter) : null;
   const totals = totalsOf(reports, mode, (Date.now() - started) / 1000, verified?.notebooks ?? null, folderTotals(resolved, verified?.folders ?? null));
   reporter.runFinished(totals);
   return ok({ exitCode: totals.failed > 0 ? 1 : 0, summary: totals });
