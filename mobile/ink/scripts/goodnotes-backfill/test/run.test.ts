@@ -99,8 +99,8 @@ describe("a dry run", () => {
     expect(recording.folders[0]?.map((line) => [line.path.join(" / "), line.state, line.notebooks, line.fromMeta])).toEqual([
       ["x", "new", 1, false],
       ["x / a", "new", 1, false],
-      ["x / empty", "new", 0, true],
       ["x / a / b", "new", 1, false],
+      ["x / empty", "new", 0, true],
       ["x / empty / Deeper", "new", 0, true],
     ]);
     expect(recording.finished.map((report) => [report.folder.join(" / "), report.title, report.outcome, report.written, report.existence])).toEqual([

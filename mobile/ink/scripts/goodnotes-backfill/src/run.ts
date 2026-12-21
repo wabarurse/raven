@@ -156,8 +156,18 @@ const noteOf = (existence: Existence, decision: Decision, apply: boolean): strin
   return existence === "new" ? (apply ? "added to the server" : "would add to the server") : apply ? "added" : "would add";
 };
 
+const compareSegments = (a: readonly string[], b: readonly string[]): number => {
+  for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    const order = (a[index] ?? "").localeCompare(b[index] ?? "", "en", { numeric: true, sensitivity: "base" });
+    if (order !== 0) return order;
+  }
+  return a.length - b.length;
+};
+
 const folderLines = (resolved: readonly ResolvedFolder[]): FolderLine[] =>
-  resolved.map((entry) => ({ path: entry.node.path, depth: entry.node.depth, state: entry.state, notebooks: entry.node.notebooks, fromMeta: entry.node.fromMeta }));
+  resolved
+    .map((entry) => ({ path: entry.node.path, depth: entry.node.depth, state: entry.state, notebooks: entry.node.notebooks, fromMeta: entry.node.fromMeta }))
+    .sort((a, b) => compareSegments(a.path, b.path));
 
 const FOLDER_BATCH = 200;
 

@@ -90,6 +90,14 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     sync.observers.add(self)
     if scratch { tabs.open(Self.scratchID) }
     if let title = options.openTitle, let record = env.library.records.first(where: { $0.title == title }) { tabs.open(record.id) }
+    if let path = options.openFolderPath {
+      var parent: UUID?
+      for name in path.components(separatedBy: " / ") {
+        guard let next = env.library.folders.first(where: { $0.parentID == parent && $0.name == name }) else { break }
+        parent = next.id
+      }
+      currentFolder = parent
+    }
     if env.options.seedFolders && !env.scratch { FolderSeed.run(on: env.library) }
     refresh()
     reconcile()
