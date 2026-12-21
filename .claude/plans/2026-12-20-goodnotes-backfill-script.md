@@ -19,6 +19,17 @@ nested folders, a `.goodnotesmeta` folder list.
   Going through it means the row is exactly what a device's sync makes, no database or storage credentials leave the server, and nothing in `backend/` changes. Nothing is kept that needs `go test`.
 - Script: `mobile/ink/scripts/goodnotes-backfill/` (Bun + TypeScript, zod on every outside value, its own `bun run check`). See its README for usage, the title rule (`notebookTitle`, ` / `), and re-running.
 
+## Folders (owner 2026-12-21: one script; branch rebased onto ink-folders #177, contract in docs/ink-folders.md)
+- The script creates the Goodnotes folder tree and puts each notebook in its folder. Folders = the path under the export root (folder holding `.goodnotesmeta`, found in the folder
+  given and its parents; none: the folder given is the first folder), plus the folders `.goodnotesmeta` lists (empty ones). Notebook title = the file name only. Rule: `paths.ts`, `folders.ts`.
+- Folder id = v5 of the normalized (NFC, case-folded) path, so reruns reuse it. Resolution per folder, parents first: its id is on the server -> reuse as it is (an owner's rename or move is kept,
+  nothing pushed); else a live same-name sibling under the same parent -> reuse it (children go inside); else deleted on the server -> not recreated (its notebooks go to the folder above); else create
+  (one push, parents before children, before any notebook).
+- editedAt never comes from the clock: a folder is always `FOLDER_EDITED_AT` (a fixed instant), a notebook is the Goodnotes document's own time. A rerun therefore cannot undo a rename or move
+  (an unchanged folder is a server no-op; a changed one wins over our older time). A notebook whose title or folder differs on the server is "exists, different: title, folder" and skipped;
+  `--update` rewrites title and folder (that is how the earlier path-title notebooks move into their folders); one edited or moved on a device since needs `--overwrite-device-edits` too.
+- Dry run prints the folder tree (new / already there, notebooks per folder); the view adds a folders bar and summary line; the read-back at the end checks folders and notebooks.
+
 ## Behaviour
 - Dry run is the default: converts everything, reads the server (one GET), writes nothing. `--apply` uploads each notebook's files first, then pushes the notebook, then reads the server back.
 - The server is an argument (`--server`), default the tailnet URL. No token (the tailnet is the access control).
