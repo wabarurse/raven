@@ -77,8 +77,9 @@ public struct ImportRunner {
       let metadata = BackfillMetadata(source: source.lastPathComponent, goodnotesDocumentId: document.id?.uuidString.lowercased(), notebook: converted, package: package.lastPathComponent, leftOut: decoded.allUnknown.count + decoded.pageProblems.count)
       try metadata.write(to: outputDirectory.appendingPathComponent(BackfillMetadata.fileName(forPackage: package.lastPathComponent)))
       result.metadata = metadata
+      let sidecar = outputDirectory.appendingPathComponent(UnknownRecordsSidecar.fileName(forPackage: package.lastPathComponent))
+      try? FileManager.default.removeItem(at: sidecar)
       if !decoded.allUnknown.isEmpty {
-        let sidecar = outputDirectory.appendingPathComponent(UnknownRecordsSidecar.fileName(forPackage: package.lastPathComponent))
         try UnknownRecordsSidecar(source: source.lastPathComponent, title: document.title, documentID: document.id?.uuidString.lowercased(), report: decoded).write(to: sidecar)
         result.unknownSidecar = sidecar
       }
