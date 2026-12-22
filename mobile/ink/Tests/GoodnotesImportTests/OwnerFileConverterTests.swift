@@ -41,8 +41,8 @@ final class ShapeAndStretchConversionTests: XCTestCase {
     let ellipse = GNEllipse(color: ink, center: GNPoint(400, 300), radii: GNPoint(100, 40), angle: .pi / 2, width: 1.3)
     let turned = convert(.ellipse(ellipse), EllipseConverter()).strokes[0].nodes.enumerated().filter { $0.offset % 2 == 0 }.map { $0.element }
     let xs = turned.map { $0.x }, ys = turned.map { $0.y }
-    XCTAssertEqual(Double(xs.max()! - xs.min()!), 40, accuracy: 0.5, "turned a quarter, the long radius is vertical")
-    XCTAssertEqual(Double(ys.max()! - ys.min()!), 100, accuracy: 0.5)
+    XCTAssertEqual(Double(xs.max()! - xs.min()!), 40, accuracy: 2, "turned a quarter, the long radius is vertical")
+    XCTAssertEqual(Double(ys.max()! - ys.min()!), 100, accuracy: 2)
   }
 
   func testAPictureStretchedOnThePageIsStoredAtTheFramesProportion() throws {

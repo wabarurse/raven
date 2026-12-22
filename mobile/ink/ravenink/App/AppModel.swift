@@ -89,7 +89,6 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     tabs.observers.add(self)
     sync.observers.add(self)
     if scratch { tabs.open(Self.scratchID) }
-    if let title = options.openTitle, let record = env.library.records.first(where: { $0.title == title }) { tabs.open(record.id) }
     if let path = options.openFolderPath {
       var parent: UUID?
       for name in path.components(separatedBy: " / ") {
@@ -98,6 +97,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
       }
       currentFolder = parent
     }
+    // (With a folder path, the notebook of that title in that folder: a title can be in several folders.)
+    if let title = options.openTitle, let record = env.library.records.first(where: { $0.title == title && (currentFolder == nil || $0.folderID == currentFolder) }) ?? env.library.records.first(where: { $0.title == title }) { tabs.open(record.id) }
     if env.options.seedFolders && !env.scratch { FolderSeed.run(on: env.library) }
     refresh()
     reconcile()

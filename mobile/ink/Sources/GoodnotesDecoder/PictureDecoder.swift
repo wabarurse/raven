@@ -28,7 +28,7 @@ public struct PictureDecoder {
     let m = raw.message
     let extra = m.numbers.filter { !Self.knownFields.contains($0) }
     if !extra.isEmpty { throw ItemFailure("picture holds fields \(extra) beside the frames (a crop?)") }
-    if m.has(7), m.bytes(7) == nil { throw ItemFailure("picture whose field 7 is not an id") }
+    if m.has(7), m.bytes(7) == nil { throw ItemFailure("picture whose field 7 is not an id (fields [7] holds a number: a turn or a crop?)") }
     guard let id = m.string(4), id == raw.descriptor.string(4) else { throw ItemFailure("picture whose attachment is missing or differs from its descriptor's") }
     guard (m.varint(6) ?? 1) == 1 else { throw ItemFailure("picture with field 6 = \(m.varint(6) ?? 0) (meaning unknown)") }
     guard let a = try m.message(2), let b = try m.message(3) else { throw ItemFailure("picture without both frames (fields 2 and 3)") }

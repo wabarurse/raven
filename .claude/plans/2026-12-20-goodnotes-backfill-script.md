@@ -45,3 +45,13 @@ field 5 picks the page (the PDF page's size agrees with the Goodnotes page ratio
 ## Proof (local, throwaway docker-compose.dev.yml stack, API with two doors on loopback)
 Dry run, apply and rerun of the whole math117 sample (37 notebooks, 340 pages, 136,133 strokes, 172 pictures, 63 PDFs, 71.3 MB uploaded); rerun = 37 skipped, revision unchanged; ravenink on a
 simulator clone pulled all 37 (path titles, PDF pages, ink). Never run against production.
+
+## What the decoder reads now (2026-12-22, from a dry run over 412 of the owner's notebooks that showed visible ink "left out")
+- Omitted proto3 zeros: a colour `{ 4: 1.0 }` is black, a point at x = 0 has no field 1. Every colour, line point and page colour now reads a missing component as 0 (4,314 black strokes of two cheat sheets had been dropped).
+- Strokes in a second command set (4, 5: extra pen floats), class 4 path strokes (commands 0-3, header diameter or per-node radius), the highlighter (shape layout with commands), polylines, rectangles
+  (centre + size), circles (centre, radii, turn): all converted to ravenink strokes. Rotated pictures (frame 3 holds the size before the turn and the turn). Pictures whose descriptor was edited
+  (extra fields 6, 7, 11, 12, 13) are read: that descriptor was taken for an item and the record pairing slipped, losing the picture and the item after it. A picture whose current file is not in the export
+  uses the file its descriptor's field 7 names. A stretched picture is stored at its frame's proportion.
+- Text boxes (field 8 of the pair's second record) are left out and reported WITH their words (ravenink has none). Outlines, view state and sync bookkeeping (event kinds 33, 34, 55, 57, 59, 62, 65, 106, 140) are
+  named in the report as not content and are no longer counted as left out; their times no longer move a notebook's dates. Unknown records on a trashed page are not counted as lost.
+- Left out and counted now: text boxes only.

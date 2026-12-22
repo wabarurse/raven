@@ -106,9 +106,10 @@ public enum NoteLog {
         k += 1
         continue
       }
-      // A descriptor is a record with the item's id (a UUID in field 1) and its replica clock (message, field 2). Its other fields vary: a picture that was edited carries
-      // more (4 its file, 6, 7 and 11 more ids, 12 and 13 pairs of ids), and field 7 there is an id, not the item message that only a pair's second record has.
-      guard let id = descriptor.string(1), Self.isUUID(id), descriptor.has(2) else {
+      // A descriptor is a record with the item's id in field 1. Its other fields vary: a picture that was edited carries more (4 its file, 6, 7 and 11 more ids, 12 and 13 pairs of
+      // ids), and field 7 there is an id, not the item message that only a pair's second record has. What is not a descriptor: a record that is only field 7 (an item) or only field 8
+      // (a text box), or only field 1 holding a message (a picture), met where a descriptor was expected.
+      guard let id = descriptor.string(1), !Self.isSecondRecord(descriptor) else {
         out.unknown.append(unknown(k, id: nil, label: "record that is not an item descriptor", reason: "fields \(descriptor.numbers)", [records[k]]))
         k += 1
         continue
@@ -147,5 +148,11 @@ public enum NoteLog {
     return out
   }
 
-  static func isUUID(_ text: String) -> Bool { text.count == 36 && UUID(uuidString: text) != nil }
+  static func isSecondRecord(_ record: ProtoMessage) -> Bool {
+    switch record.numbers {
+    case [7], [8]: return true
+    case [1]: return ((try? record.message(1)) ?? nil) != nil
+    default: return false
+    }
+  }
 }
