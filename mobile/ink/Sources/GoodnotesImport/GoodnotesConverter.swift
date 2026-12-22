@@ -40,7 +40,7 @@ public struct GoodnotesConverter {
   public let options: ConversionOptions
   public let converters: [ContentConverter]
 
-  public init(options: ConversionOptions = ConversionOptions(), converters: [ContentConverter] = [StrokeConverter(), LineConverter(), ImageConverter()]) {
+  public init(options: ConversionOptions = ConversionOptions(), converters: [ContentConverter] = [StrokeConverter(), LineConverter(), PolylineConverter(), EllipseConverter(), ImageConverter()]) {
     self.options = options
     self.converters = converters
   }

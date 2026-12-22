@@ -73,7 +73,7 @@ public struct GoodnotesReader {
         continue
       }
       let m = record.message
-      if kind != .viewState, let ms = m.double(10), ms.isFinite, ms > 0 { editTimes.append(ms) }
+      if kind.countsAsEdit, let ms = m.double(10), ms.isFinite, ms > 0 { editTimes.append(ms) }
       switch kind {
       case .paper:
         guard let size = try m.message(8), let w = size.float(1), let h = size.float(2), w > 0, h > 0 else {
@@ -213,6 +213,15 @@ public struct GoodnotesReader {
         report.leaveOut(UnknownRecord(place: .page(number: pageNumber, noteID: report.noteID, recordIndex: raw.recordIndex + 1), id: raw.id, label: "picture", reason: "\(error)", records: raw.records))
       }
     }
+    for raw in contents.textBoxes {
+      if raw.isDeleted {
+        report.tombstones += 1
+        continue
+      }
+      let words = RTFText.plain(raw.message.bytes(6) ?? [])
+      report.leaveOut(UnknownRecord(place: .page(number: pageNumber, noteID: report.noteID, recordIndex: raw.recordIndex + 1), id: raw.id, label: "text box",
+                                    reason: "ravenink has no text boxes; the words are in the report: \(words.isEmpty ? "(none)" : "\"\(words)\"")", records: raw.records))
+    }
     for raw in contents.items {
       if raw.isDeleted {
         report.tombstones += 1
@@ -225,25 +234,29 @@ public struct GoodnotesReader {
           leaveOut(raw, label: "item class \(raw.kind.map(String.init) ?? "none")", reason: "no decoder for format \(image.format)")
           continue
         }
-        guard let content = try decoder.decode(raw, image: image) else {
+        let contents = try decoder.decode(raw, image: image)
+        if contents.isEmpty {
           report.emptyItems += 1
           continue
         }
         let z = raw.z
         let tie = raw.zTiebreak
-        switch content {
-        case .stroke(let s):
-          report.strokes += 1
-          report.strokeNodes += 1 + 2 * s.segments.count
-        case .line: report.lines += 1
-        case .image: report.images += 1
+        for content in contents {
+          switch content {
+          case .stroke(let s):
+            report.strokes += 1
+            report.strokeNodes += 1 + 2 * s.segments.count
+          case .line: report.lines += 1
+          case .polyline, .ellipse: report.shapes += 1
+          case .image: report.images += 1
+          }
+          items.append((z, tie, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
         }
-        items.append((z, tie, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
       } catch {
         leaveOut(raw, label: "item class \(raw.kind.map(String.init) ?? "none")", reason: "\(error)")
       }
     }
     // Items can share a place (the owner's page 2 has 24 pasted together); the place's second number orders them, so the order never depends on the file's.
-    return items.sorted { ($0.z, $0.tie) < ($1.z, $1.tie) }.map { $0.item }
+    return items.enumerated().sorted { ($0.element.z, $0.element.tie, $0.offset) < ($1.element.z, $1.element.tie, $1.offset) }.map { $0.element.item }
   }
 }

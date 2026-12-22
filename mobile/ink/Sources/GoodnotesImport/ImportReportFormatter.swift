@@ -12,6 +12,7 @@ public enum ImportReportFormatter {
     for (i, p) in d.pages.enumerated() {
       let c = i < r.pages.count ? r.pages[i] : nil
       var line = String(format: "  page %d  strokes %d (nodes %d)  lines %d  images %d  erased items dropped %d", i + 1, p.strokes, p.strokeNodes, p.lines, p.images, p.tombstones)
+      if p.shapes > 0 { line += "  shapes \(p.shapes)" }
       if p.emptyItems > 0 { line += "  empty items dropped \(p.emptyItems)" }
       out.append(line)
       if let c {
@@ -48,15 +49,18 @@ public enum ImportReportFormatter {
   /// The decoder's vocabulary: what a Goodnotes file can hold and what this importer does with each, printed by `--list-types`.
   public static let typeTable = """
     Goodnotes item types and what the importer does:
-      variable-width stroke (class 1)  converted: a ravenink stroke (same quadratic centre line, radius per node), colour kept to the byte
-      straight line shape              converted: a ravenink stroke (round-capped line, width = the pen's)
-      picture (pasted image)           converted: a picture item at its frame, the JPEG stored once by hash; a picture with a turn, a crop or a field not
-                                       understood is left out, reported per page and kept in the sidecar (--strict makes it a failure). Ravenink draws
-                                       pictures under the ink: a stroke Goodnotes had under one is reported
-      PDF paper (attachment)           converted: a ravenink PDF page of the same file, one page per Goodnotes page
+      variable-width stroke (class 1)  converted: a ravenink stroke (same quadratic centre line, radius per node), colour kept to the byte (both layouts the pen writes)
+      path stroke (class 4)            converted: ravenink strokes, one per piece of the path (constant width or a radius per node)
+      highlighter                      converted: ravenink strokes of the highlighter's width, colour and alpha kept
+      straight line, polyline          converted: a ravenink stroke along the pieces (the pen's width as its diameter)
+      rectangle, circle, ellipse       converted: a closed ravenink stroke along the outline
+      picture (pasted image)           converted: a picture item at its frame, the file stored once by hash; a turn is kept; a stretched picture is stored at the
+                                       frame's proportion. A picture whose frames disagree or that holds a field not understood is left out and reported
+                                       (--strict makes it a failure). Ravenink draws pictures under the ink: a stroke Goodnotes had under one is reported
+      PDF paper (attachment)           converted: a ravenink PDF page of the same file, the page of it the paper names
+      text box                         left out and reported with its words (ravenink has no text boxes)
       erased item (tombstone)          dropped
       page in the document's trash     left out (--include-removed-pages keeps it)
-      text box, other shapes, stickers, links, audio   not in the owner's math file; any such record is left out, reported and kept in the sidecar
-      handwriting-search index, thumbnail, reading position   dropped (derived or not content)
+      outline entries, view state, sync bookkeeping, handwriting-search index, thumbnail   not content: listed under "skipped record types", never counted as left out
     """
 }

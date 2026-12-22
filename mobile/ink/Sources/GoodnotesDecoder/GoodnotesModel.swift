@@ -52,8 +52,37 @@ public struct GNLine: Equatable {
   }
 }
 
-/// A picture on a page. `center`, `size` in page units, `angle` in radians (clockwise on the page, y down), `crop` the shown part as fractions of the picture.
-/// No file in hand holds one yet, so the decoder does not produce these (it reports such an item as unparsed); the converter takes them from a model built by a test.
+/// A shape or path drawn as connected straight pieces: a line with more than two points, a rectangle (four corners and back to the first), an arrow's shaft. `width` is the
+/// pen's diameter.
+public struct GNPolyline: Equatable {
+  public var color: GNColor
+  public var points: [GNPoint]
+  public var width: Double
+  public init(color: GNColor, points: [GNPoint], width: Double) {
+    self.color = color
+    self.points = points
+    self.width = width
+  }
+}
+
+/// A circle or ellipse shape: centre, the two radii, the turn (radians) and the pen's diameter.
+public struct GNEllipse: Equatable {
+  public var color: GNColor
+  public var center: GNPoint
+  public var radii: GNPoint
+  public var angle: Double
+  public var width: Double
+  public init(color: GNColor, center: GNPoint, radii: GNPoint, angle: Double, width: Double) {
+    self.color = color
+    self.center = center
+    self.radii = radii
+    self.angle = angle
+    self.width = width
+  }
+}
+
+/// A picture on a page. `center`, `size` (before the turn) in page units, `angle` in radians (clockwise on the page, y down), `crop` the shown part as fractions of the picture.
+/// The decoder reads the turn and the size from the file; `crop` is always the whole picture (Goodnotes stores a crop in a new file).
 public struct GNImage: Equatable {
   public var data: Data
   public var center: GNPoint
@@ -77,6 +106,8 @@ public struct GNImage: Equatable {
 public enum GNContent: Equatable {
   case stroke(GNStroke)
   case line(GNLine)
+  case polyline(GNPolyline)
+  case ellipse(GNEllipse)
   case image(GNImage)
 }
 

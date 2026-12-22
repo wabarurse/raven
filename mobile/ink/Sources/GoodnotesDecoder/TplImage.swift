@@ -169,6 +169,13 @@ public struct TplImage {
       return try (0..<n).map { _ in try f32() }
     }
 
+    /// An array of structures of `width` u32 words each, read as floats: the count (of structures), then that many times `width` floats.
+    public mutating func floatStructArray(width: Int) throws -> [Float] {
+      let n = Int(try u32())
+      guard width > 0, n <= (bytes.count - offset) / (4 * width) else { throw Failure.truncated }
+      return try (0..<(n * width)).map { _ in try f32() }
+    }
+
     /// Skips one array of u16 / u32 elements without building it.
     public mutating func skipArray(elementWidth: Int) throws {
       let n = Int(try u32())

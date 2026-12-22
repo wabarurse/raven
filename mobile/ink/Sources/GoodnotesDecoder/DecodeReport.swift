@@ -8,6 +8,8 @@ public struct PageDecodeReport: Equatable {
   public var strokes = 0
   public var strokeNodes = 0
   public var lines = 0
+  /// Polylines, rectangles and circles (the shapes drawn with the pen that are not a straight line).
+  public var shapes = 0
   public var images = 0
   /// Items that are in the file but erased (tombstones): not converted.
   public var tombstones = 0

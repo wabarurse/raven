@@ -63,6 +63,16 @@ public struct RawPicture {
   public let records: [[UInt8]]
 }
 
+/// A text box on a page: a descriptor, then a record holding the box in field 8 (frames like a picture's, a colour, a font size and the text as RTF in field 6). Ravenink has no
+/// text boxes, so the reader reports it, with its words, and leaves it out.
+public struct RawTextBox {
+  public let id: String
+  public let message: ProtoMessage
+  public let isDeleted: Bool
+  public let recordIndex: Int
+  public let records: [[UInt8]]
+}
+
 /// A note file (`notes/<id>`): a sequence of length-prefixed protobuf records in pairs, a descriptor (the item's id, its replica clock, a deleted flag in field 3)
 /// then the item (field 7: id, payload, class, colour, z place, deleted flag in field 14). The order is the file's, not the page's: use `RawItem.z`.
 ///
@@ -73,6 +83,8 @@ public enum NoteLog {
     public var items: [RawItem] = []
     /// Picture records (the second record of the pair holds the picture in field 1, not 7).
     public var pictures: [RawPicture] = []
+    /// Text box records (the second record of the pair holds the text box in field 8).
+    public var textBoxes: [RawTextBox] = []
     public var unknown: [(index: Int, record: UnknownRecord)] = []
   }
 
@@ -94,7 +106,9 @@ public enum NoteLog {
         k += 1
         continue
       }
-      guard let id = descriptor.string(1), !descriptor.has(7) else {
+      // A descriptor is a record with the item's id (a UUID in field 1) and its replica clock (message, field 2). Its other fields vary: a picture that was edited carries
+      // more (4 its file, 6, 7 and 11 more ids, 12 and 13 pairs of ids), and field 7 there is an id, not the item message that only a pair's second record has.
+      guard let id = descriptor.string(1), Self.isUUID(id), descriptor.has(2) else {
         out.unknown.append(unknown(k, id: nil, label: "record that is not an item descriptor", reason: "fields \(descriptor.numbers)", [records[k]]))
         k += 1
         continue
@@ -111,6 +125,8 @@ public enum NoteLog {
         let deleted = descriptor.varint(3) == 1
         if let second, second.numbers == [1], let picture = (try? second.message(1)) ?? nil, picture.string(1) == id {
           out.pictures.append(RawPicture(id: id, descriptor: descriptor, message: picture, isDeleted: deleted, recordIndex: k, records: pair))
+        } else if let second, second.numbers == [8], let box = (try? second.message(8)) ?? nil, box.string(1) == id {
+          out.textBoxes.append(RawTextBox(id: id, message: box, isDeleted: deleted, recordIndex: k, records: pair))
         } else if deleted {
           out.items.append(RawItem(id: id, kind: nil, isDeleted: true, message: (try? ProtoMessage([])) ?? descriptor, payload: nil, recordIndex: k, records: pair))
         } else {
@@ -130,4 +146,6 @@ public enum NoteLog {
     }
     return out
   }
+
+  static func isUUID(_ text: String) -> Bool { text.count == 36 && UUID(uuidString: text) != nil }
 }
