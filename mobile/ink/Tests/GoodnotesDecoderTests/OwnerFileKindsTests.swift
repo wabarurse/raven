@@ -160,8 +160,9 @@ final class OwnerFileKindsTests: XCTestCase {
   }
 
   func testOutlinesAndBookkeepingAreSkippedWithAReasonAndOnlyWhatIsUnknownIsLeftOut() throws {
-    let (_, report) = try read([]) { $0.unknownEventKinds = [62, 65, 33, 34, 55, 57, 59, 106, 140, 77] }
-    XCTAssertEqual(report.skippedKinds.map { $0.kind }.filter { [62, 65, 33, 34, 55, 57, 59, 106, 140].contains($0) }.count, 9)
+    // Kind 55 is not bookkeeping: it is a page's move in the page list (read, testAPageMovedInThePageListTakesItsNewPlace).
+    let (_, report) = try read([]) { $0.unknownEventKinds = [62, 65, 33, 34, 57, 59, 106, 140, 77] }
+    XCTAssertEqual(report.skippedKinds.map { $0.kind }.filter { [62, 65, 33, 34, 57, 59, 106, 140].contains($0) }.count, 8)
     XCTAssertTrue(report.skippedKinds.allSatisfy { !$0.reason.isEmpty })
     XCTAssertEqual(report.unparsed.count, 1, "only kind 77 is unknown: \(report.unparsed)")
     XCTAssertTrue(report.unparsed[0].contains("event kind 77"))

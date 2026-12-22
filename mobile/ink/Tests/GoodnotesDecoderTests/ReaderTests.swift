@@ -132,6 +132,19 @@ final class GoodnotesReaderTests: XCTestCase {
     XCTAssertEqual(report.removedPages.map { $0.pageID }, [GoodnotesFixture.pageID(2)])
   }
 
+  func testAPageMovedInThePageListTakesItsNewPlace() throws {
+    // Review: kind 55 records a page's new place (the owner's chem102 notes: its cover page moved to the front; the file's thumbnail is that cover). The last move wins.
+    let first = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "b", items: [])
+    let second = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "c", items: [])
+    var cover = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(3), order: "d", items: [])
+    cover.movedTo = ["bm", "-E46C"]
+    var middle = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(4), order: "a", items: [])
+    middle.movedTo = ["bz"]
+    let (doc, report) = try read(fixture([first, second, cover, middle]))
+    XCTAssertEqual(doc.pages.map { $0.id.uuidString }, [3, 1, 4, 2].map { GoodnotesFixture.pageID($0) })
+    XCTAssertTrue(report.isClean, "\(report.unparsed)")
+  }
+
   func testAPageWithTwoRecordsIsUnparsedNotDoubled() throws {
     let f = fixture([GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: []), GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "b", items: [])])
     let (doc, report) = try read(f)

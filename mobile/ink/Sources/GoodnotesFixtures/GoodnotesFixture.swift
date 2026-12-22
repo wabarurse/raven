@@ -60,6 +60,8 @@ public final class GoodnotesFixture {
     public var removed = false
     /// Removed, then taken back out of the trash: a removal record, then a later one whose register is 0 (its value left out, as protobuf does).
     public var restored = false
+    /// Moved in the page list after it was made: the new places, in log order, each a page-order record (kind 55, field 3 = {1: order, 2: its clock}) like the owner's.
+    public var movedTo: [String] = []
     /// The paper's fields 5 and 6 (1 and 1 in every paper of the owner's file).
     public var paperFields: (UInt64, UInt64) = (1, 1)
     /// The page's own paper colour (page field 17); nil: the fixture's default blue-grey.
@@ -159,6 +161,7 @@ public final class GoodnotesFixture {
       // The trash flag is a register like the owner's: field 3 = {1: value, 2: its clock}.
       if page.removed || page.restored { record(page.id, kind: 56) { m in m.string(2, page.id); m.message(3) { $0.varint(1, 1); $0.message(2) { $0.varint(1, 1); $0.varint(2, 7) } } } }
       if page.restored { record(page.id, kind: 56) { m in m.string(2, page.id); m.message(3) { $0.message(2) { $0.varint(1, 2); $0.varint(2, 8) } } } }
+      for (k, order) in page.movedTo.enumerated() { record(page.id, kind: 55) { m in m.string(2, page.id); m.message(3) { $0.string(1, order); $0.message(2) { $0.varint(1, UInt64(k + 3)); $0.varint(2, 9) } } } }
       record("0000000A-0000-4000-8000-\(Self.hex12(page.id))", kind: 104) { $0.string(2, "search unit") }
     }
     for kind in unknownEventKinds { record("00000000-0000-4000-8000-00000000EE\(String(format: "%02X", kind % 256))", kind: kind) { $0.string(1, "?") } }

@@ -62,6 +62,8 @@ public struct GoodnotesReader {
     var pageIDs: Set<String> = []
     // The trash flag of each page: a register (field 3, value in its field 1: 1 = in the trash, left out = 0 = restored). The last record in the log wins.
     var removed: [String: Bool] = [:]
+    // A page moved in the page list: its new place (a kind 55 record); the last one in the log wins over the place the page was made at.
+    var movedTo: [String: String] = [:]
     var attachmentIDs: [String] = []
     var title = "Untitled"
     var documentID: UUID?
@@ -104,6 +106,8 @@ public struct GoodnotesReader {
         pageRefs.append((record.id, paper, order, Self.pageColor(m)))
       case .pageRemoval:
         removed[record.id] = try m.message(3)?.varint(1) == 1
+      case .pageOrder:
+        if let order = try m.message(3)?.string(1), !order.isEmpty { movedTo[record.id] = order }
       case .note:
         break
       default:
@@ -114,6 +118,7 @@ public struct GoodnotesReader {
     report.title = title
 
     // Reading order: the fractional-index strings compared as text (their alphabet is in ASCII order), ties by id.
+    pageRefs = pageRefs.map { ref in (ref.id, ref.paper, movedTo[ref.id] ?? ref.order, ref.color) }
     pageRefs.sort { ($0.order, $0.id) < ($1.order, $1.id) }
     var pages: [GNPage] = []
     var usedAttachments: Set<String> = []
