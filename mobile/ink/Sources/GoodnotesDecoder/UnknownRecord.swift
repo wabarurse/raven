@@ -41,8 +41,9 @@ public struct UnknownRecord: Equatable {
 }
 
 extension DecodeReport {
-  /// Every record left out, document-level first, then by page.
-  public var allUnknown: [UnknownRecord] { unknownRecords + pages.flatMap { $0.unknown } + removedPages.flatMap { $0.unknown } }
+  /// Every record the notebook lost, document-level first, then by page. A page in the document's trash is not in the notebook, so what its records held is not lost
+  /// from it (4,300 "strokes without a colour" of one owner's file were on trashed pages).
+  public var allUnknown: [UnknownRecord] { unknownRecords + pages.flatMap { $0.unknown } }
 }
 
 /// The text form of a protobuf message, schema-less: field number, wire type and value, nested messages and strings opened where they parse. For the sidecar,

@@ -4,6 +4,8 @@ import GoodnotesFixtures
 
 /// What the owner's real files use and the first decoder did not read (found by a dry run over 412 notebooks): every case here is a synthetic page built the way the
 /// real records are written, never a piece of anyone's notes.
+private extension Array where Element == UInt8 { var asData: Data { Data(self) } }
+
 final class OwnerFileKindsTests: XCTestCase {
   let ink = GNColor(0.2, 0.2, 0.2, 1)
   func node(_ x: Float, _ y: Float, _ r: Float = 1) -> GNNode { GNNode(x: x, y: y, r: r) }
@@ -76,6 +78,17 @@ final class OwnerFileKindsTests: XCTestCase {
     XCTAssertTrue(report.pages[0].unparsed[0].contains("not a line, rectangle or circle"), report.pages[0].unparsed[0])
   }
 
+  func testWhatIsUnknownOnATrashedPageIsNotWhatTheNotebookLost() throws {
+    let f = GoodnotesFixture()
+    f.pages = [GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [.stroke(color: ink, start: node(1, 1), segments: [], z: 1)]),
+               GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [.unknown(kind: 9, z: 1)], removed: true)]
+    let (doc, report) = try GoodnotesReader().read(try ZipArchive(data: f.data()))
+    XCTAssertEqual(doc.pages.count, 1)
+    XCTAssertTrue(report.allUnknown.isEmpty)
+    XCTAssertTrue(report.isClean)
+    XCTAssertEqual(report.removedPages.count, 1)
+  }
+
   func testAnErasedShapeAndAnErasedHighlighterAreNotContent() throws {
     let (doc, report) = try read([.tombstone(z: 1)])
     XCTAssertTrue(contents(doc).isEmpty)
@@ -98,6 +111,23 @@ final class OwnerFileKindsTests: XCTestCase {
     XCTAssertEqual(image.center, GNPoint(200, 175))
     XCTAssertEqual(image.size, GNPoint(200, 150))
     XCTAssertEqual(image.angle, 0)
+  }
+
+  /// 129 pictures in the owner's files name a current file (field 4) that the export does not hold; their descriptor's field 7 names one that it does, in the frame's proportion.
+  func testAnEditedPicturesStoredFileIsUsedWhenItsCurrentFileIsNotInTheExport() throws {
+    let stored = "A0308511-4409-500A-8254-312AB5DDF5B6"
+    let (doc, report) = try read([.editedPicture(attachment: "00000000-0000-4000-8000-0000000000FF", topLeft: GNPoint(100, 100), size: GNPoint(200, 150), z: 1)]) {
+      $0.attachments[stored] = GoodnotesFixture.makeJPEG(width: 40, height: 30)
+    }
+    XCTAssertTrue(report.isClean, "\(report.pages[0].unparsed)")
+    guard case .image(let image)? = contents(doc).first else { return XCTFail("the picture") }
+    XCTAssertEqual(image.data, GoodnotesFixture.makeJPEG(width: 40, height: 30).asData)
+  }
+
+  func testAPictureWithNoFileAnywhereIsLeftOutByName() throws {
+    let (doc, report) = try read([.editedPicture(attachment: "00000000-0000-4000-8000-0000000000FF", topLeft: GNPoint(100, 100), size: GNPoint(200, 150), z: 1)])
+    XCTAssertTrue(contents(doc).isEmpty)
+    XCTAssertTrue(report.pages[0].unparsed[0].contains("is not in the file"), report.pages[0].unparsed[0])
   }
 
   func testARotatedPictureKeepsItsSizeBeforeTheTurnAndItsTurn() throws {

@@ -61,8 +61,8 @@ public struct DecodeReport: Equatable {
   /// Other entries of the zip that the importer does not read (thumbnail, search previews), with why.
   public var ignoredEntries: [String] = []
 
-  /// Nothing was left out (no record unknown, no page imported with a stand-in).
-  public var isClean: Bool { unparsed.isEmpty && pageProblems.isEmpty && pages.allSatisfy { $0.unparsed.isEmpty } && removedPages.allSatisfy { $0.unparsed.isEmpty } }
+  /// Nothing was left out of the notebook (no record unknown on a page it keeps, no page imported with a stand-in).
+  public var isClean: Bool { unparsed.isEmpty && pageProblems.isEmpty && pages.allSatisfy { $0.unparsed.isEmpty } }
 
   public init() {}
 

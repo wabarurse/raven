@@ -124,7 +124,10 @@ public struct GoodnotesReader {
       var pageReport = PageDecodeReport(pageID: ref.id, noteID: noteID ?? candidates[0], order: ref.order)
       var items: [GNItem] = []
       if let noteID {
-        items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport, pageNumber: number + 1, attachment: { id in attachmentIDs.contains(id) ? try? zip.data(for: "attachments/\(id)") : nil })
+        items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport, pageNumber: number + 1, attachment: { id in
+          let path = attachmentFiles[id] ?? "attachments/\(id)"
+          return zip.contains(path) ? try? zip.data(for: path) : nil
+        })
       } else {
         report.pageProblems.append("page \(number + 1) (\(ref.id)) has no note file notes/\(candidates[0]): imported empty")
       }

@@ -5,7 +5,7 @@ import Foundation
 ///
 ///     1  id        2  frame { 1: top-left (x, y), 2: size (w, h) }        3  frame { 1: centre (x, y), 2: size, 3: turn }
 ///     4  the attachment (a JPEG or PNG in `attachments/<id>`)             5  { 1: { 1: z place, 2: second number } }   6 = 1 (meaning unknown, may be left out)
-///     7  an id (on a picture whose file was edited, e.g. cropped: the file in 4 is the edited one and this names another, not stored)
+///     7  an id (on a picture whose file was edited: the file in 4 is the edited one and this names another)
 ///     15 the replica clock        18 = 24
 ///
 /// All in page units, y down. Frame 3 is where the picture is placed: its centre, its size BEFORE the turn, and the turn in radians (left out when 0). Frame 2 is the
@@ -43,7 +43,9 @@ public struct PictureDecoder {
     guard abs(bounds.x - boundW) < tolerance, abs(bounds.y - boundH) < tolerance, abs(topLeft.x + bounds.x / 2 - centre.x) < tolerance, abs(topLeft.y + bounds.y / 2 - centre.y) < tolerance else {
       throw ItemFailure("picture whose two frames disagree (turn \(turn))")
     }
-    guard let data = attachment(id), !data.isEmpty else { throw ItemFailure("picture whose attachment \(id) is not in the file") }
+    // An edited picture's current file (field 4) may not be in the export; its descriptor's field 7 then names the stored file, whose proportion is the frame's.
+    let candidates = [id] + [raw.descriptor.string(7)].compactMap { $0 }
+    guard let data = candidates.compactMap({ attachment($0) }).first(where: { !$0.isEmpty }) else { throw ItemFailure("picture whose attachment \(id) is not in the file") }
     let place = try m.message(5)?.message(1)
     let image = GNImage(data: data, center: centre, size: size, angle: turn)
     return Picture(image: image, z: place?.varint(1).map { Int($0) } ?? 0, tie: place?.varint(2) ?? 0)
