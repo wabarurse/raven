@@ -73,9 +73,8 @@ public struct LineItemDecoder: ItemDecoder {
   public func decode(_ item: RawItem, image: TplImage) throws -> GNContent? {
     guard let color = item.color else { throw ItemFailure("line without a colour") }
     guard let geometry = try item.message.message(9) else { throw ItemFailure("line without its geometry (field 9)") }
-    let points = try (geometry.message(1)?.messages(1) ?? []).map { m -> GNPoint in
-      guard let x = m.float(1), let y = m.float(2) else { throw ItemFailure("line point without both coordinates") }
-      return GNPoint(Double(x), Double(y))
+    let points = try (geometry.message(1)?.messages(1) ?? []).map { m in
+      GNPoint(Double(m.float(1) ?? 0), Double(m.float(2) ?? 0))
     }
     guard points.count == 2 else { throw ItemFailure("line with \(points.count) points") }
     let o = item.offset

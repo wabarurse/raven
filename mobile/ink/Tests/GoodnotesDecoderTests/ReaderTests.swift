@@ -36,6 +36,30 @@ final class GoodnotesReaderTests: XCTestCase {
     XCTAssertTrue(report.isClean)
   }
 
+  /// Protobuf leaves a zero out: pure black ink is the colour message `{ 4: 1.0 }` and a stroke, a line or a page of it must read, not be "without a colour".
+  func testOmittedZeroComponentsReadAsZero() throws {
+    var page = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a0", items: [
+      .stroke(color: GNColor(0, 0, 0, 1), start: node(0, 0, 0.5), segments: [(node(5, 0, 0.9), node(0, 7, 0.4))], z: 0),
+      .line(color: GNColor(0, 0, 0.5, 1), from: GNPoint(0, 0), to: GNPoint(0, 40), width: 2, z: 1),
+      .line(color: GNColor(0, 0, 0, 1), from: GNPoint(0, 0), to: GNPoint(30, 0), width: 2, z: 2)])
+    page.attachment = nil
+    page.colour = GNColor(0, 0, 0, 1)
+    let (doc, report) = try read(fixture([page]))
+    XCTAssertTrue(report.isClean, "\(report.unparsed) \(report.pages[0].unparsed)")
+    guard case .stroke(let s)? = doc.pages[0].items.first?.content else { return XCTFail("the black stroke is read") }
+    XCTAssertEqual(s.color, GNColor(0, 0, 0, 1))
+    XCTAssertEqual(s.start, node(0, 0, 0.5))
+    guard case .line(let l)? = doc.pages[0].items.dropFirst().first?.content else { return XCTFail("the line from the corner is read") }
+    XCTAssertEqual(l.color, GNColor(0, 0, 0.5, 1))
+    XCTAssertEqual(l.from, GNPoint(0, 0))
+    XCTAssertEqual(l.to, GNPoint(0, 40))
+    guard case .line(let across)? = doc.pages[0].items.last?.content else { return XCTFail("the second line") }
+    XCTAssertEqual(across.to, GNPoint(30, 0))
+    XCTAssertEqual(doc.pages[0].background, .plain(GNColor(0, 0, 0, 1)), "a black page")
+    XCTAssertEqual(report.pages[0].strokes, 1)
+    XCTAssertEqual(report.pages[0].lines, 2)
+  }
+
   func testPagesFollowTheOrderKeyNotTheFileOrder() throws {
     let a = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(3), order: "Ow-bp", items: [])
     let b = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "47HcZ", items: [])

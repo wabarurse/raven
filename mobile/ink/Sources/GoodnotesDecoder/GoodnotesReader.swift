@@ -190,8 +190,7 @@ public struct GoodnotesReader {
   /// A page's own paper colour (page field 17: a register holding a pair of colours, the first for the light look), used when the page has no PDF paper.
   static func pageColor(_ page: ProtoMessage) -> GNColor? {
     guard let pair = try? page.message(17)?.message(1)?.message(2), let c = try? pair.message(1) else { return nil }
-    guard let r = c.float(1), let g = c.float(2), let b = c.float(3), let a = c.float(4) else { return nil }
-    return GNColor(r, g, b, a)
+    return GNColor(c.float(1) ?? 0, c.float(2) ?? 0, c.float(3) ?? 0, c.float(4) ?? 0)
   }
 
   func readItems(_ data: Data, into report: inout PageDecodeReport, pageNumber: Int, attachment: (String) -> Data?) throws -> [GNItem] {

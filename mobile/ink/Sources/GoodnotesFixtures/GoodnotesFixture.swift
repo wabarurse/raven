@@ -42,6 +42,8 @@ public final class GoodnotesFixture {
     public var restored = false
     /// The paper's fields 5 and 6 (1 and 1 in every paper of the owner's file).
     public var paperFields: (UInt64, UInt64) = (1, 1)
+    /// The page's own paper colour (page field 17); nil: the fixture's default blue-grey.
+    public var colour: GNColor?
     /// Leaves the note file out of the zip (a broken file).
     public var omitNote = false
 
@@ -131,7 +133,7 @@ public final class GoodnotesFixture {
         m.message(3) { $0.string(1, Self.paperID(for: page)) }
         m.message(4) { $0.string(1, page.order) }
         // A page colour: a register holding a pair of colours (the first is used for plain paper).
-        m.message(17) { reg in reg.message(1) { v in v.message(2) { pair in pair.message(1) { c in [0.1, 0.2, 0.3, 1].enumerated().forEach { c.float($0.offset + 1, Float($0.element)) } } } } }
+        m.message(17) { reg in reg.message(1) { v in v.message(2) { pair in pair.message(1) { c in (page.colour.map { [$0.r, $0.g, $0.b, $0.a] } ?? [0.1, 0.2, 0.3, 1]).enumerated().forEach { c.float($0.offset + 1, $0.element) } } } } }
       }
       record(Self.noteID(forPage: page.id), kind: 102) { $0.string(1, Self.noteID(forPage: page.id)) }
       // The trash flag is a register like the owner's: field 3 = {1: value, 2: its clock}.

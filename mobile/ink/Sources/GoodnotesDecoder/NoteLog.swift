@@ -15,8 +15,8 @@ public struct RawItem {
 
   public var color: GNColor? {
     guard let m = try? message.message(4) else { return nil }
-    guard let r = m.float(1), let g = m.float(2), let b = m.float(3), let a = m.float(4) else { return nil }
-    return GNColor(r, g, b, a)
+    // Protobuf leaves a zero out: pure black is `{ 4: 1.0 }`. A colour message that is there reads each missing component as 0.
+    return GNColor(m.float(1) ?? 0, m.float(2) ?? 0, m.float(3) ?? 0, m.float(4) ?? 0)
   }
 
   /// Where the item has been moved to (item field 6: x = field 1, y = field 2, page units; a number left out is 0). Moving a selection in Goodnotes stores this
