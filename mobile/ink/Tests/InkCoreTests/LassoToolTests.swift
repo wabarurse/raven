@@ -283,6 +283,39 @@ final class LassoToolTests: XCTestCase {
     XCTAssertEqual(Double(page(rig).last!.nodes[0].x), 400 + 60, accuracy: 1e-3)
   }
 
+  // MARK: A pasted selection drags like a lassoed one
+
+  /// Selects the first row, copies it, clears, and pastes it at `at` of the first page (the menu's route: `paste(at:)`).
+  func copyAndPasteFirstRow(_ rig: Rig, _ box: CameraBox, at: Vec2) {
+    selectFirstRow(rig, box)
+    XCTAssertTrue(rig.controller.copy())
+    rig.controller.clear()
+    XCTAssertTrue(rig.controller.paste(at: rig.first.rect.origin + at))
+    XCTAssertEqual(rig.controller.selection?.count, 4)
+  }
+
+  func testAPastedCopyIsGrabbedAndDraggedWithAFingerAndThePencilAndTheOriginalStays() throws {
+    for kind in [StylusKind.finger, .pencil] {
+      let (rig, box) = makeRig()
+      let made = fill(rig)
+      copyAndPasteFirstRow(rig, box, at: Vec2(300, 600))
+      let pasted = try XCTUnwrap(rig.controller.selection)
+      let pastedIDs = Set(pasted.strokeSets.flatMap { $0.strokes.map { $0.id } })
+      let start = view(rig, box, pasted.area.mid)
+      XCTAssertTrue(rig.tool.claimsTouch(atView: start, time: 20), "the arbiter hands the touch on the pasted copy to the lasso (\(kind))")
+      let undoBefore = rig.commands.undoCount
+      drag(rig, box, from: pasted.area.mid, to: pasted.area.mid + Vec2(-50, -300), kind: kind, steps: 20)
+      XCTAssertNil(rig.cursor.loop, "no loop is drawn: the touch grabbed the copy (\(kind))")
+      rig.queued.run()
+      XCTAssertEqual(rig.commands.undoCount, undoBefore + 1, "one undo step for the move (\(kind))")
+      let all = page(rig)
+      for original in made { XCTAssertEqual(all.first { $0.id == original.id }?.nodes, original.nodes, "the original did not move (\(kind))") }
+      let moved = all.filter { pastedIDs.contains($0.id) }
+      XCTAssertEqual(moved.count, 4)
+      XCTAssertEqual(rig.controller.selection?.area.mid.y ?? 0, pasted.area.mid.y - 300, accuracy: 1e-3, "the selection followed (\(kind))")
+    }
+  }
+
   func testATouchThatMovesLessThanTheSlopLiftsNothing() {
     let (rig, box) = makeRig()
     fill(rig)
