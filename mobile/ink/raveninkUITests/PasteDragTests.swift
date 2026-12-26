@@ -89,12 +89,11 @@ final class PasteDragTests: InkTestCase {
       total = r.strokes
       XCTAssertEqual(r.tool, tool)
     } else {
-      let empty = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
-      tap(CGPoint(x: empty.x, y: max(empty.y, r.origin.y + 30)))   // outside the selection: it goes
+      tap(r.viewPoint(of: CGPoint(x: 306, y: Self.pageTop + 480)))   // outside the selection (a handle's reach away): it goes
       r = try readout(where: { $0.selected == 0 }, "deselected")
       try choose(tool)
     }
-    let target = r.viewPoint(of: CGPoint(x: 180, y: Self.pageTop + 600))
+    let target = r.viewPoint(of: CGPoint(x: 180, y: Self.pageTop + 640))
     hold(target)
     r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered by the hold")
     tapMenuEntry("Paste")
@@ -110,7 +109,7 @@ final class PasteDragTests: InkTestCase {
     let (pasted, original) = try copyAndPaste(tool: tool, pencilOnly: pencilOnly)
     let box = try XCTUnwrap(pasted.selViewBox)
     let start = CGPoint(x: box.midX, y: box.midY)
-    let delta = CGVector(dx: 60, dy: -140)
+    let delta = CGVector(dx: 250 * pasted.zoom, dy: -40 * pasted.zoom)   // right, clear of the original
     var f = MultiTouch.Finger(start: start, lift: 0)
     f.move(to: CGPoint(x: start.x + delta.dx, y: start.y + delta.dy), over: 0.8)
     f.hold(until: 1.8)
@@ -153,8 +152,7 @@ final class PasteDragTests: InkTestCase {
   /// Paste twice (the lasso in hand), drag the second copy, undo and redo the move: the first copy and the original never move.
   func testPastingTwiceDraggingTheSecondCopyAndUndoAndRedo() throws {
     var (r, _) = try copyAndPaste(tool: "lasso", pencilOnly: false)
-    let margin = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
-    tap(CGPoint(x: margin.x, y: max(margin.y, r.origin.y + 30)))
+    tap(r.viewPoint(of: CGPoint(x: 306, y: Self.pageTop + 250)))   // above the first copy
     r = try readout(where: { $0.selected == 0 }, "deselected")
     hold(r.viewPoint(of: CGPoint(x: 440, y: Self.pageTop + 420)))
     r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered by the second hold")
