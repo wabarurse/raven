@@ -127,6 +127,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics, selection: selection)
     tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool.map { ToolID($0) } ?? .pen)
     super.init(nibName: nil, bundle: nil)
+    tools.keepLassoInHand(whileSelecting: selection.state)   // a pasted copy is a selection: the lasso takes it
     Self.alive += 1
   }
 

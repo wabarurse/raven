@@ -98,6 +98,19 @@ public final class ToolController: StylusInputSink {
   public func stylusForceUpdated(estimationIndex: Int, force: Double) { active.stylusForceUpdated(estimationIndex: estimationIndex, force: force) }
 }
 
+/// A selection is the lasso's: only the lasso moves, resizes or menus it, and leaving the lasso drops it. So a selection that appears while
+/// another tool is in hand (a paste or a duplicate puts the copy straight in as the selection) brings the lasso into hand, and the next touch
+/// on it drags it instead of drawing, erasing or moving the page. (A selection the lasso made itself finds it in hand already.)
+extension ToolController: SelectionObserver {
+  /// From now on a selection of `state` puts the lasso in hand. Weakly held by `state`: keep the controller as long as the notebook is open.
+  public func keepLassoInHand(whileSelecting state: SelectionState) { state.observers.add(self) }
+
+  public func selectionDidChange(_ state: SelectionState) {
+    guard state.selection != nil, active.identifier != .lasso else { return }
+    select(.lasso)
+  }
+}
+
 /// What every tool needs from the notebook: where pages are, the camera at a sample's time, the store,
 /// the undo stack, the pen and the eraser in hand, and what a tool shows on the page (the eraser's ring).
 public struct ToolEnvironment {

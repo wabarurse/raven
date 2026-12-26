@@ -139,4 +139,67 @@ final class PasteDragTests: InkTestCase {
   func testDragRightAfterPasteWithTheLassoInHandAndPencilOnly() throws { try dragRightAfterPaste(tool: "lasso", pencilOnly: true) }
   func testDragRightAfterPasteWithThePenInHandAndPencilOnly() throws { try dragRightAfterPaste(tool: "pen", pencilOnly: true) }
   func testDragRightAfterPasteWithTheEraserInHandAndPencilOnly() throws { try dragRightAfterPaste(tool: "eraser", pencilOnly: true) }
+
+  // MARK: Pictures, twice, undo and redo
+
+  func drag(_ box: CGRect, by delta: CGVector, seconds: TimeInterval = 0.8) {
+    let start = CGPoint(x: box.midX, y: box.midY)
+    var f = MultiTouch.Finger(start: start, lift: 0)
+    f.move(to: CGPoint(x: start.x + delta.dx, y: start.y + delta.dy), over: seconds)
+    f.hold(until: seconds + 0.4)
+    MultiTouch.perform([f], settle: 0.5)
+  }
+
+  /// Paste twice (the lasso in hand), drag the second copy, undo and redo the move: the first copy and the original never move.
+  func testPastingTwiceDraggingTheSecondCopyAndUndoAndRedo() throws {
+    var (r, _) = try copyAndPaste(tool: "lasso", pencilOnly: false)
+    let margin = r.viewPoint(of: CGPoint(x: 5, y: Self.pageTop + 5))
+    tap(CGPoint(x: margin.x, y: max(margin.y, r.origin.y + 30)))
+    r = try readout(where: { $0.selected == 0 }, "deselected")
+    hold(r.viewPoint(of: CGPoint(x: 440, y: Self.pageTop + 420)))
+    r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered by the second hold")
+    tapMenuEntry("Paste")
+    r = try readout(where: { $0.selected > 0 && $0.undo == 2 }, "pasted again")
+    let second = try XCTUnwrap(r.selViewBox)
+    let strokes = r.strokes
+    drag(second, by: CGVector(dx: -30, dy: 120))
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.undo == 3 }, "the second copy was dragged (one step)")
+    let moved = try XCTUnwrap(r.selViewBox)
+    XCTAssertEqual(moved.minY, second.minY + 120, accuracy: 6)
+    XCTAssertEqual(r.strokes, strokes)
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.undo == 2 }, "the move undone")
+    XCTAssertEqual(r.strokes, strokes)
+    app.buttons["redo-button"].tap()
+    r = try readout(where: { $0.undo == 3 }, "the move redone")
+    XCTAssertEqual(r.strokes, strokes, "no stroke was drawn, lost or doubled by the drag, its undo and its redo")
+  }
+
+  /// A picture pasted with the lasso in hand drags like a picture the lasso selected.
+  func testAPastedPictureIsDraggedAndTheOriginalStays() throws {
+    let r0 = try launch(extra: Self.flags + ["-RAVENINK_TEST_IMAGE", "1200x800"])
+    app.buttons["image-button"].tap()
+    var r = try readout(where: { $0.imported >= 1 && $0.selImages >= 1 && !$0.selLifted && $0.imgPending == 0 && $0.imgPlaceholders == 0 }, "the picture is in and selected", timeout: 25)
+    let original = try XCTUnwrap(r.selViewBox)
+    tap(CGPoint(x: original.midX, y: original.midY))
+    r = try readout(where: { $0.menuUp && $0.selected > 0 }, "the menu is up")
+    tapMenuEntry("Copy")
+    r = try readout(where: { $0.clipboardHasInk && !$0.menuUp }, "copied")
+    let margin = r.viewPoint(of: CGPoint(x: 20, y: Self.pageTop + 20))
+    tap(CGPoint(x: margin.x, y: max(margin.y, r.origin.y + 30)))
+    r = try readout(where: { $0.selected == 0 }, "deselected")
+    hold(CGPoint(x: original.midX, y: min(original.maxY + 160, r.origin.y + r.viewport.height - 80)))
+    r = try readout(where: { $0.pasteOffered && $0.menuUp }, "paste offered by the hold")
+    tapMenuEntry("Paste")
+    r = try readout(where: { $0.imagesTotal == 2 && $0.selImages == 1 && $0.undo == 2 }, "pasted", timeout: 25)
+    let pasted = try XCTUnwrap(r.selViewBox)
+    drag(pasted, by: CGVector(dx: 50, dy: -120))
+    r = try readout(where: { $0.drops == 1 && !$0.selLifted && $0.undo == 3 }, "dragged, one step")
+    XCTAssertEqual(r.imagesTotal, 2)
+    XCTAssertEqual(r.selViewBox?.minX ?? 0, Double(pasted.minX + 50), accuracy: 6)
+    XCTAssertEqual(r.selViewBox?.minY ?? 0, Double(pasted.minY - 120), accuracy: 6)
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.undo == 2 }, "the move undone")
+    XCTAssertEqual(r.imagesTotal, 2, "the paste stays, only the move went")
+  }
 }

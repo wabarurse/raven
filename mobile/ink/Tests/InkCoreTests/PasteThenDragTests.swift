@@ -43,6 +43,7 @@ final class PasteThenDragTests: XCTestCase {
       store: strokes, commands: commands, configuration: PenConfigurationStore(defaults: UserDefaults(suiteName: "ink-paste-\(UUID().uuidString)")!),
       layout: { layout }, camera: { _ in camera.camera }, selection: controller)
     let tools = ToolController(tools: ToolFactory.makeTools(environment), initial: tool)
+    tools.keepLassoInHand(whileSelecting: controller.state)
     return Rig(layout: layout, strokes: strokes, images: images, commands: commands, controller: controller, tools: tools, camera: camera, queued: queued)
   }
 
@@ -88,9 +89,10 @@ final class PasteThenDragTests: XCTestCase {
     for tool in [ToolID.lasso, .pen, .eraser] {
       for content in Content.allCases {
         for onSecondPage in [false, true] {
-          for kind in [StylusKind.finger, .pencil] {
-            let label = "\(tool) in hand, \(content), \(onSecondPage ? "another page" : "same page"), \(kind)"
+          for (kind, zoom) in [(StylusKind.finger, 1.4), (.pencil, 1.4), (.finger, 0.9), (.pencil, 5.0)] {
+            let label = "\(tool) in hand, \(content), \(onSecondPage ? "another page" : "same page"), \(kind), zoom \(zoom)"
             let rig = makeRig(starting: .lasso)
+            rig.camera.camera = Camera(centre: Vec2(306, 440), zoom: zoom, viewport: Vec2(834, 1194))
             let loop = fill(rig, content)
             XCTAssertTrue(rig.controller.select(loop: loop, on: rig.first), label)
             XCTAssertTrue(rig.controller.copy(), label)
@@ -98,7 +100,9 @@ final class PasteThenDragTests: XCTestCase {
             rig.tools.select(tool)   // the notebook the user pastes into has this tool in hand (a new tab starts on the pen)
             let before = snapshot(rig, rig.first)
             let page = onSecondPage ? rig.second : rig.first
-            XCTAssertTrue(rig.controller.paste(at: page.rect.origin + Vec2(300, 520)), label)
+            let at = Vec2(300, 520)
+            XCTAssertTrue(rig.controller.paste(at: page.rect.origin + at), label)
+            rig.camera.camera = Camera(centre: page.rect.origin + at, zoom: zoom, viewport: Vec2(834, 1194))   // the copy is in view
             XCTAssertEqual(rig.tools.active.identifier, .lasso, "the pasted selection puts the lasso in hand (\(label))")
             guard let pasted = rig.controller.selection else { XCTFail("no selection after the paste (\(label))"); continue }
             let undoAfterPaste = rig.commands.undoCount
@@ -127,5 +131,65 @@ final class PasteThenDragTests: XCTestCase {
         }
       }
     }
+  }
+
+  // MARK: Twice, undo and redo, and the other actions
+
+  /// Paste twice with the pen in hand: the second copy is the selection and the drag moves it alone; undo takes the move back, redo does it
+  /// again, and the first copy and the original never moved.
+  func testPastingTwiceDraggingTheSecondAndUndoAndRedo() throws {
+    let rig = makeRig(starting: .lasso)
+    let loop = fill(rig, .mixed)
+    XCTAssertTrue(rig.controller.select(loop: loop, on: rig.first))
+    XCTAssertTrue(rig.controller.copy())
+    rig.controller.clear()
+    rig.tools.select(.pen)
+    XCTAssertTrue(rig.controller.paste(at: rig.first.rect.origin + Vec2(150, 500)))
+    let firstCopy = try XCTUnwrap(rig.controller.selection)
+    rig.tools.select(.pen)   // the selection goes with the lasso; the user is back on the pen
+    XCTAssertNil(rig.controller.selection)
+    XCTAssertTrue(rig.controller.paste(at: rig.first.rect.origin + Vec2(420, 500)))
+    XCTAssertEqual(rig.tools.active.identifier, .lasso)
+    let secondCopy = try XCTUnwrap(rig.controller.selection)
+    XCTAssertNotEqual(firstCopy.sets.flatMap { $0.rawIDs }, secondCopy.sets.flatMap { $0.rawIDs })
+    let still = snapshot(rig, rig.first)
+    let from = secondCopy.area.mid
+    drag(rig, on: rig.first, from: from, to: from + Vec2(0, -200), kind: .finger)
+    rig.queued.run()
+    let moved = snapshot(rig, rig.first)
+    let secondIDs = Set(secondCopy.strokeSets.flatMap { $0.strokes.map { $0.id } })
+    for (id, nodes) in still.strokes where !secondIDs.contains(id) { XCTAssertEqual(moved.strokes[id], nodes, "the original and the first copy stayed") }
+    let afterDrag = rig.commands.undoCount
+    rig.commands.undo()
+    XCTAssertEqual(snapshot(rig, rig.first).strokes, still.strokes, "undo puts the second copy back where it was pasted")
+    XCTAssertEqual(snapshot(rig, rig.first).pictures, still.pictures)
+    rig.commands.redo()
+    XCTAssertEqual(rig.commands.undoCount, afterDrag)
+    XCTAssertEqual(snapshot(rig, rig.first).strokes, moved.strokes, "redo moves it again")
+    XCTAssertEqual(snapshot(rig, rig.first).pictures, moved.pictures)
+  }
+
+  /// With the pen in hand at paste time the copy is resized by its corner handle, duplicated and deleted like any lassoed selection.
+  func testAPastedCopyIsResizedDuplicatedAndDeletedLikeALassoedOne() throws {
+    let rig = makeRig(starting: .lasso)
+    let loop = fill(rig, .mixed)
+    XCTAssertTrue(rig.controller.select(loop: loop, on: rig.first))
+    XCTAssertTrue(rig.controller.copy())
+    rig.controller.clear()
+    rig.tools.select(.pen)
+    XCTAssertTrue(rig.controller.paste(at: rig.first.rect.origin + Vec2(300, 520)))
+    let pasted = try XCTUnwrap(rig.controller.selection)
+    let box = pasted.area
+    let corner = Vec2(box.maxX, box.maxY)   // the bottom-right handle: grown about the top-left corner
+    drag(rig, on: rig.first, from: corner, to: corner + Vec2(box.width / 2, box.height / 2), kind: .finger)
+    rig.queued.run()
+    let grown = try XCTUnwrap(rig.controller.selection).area
+    XCTAssertEqual(grown.width, box.width * 1.5, accuracy: 0.5, "a corner drag resizes the copy")
+    XCTAssertEqual(grown.minX, box.minX, accuracy: 0.5)
+    XCTAssertTrue(rig.controller.duplicate())
+    XCTAssertEqual(rig.controller.selection?.count, pasted.count)
+    XCTAssertTrue(rig.controller.delete())
+    XCTAssertNil(rig.controller.selection)
+    XCTAssertEqual(rig.strokes.strokeCount(on: rig.first.id), 4, "the original and the resized copy are left: the duplicate was deleted")
   }
 }
