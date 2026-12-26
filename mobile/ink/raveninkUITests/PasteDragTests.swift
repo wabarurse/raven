@@ -70,8 +70,9 @@ final class PasteDragTests: InkTestCase {
 
   /// Lasso part of a filled page, Copy, tap empty paper, put `tool` in hand (with "Pencil only" on, the app is started again with it, the
   /// clipboard stays), hold on empty paper low on the page and Paste. Returns the readout with the pasted copy selected, and the original
-  /// area (view points).
-  func copyAndPaste(tool: String, pencilOnly: Bool) throws -> (pasted: Readout, original: CGRect) {
+  /// area (view points). `inPlace`: "Pencil only" is switched on in the same notebook and the selection is dropped by tapping `tool`'s
+  /// button (a finger tap outside does not drop it then: that finger moves the page), the way a hand on the iPad does it.
+  func copyAndPaste(tool: String, pencilOnly: Bool, inPlace: Bool = false) throws -> (pasted: Readout, original: CGRect) {
     let r0 = try launch(extra: Self.flags + ["-RAVENINK_STROKES", "600"])
     let originalInPage = clearOfToolbar(CGRect(x: 40, y: 60, width: 300, height: 260), r0)
     let original = glass(r0, originalInPage)
@@ -83,7 +84,12 @@ final class PasteDragTests: InkTestCase {
     r = try readout(where: { $0.clipboardHasInk && !$0.menuUp }, "copied")
     let n = r.selected
     var total = r.strokes
-    if pencilOnly {
+    if pencilOnly && inPlace {
+      app.toggleFingerDraws()
+      r = try readout(where: { $0.raw.contains("pencilOnly=1") }, "pencil only is on")
+      app.buttons["\(tool)-button"].tap()
+      r = try readout(where: { $0.tool == tool && $0.selected == 0 }, "the \(tool) is in hand and the selection went with the lasso")
+    } else if pencilOnly {
       app.terminate()
       r = try launch(extra: ["-RAVENINK_PENCIL_ONLY", "1", "-RAVENINK_TOOL", tool, "-RAVENINK_STROKES", "600"])
       total = r.strokes
@@ -105,8 +111,8 @@ final class PasteDragTests: InkTestCase {
   // MARK: The matrix
 
   /// Paste with `tool` in hand, then drag from the middle of the pasted box. The copy follows the finger and nothing is drawn.
-  func dragRightAfterPaste(tool: String, pencilOnly: Bool, file: StaticString = #filePath, line: UInt = #line) throws {
-    let (pasted, original) = try copyAndPaste(tool: tool, pencilOnly: pencilOnly)
+  func dragRightAfterPaste(tool: String, pencilOnly: Bool, inPlace: Bool = false, file: StaticString = #filePath, line: UInt = #line) throws {
+    let (pasted, original) = try copyAndPaste(tool: tool, pencilOnly: pencilOnly, inPlace: inPlace)
     let box = try XCTUnwrap(pasted.selViewBox)
     let start = CGPoint(x: box.midX, y: box.midY)
     let delta = CGVector(dx: 250 * pasted.zoom, dy: -40 * pasted.zoom)   // right, clear of the original
@@ -138,6 +144,8 @@ final class PasteDragTests: InkTestCase {
   func testDragRightAfterPasteWithTheLassoInHandAndPencilOnly() throws { try dragRightAfterPaste(tool: "lasso", pencilOnly: true) }
   func testDragRightAfterPasteWithThePenInHandAndPencilOnly() throws { try dragRightAfterPaste(tool: "pen", pencilOnly: true) }
   func testDragRightAfterPasteWithTheEraserInHandAndPencilOnly() throws { try dragRightAfterPaste(tool: "eraser", pencilOnly: true) }
+  /// The likely way in one notebook: Copy, tap the pen to drop the selection and write, then hold and Paste.
+  func testDragRightAfterPasteWhenThePenDroppedTheSelectionInTheSameNotebook() throws { try dragRightAfterPaste(tool: "pen", pencilOnly: true, inPlace: true) }
 
   // MARK: Pictures, twice, undo and redo
 
