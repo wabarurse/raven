@@ -32,7 +32,9 @@ public struct ProtoWriter {
     bytes(field, w.bytes)
   }
 
+  /// A float field as protobuf (proto3) writes it: a zero is the default and is left out of the message, as in the real files.
   public mutating func float(_ field: Int, _ f: Float) {
+    if f == 0 { return }
     varintValue(UInt64(field) << 3 | 5)
     bytes += (0..<4).map { UInt8((f.bitPattern >> (8 * UInt32($0))) & 0xFF) }
   }

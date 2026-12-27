@@ -36,6 +36,30 @@ final class GoodnotesReaderTests: XCTestCase {
     XCTAssertTrue(report.isClean)
   }
 
+  /// Protobuf leaves a zero out: pure black ink is the colour message `{ 4: 1.0 }` and a stroke, a line or a page of it must read, not be "without a colour".
+  func testOmittedZeroComponentsReadAsZero() throws {
+    var page = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a0", items: [
+      .stroke(color: GNColor(0, 0, 0, 1), start: node(0, 0, 0.5), segments: [(node(5, 0, 0.9), node(0, 7, 0.4))], z: 0),
+      .line(color: GNColor(0, 0, 0.5, 1), from: GNPoint(0, 0), to: GNPoint(0, 40), width: 2, z: 1),
+      .line(color: GNColor(0, 0, 0, 1), from: GNPoint(0, 0), to: GNPoint(30, 0), width: 2, z: 2)])
+    page.attachment = nil
+    page.colour = GNColor(0, 0, 0, 1)
+    let (doc, report) = try read(fixture([page]))
+    XCTAssertTrue(report.isClean, "\(report.unparsed) \(report.pages[0].unparsed)")
+    guard case .stroke(let s)? = doc.pages[0].items.first?.content else { return XCTFail("the black stroke is read") }
+    XCTAssertEqual(s.color, GNColor(0, 0, 0, 1))
+    XCTAssertEqual(s.start, node(0, 0, 0.5))
+    guard case .line(let l)? = doc.pages[0].items.dropFirst().first?.content else { return XCTFail("the line from the corner is read") }
+    XCTAssertEqual(l.color, GNColor(0, 0, 0.5, 1))
+    XCTAssertEqual(l.from, GNPoint(0, 0))
+    XCTAssertEqual(l.to, GNPoint(0, 40))
+    guard case .line(let across)? = doc.pages[0].items.last?.content else { return XCTFail("the second line") }
+    XCTAssertEqual(across.to, GNPoint(30, 0))
+    XCTAssertEqual(doc.pages[0].background, .plain(GNColor(0, 0, 0, 1)), "a black page")
+    XCTAssertEqual(report.pages[0].strokes, 1)
+    XCTAssertEqual(report.pages[0].lines, 2)
+  }
+
   func testPagesFollowTheOrderKeyNotTheFileOrder() throws {
     let a = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(3), order: "Ow-bp", items: [])
     let b = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "47HcZ", items: [])
@@ -108,6 +132,19 @@ final class GoodnotesReaderTests: XCTestCase {
     XCTAssertEqual(report.removedPages.map { $0.pageID }, [GoodnotesFixture.pageID(2)])
   }
 
+  func testAPageMovedInThePageListTakesItsNewPlace() throws {
+    // Review: kind 55 records a page's new place (the owner's chem102 notes: its cover page moved to the front; the file's thumbnail is that cover). The last move wins.
+    let first = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "b", items: [])
+    let second = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "c", items: [])
+    var cover = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(3), order: "d", items: [])
+    cover.movedTo = ["bm", "-E46C"]
+    var middle = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(4), order: "a", items: [])
+    middle.movedTo = ["bz"]
+    let (doc, report) = try read(fixture([first, second, cover, middle]))
+    XCTAssertEqual(doc.pages.map { $0.id.uuidString }, [3, 1, 4, 2].map { GoodnotesFixture.pageID($0) })
+    XCTAssertTrue(report.isClean, "\(report.unparsed)")
+  }
+
   func testAPageWithTwoRecordsIsUnparsedNotDoubled() throws {
     let f = fixture([GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: []), GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "b", items: [])])
     let (doc, report) = try read(f)
@@ -116,14 +153,35 @@ final class GoodnotesReaderTests: XCTestCase {
     XCTAssertTrue(report.unparsed.contains { $0.contains("second record of a page") }, "\(report.unparsed)")
   }
 
-  func testAPaperThatMayNameAnotherPDFPageIsUnparsed() throws {
+  func testAPaperNamesThePageOfItsPDFByField5() throws {
+    var second = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
+    second.paperFields = (3, 1)
+    let f = fixture([second, GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])])
+    let (doc, report) = try read(f)
+    XCTAssertTrue(report.isClean, "\(report.unparsed)")
+    XCTAssertEqual(doc.pages.map { $0.background }.map { if case .pdf(_, let index) = $0 { return index } else { return -1 } }, [2, 0], "paper 3 of the PDF, paper 1 of the PDF")
+  }
+
+  func testAPaperWithAnotherField6IsUnparsed() throws {
     var other = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
-    other.paperFields = (3, 1)
-    let f = fixture([other, GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])])
-    let (_, report) = try read(f)
+    other.paperFields = (1, 4)
+    let (_, report) = try read(fixture([other, GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])]))
     XCTAssertFalse(report.isClean, "a run on this file fails and writes nothing")
     XCTAssertEqual(report.unparsed.count, 1)
-    XCTAssertTrue(report.unparsed[0].contains("fields 5/6 = 3/1"), report.unparsed[0])
+    XCTAssertTrue(report.unparsed[0].contains("field 6 = 4"), report.unparsed[0])
+  }
+
+  func testADocumentMadeFromAPDFNamesItsFilesInTheAttachmentIndex() throws {
+    var first = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(1), order: "a", items: [])
+    first.paperFields = (1, 1)
+    var second = GoodnotesFixture.Page(id: GoodnotesFixture.pageID(2), order: "b", items: [])
+    second.paperFields = (2, 1)
+    let f = fixture([first, second])
+    f.indexedAttachments = true
+    let (doc, report) = try read(f)
+    XCTAssertTrue(report.isClean, "\(report.unparsed) \(report.pageProblems)")
+    XCTAssertEqual(doc.attachments.count, 1, "the PDF is found through the index")
+    XCTAssertEqual(doc.pages.map { $0.background }.map { if case .pdf(_, let index) = $0 { return index } else { return -1 } }, [0, 1])
   }
 
   func testAMoveOffsetWithAnotherFieldIsUnparsed() throws {

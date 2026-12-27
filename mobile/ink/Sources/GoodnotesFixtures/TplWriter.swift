@@ -12,6 +12,8 @@ public struct TplWriter {
   public mutating func f32(_ f: Float) { u32(f.bitPattern) }
   public mutating func u16Array(_ a: [UInt16]) { u32(UInt32(a.count)); a.forEach { u16($0) } }
   public mutating func floatArray(_ a: [Float]) { u32(UInt32(a.count)); a.forEach { f32($0) } }
+  /// An array of structures of `width` floats each: the count of structures, then the floats.
+  public mutating func floatStructArray(width: Int, _ a: [Float]) { u32(UInt32(a.count / width)); a.forEach { f32($0) } }
   public mutating func emptyArrays(_ n: Int) { for _ in 0..<n { u32(0) } }
 
   public var image: [UInt8] {

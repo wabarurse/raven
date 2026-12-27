@@ -81,9 +81,55 @@ public struct LineConverter: ContentConverter {
   }
 }
 
+/// A polyline (a line with corners, a rectangle, an arrow's shaft) is a stroke along its pieces: the pen's width is the stroke's diameter, the corners stay sharp (each piece
+/// ends exactly on the next one's start).
+public struct PolylineConverter: ContentConverter {
+  public init() {}
+  public func handles(_ content: GNContent) -> Bool { if case .polyline = content { return true } else { return false } }
+
+  public func convert(_ content: GNContent, geometry g: PageGeometry, mint: IdentityMint, into out: inout ConvertedPageContent) {
+    guard case .polyline(let p) = content, p.points.count >= 2 else { return }
+    let r = Float(g.length(p.width) / 2)
+    let nodes = p.points.map { g.point($0) }.map { StrokeNode(x: Float($0.x), y: Float($0.y), r: r) }
+    var chain = [nodes[0]]
+    for i in 1..<nodes.count { chain += StrokeChain.line(from: nodes[i - 1], to: nodes[i]).dropFirst() }
+    out.strokes.append(Stroke(id: mint.stroke(), color: ColorMapping.ink(p.color), nodes: chain))
+  }
+}
+
+/// A circle or ellipse is a closed stroke: quadratic pieces whose ends lie on the ellipse and whose controls lie where the tangents meet (an affine copy of the circle's
+/// quadratic approximation: its error is under 0.04 % of the radius at the 24-unit pieces used here).
+public struct EllipseConverter: ContentConverter {
+  public init() {}
+  public func handles(_ content: GNContent) -> Bool { if case .ellipse = content { return true } else { return false } }
+
+  public func convert(_ content: GNContent, geometry g: PageGeometry, mint: IdentityMint, into out: inout ConvertedPageContent) {
+    guard case .ellipse(let e) = content else { return }
+    let centre = g.point(e.center)
+    let rx = g.length(e.radii.x), ry = g.length(e.radii.y)
+    let r = Float(g.length(e.width) / 2)
+    let pieces = max(8, Int((2 * Double.pi * max(rx, ry) / StrokeChain.maximumSegmentLength).rounded(.up)))
+    let step = 2 * Double.pi / Double(pieces)
+    let control = 1 / cos(step / 2)
+    let (s, c) = (sin(e.angle), cos(e.angle))
+    func node(_ t: Double, _ scale: Double) -> StrokeNode {
+      let x = rx * cos(t) * scale, y = ry * sin(t) * scale
+      return StrokeNode(x: Float(centre.x + x * c - y * s), y: Float(centre.y + x * s + y * c), r: r)
+    }
+    var nodes = [node(0, 1)]
+    for i in 0..<pieces {
+      nodes.append(node((Double(i) + 0.5) * step, control))
+      nodes.append(i == pieces - 1 ? nodes[0] : node(Double(i + 1) * step, 1))
+    }
+    out.strokes.append(Stroke(id: mint.stroke(), color: ColorMapping.ink(e.color), nodes: nodes))
+  }
+}
+
 /// A picture: the file goes into the notebook's assets by its SHA-256, the item holds where it is (centre, width, turn) and which part shows (crop). Ravenink draws
 /// pictures under the ink (its fixed layer order), so a picture that Goodnotes had above some strokes is reported.
 public struct ImageConverter: ContentConverter {
+  /// A proportion that differs from the file's by more than this (4 %) is stored resampled; a smaller difference is under half a point on a 12-point picture and keeps the file.
+  public static let stretchTolerance = 0.04
   public init() {}
   public func handles(_ content: GNContent) -> Bool { if case .image = content { return true } else { return false } }
 
@@ -98,9 +144,20 @@ public struct ImageConverter: ContentConverter {
       out.notes.append("a picture with an unusable crop or width was skipped")
       return
     }
-    let asset = AssetHash.id(of: image.data)
-    out.assets[asset] = image.data
-    out.images.append(ImageItem(id: mint.image(), asset: asset, pixelWidth: pixels.width, pixelHeight: pixels.height, center: g.point(image.center),
+    var data = image.data
+    var shown = pixels
+    // Goodnotes lets a picture be stretched on the page (a white patch over a line of text is one small file pulled out 30 times); ravenink keeps a picture's proportion, so a
+    // picture whose frame differs from its file's proportion by more than the tolerance is stored once more, resampled to the frame's proportion, and that file is the picture.
+    let frameAspect = image.size.x / image.size.y
+    let fileAspect = Double(pixels.width) / Double(pixels.height)
+    if image.size.y > 0, image.size.y.isFinite, abs(frameAspect / fileAspect - 1) > Self.stretchTolerance, let baked = PictureStretch.resampled(image.data, toAspect: frameAspect, pixelsAreOriented: pixels) {
+      data = baked.data
+      shown = (baked.width, baked.height)
+      out.notes.append(String(format: "a picture was stretched on the page (its frame's proportion differs from its file's by %.0f%%): stored at the frame's proportion", abs(frameAspect / fileAspect - 1) * 100))
+    }
+    let asset = AssetHash.id(of: data)
+    out.assets[asset] = data
+    out.images.append(ImageItem(id: mint.image(), asset: asset, pixelWidth: shown.width, pixelHeight: shown.height, center: g.point(image.center),
                                 width: g.length(image.size.x), angle: image.angle, crop: crop))
   }
 
@@ -111,5 +168,33 @@ public struct ImageConverter: ContentConverter {
           let w = properties[kCGImagePropertyPixelWidth] as? Int, let h = properties[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { return nil }
     let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
     return (5...8).contains(orientation) ? (h, w) : (w, h)
+  }
+}
+
+/// Resamples a picture to another proportion (the stretch Goodnotes shows), keeping about the same number of pixels, the file's kind (JPEG stays JPEG, anything else
+/// becomes PNG) and its EXIF turn applied.
+enum PictureStretch {
+  static func resampled(_ data: Data, toAspect aspect: Double, pixelsAreOriented original: (width: Int, height: Int)) -> (data: Data, width: Int, height: Int)? {
+    guard aspect.isFinite, aspect > 0 else { return nil }
+    guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+    let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                    kCGImageSourceThumbnailMaxPixelSize: max(original.width, original.height)]
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+    let area = Double(original.width * original.height)
+    var w = (area * aspect).squareRoot(), h = w / aspect
+    let longest = max(w, h)
+    if longest > 4096 { w *= 4096 / longest; h *= 4096 / longest }
+    let width = max(1, Int(w.rounded())), height = max(1, Int(h.rounded()))
+    guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    context.interpolationQuality = .high
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    guard let drawn = context.makeImage() else { return nil }
+    let isJPEG = (CGImageSourceGetType(source) as String?) == "public.jpeg"
+    let out = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(out, (isJPEG ? "public.jpeg" : "public.png") as CFString, 1, nil) else { return nil }
+    CGImageDestinationAddImage(destination, drawn, isJPEG ? [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary : nil)
+    guard CGImageDestinationFinalize(destination) else { return nil }
+    return (out as Data, width, height)
   }
 }

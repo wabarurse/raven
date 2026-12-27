@@ -22,6 +22,26 @@ public final class GoodnotesFixture {
     case picture(attachment: String, topLeft: GNPoint, size: GNPoint, z: Int)
     /// A picture that also holds a field for a turn (7), which the decoder does not know.
     case turnedPicture(attachment: String, topLeft: GNPoint, size: GNPoint, z: Int)
+    /// A class 1 stroke in the pen-data layout: commands 4 and 5, with the extra floats (a moveTo's one, a quadTo's three after its end node).
+    case tiltStroke(color: GNColor, start: GNNode, segments: [(GNNode, GNNode)], z: Int)
+    /// A class 4 stroke: the header float (pen diameter, or -1), the commands and the floats they read.
+    case pathStroke(color: GNColor, diameter: Float, commands: [UInt16], move: [Float], quads: [Float], z: Int)
+    /// A highlighter: a shape-layout item with a path (commands 0 and 1) at the header's diameter and item field 5 = 1.
+    case highlighter(color: GNColor, diameter: Float, commands: [UInt16], points: [Float], quads: [Float], z: Int)
+    /// A line with more than two points, as the shape tool stores it (item field 9, field 1 a list of points).
+    case polyline(color: GNColor, points: [GNPoint], width: Float, z: Int)
+    /// A rectangle shape (item field 9, field 3: centre and size).
+    case rectangle(color: GNColor, center: GNPoint, size: GNPoint, width: Float, z: Int)
+    /// A circle shape (item field 9, field 4: centre, radii, turn).
+    case circle(color: GNColor, center: GNPoint, radii: GNPoint, angle: Float, width: Float, z: Int)
+    /// A shape item whose field 9 holds only the given field (a shape this importer does not know).
+    case otherShape(field: Int, z: Int)
+    /// A picture whose descriptor carries the extra fields an edited picture's does (6, 7, 11 ids and 12, 13 pairs of ids) and whose message names another file in field 7.
+    case editedPicture(attachment: String, topLeft: GNPoint, size: GNPoint, z: Int)
+    /// A picture placed with a turn: `size` is the size before the turn, the frame 2 written is the bounding rectangle of the turned picture.
+    case rotatedPicture(attachment: String, center: GNPoint, size: GNPoint, angle: Float, z: Int)
+    /// A text box: its frames, a colour and the text as RTF (the pair's second record holds it in field 8).
+    case textBox(center: GNPoint, size: GNPoint, rtf: String)
     /// A pair whose second record is another kind of object: the message is in `field` (the picture is 1, the stroke 7), holding a string.
     case otherObject(field: Int)
     /// A pair whose second record is not a protobuf message at all.
@@ -40,8 +60,12 @@ public final class GoodnotesFixture {
     public var removed = false
     /// Removed, then taken back out of the trash: a removal record, then a later one whose register is 0 (its value left out, as protobuf does).
     public var restored = false
+    /// Moved in the page list after it was made: the new places, in log order, each a page-order record (kind 55, field 3 = {1: order, 2: its clock}) like the owner's.
+    public var movedTo: [String] = []
     /// The paper's fields 5 and 6 (1 and 1 in every paper of the owner's file).
     public var paperFields: (UInt64, UInt64) = (1, 1)
+    /// The page's own paper colour (page field 17); nil: the fixture's default blue-grey.
+    public var colour: GNColor?
     /// Leaves the note file out of the zip (a broken file).
     public var omitNote = false
 
@@ -62,6 +86,9 @@ public final class GoodnotesFixture {
   public var pages: [Page] = []
   /// Extra event records of kinds the decoder does not know (field number, id).
   public var unknownEventKinds: [Int] = []
+  /// A document made from an imported PDF: the attachment files are stored under other names, named by `index.attachments.pb`, and no attachment record is in the log.
+  public var indexedAttachments = false
+
   /// A PDF per attachment id.
   public var attachments: [String: [UInt8]] = ["00000000-0000-4000-8000-0000000000A1": GoodnotesFixture.makePDF(width: 612, height: 792)]
   public var shuffleNoteRecords = true
@@ -82,7 +109,15 @@ public final class GoodnotesFixture {
     for page in pages where !page.omitNote {
       zip.add("notes/\(Self.noteID(forPage: page.id))", noteFile(page))
     }
-    for (id, bytes) in attachments { zip.add("attachments/\(id)", bytes) }
+    for (id, bytes) in attachments { zip.add(indexedAttachments ? "attachments/FILE-\(id)" : "attachments/\(id)", bytes) }
+    if indexedAttachments {
+      zip.add("index.attachments.pb", ProtoWriter.delimited(attachments.keys.sorted().map { id in
+        var w = ProtoWriter()
+        w.string(1, id)
+        w.string(2, "attachments/FILE-\(id)")
+        return w.bytes
+      }))
+    }
     zip.add("thumbnail.jpg", [0xFF, 0xD8, 0xFF, 0xD9], deflate: false)
     return zip.data()
   }
@@ -99,7 +134,7 @@ public final class GoodnotesFixture {
     }
     record(documentID, kind: 31) { m in m.message(2) { $0.string(1, title) }; m.double(10, 1_700_000_000_000) }
     record("00000000-0000-4000-8000-0000000000D1", kind: 10) { $0.string(2, "view state"); $0.double(10, 1_900_000_000_000) }
-    for id in attachments.keys.sorted() {
+    for id in attachments.keys.sorted() where !indexedAttachments {
       record(id, kind: 6) { $0.string(1, id); $0.string(2, id) }
     }
     var papers: [String: Page] = [:]
@@ -120,12 +155,13 @@ public final class GoodnotesFixture {
         m.message(3) { $0.string(1, Self.paperID(for: page)) }
         m.message(4) { $0.string(1, page.order) }
         // A page colour: a register holding a pair of colours (the first is used for plain paper).
-        m.message(17) { reg in reg.message(1) { v in v.message(2) { pair in pair.message(1) { c in [0.1, 0.2, 0.3, 1].enumerated().forEach { c.float($0.offset + 1, Float($0.element)) } } } } }
+        m.message(17) { reg in reg.message(1) { v in v.message(2) { pair in pair.message(1) { c in (page.colour.map { [$0.r, $0.g, $0.b, $0.a] } ?? [0.1, 0.2, 0.3, 1]).enumerated().forEach { c.float($0.offset + 1, $0.element) } } } } }
       }
       record(Self.noteID(forPage: page.id), kind: 102) { $0.string(1, Self.noteID(forPage: page.id)) }
       // The trash flag is a register like the owner's: field 3 = {1: value, 2: its clock}.
       if page.removed || page.restored { record(page.id, kind: 56) { m in m.string(2, page.id); m.message(3) { $0.varint(1, 1); $0.message(2) { $0.varint(1, 1); $0.varint(2, 7) } } } }
       if page.restored { record(page.id, kind: 56) { m in m.string(2, page.id); m.message(3) { $0.message(2) { $0.varint(1, 2); $0.varint(2, 8) } } } }
+      for (k, order) in page.movedTo.enumerated() { record(page.id, kind: 55) { m in m.string(2, page.id); m.message(3) { $0.string(1, order); $0.message(2) { $0.varint(1, UInt64(k + 3)); $0.varint(2, 9) } } } }
       record("0000000A-0000-4000-8000-\(Self.hex12(page.id))", kind: 104) { $0.string(2, "search unit") }
     }
     for kind in unknownEventKinds { record("00000000-0000-4000-8000-00000000EE\(String(format: "%02X", kind % 256))", kind: kind) { $0.string(1, "?") } }
@@ -170,9 +206,11 @@ public final class GoodnotesFixture {
       return d.bytes
     }
     switch item {
-    case .picture(let attachment, let topLeft, let size, let z), .turnedPicture(let attachment, let topLeft, let size, let z):
+    case .picture(let attachment, let topLeft, let size, let z), .turnedPicture(let attachment, let topLeft, let size, let z), .editedPicture(let attachment, let topLeft, let size, let z):
       var turned = false
+      var edited = false
       if case .turnedPicture = item { turned = true }
+      if case .editedPicture = item { edited = true }
       var m = ProtoWriter()
       m.string(1, id)
       func frame(_ w: inout ProtoWriter, _ field: Int, _ origin: GNPoint) {
@@ -187,11 +225,67 @@ public final class GoodnotesFixture {
       m.message(5) { $0.message(1) { if z != 0 { $0.varint(1, UInt64(z)) }; $0.varint(2, 5) } }
       m.varint(6, 1)
       if turned { m.float(7, 0.5) }
+      if edited { m.string(7, "00000000-0000-4000-8000-0000000000E7") }
+      m.message(15) { $0.varint(1, 3) }
+      m.varint(18, 24)
+      var wrapper = ProtoWriter()
+      wrapper.bytes(1, m.bytes)
+      var head = descriptor(attachment: attachment)
+      if edited {
+        var d = ProtoWriter()
+        d.string(1, id)
+        d.message(2) { $0.varint(1, 3); $0.varint(2, 12345) }
+        d.string(4, attachment)
+        d.string(6, "D850F598-187D-5C1C-903A-0909F869BCB6")
+        d.string(7, "A0308511-4409-500A-8254-312AB5DDF5B6")
+        d.varint(8, 77)
+        d.varint(9, 1)
+        d.string(11, "239B156B-3D48-404E-85EF-F1C62471AFAA")
+        d.message(12) { $0.string(1, "82789DA7-92D1-4B26-A3D5-FD6E78253E54"); $0.string(2, "A0C8CF6D-66D8-4608-BB2A-E13475D8D21B") }
+        d.message(13) { $0.string(1, "82789DA7-92D1-4B26-A3D5-FD6E78253E54"); $0.string(2, "A0C8CF6D-66D8-4608-BB2A-E13475D8D21B") }
+        d.varint(14, 5381)
+        d.varint(16, 24)
+        head = d.bytes
+      }
+      return (head, wrapper.bytes)
+    case .rotatedPicture(let attachment, let center, let size, let angle, let z):
+      var m = ProtoWriter()
+      m.string(1, id)
+      let boundW = Double(abs(Float(size.x) * cos(angle)) + abs(Float(size.y) * sin(angle)))
+      let boundH = Double(abs(Float(size.x) * sin(angle)) + abs(Float(size.y) * cos(angle)))
+      m.message(2) { f in
+        f.message(1) { $0.float(1, Float(center.x - boundW / 2)); $0.float(2, Float(center.y - boundH / 2)) }
+        f.message(2) { $0.float(1, Float(boundW)); $0.float(2, Float(boundH)) }
+      }
+      m.message(3) { f in
+        f.message(1) { $0.float(1, Float(center.x)); $0.float(2, Float(center.y)) }
+        f.message(2) { $0.float(1, Float(size.x)); $0.float(2, Float(size.y)) }
+        f.float(3, angle)
+      }
+      m.string(4, attachment)
+      m.message(5) { $0.message(1) { if z != 0 { $0.varint(1, UInt64(z)) }; $0.varint(2, 5) } }
       m.message(15) { $0.varint(1, 3) }
       m.varint(18, 24)
       var wrapper = ProtoWriter()
       wrapper.bytes(1, m.bytes)
       return (descriptor(attachment: attachment), wrapper.bytes)
+    case .textBox(let center, let size, let rtf):
+      var m = ProtoWriter()
+      m.string(1, id)
+      m.message(2) { f in
+        f.message(1) { $0.float(1, Float(center.x - size.x / 2)); $0.float(2, Float(center.y - size.y / 2)) }
+        f.message(2) { $0.float(1, Float(size.x)); $0.float(2, Float(size.y)) }
+      }
+      m.message(3) { f in
+        f.message(1) { $0.float(1, Float(center.x)); $0.float(2, Float(center.y)) }
+        f.message(2) { $0.float(1, Float(size.x)); $0.float(2, Float(size.y)) }
+      }
+      m.message(4) { $0.float(1, 1); $0.float(4, 1) }
+      m.bytes(6, Array(rtf.utf8))
+      m.float(10, 10)
+      var wrapper = ProtoWriter()
+      wrapper.bytes(8, m.bytes)
+      return (descriptor(), wrapper.bytes)
     case .otherObject(let field):
       var m = ProtoWriter()
       m.string(1, id)
@@ -214,13 +308,14 @@ public final class GoodnotesFixture {
     var offset = GNPoint(0, 0)
     var geometry: ((inout ProtoWriter) -> Void)?
     var extraOffsetField = false
+    var field5: UInt64?
     switch item {
     case .stroke(let c, let start, let segments, let zz, let off):
       color = c; z = zz; offset = off; kind = 1
       payload = Self.strokeTpl(start: start, segments: segments)
     case .line(let c, let from, let to, let width, let zz, let off):
       color = c; z = zz; offset = off
-      var t = TplWriter(format: LineItemDecoder.format)
+      var t = TplWriter(format: ShapeItemDecoder.format)
       t.u16(2); t.f32(width); t.emptyArrays(2); t.emptyArrays(1); t.u16(1); t.emptyArrays(1)
       payload = t.image
       geometry = { g in
@@ -240,7 +335,69 @@ public final class GoodnotesFixture {
     case .transformedStroke(let zz):
       color = GNColor(1, 1, 1); z = zz; kind = 1; extraOffsetField = true
       payload = Self.strokeTpl(start: GNNode(x: 1, y: 1, r: 1), segments: [])
-    case .picture, .turnedPicture, .otherObject, .garbage, .strayDescriptor:
+    case .tiltStroke(let c, let start, let segments, let zz):
+      color = c; z = zz; kind = 1
+      var t = TplWriter(format: StrokeItemDecoder.format)
+      t.u16(2)
+      t.u16Array([4] + Array(repeating: 5, count: segments.count))
+      t.floatArray([start.x, start.y, start.r, -0.32])
+      t.floatArray(segments.flatMap { [$0.0.x, $0.0.y, $0.0.r, $0.1.x, $0.1.y, $0.1.r, -0.34, -0.33, 0.6] })
+      t.u16Array([]); t.u16Array([]); t.emptyArrays(4); t.u16Array([])
+      payload = t.image
+    case .pathStroke(let c, let diameter, let commands, let move, let quads, let zz):
+      color = c; z = zz; kind = 4
+      var t = TplWriter(format: PathStrokeDecoder.format)
+      t.u16(2); t.f32(diameter)
+      t.u16Array(commands); t.floatArray(move); t.floatArray(quads)
+      t.u16Array([]); t.u16Array([]); t.emptyArrays(4); t.u16Array([])
+      payload = t.image
+    case .highlighter(let c, let diameter, let commands, let points, let quads, let zz):
+      color = c; z = zz; field5 = 1
+      var t = TplWriter(format: ShapeItemDecoder.format)
+      t.u16(2); t.f32(diameter); t.u16Array(commands)
+      t.floatStructArray(width: 2, points); t.floatStructArray(width: 4, quads)
+      t.u16(1); t.emptyArrays(1)
+      payload = t.image
+    case .polyline(let c, let points, let width, let zz):
+      color = c; z = zz
+      payload = Self.shapeTpl(width: width)
+      geometry = { g in
+        g.message(1) { pts in for p in points { pts.message(1) { $0.float(1, Float(p.x)); $0.float(2, Float(p.y)) } } }
+        g.message(5) { $0.varint(2, 1) }
+        g.float(15, width)
+      }
+    case .rectangle(let c, let center, let size, let width, let zz):
+      color = c; z = zz
+      payload = Self.shapeTpl(width: width)
+      geometry = { g in
+        g.message(3) { r in
+          r.message(1) { $0.float(1, Float(center.x)); $0.float(2, Float(center.y)) }
+          r.message(2) { $0.float(1, Float(size.x)); $0.float(2, Float(size.y)) }
+        }
+        g.message(5) { $0.varint(2, 1) }
+        g.float(15, width)
+      }
+    case .circle(let c, let center, let radii, let angle, let width, let zz):
+      color = c; z = zz
+      payload = Self.shapeTpl(width: width)
+      geometry = { g in
+        g.message(4) { r in
+          r.message(1) { $0.float(1, Float(center.x)); $0.float(2, Float(center.y)) }
+          r.message(2) { $0.float(1, Float(radii.x)); $0.float(2, Float(radii.y)) }
+          r.float(3, angle)
+        }
+        g.message(5) { $0.varint(2, 1) }
+        g.float(15, 1.3)
+      }
+    case .otherShape(let field, let zz):
+      color = GNColor(1, 1, 1); z = zz
+      payload = Self.shapeTpl(width: 1.3)
+      geometry = { g in
+        g.message(field) { $0.message(1) { $0.float(1, 1); $0.float(2, 2) } }
+        g.message(5) { $0.varint(2, 1) }
+        g.float(15, 1.3)
+      }
+    case .picture, .turnedPicture, .editedPicture, .rotatedPicture, .textBox, .otherObject, .garbage, .strayDescriptor:
       fatalError("handled above")
     case .unknown(let k, let zz):
       z = zz; kind = k; color = GNColor(1, 1, 1)
@@ -265,12 +422,20 @@ public final class GoodnotesFixture {
     if offset != GNPoint(0, 0) { inner.message(6) { if offset.x != 0 { $0.float(1, Float(offset.x)) }; if offset.y != 0 { $0.float(2, Float(offset.y)) } } }
     // The place in the z-order; a zero is left out, as protobuf does.
     inner.message(7) { m in m.message(1) { if z != 0 { $0.varint(1, UInt64(z)) }; $0.varint(2, 99) } }
+    if let field5 { inner.varint(5, field5) }
     if let geometry { inner.message(9, geometry) } else { inner.bytes(9, []) }
     if deleted { inner.varint(14, 1) }
     inner.varint(21, 24)
     var wrapper = ProtoWriter()
     wrapper.bytes(7, inner.bytes)
     return (d.bytes, wrapper.bytes)
+  }
+
+  /// A shape item's tpl image: no commands (the geometry is in item field 9).
+  static func shapeTpl(width: Float) -> [UInt8] {
+    var t = TplWriter(format: ShapeItemDecoder.format)
+    t.u16(2); t.f32(width); t.emptyArrays(3); t.u16(1); t.emptyArrays(1)
+    return t.image
   }
 
   /// A stroke's tpl image; `start` nil gives the empty stroke (every array empty).

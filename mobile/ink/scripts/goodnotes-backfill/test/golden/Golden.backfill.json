@@ -1,0 +1,19 @@
+{
+  "coverTone" : "light",
+  "createdAt" : "2023-11-14T22:13:20Z",
+  "editedAt" : "2023-11-14T22:15:02Z",
+  "goodnotesDocumentId" : "00000000-0000-4000-8000-0000000000d0",
+  "notebookId" : "6c63ffac-2282-5c72-903b-0a3b71c5ac41",
+  "package" : "Golden.inkbook",
+  "pageCount" : 2,
+  "source" : "g.goodnotes",
+  "stats" : {
+    "leftOut" : 0,
+    "pdfFiles" : 1,
+    "pdfPages" : 2,
+    "pictures" : 0,
+    "strokes" : 3
+  },
+  "title" : "Golden",
+  "version" : 2
+}

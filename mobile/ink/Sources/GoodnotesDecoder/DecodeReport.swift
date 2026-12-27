@@ -8,6 +8,8 @@ public struct PageDecodeReport: Equatable {
   public var strokes = 0
   public var strokeNodes = 0
   public var lines = 0
+  /// Polylines, rectangles and circles (the shapes drawn with the pen that are not a straight line).
+  public var shapes = 0
   public var images = 0
   /// Items that are in the file but erased (tombstones): not converted.
   public var tombstones = 0
@@ -59,8 +61,8 @@ public struct DecodeReport: Equatable {
   /// Other entries of the zip that the importer does not read (thumbnail, search previews), with why.
   public var ignoredEntries: [String] = []
 
-  /// Nothing was left out (no record unknown, no page imported with a stand-in).
-  public var isClean: Bool { unparsed.isEmpty && pageProblems.isEmpty && pages.allSatisfy { $0.unparsed.isEmpty } && removedPages.allSatisfy { $0.unparsed.isEmpty } }
+  /// Nothing was left out of the notebook (no record unknown on a page it keeps, no page imported with a stand-in).
+  public var isClean: Bool { unparsed.isEmpty && pageProblems.isEmpty && pages.allSatisfy { $0.unparsed.isEmpty } }
 
   public init() {}
 

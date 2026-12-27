@@ -39,17 +39,31 @@ public struct GoodnotesReader {
     try read(ZipArchive(contentsOf: url))
   }
 
+  /// `index.attachments.pb`: records `{1: attachment id, 2: "attachments/<file name>"}`. A file that is missing or unreadable gives no entries (the paper's id is then tried as a file name).
+  static func attachmentFiles(_ zip: ZipArchive) -> [String: String] {
+    guard zip.contains("index.attachments.pb"), let data = try? zip.data(for: "index.attachments.pb"), let records = try? ProtoMessage.delimited([UInt8](data)) else { return [:] }
+    var files: [String: String] = [:]
+    for bytes in records {
+      if let record = try? ProtoMessage(bytes), let id = record.string(1), let path = record.string(2) { files[id] = path }
+    }
+    return files
+  }
+
   public func read(_ zip: ZipArchive) throws -> (document: GNDocument, report: DecodeReport) {
     guard zip.contains("index.events.pb") else { throw Failure.notAGoodnotesFile("no index.events.pb") }
     var report = DecodeReport()
     let (records, malformed) = try EventIndex.read([UInt8](try zip.data(for: "index.events.pb")))
     for u in malformed { report.leaveOut(u) }
 
-    var papers: [String: (size: GNPoint, attachment: String?)] = [:]
+    var papers: [String: (size: GNPoint, attachment: String?, pdfPage: Int)] = [:]
+    // A document made from an imported PDF names the paper's file through `index.attachments.pb` (attachment id -> `attachments/<file>`); the older papers' ids are the file names.
+    let attachmentFiles = Self.attachmentFiles(zip)
     var pageRefs: [(id: String, paper: String, order: String, color: GNColor?)] = []
     var pageIDs: Set<String> = []
     // The trash flag of each page: a register (field 3, value in its field 1: 1 = in the trash, left out = 0 = restored). The last record in the log wins.
     var removed: [String: Bool] = [:]
+    // A page moved in the page list: its new place (a kind 55 record); the last one in the log wins over the place the page was made at.
+    var movedTo: [String: String] = [:]
     var attachmentIDs: [String] = []
     var title = "Untitled"
     var documentID: UUID?
@@ -61,19 +75,19 @@ public struct GoodnotesReader {
         continue
       }
       let m = record.message
-      if kind != .viewState, let ms = m.double(10), ms.isFinite, ms > 0 { editTimes.append(ms) }
+      if kind.countsAsEdit, let ms = m.double(10), ms.isFinite, ms > 0 { editTimes.append(ms) }
       switch kind {
       case .paper:
         guard let size = try m.message(8), let w = size.float(1), let h = size.float(2), w > 0, h > 0 else {
           report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper without a size", reason: "no width and height in field 8", records: [record.raw]))
           continue
         }
-        // Fields 5 and 6 are 1 in every paper of the owner's file, whose PDF's page 1 is the paper (page 2 is empty). They may say which page of a multi-page
-        // PDF the paper is; until a file proves it, any other value is unparsed rather than drawn on the wrong PDF page.
-        if let attachment = m.string(4), (m.varint(5) ?? 1) != 1 || (m.varint(6) ?? 1) != 1 {
-          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper on a PDF, fields 5/6 = \(m.varint(5) ?? 1)/\(m.varint(6) ?? 1)", reason: "which PDF page it uses is unknown: page 1 is used", records: [record.raw]))
+        // Field 5 is the 1-based page of the attachment's PDF the paper is (1 in every paper of the template-paper files, 1..N in a document made from a PDF: the owner's math117
+        // exams count up page by page). Field 6 is 1 in every file seen; any other value is unparsed rather than guessed.
+        if m.string(4) != nil, (m.varint(6) ?? 1) != 1 {
+          report.leaveOut(UnknownRecord(place: .document, id: record.id, label: "paper on a PDF, field 6 = \(m.varint(6) ?? 1)", reason: "what it says is unknown: ignored", records: [record.raw]))
         }
-        papers[record.id] = (GNPoint(Double(w), Double(h)), m.string(4))
+        papers[record.id] = (GNPoint(Double(w), Double(h)), m.string(4), Int(max(1, min(m.varint(5) ?? 1, 100_000)) - 1))
       case .attachment:
         attachmentIDs.append(record.id)
       case .title:
@@ -92,6 +106,8 @@ public struct GoodnotesReader {
         pageRefs.append((record.id, paper, order, Self.pageColor(m)))
       case .pageRemoval:
         removed[record.id] = try m.message(3)?.varint(1) == 1
+      case .pageOrder:
+        if let order = try m.message(3)?.string(1), !order.isEmpty { movedTo[record.id] = order }
       case .note:
         break
       default:
@@ -102,16 +118,21 @@ public struct GoodnotesReader {
     report.title = title
 
     // Reading order: the fractional-index strings compared as text (their alphabet is in ASCII order), ties by id.
+    pageRefs = pageRefs.map { ref in (ref.id, ref.paper, movedTo[ref.id] ?? ref.order, ref.color) }
     pageRefs.sort { ($0.order, $0.id) < ($1.order, $1.id) }
     var pages: [GNPage] = []
     var usedAttachments: Set<String> = []
+    var attachmentPaths: [String: String] = [:]
     for (number, ref) in pageRefs.enumerated() {
       let candidates = [Self.noteID(forPage: ref.id), Self.noteIDCarrying(forPage: ref.id)].compactMap { $0 }
       let noteID = candidates.first(where: { zip.contains("notes/\($0)") })
       var pageReport = PageDecodeReport(pageID: ref.id, noteID: noteID ?? candidates[0], order: ref.order)
       var items: [GNItem] = []
       if let noteID {
-        items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport, pageNumber: number + 1, attachment: { id in attachmentIDs.contains(id) ? try? zip.data(for: "attachments/\(id)") : nil })
+        items = try readItems(try zip.data(for: "notes/\(noteID)"), into: &pageReport, pageNumber: number + 1, attachment: { id in
+          let path = attachmentFiles[id] ?? "attachments/\(id)"
+          return zip.contains(path) ? try? zip.data(for: path) : nil
+        })
       } else {
         report.pageProblems.append("page \(number + 1) (\(ref.id)) has no note file notes/\(candidates[0]): imported empty")
       }
@@ -120,10 +141,12 @@ public struct GoodnotesReader {
         report.pageProblems.append("page \(number + 1) names paper \(ref.paper), which the file does not define: imported as Letter")
       }
       var background: GNBackground = .plain(ref.color ?? GNColor(1, 1, 1))
-      if let attachment = papers[ref.paper]?.attachment {
-        if attachmentIDs.contains(attachment), zip.contains("attachments/\(attachment)") {
+      if let paper = papers[ref.paper], let attachment = paper.attachment {
+        let file = attachmentFiles[attachment] ?? (attachmentIDs.contains(attachment) ? "attachments/\(attachment)" : nil)
+        if let file, zip.contains(file) {
           usedAttachments.insert(attachment)
-          background = .pdf(attachment: UUID(uuidString: attachment) ?? UUID(), pageIndex: 0)
+          attachmentPaths[attachment] = file
+          background = .pdf(attachment: UUID(uuidString: attachment) ?? UUID(), pageIndex: paper.pdfPage)
         } else {
           report.pageProblems.append("page \(number + 1): its paper's attachment \(attachment) is not in the file: imported on plain paper")
         }
@@ -140,10 +163,10 @@ public struct GoodnotesReader {
     var attachments: [UUID: GNAttachment] = [:]
     for id in usedAttachments.sorted() {
       guard let uuid = UUID(uuidString: id) else { continue }
-      attachments[uuid] = GNAttachment(id: uuid, data: try zip.data(for: "attachments/\(id)"))
+      attachments[uuid] = GNAttachment(id: uuid, data: try zip.data(for: attachmentPaths[id] ?? "attachments/\(id)"))
     }
     report.attachmentsUsed = attachments.count
-    let read: Set<String> = ["index.events.pb"]
+    let read: Set<String> = ["index.events.pb", "index.attachments.pb"]
     report.ignoredEntries = zip.entries.filter { !$0.isDirectory && !read.contains($0.name) && !$0.name.hasPrefix("notes/") && !$0.name.hasPrefix("attachments/") }.map { $0.name }
     let date = { (ms: Double) in Date(timeIntervalSince1970: ms / 1000) }
     return (GNDocument(title: title, pages: pages, attachments: attachments, id: documentID, createdAt: editTimes.min().map(date), modifiedAt: editTimes.max().map(date)), report)
@@ -175,8 +198,7 @@ public struct GoodnotesReader {
   /// A page's own paper colour (page field 17: a register holding a pair of colours, the first for the light look), used when the page has no PDF paper.
   static func pageColor(_ page: ProtoMessage) -> GNColor? {
     guard let pair = try? page.message(17)?.message(1)?.message(2), let c = try? pair.message(1) else { return nil }
-    guard let r = c.float(1), let g = c.float(2), let b = c.float(3), let a = c.float(4) else { return nil }
-    return GNColor(r, g, b, a)
+    return GNColor(c.float(1) ?? 0, c.float(2) ?? 0, c.float(3) ?? 0, c.float(4) ?? 0)
   }
 
   func readItems(_ data: Data, into report: inout PageDecodeReport, pageNumber: Int, attachment: (String) -> Data?) throws -> [GNItem] {
@@ -199,6 +221,15 @@ public struct GoodnotesReader {
         report.leaveOut(UnknownRecord(place: .page(number: pageNumber, noteID: report.noteID, recordIndex: raw.recordIndex + 1), id: raw.id, label: "picture", reason: "\(error)", records: raw.records))
       }
     }
+    for raw in contents.textBoxes {
+      if raw.isDeleted {
+        report.tombstones += 1
+        continue
+      }
+      let words = RTFText.plain(raw.message.bytes(6) ?? [])
+      report.leaveOut(UnknownRecord(place: .page(number: pageNumber, noteID: report.noteID, recordIndex: raw.recordIndex + 1), id: raw.id, label: "text box",
+                                    reason: "ravenink has no text boxes; the words are in the report: \(words.isEmpty ? "(none)" : "\"\(words)\"")", records: raw.records))
+    }
     for raw in contents.items {
       if raw.isDeleted {
         report.tombstones += 1
@@ -211,25 +242,29 @@ public struct GoodnotesReader {
           leaveOut(raw, label: "item class \(raw.kind.map(String.init) ?? "none")", reason: "no decoder for format \(image.format)")
           continue
         }
-        guard let content = try decoder.decode(raw, image: image) else {
+        let contents = try decoder.decode(raw, image: image)
+        if contents.isEmpty {
           report.emptyItems += 1
           continue
         }
         let z = raw.z
         let tie = raw.zTiebreak
-        switch content {
-        case .stroke(let s):
-          report.strokes += 1
-          report.strokeNodes += 1 + 2 * s.segments.count
-        case .line: report.lines += 1
-        case .image: report.images += 1
+        for content in contents {
+          switch content {
+          case .stroke(let s):
+            report.strokes += 1
+            report.strokeNodes += 1 + 2 * s.segments.count
+          case .line: report.lines += 1
+          case .polyline, .ellipse: report.shapes += 1
+          case .image: report.images += 1
+          }
+          items.append((z, tie, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
         }
-        items.append((z, tie, GNItem(id: UUID(uuidString: raw.id) ?? UUID(), z: z, content: content)))
       } catch {
         leaveOut(raw, label: "item class \(raw.kind.map(String.init) ?? "none")", reason: "\(error)")
       }
     }
     // Items can share a place (the owner's page 2 has 24 pasted together); the place's second number orders them, so the order never depends on the file's.
-    return items.sorted { ($0.z, $0.tie) < ($1.z, $1.tie) }.map { $0.item }
+    return items.enumerated().sorted { ($0.element.z, $0.element.tie, $0.offset) < ($1.element.z, $1.element.tie, $1.offset) }.map { $0.element.item }
   }
 }

@@ -40,7 +40,7 @@ public struct GoodnotesConverter {
   public let options: ConversionOptions
   public let converters: [ContentConverter]
 
-  public init(options: ConversionOptions = ConversionOptions(), converters: [ContentConverter] = [StrokeConverter(), LineConverter(), ImageConverter()]) {
+  public init(options: ConversionOptions = ConversionOptions(), converters: [ContentConverter] = [StrokeConverter(), LineConverter(), PolylineConverter(), EllipseConverter(), ImageConverter()]) {
     self.options = options
     self.converters = converters
   }
@@ -78,7 +78,7 @@ public struct GoodnotesConverter {
     }
     let id = document.id.map(DeterministicID.notebook(documentID:)) ?? DeterministicID.notebook(pageIDs: document.pages.map { $0.id })
     let tone = pages.first.map { CoverTone(page: $0).rawValue } ?? "dark"
-    return ConvertedNotebook(id: id, createdAt: document.createdAt, modifiedAt: document.modifiedAt, coverTone: tone, title: document.title, pages: pages, content: content, assets: assets, pageReports: reports)
+    return ConvertedNotebook(id: id, createdAt: document.createdAt, modifiedAt: document.modifiedAt, coverTone: tone, title: options.title ?? document.title, pages: pages, content: content, assets: assets, pageReports: reports)
   }
 
   private func makePage(_ gn: GNPage, id: PageID, attachments: [UUID: GNAttachment], pdfAssets: [UUID: AssetID], notes: inout [String]) throws -> (Page, PageGeometry, String) {
