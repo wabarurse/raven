@@ -2,8 +2,8 @@ import SwiftUI
 import InkCore
 import InkUI
 
-/// The pen's popover (a second tap on the pen): the colours, the three widths, the thickness, pressure and sharpness sliders, and a preview of the line
-/// those make. Black and white, like everything else; the swatches keep their colours.
+/// The pen's popover (a second tap on the pen): the colours, the pressure and sharpness sliders, and a preview of the line those make. The thickness is not here: it is set on the
+/// size buttons of the tool row (a second tap on the selected size). Black and white, like everything else; the swatches keep their colours.
 struct PenSettings: View {
   @ObservedObject var model: NotebookScreenModel
   @ObservedObject var presets: ToolPresets
@@ -29,7 +29,6 @@ struct PenSettings: View {
           .labelsHidden()
           .accessibilityIdentifier("pen-color-picker")
       }
-      scaledSlider("Thickness", value: model.configuration.thickness, scale: PenConfiguration.thicknessScale, format: "%.1f", id: "pen-thickness") { model.setThickness($0) }
       slider("Pressure", value: model.configuration.pressureSensitivity, format: "%.0f", percent: true, id: "pen-pressure") { model.setSensitivity($0) }
       slider("Sharpness", value: model.configuration.tipSharpness, format: "%.0f", percent: true, id: "pen-sharpness") { model.setSharpness($0) }
       StrokePreview(thickness: model.configuration.thickness, color: Color(ink: model.configuration.color))
@@ -41,13 +40,6 @@ struct PenSettings: View {
     .foregroundStyle(Mono.fg)
     .background(Color(hex: 0x101010))
     .preferredColorScheme(.dark)
-  }
-
-  private func scaledSlider(_ title: String, value: Double, scale: SliderScale, format: String, id: String, set: @escaping (Double) -> Void) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-      HStack { Text(title); Spacer(); Text(String(format: format, value)).foregroundStyle(Mono.muted) }.font(Mono.caption(12))
-      Slider(value: Binding(get: { scale.position(of: value) }, set: { set(scale.value(at: $0)) }), in: 0...1).tint(Mono.fg).accessibilityIdentifier(id)
-    }
   }
 
   private func slider(_ title: String, value: Double, format: String, percent: Bool, id: String, set: @escaping (Double) -> Void) -> some View {
@@ -99,6 +91,13 @@ struct EraserSettings: View {
         .pickerStyle(.segmented)
         .accessibilityIdentifier("eraser-mode")
         Text(model.eraser.mode == .precise ? "Cuts the ink under the ring; the rest of the stroke stays." : "Removes every stroke the ring touches.")
+          .font(Mono.caption(11)).foregroundStyle(Mono.muted).fixedSize(horizontal: false, vertical: true)
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Toggle("Auto deselect", isOn: Binding(get: { model.eraser.autoDeselect }, set: { model.setEraserAutoDeselect($0) }))
+          .font(Mono.caption(12)).tint(Mono.muted)
+          .accessibilityIdentifier("eraser-auto-deselect")
+        Text("After each erase the tool you had before comes back.")
           .font(Mono.caption(11)).foregroundStyle(Mono.muted).fixedSize(horizontal: false, vertical: true)
       }
     }

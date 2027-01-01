@@ -101,6 +101,7 @@ public struct InkNotebookContext {
     var c = store.configuration
     if let v = settings["size"].flatMap(Double.init) { c.size = v }
     if let mode = settings["mode"].flatMap(EraserMode.init(rawValue:)) { c.mode = mode }
+    if let v = settings["autoDeselect"].flatMap(Bool.init) { c.autoDeselect = v }
     store.configuration = c
   }
 

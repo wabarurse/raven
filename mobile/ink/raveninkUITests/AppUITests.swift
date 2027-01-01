@@ -314,7 +314,7 @@ final class AppUITests: XCTestCase {
     XCTAssertEqual(app.buttons["toolbar-swatch-FF6B5E"].value as? String, "selected")
     snap("tool-row")
     app.revealInToolRow(app.buttons["pen-button"]).tap()   // second tap: the popover
-    exists(app.sliders["pen-thickness"], "the pen's settings")
+    exists(app.sliders["pen-sharpness"], "the pen's settings")
     snap("pen-popover")
   }
 

@@ -10,7 +10,8 @@ final class EraserTests: InkTestCase {
   static let blankPage = ["-RAVENINK_CALIBRATION", "1"]
   /// The eraser's diameter in page units for the tests that measure it.
   static let size = 20.0
-  static func eraser(_ size: Double = EraserTests.size, _ mode: String = "precise") -> [String] { ["-RAVENINK_ERASER", "size=\(size),mode=\(mode)"] }
+  /// The eraser in hand. Most tests erase more than once, so it stays in hand (auto deselect off) unless the test is about it.
+  static func eraser(_ size: Double = EraserTests.size, _ mode: String = "precise", autoDeselect: Bool = false) -> [String] { ["-RAVENINK_ERASER", "size=\(size),mode=\(mode),autoDeselect=\(autoDeselect)"] }
   let eraserBudgetMs = Double(ProcessInfo.processInfo.environment["RAVENINK_ERASER_CPU_BUDGET_MS"] ?? "") ?? 1.0
 
   override func setUp() {
@@ -284,6 +285,39 @@ final class EraserTests: InkTestCase {
     let at = aligned.viewPoint(of: CGPoint(x: 300, y: Self.pageTop + 520))
     let g = try XCTUnwrap(gap(in: shot, row: Int((Double(at.y) * scale).rounded()), around: Int((Double(at.x) * scale).rounded()), scale: scale, zoom: aligned.zoom), "the gap is still there")
     XCTAssertEqual(g.width, Self.size, accuracy: 1.6)
+  }
+
+  func testTheToolBeforeTheEraserComesBackAfterAnEraseAndStaysWhenAutoDeselectIsOff() throws {
+    let r0 = try launch(extra: Self.flags + Self.blankPage + Self.eraser(autoDeselect: true))
+    var r = try align(CGPoint(x: 300, y: 520), to: r0.screenCentre)
+    let c = r.screenCentre
+    let base = r0.strokes
+    let half = lineHalf(r)
+    func drawAndErase() throws -> Readout {
+      draw(line(from: CGPoint(x: c.x - half, y: c.y), to: CGPoint(x: c.x + half, y: c.y)), over: 0.8)
+      selectEraser()
+      press(at: c, hold: 0.5)
+      return try atRest("erased")
+    }
+    r = try drawAndErase()
+    XCTAssertEqual(r.tool, "pen", "the pen, in hand before the eraser, is back after the erase")
+    XCTAssertEqual(app.buttons["pen-button"].value as? String, "selected")
+    XCTAssertEqual(r.strokes, base + 2, "the line is in two pieces")
+    app.buttons["undo-button"].tap()
+    r = try readout(where: { $0.strokes == base + 1 }, "one undo brings the line back whole")
+
+    app.buttons["eraser-button"].tap()
+    app.buttons["eraser-button"].tap()   // in hand: its popover
+    let toggle = app.switches["eraser-auto-deselect"]
+    XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+    XCTAssertEqual(toggle.value as? String, "1", "on by default")
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()   // the switch, at the row's right end
+    XCTAssertEqual(toggle.value as? String, "0")
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.96)).tap()   // closes the popover
+    Thread.sleep(forTimeInterval: 0.5)
+    press(at: c, hold: 0.5)
+    r = try atRest("erased again")
+    XCTAssertEqual(r.tool, "eraser", "with the option off the eraser stays in hand")
   }
 
   func testThePenStillWorksAfterErasing() throws {

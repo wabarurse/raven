@@ -25,6 +25,8 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   public let eraserConfiguration: EraserConfigurationStore
   public let preferences: InkPreferences
   public let tools: ToolController
+  /// What the stylus queue feeds: the tools, with the eraser's "auto deselect" on top (the queue holds its sink weakly).
+  private let stylusSink: EraserAutoDeselect
   private let options: InkLaunchOptions
   private let context: InkNotebookContext
   /// The app's own chrome (the SwiftUI navigation, tab and tool rows) sits above this view instead of over it: nothing of the notebook needs to
@@ -126,6 +128,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       layout: { session.layout }, camera: { time in recorder.camera(at: time) },
       eraser: context.eraser, cursor: context.cursor, eraserStatistics: context.eraserStatistics, selection: selection)
     tools = ToolController(tools: ToolFactory.makeTools(environment), initial: context.options.tool.map { ToolID($0) } ?? .pen)
+    stylusSink = EraserAutoDeselect(tools: tools, eraser: context.eraser)
     super.init(nibName: nil, bundle: nil)
     tools.keepLassoInHand(whileSelecting: selection.state)   // a pasted copy is a selection: the lasso takes it
     Self.alive += 1
@@ -190,7 +193,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     startPersistence()
     if let problem = context.openError { showFailure(problem) }
 
-    stylusQueue.sink = tools
+    stylusQueue.sink = stylusSink
     // A new stroke from rest starts a new measurement, as a new finger gesture does.
     stylusQueue.onStrokeBegan = { [weak self] in
       guard let self, self.session.movement.phase == .idle else { return }

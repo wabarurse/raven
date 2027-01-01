@@ -98,6 +98,7 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   func setColour(_ colour: InkColor) { context.configuration.configuration.color = colour }
   func setEraserSize(_ v: Double) { context.eraser.configuration.size = v }
   func setEraserMode(_ mode: EraserMode) { context.eraser.configuration.mode = mode }
+  func setEraserAutoDeselect(_ on: Bool) { context.eraser.configuration.autoDeselect = on }
   func selectTool(_ identifier: ToolID) { controller.selectTool(identifier) }
   func setPencilOnly(_ on: Bool) { context.preferences.drawWithPencilOnly = on }
   /// The gallery: the system's photo picker (a generated picture in a test run that inserts those).

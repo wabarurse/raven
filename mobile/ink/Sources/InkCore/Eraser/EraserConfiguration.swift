@@ -13,22 +13,33 @@ public enum EraserMode: String, Codable, CaseIterable, Equatable {
 public struct EraserConfiguration: Equatable, Codable {
   public var size: Double
   public var mode: EraserMode
+  /// After an erase gesture the previous tool comes back into hand (see `EraserAutoDeselect`).
+  public var autoDeselect: Bool
 
   public static let sizeRange = 3.0...150.0
   /// Logarithmic like the pen's thickness: fine control over the small sizes most erasing uses.
   public static let sizeScale = SliderScale.logarithmic(sizeRange)
   public static let `default` = EraserConfiguration(size: 18, mode: .precise)
 
-  public init(size: Double, mode: EraserMode) {
+  public init(size: Double, mode: EraserMode, autoDeselect: Bool = true) {
     self.size = size
     self.mode = mode
+    self.autoDeselect = autoDeselect
+  }
+
+  /// A saved configuration from before `autoDeselect` existed has no such key: it keeps its size and mode and gets the default.
+  public init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    size = try c.decode(Double.self, forKey: .size)
+    mode = try c.decode(EraserMode.self, forKey: .mode)
+    autoDeselect = try c.decodeIfPresent(Bool.self, forKey: .autoDeselect) ?? Self.default.autoDeselect
   }
 
   public var radius: Double { size / 2 }
 
   public var sanitized: EraserConfiguration {
     let s = size.isFinite ? min(max(size, Self.sizeRange.lowerBound), Self.sizeRange.upperBound) : Self.default.size
-    return EraserConfiguration(size: s, mode: mode)
+    return EraserConfiguration(size: s, mode: mode, autoDeselect: autoDeselect)
   }
 }
 
