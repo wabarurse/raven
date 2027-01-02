@@ -35,6 +35,8 @@ final class SelectionMenuController {
     func menuDidAct()
     /// "Ask" was picked: the selected area is asked about.
     func menuAsk()
+    /// False while an answer is coming in: one question at a time.
+    var menuCanAsk: Bool { get }
   }
 
   /// A system dismissal (a tap elsewhere) is taken as the user's "away" after this long: the lasso tool reads the same tap and decides for
@@ -55,6 +57,7 @@ final class SelectionMenuController {
       editMenu.itemsFor = { [weak self] mode in
         SelectionMenuItem.items(for: mode, singlePicture: self?.selection.singlePicture != nil, asking: true)
       }
+      editMenu.isEnabled = { [weak self] item in item != .ask || self?.host?.menuCanAsk != false }
       editMenu.install(on: host.menuContainer)
     }
   }

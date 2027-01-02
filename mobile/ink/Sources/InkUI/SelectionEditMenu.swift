@@ -19,6 +19,8 @@ final class SelectionEditMenu: NSObject, UIEditMenuInteractionDelegate {
   var targetRect: ((SelectionMenuMode) -> CGRect?)?
   /// The entries of a menu (a selection that is one picture has Share and Crop): the owner knows the selection.
   var itemsFor: ((SelectionMenuMode) -> [SelectionMenuItem])?
+  /// Whether an entry can be picked now (one that cannot is greyed out).
+  var isEnabled: (SelectionMenuItem) -> Bool = { _ in true }
   /// The menu is on the screen (or about to be): from the present call to the system's dismissal.
   private(set) var isUp = false
   /// What was asked for last (nil: nothing; the owner compares it with what is wanted now).
@@ -51,7 +53,7 @@ final class SelectionEditMenu: NSObject, UIEditMenuInteractionDelegate {
   func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
     guard let mode else { return UIMenu(options: .displayInline, children: []) }
     let actions = (itemsFor?(mode) ?? SelectionMenuItem.items(for: mode)).map { item in
-      UIAction(title: item.title, attributes: item.isDestructive ? .destructive : []) { [weak self] _ in self?.onPick?(item) }
+      UIAction(title: item.title, attributes: !isEnabled(item) ? .disabled : item.isDestructive ? .destructive : []) { [weak self] _ in self?.onPick?(item) }
     }
     return UIMenu(options: .displayInline, children: actions)
   }

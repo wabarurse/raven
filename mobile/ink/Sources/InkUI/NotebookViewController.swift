@@ -1008,6 +1008,7 @@ extension NotebookViewController: SelectionMenuController.Host {
 
   func menuDidAct() { refreshReadout() }
   func menuAsk() { ask.beginFromSelection() }
+  var menuCanAsk: Bool { !ask.session.state.stage.isRunning }
   func menuPictureData(for asset: AssetID) -> Data? { try? context.assets.data(for: asset) }
 
 }
