@@ -24,7 +24,7 @@ import InkCore
 ///                            generated-content run keeps nothing on disk
 ///   -RAVENINK_FRESH 1        delete that notebook and the test settings before opening
 ///   -RAVENINK_PENCIL_ONLY 0  start with "draw with Pencil only" off (a finger draws; two fingers move)
-///   -RAVENINK_ERASER "k=v,..." the eraser in hand: size (page units, the diameter), mode (precise or stroke)
+///   -RAVENINK_ERASER "k=v,..." the eraser in hand: size (page units, the diameter), mode (precise or stroke), autoDeselect (true or false)
 ///   -RAVENINK_TOOL eraser    start with this tool in hand (pen is the default)
 ///   -RAVENINK_TEST_IMAGE WxH the toolbar's image button inserts a generated W x H picture (four coloured quadrants; a different
 ///                            one each time) instead of opening the photo picker, which a UI test cannot drive; "1" is 1200x800

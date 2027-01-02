@@ -7,7 +7,7 @@ final class PenColorTests: InkTestCase {
   func testSwatchesTappedManyTimesKeepTheAppResponsive() throws {
     var r = try launch(extra: Self.blank)
     app.buttons["pen-button"].tap()
-    XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.sliders["pen-sharpness"].waitForExistence(timeout: 5))
     // The app's swatches (ToolPresets.defaultColours).
     let hexes = ["F3F3F3", "F7B382", "FF6B5E", "56B8FF", "FF85C8", "6BDB7C"]
     for round in 0..<4 {
@@ -22,7 +22,7 @@ final class PenColorTests: InkTestCase {
     var r = try launch(extra: Self.blank)
     try XCTSkipIf(r.viewport.width < 700, "the picker is a popover on an iPad and a sheet on an iPhone: driven on the iPad")
     app.buttons["pen-button"].tap()
-    XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.sliders["pen-sharpness"].waitForExistence(timeout: 5))
     let picker = app.descendants(matching: .any)["pen-color-picker"]
     XCTAssertTrue(picker.exists)
     picker.tap()
@@ -37,7 +37,7 @@ final class PenColorTests: InkTestCase {
     try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/picker1.png"))
     // The sliders (a spectrum tap near the picker's edge can close it where the popover is smaller, as on the iPad Pro 11: open it again).
     if !app.buttons["Sliders"].waitForExistence(timeout: 3) {
-      if !app.sliders["pen-thickness"].exists { app.buttons["pen-button"].tap() }
+      if !app.sliders["pen-sharpness"].exists { app.buttons["pen-button"].tap() }
       app.descendants(matching: .any)["pen-color-picker"].tap()
       XCTAssertTrue(app.buttons["Sliders"].waitForExistence(timeout: 5), "the picker opens again")
     }
@@ -62,7 +62,7 @@ extension PenColorTests {
     try XCTSkipIf(r.viewport.width < 700, "the picker is a popover on an iPad and a sheet on an iPhone: driven on the iPad")
     for round in 0..<3 {
       app.buttons["pen-button"].tap()
-      XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5), "round \(round): the pen popover")
+      XCTAssertTrue(app.sliders["pen-sharpness"].waitForExistence(timeout: 5), "round \(round): the pen popover")
       app.buttons["pen-swatch-FF6B5E"].tap()
       app.buttons["pen-swatch-56B8FF"].tap()
       app.descendants(matching: .any)["pen-color-picker"].tap()
@@ -70,12 +70,12 @@ extension PenColorTests {
       app.buttons["Sliders"].tap()
       app.sliders["sliderRed"].adjust(toNormalizedSliderPosition: 0.3 + CGFloat(round) * 0.2)
       var tries = 0
-      while app.sliders["pen-thickness"].exists && tries < 3 {
+      while app.sliders["pen-sharpness"].exists && tries < 3 {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.7)).tap()
         tries += 1
         usleep(600_000)
       }
-      XCTAssertFalse(app.sliders["pen-thickness"].exists, "round \(round): the popover went away after \(tries) taps")
+      XCTAssertFalse(app.sliders["pen-sharpness"].exists, "round \(round): the popover went away after \(tries) taps")
       app.buttons["lasso-button"].tap()
       r = try readout(where: { $0.tool == "lasso" }, "round \(round): the toolbar answers")
       app.buttons["pen-button"].tap()
@@ -98,7 +98,7 @@ extension PenColorTests {
     let r = try launch(extra: Self.blank + ["-RAVENINK_TEST_P3_PICK", "1"])
     XCTAssertTrue(r.pen.hasSuffix("/00FF00"), "the wide-gamut green became sRGB green: \(r.pen)")
     app.buttons["pen-button"].tap()
-    XCTAssertTrue(app.sliders["pen-thickness"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.sliders["pen-sharpness"].waitForExistence(timeout: 5))
     app.buttons["pen-swatch-FF6B5E"].tap()
     _ = try readout(where: { $0.pen.hasSuffix("/FF6B5E") }, "and the app answers")
   }

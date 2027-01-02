@@ -441,6 +441,41 @@ final class EraserToolTests: XCTestCase {
     XCTAssertNil(rig.cursor.ring)
   }
 
+  // MARK: Auto deselect
+
+  /// An erase of the first line at page (250, 100): down, a move, and either the lift or a cancel.
+  private func erase(_ sink: StylusInputSink, _ rig: Rig, _ box: CameraBox, lift: Bool) {
+    sink.stylusBegan(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(250, 100))]))
+    sink.stylusMoved(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(260, 100), t: 100.05)]))
+    XCTAssertEqual(rig.controller.active.identifier, "eraser", "never switched mid-gesture")
+    if lift { sink.stylusEnded(StylusBatch(kind: .pencil, samples: [sample(rig, box, Vec2(270, 100), t: 100.1)])) } else { sink.stylusCancelled(.secondFinger) }
+  }
+
+  func testTheToolBeforeTheEraserComesBackWhenAnEraseEndsNotWhenItIsCancelled() {
+    for (before, autoDeselect, lift, expected) in [("pen", true, true, "pen"), ("lasso", true, true, "lasso"), ("pen", false, true, "eraser"), ("pen", true, false, "eraser")] as [(ToolID, Bool, Bool, ToolID)] {
+      let (rig, box) = makeRig()
+      let lines = fillLines(rig)
+      rig.eraser.configuration.autoDeselect = autoDeselect
+      rig.controller.select(before)
+      rig.controller.select("eraser")
+      erase(EraserAutoDeselect(tools: rig.controller, eraser: rig.eraser), rig, box, lift: lift)
+      XCTAssertEqual(rig.controller.active.identifier, expected, "\(before), auto deselect \(autoDeselect), lift \(lift)")
+      XCTAssertNil(rig.cursor.ring)
+      XCTAssertEqual(rig.commands.undoCount, 1, "the erase is committed either way")
+      if expected == before && lift {
+        XCTAssertEqual(rig.controller.previousIdentifier, "eraser", "a Pencil double tap still goes to the eraser")
+        rig.commands.undo()
+        XCTAssertEqual(page(rig).strokes, lines, "one undo brings the ink back")
+      }
+    }
+  }
+
+  func testAnEraserFromAnOldInstallKeepsItsSizeAndModeAndGetsAutoDeselectOn() {
+    let defaults = UserDefaults(suiteName: "ink-eraser-old-\(UUID().uuidString)")!
+    defaults.set(Data(#"{"size":40,"mode":"stroke"}"#.utf8), forKey: EraserConfigurationStore.defaultsKey)
+    XCTAssertEqual(EraserConfigurationStore(defaults: defaults).configuration, EraserConfiguration(size: 40, mode: .stroke, autoDeselect: true))
+  }
+
   // MARK: Configuration
 
   func testTheConfigurationIsSanitizedPersistedAndObserved() {
