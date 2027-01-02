@@ -103,7 +103,7 @@ final class PictureTests: XCTestCase {
     await r.service.idle()
     let newHash = try XCTUnwrap(r.server.listedPages(notebook.id).values.first)
     XCTAssertNotEqual(oldHash, newHash)
-    XCTAssertEqual(r.server.pictureUploads.map { String($0.split(separator: "/")[1]) }, [newHash], "only the current version was drawn and sent")
+    XCTAssertEqual(r.server.pictureUploads.map { String($0.split(separator: "/").last!) }, [newHash], "only the current version was drawn and sent")
   }
 
   func testAPageOrNotebookThatGoesWhileItIsDrawnIsSkippedQuietly() async throws {

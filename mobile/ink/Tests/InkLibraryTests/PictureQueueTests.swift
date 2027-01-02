@@ -48,6 +48,7 @@ final class PictureQueueTests: XCTestCase {
     let again = queue.next(now: t0.addingTimeInterval(30), allowed: { _ in true })!
     queue.failed(again, now: t0.addingTimeInterval(30))
     XCTAssertEqual(queue.earliestDue, t0.addingTimeInterval(30 + 120), "the second wait is longer")
+    _ = queue.next(now: t0.addingTimeInterval(1000), allowed: { _ in true })   // the third try goes through
     queue.finished(id(1))
     queue.enqueue(id(1), priority: .afterPush, rank: day(1), now: t0)
     let fresh = queue.next(now: t0, allowed: { _ in true })!

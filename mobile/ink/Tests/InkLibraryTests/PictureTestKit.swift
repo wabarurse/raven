@@ -29,7 +29,8 @@ final class FakeRenderer: PageRendering {
 final class FakeConditions: PictureConditions {
   var allowed = Set(PicturePriority.allCases)
   var checks = 0
-  func allows(_ priority: PicturePriority) -> Bool { checks += 1; return allowed.contains(priority) }
+  /// The ask's own request goes whatever the owner is doing (as the app's conditions do).
+  func allows(_ priority: PicturePriority) -> Bool { checks += 1; return priority == .requested || allowed.contains(priority) }
 }
 
 /// A notebook of `pages` pages with a stroke on each (so each has a page file), saved and ready to push.
