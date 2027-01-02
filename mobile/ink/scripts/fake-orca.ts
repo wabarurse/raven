@@ -331,6 +331,7 @@ function startServer(settings: Settings) {
     const chosen = pick(question);
     let controllerRef: ReadableStreamDefaultController<Uint8Array> | undefined;
     const isClosed = (): boolean => seen.closed;
+    let failed = false;
     let queue: Promise<void> = Promise.resolve();
     const put = (bytes: string): Promise<void> => {
       queue = queue.then(async () => {
@@ -379,6 +380,7 @@ function startServer(settings: Settings) {
       },
       fail: async (message, delayMs = 0) => {
         await write(`data: ${JSON.stringify({ error: { message, type: "server_error" } })}\n\n`, delayMs);
+        failed = true;
       },
       wait: (ms) => sleep(ms * settings.speed),
     };
@@ -399,8 +401,10 @@ function startServer(settings: Settings) {
             clearInterval(beat);
           }
           if (!seen.closed) {
-            await write(chunk({}, "stop"));
-            await write("data: [DONE]\n\n");
+            if (!failed) {
+              await write(chunk({}, "stop"));
+              await write("data: [DONE]\n\n");
+            }
             seen.finished = true;
             if (!isClosed()) {
               controller.close();

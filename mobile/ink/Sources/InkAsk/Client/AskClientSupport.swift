@@ -12,6 +12,9 @@ public struct AskClientConfiguration: Equatable {
   public var maximumBodyBytes = 12 * 1024 * 1024
   /// The answer's text line (the rare words) is cut to this many characters.
   public var maximumTextLength = 160
+  /// A 409 (this conversation is still answering the last question) took nothing, so it is asked again after `conflictDelay`, this many times, before the owner is told.
+  public var conflictRetries = 4
+  public var conflictDelay: TimeInterval = 1.5
 
   public init() {}
 }

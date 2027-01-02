@@ -117,6 +117,8 @@ extension AskClientConfiguration {
   static var quick: AskClientConfiguration {
     var c = AskClientConfiguration()
     c.silenceTimeout = 0.3
+    c.conflictRetries = 2
+    c.conflictDelay = 0.02
     return c
   }
 }

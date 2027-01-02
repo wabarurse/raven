@@ -21,6 +21,8 @@ final class AskSettingsTests: XCTestCase {
       ("https://devserver.tail1234.ts.net:8443", "https://devserver.tail1234.ts.net:8443"),
       ("  https://devserver.tail1234.ts.net:8443/  ", "https://devserver.tail1234.ts.net:8443"),
       ("devserver.tail1234.ts.net:8443", "https://devserver.tail1234.ts.net:8443"),
+      ("https://devserver.tail1234.ts.net/orcaxraven", "https://devserver.tail1234.ts.net/orcaxraven"),
+      ("  https://devserver.tail1234.ts.net/orcaxraven/ \n", "https://devserver.tail1234.ts.net/orcaxraven"),
       ("http://100.101.102.103:8080", "http://100.101.102.103:8080"),
       ("", nil), ("   ", nil), ("ftp://host", nil), ("https://", nil), ("not an address at all", nil),
     ]

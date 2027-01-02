@@ -144,12 +144,12 @@ final class AskSessionTests: XCTestCase {
       ("unreachable", .init(refuse: true), "can't reach orca — on tailscale?"),
       ("not allowed", .init(status: 403, steps: [body("Tailscale login is not allowed")]), "not allowed from this device"),
       ("busy", .init(status: 503, steps: [body("3 questions are already being answered")]), "3 questions are already being answered"),
-      ("already answering", .init(status: 409, steps: [body("this conversation is already answering")]), "this conversation is already answering"),
+      ("still answering", .init(status: 409, steps: [body("this conversation is already answering")]), "still answering the last one"),
       ("dropped", .init(steps: [.events([opLine(smallLine)]), .fail]), "the answer stopped early"),
       ("agent", .init(steps: [.events([errorEvent("the agent ran out of budget")])]), "the agent ran out of budget"),
     ]
     for item in cases {
-      let session = session([item.connection])
+      let session = session(Array(repeating: item.connection, count: item.connection.status == 409 ? 3 : 1))
       session.open(); session.setQuestion("keep me"); session.send()
       await settle(session, until: isFailed, timeout: 4)
       guard case .failed(let problem) = session.state.stage else { XCTFail("\(item.name): \(session.state.stage)"); continue }

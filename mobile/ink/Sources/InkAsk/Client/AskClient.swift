@@ -5,7 +5,7 @@ import InkCore
 ///
 /// One request, one response. The answer is server-sent events; the text of the chunks is cut anywhere and is read as lines, one op per line. Closing the connection
 /// (`stop()`) is how an ask is cancelled. There is no resume: a connection that breaks, or says nothing for `silenceTimeout`, before the end ends the ask as `dropped`
-/// (what was drawn stays, and the question can be asked again); nothing is posted twice on its own.
+/// (what was drawn stays, and the question can be asked again); nothing is posted twice on its own, except after a 409 (nothing was accepted then).
 ///
 /// One client is one ask, used once. It runs on the main actor; only the network work happens elsewhere.
 @MainActor
@@ -67,25 +67,36 @@ public final class AskClient {
   // MARK: The exchange
 
   private func exchange(_ body: Data) async -> AskEnd {
-    let response: AskHTTPStream
-    do {
-      response = try await transport.stream(AskHTTPRequest(path: "v1/chat/completions", body: body))
-    } catch {
-      return stopped || Task.isCancelled ? .stopped : .failed(.unreachable)
+    var conflicts = 0
+    while true {
+      let response: AskHTTPStream
+      do {
+        response = try await transport.stream(AskHTTPRequest(path: "v1/chat/completions", body: body))
+      } catch {
+        return stopped || Task.isCancelled ? .stopped : .failed(.unreachable)
+      }
+      if stopped || Task.isCancelled { return .stopped }
+      if response.status == 409 {
+        // Nothing was accepted: the conversation is still answering the last question (a closed bar, a drop). Asking again is safe; a moment usually is enough.
+        conflicts += 1
+        if conflicts > configuration.conflictRetries { return .failed(.rejected(status: 409, message: "still answering the last one")) }
+        try? await Task.sleep(nanoseconds: UInt64(configuration.conflictDelay * 1e9))
+        if stopped || Task.isCancelled { return .stopped }
+        continue
+      }
+      guard (200..<300).contains(response.status) else {
+        return .failed(.rejected(status: response.status, message: await errorText(response.body)))
+      }
+      lastActivity = .now
+      let end = await withTaskGroup(of: AskEnd.self) { group in
+        group.addTask { await self.read(response.body) }
+        group.addTask { await self.watchForSilence() }
+        let first = await group.next() ?? .failed(.dropped)
+        group.cancelAll()
+        return first
+      }
+      return stopped || Task.isCancelled ? .stopped : end
     }
-    if stopped || Task.isCancelled { return .stopped }
-    guard (200..<300).contains(response.status) else {
-      return .failed(.rejected(status: response.status, message: await errorText(response.body)))
-    }
-    lastActivity = .now
-    let end = await withTaskGroup(of: AskEnd.self) { group in
-      group.addTask { await self.read(response.body) }
-      group.addTask { await self.watchForSilence() }
-      let first = await group.next() ?? .failed(.dropped)
-      group.cancelAll()
-      return first
-    }
-    return stopped || Task.isCancelled ? .stopped : end
   }
 
   /// The words of an HTTP error: the OpenAI error object's message, or what the body says.

@@ -42,6 +42,8 @@ final class FakeOrcaTests: XCTestCase {
     let base = try XCTUnwrap(baseURL)
     var configuration = AskClientConfiguration()
     configuration.silenceTimeout = 3
+    configuration.conflictRetries = 1
+    configuration.conflictDelay = 0.05
     let sink = RecordingSink()
     let client = AskClient(transport: URLSessionAskTransport(baseURL: base), configuration: configuration, sink: sink)
     client.observers.add(sink)
@@ -81,7 +83,7 @@ final class FakeOrcaTests: XCTestCase {
     try startServer()
     let error = try await ask("[error]")
     XCTAssertEqual(error.end, .failed(.agent("the agent ran out of budget")))
-    for (code, words) in [(403, "rejected on purpose (403)"), (409, "rejected on purpose (409)"), (503, "rejected on purpose (503)")] {
+    for (code, words) in [(403, "rejected on purpose (403)"), (503, "rejected on purpose (503)")] {
       let r = try await ask("[reject\(code)]")
       XCTAssertEqual(r.end, .failed(.rejected(status: code, message: words)))
     }
@@ -100,7 +102,7 @@ final class FakeOrcaTests: XCTestCase {
     let first = start("a")
     try await Task.sleep(nanoseconds: 400_000_000)
     let again = try await ask("[draw]", conversation: "a")
-    XCTAssertEqual(again.end, .failed(.rejected(status: 409, message: "this conversation is already answering")))
+    XCTAssertEqual(again.end, .failed(.rejected(status: 409, message: "still answering the last one")), "asked again a few times, then told")
     let second = start("b")
     try await Task.sleep(nanoseconds: 400_000_000)
     let third = try await ask("[draw]", conversation: "c")

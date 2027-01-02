@@ -78,7 +78,6 @@ final class AskClientTests: XCTestCase {
       ("an error in the stream", .init(steps: [.events([opLine(smallLine), errorEvent("out of budget")])]), .failed(.agent("out of budget")), ["o1"]),
       ("silence", .init(steps: [.events([beat, opLine(smallLine)]), .hang]), .failed(.dropped), ["o1"]),
       ("403", .init(status: 403, steps: [.data(Data(#"{"error":{"message":"not allowed from this device"}}"#.utf8))]), .failed(.rejected(status: 403, message: "not allowed from this device")), []),
-      ("409", .init(status: 409, steps: [.data(Data(#"{"error":{"message":"this conversation is already answering"}}"#.utf8))]), .failed(.rejected(status: 409, message: "this conversation is already answering")), []),
       ("503", .init(status: 503, steps: [.data(Data(#"{"error":{"message":"3 questions are already being answered"}}"#.utf8))]), .failed(.rejected(status: 503, message: "3 questions are already being answered")), []),
       ("no body", .init(status: 400, steps: []), .failed(.rejected(status: 400, message: "")), []),
       ("unreachable", .init(refuse: true), .failed(.unreachable), []),
@@ -90,6 +89,24 @@ final class AskClientTests: XCTestCase {
       XCTAssertEqual(result.sink.ids, item.ids, item.name)
       XCTAssertEqual(transport.requests.count, 1, "\(item.name): never posted twice on its own")
     }
+  }
+
+  func testAnErrorEventEndsTheStreamWithoutDone() async {
+    let result = await run(ScriptedTransport([.init(steps: [.events([opLine(smallLine), errorEvent("the agent ran out of budget")])])]))
+    XCTAssertEqual(result.end, .failed(.agent("the agent ran out of budget")), "the error's own words, not \"connection lost\"")
+  }
+
+  func testAConversationThatIsStillAnsweringIsAskedAgainAFewTimes() async {
+    let busy = ScriptedTransport.Connection(status: 409, steps: [.data(Data(#"{"error":{"message":"this conversation is already answering"}}"#.utf8))])
+    let ok = ScriptedTransport.Connection(steps: [.events(answer([smallLine]))])
+    let recovers = ScriptedTransport([busy, busy, ok])
+    let first = await run(recovers)
+    XCTAssertEqual(first.end, .finished, "a 409 took nothing: after a moment the same question is accepted")
+    XCTAssertEqual(recovers.requests.count, 3)
+    let stuck = ScriptedTransport([busy, busy, busy, busy])
+    let second = await run(stuck)
+    XCTAssertEqual(second.end, .failed(.rejected(status: 409, message: "still answering the last one")))
+    XCTAssertEqual(stuck.requests.count, 3, "the first try and two more, as the test's configuration says")
   }
 
   func testSilenceWithHeartbeatsIsNotAFailure() async {
