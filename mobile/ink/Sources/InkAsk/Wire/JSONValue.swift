@@ -4,7 +4,7 @@ import Foundation
 /// a missing field to the accessors below, never an error, so a line the contract does not know about cannot crash the client.
 /// Numbers may arrive as strings ("12.5"): the model that writes the ops sometimes quotes them, and a failed draw is only
 /// told to the agent with its next question.
-public indirect enum JSONValue: Equatable, Decodable {
+public enum JSONValue: Equatable {
   case null
   case bool(Bool)
   case number(Double)
@@ -12,20 +12,20 @@ public indirect enum JSONValue: Equatable, Decodable {
   case array([JSONValue])
   case object([String: JSONValue])
 
-  public init(from decoder: Decoder) throws {
-    let c = try decoder.singleValueContainer()
-    if c.decodeNil() { self = .null }
-    else if let v = try? c.decode(Bool.self) { self = .bool(v) }
-    else if let v = try? c.decode(Double.self) { self = .number(v) }
-    else if let v = try? c.decode(String.self) { self = .string(v) }
-    else if let v = try? c.decode([JSONValue].self) { self = .array(v) }
-    else if let v = try? c.decode([String: JSONValue].self) { self = .object(v) }
-    else { self = .null }
-  }
-
   /// One line of the stream as a value; nil when it is not JSON.
   public static func parse(_ data: Data) -> JSONValue? {
-    try? JSONDecoder().decode(JSONValue.self, from: data)
+    // Not JSONDecoder: with a value of any type it throws and catches for every number, 5 ms for a 400-point stroke.
+    (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)).map(JSONValue.init(any:))
+  }
+
+  private init(any value: Any) {
+    switch value {
+    case let v as NSNumber: self = CFGetTypeID(v) == CFBooleanGetTypeID() ? .bool(v.boolValue) : .number(v.doubleValue)
+    case let v as String: self = .string(v)
+    case let v as [Any]: self = .array(v.map(JSONValue.init(any:)))
+    case let v as [String: Any]: self = .object(v.mapValues(JSONValue.init(any:)))
+    default: self = .null
+    }
   }
 
   public subscript(key: String) -> JSONValue? {

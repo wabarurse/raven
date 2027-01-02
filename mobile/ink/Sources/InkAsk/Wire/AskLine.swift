@@ -17,9 +17,9 @@ public struct NeedRequest: Equatable {
   }
 }
 
-/// One line of the answer's stream. Decoding never fails for a line that is JSON: an unknown type, or a known one with fields
+/// One line of the answer's stream. Reading never fails for a line that is JSON: an unknown type, or a known one with fields
 /// that are missing or of the wrong type, is `.unknown` (it still carries its `n`, so the counter has no hole).
-public struct AskLine: Equatable, Decodable {
+public struct AskLine: Equatable {
   public enum Payload: Equatable {
     case queued(ahead: Int)
     case start
@@ -38,11 +38,6 @@ public struct AskLine: Equatable, Decodable {
   public init(n: Int?, payload: Payload) {
     self.n = n
     self.payload = payload
-  }
-
-  public init(from decoder: Decoder) throws {
-    let json = try JSONValue(from: decoder)
-    self.init(json: json)
   }
 
   public init(json: JSONValue) {

@@ -21,9 +21,8 @@ private final class PlaybackRecorder: DraftPlaybackObserver {
 }
 
 final class PlaybackTests: XCTestCase {
-  private let notebook = TestNotebook()
   private let clock = ManualClock()
-  private lazy var draft = DraftDrawing(pages: notebook)
+  private let draft = DraftDrawing(notebook: notebook)
   private let recorder = PlaybackRecorder()
 
   private func playback(_ configuration: PlaybackConfiguration = PlaybackConfiguration()) -> DraftPlayback {
@@ -79,15 +78,6 @@ final class PlaybackTests: XCTestCase {
     XCTAssertNil(recorder.grows.last ?? nil)
     let lengths = recorder.grows.compactMap { $0 }.filter { $0.stroke.id == draft.ops[0].strokes[0].id }.map { drawnLength($0.stroke) }
     XCTAssertEqual(lengths, lengths.sorted(), "a stroke only grows")
-  }
-
-  func testTheDraftHasEverythingAtOnceWhatIsShownCatchesUp() {
-    let p = playback()
-    line("a"); line("b")
-    XCTAssertEqual(draft.ops.count, 2)
-    XCTAssertTrue(p.revealedStrokes(on: notebook.pages[1].id).isEmpty)
-    p.finishNow()
-    XCTAssertEqual(p.revealedStrokes(on: notebook.pages[1].id), draft.strokes(on: notebook.pages[1].id))
   }
 
   func testThePenSpeedsUpSoItIsNeverMoreThanTheLagBehindTheStream() {
@@ -146,6 +136,30 @@ final class PlaybackTests: XCTestCase {
     for lag in lags { XCTAssertEqual(lag, 420.0 / 420 + 0.0, accuracy: 0.1, "a 420 unit line takes a second when nothing else waits") }
   }
 
+  func testAStrokeAfterAPauseStartsAtItsStartAtTheNaturalSpeed() {
+    let p = playback()
+    for i in 0..<30 { line("burst\(i)", y: 10 + Double(i) * 20) }
+    p.finishNow()
+    clock.now += 20
+    line("later", y: 700)
+    clock.now += 1.0 / 60
+    p.tick()
+    XCTAssertEqual(drawnLength(p.growing!.stroke), 7, accuracy: 0.5, "one frame of pen: not the time nothing was drawn, nor the work finishNow skipped")
+  }
+
+  func testAFrameIsCheapWithTheLargestAnswerWaiting() {
+    let p = playback()
+    let text = decodeOp(#"{"k":"text","x":10,"y":10,"size":8,"text":"\#(String(repeating: "writing ", count: 120))"}"#)
+    for i in 0..<20 { XCTAssertTrue(draft.applyDraw(id: "t\(i)", op: text).ok) }
+    XCTAssertGreaterThan(p.pendingStrokeCount, 15_000)
+    clock.now += 0.0001
+    p.tick()
+    let start = Date()
+    for _ in 0..<100 { clock.now += 1e-6; p.tick() }
+    let each = Date().timeIntervalSince(start) / 100
+    XCTAssertLessThan(each, 0.0005)
+  }
+
   // MARK: Ending early, undo, keep
 
   func testFinishNowShowsTheRest() {
@@ -185,7 +199,7 @@ final class PlaybackTests: XCTestCase {
 
   func testKeepAndClearWhilePlaying() {
     for keep in [true, false] {
-      let fresh = DraftDrawing(pages: notebook)
+      let fresh = DraftDrawing(notebook: notebook)
       let recording = PlaybackRecorder()
       let p = DraftPlayback(draft: fresh, clock: clock)
       p.observers.add(recording)
@@ -196,8 +210,8 @@ final class PlaybackTests: XCTestCase {
       XCTAssertLessThan(recording.revealed.count, 4, "still playing")
       let store = StrokeStore()
       if keep {
-        let command = fresh.keep(into: store)
-        XCTAssertEqual((command as? AskDrawingCommand)?.strokeCount, 4, "keep has everything received, played or not")
+        let command = fresh.keep(into: store, existing: Set(notebook.pages.map(\.id)))
+        XCTAssertEqual((command as? AskDrawingCommand)?.pages.flatMap(\.strokes).count, 4, "keep has everything received, played or not")
       } else {
         fresh.clear()
       }

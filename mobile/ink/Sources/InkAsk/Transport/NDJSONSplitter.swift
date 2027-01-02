@@ -7,7 +7,6 @@ public struct NDJSONSplitter {
   public let maximumLineLength: Int
   private var buffer = Data()
   private var dropping = false
-  public private(set) var droppedLines = 0
 
   public init(maximumLineLength: Int = 64 * 1024) {
     self.maximumLineLength = maximumLineLength
@@ -28,7 +27,6 @@ public struct NDJSONSplitter {
         buffer.append(byte)
         if buffer.count > maximumLineLength {
           dropping = true
-          droppedLines += 1
           buffer.removeAll(keepingCapacity: true)
         }
       }

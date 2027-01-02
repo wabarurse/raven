@@ -56,6 +56,7 @@ type Context = {
 
 const fallback: Script = () => Promise.resolve();
 const BODY_LIMIT = 12 * 1024 * 1024;
+const PICTURE_LIMIT = 5_000_000;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 function isObject(value: unknown): value is JsonObject {
@@ -141,7 +142,7 @@ function parseAsk(body: Json): AskData | string {
   const free = Array.isArray(freeValue) ? freeValue.flatMap((item) => rectFrom(item) ?? []).slice(0, 5) : [];
   const png = stringField(selection, "png");
   const size = png === undefined ? undefined : pngSize(png);
-  const pictureOk = size !== undefined && Math.max(size.width, size.height) <= 2000;
+  const pictureOk = size !== undefined && (png?.length ?? 0) <= PICTURE_LIMIT && Math.max(size.width, size.height) <= 2000;
   return { id, question, pageNumber: number, pageCount: count, pageWidth: width, pageHeight: height, free, selection: box, pictureOk };
 }
 
@@ -526,6 +527,9 @@ function startServer(settings: Settings) {
           return json(503, { error: "20 questions are waiting, try again in a moment" });
         }
       }
+      if (parsed.question.includes("[notsetup]")) {
+        return json(503, { error: "the plugin is not set up yet: choose a chat for it in orca" });
+      }
       if (waiting() >= settings.queueLimit || asks.size >= settings.maxAsks) {
         return json(503, { error: "too many questions are waiting" });
       }
@@ -551,7 +555,7 @@ function startServer(settings: Settings) {
       asks.set(parsed.id, ask);
       const { script } = pickScript(parsed.question);
       if (!parsed.pictureOk) {
-        ask.lines.push(JSON.stringify({ n: 1, t: "error", message: "the selection picture is not a PNG of at most 2000 px" }));
+        ask.lines.push(JSON.stringify({ n: 1, t: "error", message: "the selection picture is not a PNG of at most 2000 px and 5 MB" }));
         ask.finished = true;
       } else {
         void run(ask, script);

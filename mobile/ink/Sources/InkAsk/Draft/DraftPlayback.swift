@@ -67,31 +67,28 @@ public final class DraftPlayback: DraftDrawingObserver {
     let profile: StrokeProfile
     let duration: Double
     let deadline: TimeInterval
-    var finishesAt = 0.0
   }
 
   public let observers = ObserverList<DraftPlaybackObserver>()
   public let configuration: PlaybackConfiguration
   private let clock: PlaybackClock
-  private weak var draft: DraftDrawing?
 
   private var queue: [Item] = []
   private var head = 0
   private var current: Item?
   private var elapsed = 0.0
   private var pause = 0.0
-  /// Natural pen time (strokes and lifts) handed out so far and used so far, since the queue was last empty: an item is due when
-  /// `workDone` reaches its `finishesAt`.
+  /// Natural pen time (strokes and lifts) handed out and used since the playback was last idle.
   private var workQueued = 0.0
   private var workDone = 0.0
+  /// Where the pen must be, and by when (in `workDone`'s time, and the clock's): the last stroke of each op still to be finished. What a tick looks at, instead of every stroke waiting.
+  private var targets: [(finishesAt: Double, deadline: TimeInterval)] = []
   private var lastTick: TimeInterval
   private var revealed: [PageID: [Stroke]] = [:]
   private var revealedByOp: [String: [StrokeID]] = [:]
-  private var strokeOwner: [StrokeID: String] = [:]
   private var wasBusy = false
 
   public init(draft: DraftDrawing, clock: PlaybackClock = SystemPlaybackClock(), configuration: PlaybackConfiguration = PlaybackConfiguration()) {
-    self.draft = draft
     self.clock = clock
     self.configuration = configuration
     lastTick = clock.now
@@ -118,8 +115,8 @@ public final class DraftPlayback: DraftDrawingObserver {
     let step = min(max(now - lastTick, 0), configuration.maximumFrameStep)
     lastTick = now
     guard isBusy else { return }
-    var budget = step * speedUp(at: now)
-    var finished: [PlayedStroke] = []
+    var budget = step * speedUp(since: now - step, step: step)
+    var finished: [Item] = []
     while true {
       if pause > 0 {
         let used = min(pause, budget)
@@ -142,7 +139,7 @@ public final class DraftPlayback: DraftDrawingObserver {
       }
       budget -= left
       workDone += left
-      finished.append(PlayedStroke(page: item.page, stroke: item.profile.stroke))
+      finished.append(item)
       current = nil
       elapsed = 0
       pause = head < queue.count ? configuration.liftPause : 0
@@ -152,44 +149,36 @@ public final class DraftPlayback: DraftDrawingObserver {
 
   /// Shows everything that is left.
   public func finishNow() {
-    var finished: [PlayedStroke] = []
-    if let item = current { finished.append(PlayedStroke(page: item.page, stroke: item.profile.stroke)) }
+    let finished = (current.map { [$0] } ?? []) + queue[head...]
     current = nil
     elapsed = 0
     pause = 0
-    while let item = dequeue() { finished.append(PlayedStroke(page: item.page, stroke: item.profile.stroke)) }
+    queue = []
+    head = 0
     publish(finished)
   }
 
   /// How many times faster than natural the pen must move now for every stroke to be done within `maximumLag` of its arrival.
-  private func speedUp(at now: TimeInterval) -> Double {
-    var needed = 1.0
-    func consider(_ item: Item) {
-      needed = max(needed, (item.finishesAt - workDone) / max(item.deadline - now, 0.05))
-    }
-    if let current { consider(current) }
-    for i in head..<queue.count { consider(queue[i]) }
+  private func speedUp(since last: TimeInterval, step: TimeInterval) -> Double {
+    targets.removeAll { $0.finishesAt <= workDone + 1e-9 }
+    let needed = targets.reduce(1) { max($0, ($1.finishesAt - workDone) / max($1.deadline - last, step, 1e-6)) }
     return min(needed, configuration.maximumSpeedUp)
   }
 
   private func progress(of item: Item) -> Double { item.duration > 0 ? min(max(elapsed / item.duration, 0), 1) : 1 }
 
-  private func publish(_ finished: [PlayedStroke]) {
-    for play in finished {
-      revealed[play.page, default: []].append(play.stroke)
+  private func publish(_ finished: [Item]) {
+    for item in finished {
+      revealed[item.page, default: []].append(item.profile.stroke)
+      revealedByOp[item.opID, default: []].append(item.profile.stroke.id)
     }
-    for (opID, ids) in revealedIDs(of: finished) { revealedByOp[opID, default: []] += ids }
-    if !finished.isEmpty { observers.notify { $0.playback(self, didReveal: finished) } }
-    observers.notify { $0.playback(self, didGrow: self.growing) }
+    if !finished.isEmpty {
+      let strokes = finished.map { PlayedStroke(page: $0.page, stroke: $0.profile.stroke) }
+      observers.notify { $0.playback(self, didReveal: strokes) }
+    }
+    let growing = growing
+    observers.notify { $0.playback(self, didGrow: growing) }
     updateBusy()
-  }
-
-  private func revealedIDs(of finished: [PlayedStroke]) -> [String: [StrokeID]] {
-    var out: [String: [StrokeID]] = [:]
-    for play in finished {
-      if let op = strokeOwner[play.stroke.id] { out[op, default: []].append(play.stroke.id) }
-    }
-    return out
   }
 
   private func updateBusy() {
@@ -202,13 +191,21 @@ public final class DraftPlayback: DraftDrawingObserver {
   // MARK: The queue
 
   private func enqueue(_ op: DraftOp) {
+    if !isBusy {
+      // The pen starts now: no time has passed for it since the last tick, and nothing is owed from before.
+      lastTick = clock.now
+      workQueued = 0
+      workDone = 0
+      targets = []
+    }
+    let deadline = clock.now + configuration.maximumLag
     for stroke in op.strokes {
       let profile = StrokeProfile(stroke)
       let duration = max(profile.total / configuration.penSpeed, configuration.minimumStrokeTime)
       workQueued += duration + configuration.liftPause
-      queue.append(Item(opID: op.id, page: op.page, profile: profile, duration: duration, deadline: clock.now + configuration.maximumLag, finishesAt: workQueued))
-      strokeOwner[stroke.id] = op.id
+      queue.append(Item(opID: op.id, page: op.page, profile: profile, duration: duration, deadline: deadline))
     }
+    targets.append((workQueued - configuration.liftPause, deadline))
   }
 
   private func dequeue() -> Item? {
@@ -234,37 +231,32 @@ public final class DraftPlayback: DraftDrawingObserver {
     var removedIDs: [StrokeID] = []
     queue = Array(queue[head...].filter { !gone.contains($0.opID) })
     head = 0
-    var growingRemoved = false
-    if let item = current, gone.contains(item.opID) {
+    let removedGrowing = current.map { gone.contains($0.opID) } ?? false
+    if let item = current, removedGrowing {
       removedIDs.append(item.profile.stroke.id)
       current = nil
       elapsed = 0
-      pause = 0
-      growingRemoved = true
     }
-    workQueued = 0
-    workDone = 0
-    if var item = current {
+    if current == nil, queue.isEmpty { pause = 0 }
+    // What is left, timed again from where the pen is.
+    workDone = elapsed
+    workQueued = pause
+    targets = []
+    if let item = current {
+      targets.append((item.duration, item.deadline))
       workQueued = item.duration + configuration.liftPause
-      workDone = elapsed
-      item.finishesAt = workQueued
-      current = item
     }
     for i in queue.indices {
       workQueued += queue[i].duration + configuration.liftPause
-      queue[i].finishesAt = workQueued
+      if i == queue.count - 1 || queue[i + 1].opID != queue[i].opID { targets.append((workQueued - configuration.liftPause, queue[i].deadline)) }
     }
-    for id in gone {
-      guard let ids = revealedByOp.removeValue(forKey: id) else { continue }
-      removedIDs += ids
-    }
+    for id in gone { removedIDs += revealedByOp.removeValue(forKey: id) ?? [] }
     if !removedIDs.isEmpty {
       let set = Set(removedIDs)
       for (page, strokes) in revealed { revealed[page] = strokes.filter { !set.contains($0.id) } }
+      observers.notify { $0.playback(self, didRemove: removedIDs) }
     }
-    for op in ops { for stroke in op.strokes { strokeOwner[stroke.id] = nil } }
-    if !removedIDs.isEmpty { observers.notify { $0.playback(self, didRemove: removedIDs) } }
-    if growingRemoved { observers.notify { $0.playback(self, didGrow: nil) } }
+    if removedGrowing { observers.notify { $0.playback(self, didGrow: nil) } }
     updateBusy()
   }
 }

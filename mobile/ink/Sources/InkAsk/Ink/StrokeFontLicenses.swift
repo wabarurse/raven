@@ -1,6 +1,6 @@
 import Foundation
 
-/// The notices the bundled font data must travel with (for an "acknowledgements" screen; the same texts are in mobile/ink/LICENSES).
+/// The notices the bundled font data must travel with (both licences ask that the app lets its user read them).
 public enum StrokeFontLicenses {
   public static let emsTech = #"""
 EMS Tech (the single-line font the text ops are drawn with)

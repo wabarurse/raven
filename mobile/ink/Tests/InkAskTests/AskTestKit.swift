@@ -42,7 +42,7 @@ final class ScriptedTransport: AskTransport {
     var status = 200
     var steps: [Step] = []
     var refuse = false
-    var endsCleanly = true
+    var stalls = false
   }
 
   private let lock = NSLock()
@@ -64,6 +64,7 @@ final class ScriptedTransport: AskTransport {
       return queue.isEmpty ? nil : queue.removeFirst()
     }
     guard let connection = next, !connection.refuse else { throw URLError(.cannotConnectToHost) }
+    if connection.stalls { try await Task.sleep(nanoseconds: 60_000_000_000) }
     let body = AsyncThrowingStream<Data, Error> { continuation in
       let task = Task {
         for step in connection.steps {
@@ -132,18 +133,27 @@ extension AskClientConfiguration {
     c.backoffCap = 0.04
     c.needTimeout = 0.3
     c.maximumFailedAttempts = 3
+    c.maximumFailedPosts = 2
     return c
   }
 }
 
-final class TestNotebook: AskPageDirectory {
-  let pages = [AskPageInfo(id: PageID(), size: Vec2(612, 792)), AskPageInfo(id: PageID(), size: Vec2(612, 792)), AskPageInfo(id: PageID(), size: Vec2(300, 300))]
-  var askedPage = 2
-  func page(number: Int) -> AskPageInfo? { pages.indices.contains(number - 1) ? pages[number - 1] : nil }
-}
+let notebook = AskNotebook(pages: [Vec2(612, 792), Vec2(612, 792), Vec2(300, 300)].map { AskPageInfo(id: PageID(), size: $0) }, askedPage: 2)
 
 final class ManualClock: PlaybackClock {
   var now: TimeInterval = 1000
 }
 
-func decodeOp(_ json: String) -> AskOp { try! JSONDecoder().decode(AskOp.self, from: Data(json.utf8)) }
+func decodeOp(_ json: String) -> AskOp { AskOp(json: JSONValue.parse(Data(json.utf8)) ?? .null) }
+
+struct SplitMix: RandomNumberGenerator {
+  var state: UInt64
+  init(seed: UInt64) { state = seed }
+  mutating func next() -> UInt64 {
+    state &+= 0x9E3779B97F4A7C15
+    var z = state
+    z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+    z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+    return z ^ (z >> 31)
+  }
+}

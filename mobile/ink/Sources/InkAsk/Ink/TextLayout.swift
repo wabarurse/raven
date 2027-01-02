@@ -6,85 +6,83 @@ import InkCore
 struct TextLayout {
   static let maximumLines = 80
 
-  enum Alignment: Equatable {
-    case left
-    /// `x` is the middle of the text: every line is centred on it.
-    case center
-  }
-
   let font: GlyphFont
 
   init(font: GlyphFont = StrokeFont.standard) { self.font = font }
 
+  /// A character ready to be placed: its glyph (looked up once) and how wide it is in font units.
+  struct Letter {
+    var glyph: FontGlyph
+    var isSpace = false
+    var isNewline = false
+  }
+
   /// The pen paths. `(x, y)` is the top left of the first line, or its top middle when centred.
-  func polylines(text: String, x: Double, y: Double, size: Double, maxWidth: Double, align: Alignment = .left) -> [[Vec2]] {
+  func polylines(text: String, x: Double, y: Double, size: Double, maxWidth: Double, align: TextAlign = .left) -> [[Vec2]] {
+    place(wrap(letters(text), width: maxWidth * font.lineHeight / size), x: x, y: y, size: size, align: align)
+  }
+
+  /// The text centred on `center`, at the biggest size (at most `size`) at which it fits `box` when wrapped to its width; at `minimum` it may be taller than the box.
+  func polylines(text: String, centeredIn box: Vec2, at center: Vec2, size: Double, minimum: Double) -> (lines: [[Vec2]], size: Double) {
+    let letters = letters(text)
+    var size = size
+    while true {
+      let lines = wrap(letters, width: box.x * font.lineHeight / size)
+      let height = Double(min(lines.count, TextLayout.maximumLines)) * size
+      if height <= box.y || size <= minimum {
+        return (place(lines, x: center.x, y: center.y - height / 2, size: size, align: .center), size)
+      }
+      size = max(size * 0.92, minimum)
+    }
+  }
+
+  func letters(_ text: String) -> [Letter] {
+    TextNormalizer.characters(of: text, font: font).map { Letter(glyph: font.glyph(for: $0), isSpace: $0 == " ", isNewline: $0 == "\n") }
+  }
+
+  private func width(_ letters: [Letter]) -> Double { letters.reduce(0) { $0 + $1.glyph.advance } }
+
+  private func place(_ lines: [[Letter]], x: Double, y: Double, size: Double, align: TextAlign) -> [[Vec2]] {
     let scale = size / font.lineHeight
     var out: [[Vec2]] = []
-    for (index, line) in wrap(text, width: maxWidth, scale: scale).enumerated() {
-      if index >= TextLayout.maximumLines { break }
-      var pen = align == .center ? x - width(of: line, scale: scale) / 2 : x
+    for (index, line) in lines.prefix(TextLayout.maximumLines).enumerated() {
+      var pen = align == .center ? x - width(line) * scale / 2 : x
       let top = y + Double(index) * size
-      for scalar in line {
-        let glyph = font.glyph(for: scalar)
-        for stroke in glyph.strokes {
+      for letter in line {
+        for stroke in letter.glyph.strokes {
           out.append(stroke.map { Vec2(pen + $0.x * scale, top + ($0.y - font.lineTop) * scale) })
         }
-        pen += glyph.advance * scale
+        pen += letter.glyph.advance * scale
       }
     }
     return out
   }
 
-  func width(of line: [Unicode.Scalar], scale: Double) -> Double {
-    line.reduce(0) { $0 + font.glyph(for: $1).advance * scale }
-  }
-
-  /// The biggest size, at most `size`, at which the text wrapped to `box`'s width fits its height (down to `minimum`), and the lines it makes.
-  func fitting(_ text: String, in box: Vec2, size: Double, minimum: Double) -> (size: Double, lines: [[Unicode.Scalar]]) {
-    var current = size
-    while true {
-      let lines = wrap(text, width: box.x, scale: current / font.lineHeight)
-      if Double(lines.count) * current <= box.y || current <= minimum { return (max(current, minimum), lines) }
-      current = max(current * 0.92, minimum)
-    }
-  }
-
-  /// The lines, as characters.
-  func wrap(_ text: String, width: Double, scale: Double) -> [[Unicode.Scalar]] {
-    let chars = TextNormalizer.characters(of: text, font: font)
-    func advance(_ s: Unicode.Scalar) -> Double { font.glyph(for: s).advance * scale }
-    var lines: [[Unicode.Scalar]] = []
-    for paragraph in chars.split(separator: "\n", omittingEmptySubsequences: false) {
-      var line: [Unicode.Scalar] = []
+  /// The lines; `width` in font units. One pass over the letters, whatever the width: the text comes from the server.
+  func wrap(_ letters: [Letter], width: Double) -> [[Letter]] {
+    let width = width + 1e-6, space = Letter(glyph: font.glyph(for: " "), isSpace: true)
+    var lines: [[Letter]] = []
+    for paragraph in letters.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+      var line: [Letter] = []
       var lineWidth = 0.0
-      var words = paragraph.split(separator: " ", omittingEmptySubsequences: true).map { Array($0) }
-      if words.isEmpty { lines.append([]); continue }
-      var i = 0
-      while i < words.count {
-        let word = words[i]
-        let wordWidth = word.reduce(0) { $0 + advance($1) }
-        let gap = line.isEmpty ? 0 : advance(" ")
-        if !line.isEmpty, lineWidth + gap + wordWidth > width {
+      for word in paragraph.split(whereSeparator: \.isSpace) {
+        if !line.isEmpty, word.reduce(lineWidth + space.glyph.advance, { $0 + $1.glyph.advance }) <= width {
+          line.append(space)
+          lineWidth += space.glyph.advance
+        } else if !line.isEmpty {
           lines.append(line)
           line = []
           lineWidth = 0
-          continue
         }
-        if line.isEmpty, wordWidth > width, word.count > 1 {
-          var fit = 0
-          var taken = 0.0
-          while fit < word.count - 1, taken + advance(word[fit]) <= width { taken += advance(word[fit]); fit += 1 }
-          fit = max(fit, 1)
-          line = Array(word[..<fit])
-          lines.append(line)
-          line = []
-          words[i] = Array(word[fit...])
-          continue
+        for letter in word {
+          if !line.isEmpty, lineWidth + letter.glyph.advance > width {
+            lines.append(line)
+            line = []
+            lineWidth = 0
+          }
+          line.append(letter)
+          lineWidth += letter.glyph.advance
         }
-        if !line.isEmpty { line.append(" "); lineWidth += gap }
-        line.append(contentsOf: word)
-        lineWidth += wordWidth
-        i += 1
       }
       lines.append(line)
     }

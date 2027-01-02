@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import InkCore
 
 /// The pen the answer draws with when an op names none: the colour of its ink and how thick it is.
@@ -28,6 +29,7 @@ struct OpInterpreter {
   static let maximumPoints = 400
   static let maximumTextLength = 1000
   static let maximumFunctions = 4
+  static let maximumRange = 1e12
   /// A frame (rect, ellipse, text, graph, highlight) that overhangs the page by no more than this is moved onto it.
   static let nudge = 40.0
   static let highlightAlpha = 0.35
@@ -76,12 +78,12 @@ struct OpInterpreter {
       let dense = CurveSampler.catmullRom(points).map { PathPoint($0, r: radius) }
       output = InkOutput(paths: [InkPath(dense, smooth: true)], color: color)
     case .text(let spec):
-      guard ok(spec.x, spec.y), spec.size.isFinite, spec.size > 0, !spec.text.isEmpty, spec.text.count <= OpInterpreter.maximumTextLength else { return .failure(.invalid) }
+      guard ok(spec.x, spec.y), spec.size.isFinite, spec.size > 0, !spec.text.isEmpty, okLength(spec.text) else { return .failure(.invalid) }
       if let m = spec.maxWidth, !m.isFinite { return .failure(.invalid) }
       let size = min(max(spec.size, OpInterpreter.minimumTextSize), OpInterpreter.maximumTextSize)
       let room = spec.align == .center ? 2 * min(spec.x, pageSize.x - spec.x) - 16 : pageSize.x - spec.x - 8
       let wrapAt = min(max(spec.maxWidth ?? room, size), OpInterpreter.maximumCoordinate)
-      let lines = layout.polylines(text: spec.text, x: spec.x, y: spec.y, size: size, maxWidth: wrapAt, align: spec.align == .center ? .center : .left)
+      let lines = layout.polylines(text: spec.text, x: spec.x, y: spec.y, size: size, maxWidth: wrapAt, align: spec.align)
       guard !lines.isEmpty else { return .failure(.invalid) }
       let textRadius = textRadius(size: size, explicit: finite(op.width) != nil, radius: radius)
       output = InkOutput(paths: lines.map { InkPath($0.map { PathPoint($0, r: textRadius) }) }, color: color)
@@ -92,9 +94,10 @@ struct OpInterpreter {
       isFrame = true
     case .highlight(let frame):
       guard let f = normalised(frame), f.width >= 1, f.height >= 1 else { return .failure(.invalid) }
+      // Cut to the page before it is filled with bars: a bar is as thick as the frame is long, and the clip below only sees its centre line.
+      guard let visible = OpInterpreter.visiblePart(of: f, on: pageSize) else { return .failure(.outside) }
       let hex = op.colorHex ?? style.highlightHex
-      output = InkOutput(paths: highlightBars(f), color: InkColor(RGBA(hex: hex, alpha: OpInterpreter.highlightAlpha)), unionized: true)
-      isFrame = true
+      output = InkOutput(paths: highlightBars(visible), color: InkColor(RGBA(hex: hex, alpha: OpInterpreter.highlightAlpha)), unionized: true)
     }
     let page = Rect(origin: .zero, size: pageSize)
     if isFrame { output = moved(onto: page, output) }
@@ -111,8 +114,11 @@ struct OpInterpreter {
   private func okLabel(_ label: BoxLabel?) -> Bool {
     guard let label else { return true }
     if let size = label.size, !size.isFinite { return false }
-    return label.text.count <= OpInterpreter.maximumTextLength
+    return okLength(label.text)
   }
+
+  /// Counted in code points: one visible character can carry thousands of accents.
+  private func okLength(_ text: String) -> Bool { text.unicodeScalars.count <= OpInterpreter.maximumTextLength }
 
   /// The label of a shape: centred in the part of the frame the shape leaves free (`inner`: how much of the frame's width and height that is),
   /// kept from touching the line, shrunk (down to the smallest readable size) or wrapped to fit. A shape too small to hold text is drawn without it.
@@ -122,11 +128,9 @@ struct OpInterpreter {
     let room = Vec2(frame.width * inner - 2 * pad, frame.height * inner - 2 * pad)
     guard room.x >= 12, room.y >= OpInterpreter.minimumTextSize else { return [] }
     let wanted = min(max(label.size ?? 20, OpInterpreter.minimumTextSize), OpInterpreter.maximumTextSize)
-    let fit = layout.fitting(label.text, in: room, size: wanted, minimum: OpInterpreter.minimumTextSize)
-    let top = frame.mid.y - Double(fit.lines.count) * fit.size / 2
-    let lines = layout.polylines(text: label.text, x: frame.mid.x, y: top, size: fit.size, maxWidth: room.x, align: .center)
+    let fit = layout.polylines(text: label.text, centeredIn: room, at: frame.mid, size: wanted, minimum: OpInterpreter.minimumTextSize)
     let r = textRadius(size: fit.size, explicit: false, radius: radius)
-    return lines.map { InkPath($0.map { PathPoint($0, r: r) }) }
+    return fit.lines.map { InkPath($0.map { PathPoint($0, r: r) }) }
   }
 
   // MARK: Checks
@@ -138,6 +142,12 @@ struct OpInterpreter {
 
   private func ok(_ values: Double...) -> Bool { values.allSatisfy { $0.isFinite && abs($0) <= OpInterpreter.maximumCoordinate } }
   private func ok(_ p: Vec2) -> Bool { ok(p.x, p.y) }
+
+  /// A range that can be plotted: not so large or so narrow that a Double cannot tell its points apart (the ticks would overflow an Int).
+  private func okRange(_ r: ClosedRange<Double>) -> Bool {
+    let largest = max(abs(r.lowerBound), abs(r.upperBound))
+    return largest <= OpInterpreter.maximumRange && r.upperBound - r.lowerBound >= max(largest * 1e-9, 1e-12)
+  }
 
   private func normalised(_ r: Rect) -> Rect? {
     guard ok(r.minX, r.minY, r.width, r.height), ok(r.maxX, r.maxY) else { return nil }
@@ -177,12 +187,12 @@ struct OpInterpreter {
     }
   }
 
-  /// A highlight as bars of ink laid side by side along the long side, overlapping, drawn as one shape: a rounded rectangle of even colour.
+  /// A highlight as bars of ink laid side by side along the long side, overlapping by three quarters (so the ends look straight), drawn as one shape: a rounded rectangle of even colour.
   private func highlightBars(_ f: Rect) -> [InkPath] {
     let horizontal = f.width >= f.height
     let thin = horizontal ? f.height : f.width, long = horizontal ? f.width : f.height
     let r = min(thin / 2, max(8, long / 30))
-    let count = max(Int(((thin - 2 * r) / r).rounded(.up)), 0) + 1
+    let count = max(Int(((thin - 2 * r) / (r / 2)).rounded(.up)), 0) + 1
     return (0..<count).map { i in
       let across = count == 1 ? thin / 2 : r + (thin - 2 * r) * Double(i) / Double(count - 1)
       let from = horizontal ? Vec2(f.minX + r, f.minY + across) : Vec2(f.minX + across, f.minY + r)
@@ -193,7 +203,7 @@ struct OpInterpreter {
 
   private func graph(_ spec: GraphSpec, radius: Double, color: InkColor) -> InkOutput? {
     guard let frame = normalised(spec.frame), frame.width >= 20, frame.height >= 20,
-          spec.xRange.upperBound > spec.xRange.lowerBound, spec.yRange.upperBound > spec.yRange.lowerBound,
+          okRange(spec.xRange), okRange(spec.yRange),
           (1...OpInterpreter.maximumFunctions).contains(spec.functions.count) else { return nil }
     var expressions: [MathExpression] = []
     for text in spec.functions {
@@ -209,24 +219,27 @@ struct OpInterpreter {
     return InkOutput(paths: paths, color: color)
   }
 
-  /// A frame that hangs over the page edge by at most `nudge` is slid back inside; a bigger overhang is left for the clip.
+  /// How far to slide a frame that hangs over the page edge by at most `nudge`, so that it is inside; a bigger overhang is left for the clip.
+  private static func slide(_ box: Rect, onto page: Vec2) -> Vec2 {
+    guard box.width <= page.x, box.height <= page.y, box.minX >= -nudge, box.minY >= -nudge, box.maxX <= page.x + nudge, box.maxY <= page.y + nudge else { return .zero }
+    return Vec2(box.minX < 0 ? -box.minX : min(page.x - box.maxX, 0), box.minY < 0 ? -box.minY : min(page.y - box.maxY, 0))
+  }
+
+  private static func visiblePart(of frame: Rect, on page: Vec2) -> Rect? {
+    let origin = frame.origin + slide(frame, onto: page)
+    let lo = simd_max(origin, .zero), hi = simd_min(origin + frame.size, page)
+    return hi.x - lo.x >= 1 && hi.y - lo.y >= 1 ? Rect(origin: lo, size: hi - lo) : nil
+  }
+
   private func moved(onto page: Rect, _ output: InkOutput) -> InkOutput {
-    var box: Rect?
-    for path in output.paths {
-      for point in path.points {
-        let b = Rect(origin: point.p, size: .zero)
-        box = box.map { $0.union(b) } ?? b
-      }
-    }
-    guard let box, box.width <= page.width, box.height <= page.height else { return output }
-    let slack = OpInterpreter.nudge
-    guard box.minX >= -slack, box.minY >= -slack, box.maxX <= page.maxX + slack, box.maxY <= page.maxY + slack else { return output }
-    let dx = box.minX < 0 ? -box.minX : (box.maxX > page.maxX ? page.maxX - box.maxX : 0)
-    let dy = box.minY < 0 ? -box.minY : (box.maxY > page.maxY ? page.maxY - box.maxY : 0)
-    guard dx != 0 || dy != 0 else { return output }
+    let points = output.paths.lazy.flatMap(\.points).map(\.p)
+    guard let first = points.first else { return output }
+    let lo = points.reduce(first) { simd_min($0, $1) }, hi = points.reduce(first) { simd_max($0, $1) }
+    let shift = OpInterpreter.slide(Rect(origin: lo, size: hi - lo), onto: page.size)
+    guard shift != .zero else { return output }
     var moved = output
     moved.paths = output.paths.map { path in
-      InkPath(path.points.map { PathPoint($0.p + Vec2(dx, dy), r: $0.r) }, smooth: path.smooth)
+      InkPath(path.points.map { PathPoint($0.p + shift, r: $0.r) }, smooth: path.smooth)
     }
     return moved
   }

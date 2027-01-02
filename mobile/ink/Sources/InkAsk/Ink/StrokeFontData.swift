@@ -1,7 +1,7 @@
 // The stroke font's data: single-line glyphs as text. One glyph per line: Unicode scalar, advance, strokes ("x,y x,y;x,y x,y": pen paths
 // separated by ";"), in font units: 1000 to the em, y up, the baseline at 0. `StrokeFont` reads them.
 //
-// Where the glyphs come from (notices in `StrokeFontLicenses`, also in mobile/ink/LICENSES):
+// Where the glyphs come from (notices in `StrokeFontLicenses`):
 //   - ASCII, Latin-1 (accents, ± × ÷ ° ² ³ ¹ ¼ ½ ¾ € ...), quotes and dashes: EMS Tech, a single-line font made by Sheldon B. Michaels and
 //     Windell H. Oskay (Evil Mad Scientist) as a derivative of Architects Daughter by Kimberly Geswein, under the SIL Open Font License 1.1.
 //     Its curves are flattened to straight pieces here.
@@ -121,7 +121,7 @@ enum StrokeFontData {
     (0xB2, 342, #"60,909 95,939 131,959 175,970 200,970 225,953 235,928 230,891 218,855 189,800 151,739 106,684 66,639 117,639 180,646 233,657 282,669"#),
     (0xB3, 326, #"60,934 79,937 144,959 191,967 230,969 254,964 266,947 265,920 249,895 205,857 150,819 103,794 164,819 218,827 252,814 266,794 265,762 238,721 196,682 152,654 98,635 79,632"#),
     (0xB4, 378, #"371,841 277,646"#),
-    (0xB7, 139, #"60,314 79,318"#),
+    (0xB7, 300, #"130,314 165,318"#),
     (0xB8, 747, #"391,16 392,-12 396,-39 401,-64 403,-87 398,-105 384,-118 357,-124 312,-123"#),
     (0xB9, 129, #"69,965 60,638"#),
     (0xBA, 302, #"150,770 126,765 99,748 78,723 62,690 60,651 74,610 95,591 117,578 149,576 189,579 221,601 241,636 242,672 237,707 218,736 207,752 189,763 167,770 150,770"#),

@@ -95,19 +95,19 @@ final class GraphAndTextTests: XCTestCase {
     let size = 20.0, scale = size / StrokeFont.standard.lineHeight
     let tests: [(String, Double)] = [("hello", 1000), ("hello world and more", 1000), ("hello\nworld", 1000), ("a\n\nb", 1000), ("one two three four five six seven", 90), ("a b c d e f g h", 20)]
     for (text, width) in tests {
-      let lines = layout.wrap(text, width: width, scale: scale)
+      let lines = layout.wrap(layout.letters(text), width: width / scale)
       for line in lines {
-        let w = line.reduce(0) { $0 + StrokeFont.standard.glyph(for: $1).advance * scale }
-        XCTAssertLessThanOrEqual(w, width + 1e-9, "'\(String(String.UnicodeScalarView(line)))' is \(w) wide in \(width)")
+        let w = line.reduce(0) { $0 + $1.glyph.advance * scale }
+        XCTAssertLessThanOrEqual(w, width + 1e-9, "'\(text)': a line \(w) wide in \(width)")
       }
     }
-    XCTAssertEqual(layout.wrap("hello\nworld", width: 1000, scale: scale).count, 2)
-    XCTAssertEqual(layout.wrap("a\n\nb", width: 1000, scale: scale).count, 3)
-    XCTAssertGreaterThan(layout.wrap("one two three four five six seven", width: 90, scale: scale).count, 2)
-    let longWord = layout.wrap(String(repeating: "W", count: 40), width: 100, scale: scale)
+    XCTAssertEqual(layout.wrap(layout.letters("hello\nworld"), width: 1000 / scale).count, 2)
+    XCTAssertEqual(layout.wrap(layout.letters("a\n\nb"), width: 1000 / scale).count, 3)
+    XCTAssertGreaterThan(layout.wrap(layout.letters("one two three four five six seven"), width: 90 / scale).count, 2)
+    let longWord = layout.wrap(layout.letters(String(repeating: "W", count: 40)), width: 100 / scale)
     XCTAssertGreaterThan(longWord.count, 3, "a word wider than the line is broken")
     XCTAssertEqual(longWord.flatMap { $0 }.count, 40, "and loses nothing")
-    XCTAssertEqual(layout.wrap("W", width: 1, scale: scale).count, 1, "a line narrower than a letter still moves on")
+    XCTAssertEqual(layout.wrap(layout.letters("W"), width: 1 / scale).count, 1, "a line narrower than a letter still moves on")
     let paths = layout.polylines(text: "Hi\nyo", x: 50, y: 60, size: 20, maxWidth: 500)
     for p in paths.flatMap({ $0 }) {
       XCTAssertTrue(p.x >= 49, "\(p)")

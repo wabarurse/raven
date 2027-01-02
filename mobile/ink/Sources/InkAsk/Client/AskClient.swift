@@ -12,7 +12,7 @@ import InkCore
 /// - Draw results go back in a batch every `resultInterval`; a need is answered through `PageImageProvider`.
 /// - `stop()` ends it on this side at once (nothing more is applied); `cancel()` also tells the server.
 ///
-/// One client is one ask, used once. It runs on the main actor; only the network work happens elsewhere.
+/// The sink and the page pictures are held until the ask is over. One client is one ask, used once. It runs on the main actor; only the network work happens elsewhere.
 @MainActor
 public final class AskClient {
   private enum ConnectionOutcome: Equatable {
@@ -24,15 +24,16 @@ public final class AskClient {
 
   private let transport: AskTransport
   private let configuration: AskClientConfiguration
-  private weak var sink: AskDrawSink?
-  private weak var pageImages: PageImageProvider?
+  private var sink: AskDrawSink?
+  private var pageImages: PageImageProvider?
   public let observers = ObserverList<AskClientObserver>()
 
   private var askID: String?
   private var started = false
   public private(set) var phase = AskPhase.idle
   private var accepted = false
-  private var lastRefusal: String?
+  /// Why the server did not take the last request (a 503), when it said so itself.
+  private var refusal: String?
   private var stopped = false
   private var job: Task<AskEnd, Never>?
   private var needTasks: [Task<Void, Never>] = []
@@ -62,7 +63,7 @@ public final class AskClient {
     askID = request.id
     setPhase(.working)
     let body: Data
-    switch encodeChecked(request) {
+    switch await Self.encodeChecked(request, maximumBytes: configuration.maximumBodyBytes) {
     case .success(let data): body = data
     case .failure(let failure): return finish(.failed(failure))
     }
@@ -97,18 +98,12 @@ public final class AskClient {
 
   // MARK: Request
 
-  private func encodeChecked(_ request: AskRequest) -> Result<Data, AskFailure> {
-    if let size = PNGHeader.pixelSize(of: request.selection.png) {
-      if max(size.width, size.height) > configuration.maximumImageSide {
-        return .failure(.invalidRequest("the picture of the selection is \(size.width)x\(size.height); at most \(configuration.maximumImageSide) px on a side"))
-      }
-    } else {
-      return .failure(.invalidRequest("the picture of the selection is not a PNG"))
+  /// Off the main thread: megabytes of base64.
+  private nonisolated static func encodeChecked(_ request: AskRequest, maximumBytes: Int) async -> Result<Data, AskFailure> {
+    guard AskPicture.isAllowed(request.selection.png) else {
+      return .failure(.invalidRequest("the picture of the selection is not a PNG of at most \(AskPicture.maximumSide) px and \(AskPicture.maximumPNGBytes) bytes"))
     }
-    guard let data = try? JSONEncoder().encode(request) else { return .failure(.invalidRequest("the request cannot be encoded")) }
-    if data.count > configuration.maximumBodyBytes {
-      return .failure(.invalidRequest("the request is \(data.count) bytes; at most \(configuration.maximumBodyBytes)"))
-    }
+    guard let data = try? JSONEncoder().encode(request), data.count <= maximumBytes else { return .failure(.invalidRequest("the question is too large to send")) }
     return .success(data)
   }
 
@@ -140,8 +135,8 @@ public final class AskClient {
       case .dropped, .dead:
         failures = progressed ? 0 : failures + 1
       }
-      if failures > configuration.maximumFailedAttempts {
-        return .failed(lastRefusal.map { .unavailable(message: $0) } ?? .unreachable)
+      if failures > (accepted ? configuration.maximumFailedAttempts : configuration.maximumFailedPosts) {
+        return .failed(refusal.map { .unavailable(message: $0) } ?? .unreachable)
       }
       emit(.reconnecting(attempt: max(failures, 1)))
       let delay = outcome == .gap ? 0 : configuration.backoff(afterFailures: max(failures - 1, 0))
@@ -150,25 +145,24 @@ public final class AskClient {
   }
 
   private func connect(_ call: AskHTTPRequest) async -> ConnectionOutcome {
-    let response: AskHTTPStream
-    do {
-      response = try await transport.stream(call)
-    } catch {
-      lastRefusal = nil
-      return .dropped
-    }
+    refusal = nil
+    // A host that is asleep answers nothing at all, not even a refusal.
+    let transport = transport
+    guard let response = await withTimeout(configuration.pingTimeout, { try? await transport.stream(call) }) else { return .dropped }
     if stopped { return .dropped }
     switch response.status {
     case 200..<300:
       accepted = true
-      lastRefusal = nil
       emit(.connected)
       return await consume(response.body)
     case 404 where call.method == .get:
       return .finished(.failed(.answerLost))
-    case 408, 425, 429, 500..<600:
+    case 503:
       let message = await errorText(response.body)
-      lastRefusal = message.isEmpty ? "the server is busy (\(response.status))" : message
+      refusal = message.isEmpty ? nil : message
+      return .dropped
+    case 408, 429, 500..<600:
+      // 502 and 504 are `tailscale serve` while the plugin reloads.
       return .dropped
     default:
       let message = await errorText(response.body)
@@ -177,13 +171,13 @@ public final class AskClient {
   }
 
   private func errorText(_ body: AsyncThrowingStream<Data, Error>) async -> String {
-    var data = Data()
-    do {
-      for try await chunk in body {
-        data.append(chunk)
-        if data.count > 2048 { break }
-      }
-    } catch {}
+    let data = await withTimeout(configuration.pingTimeout) {
+      var data = Data()
+      do {
+        for try await chunk in body where data.count <= 2048 { data.append(chunk) }
+      } catch {}
+      return data
+    } ?? Data()
     if let json = JSONValue.parse(data), let message = json["error"]?.string ?? json["message"]?.string { return message }
     return String(decoding: data.prefix(300), as: UTF8.self)
   }
@@ -248,10 +242,8 @@ public final class AskClient {
     switch payload {
     case .queued(let ahead):
       if phase != .drawing { setPhase(ahead > 0 ? .queued(ahead: ahead) : .working) }
-      emit(.queued(ahead: ahead))
     case .start:
       if phase != .drawing { setPhase(.working) }
-      emit(.started)
     case .text(let text):
       setPhase(.drawing)
       emit(.text(text))
@@ -273,14 +265,8 @@ public final class AskClient {
   private func draw(id: String, op: AskOp) {
     guard seenDraws.insert(id).inserted else { return }
     opCount += 1
-    let result: DrawResult
-    if opCount > configuration.maximumOps {
-      result = .failed(id: id, .invalid)
-    } else if let sink {
-      result = sink.applyDraw(id: id, op: op)
-    } else {
-      result = .failed(id: id, .invalid)
-    }
+    let applied = opCount <= configuration.maximumOps ? sink?.applyDraw(id: id, op: op) : nil
+    let result = applied ?? .failed(id: id, .invalid)
     pendingResults.append(result)
     emit(.drew(result))
   }
@@ -322,38 +308,37 @@ public final class AskClient {
   private func answer(_ need: NeedRequest) {
     guard seenNeeds.insert(need.id).inserted, let id = askID else { return }
     emit(.pageRequested(need))
-    let task = Task { await self.reply(to: need, ask: id) }
-    needTasks.append(task)
+    // One at a time: a picture is megabytes, and the server decides how many it asks for.
+    let previous = needTasks.last
+    needTasks.append(Task {
+      await previous?.value
+      await self.reply(to: need, ask: id)
+    })
   }
 
   private func reply(to need: NeedRequest, ask id: String) async {
-    var result = NeedResult(id: need.id, ok: false, images: nil, error: "the page is not available")
+    guard !stopped, !Task.isCancelled else { return }
+    var images: [PageImage]?
     if let provider = pageImages {
-      let limit = need.kind == .overview ? 12 : 4
       var pages: [Int] = []
-      for page in need.pages where !pages.contains(page) && pages.count < limit { pages.append(page) }
-      let asked = PageNeed(kind: need.kind, pages: pages, width: min(max(need.width, 100), configuration.maximumImageSide))
-      if let images = await withTimeout(configuration.needTimeout, { try? await provider.images(for: asked) }) {
-        result = checked(need.id, images)
-      }
+      for page in need.pages where !pages.contains(page) && pages.count < (need.kind == .overview ? 12 : 4) { pages.append(page) }
+      let pictures = need.kind == .overview ? 1 : max(pages.count, 1)
+      let asked = PageNeed(kind: need.kind, pages: pages, width: min(max(need.width, 100), AskPicture.maximumSide),
+                           maximumPNGBytes: min(AskPicture.maximumPNGBytes, (configuration.maximumBodyBytes - 64 * 1024) / pictures / 4 * 3))
+      images = await withTimeout(configuration.needTimeout) { try? await provider.images(for: asked) }
     }
-    guard !stopped, !Task.isCancelled, let body = try? JSONEncoder().encode(result) else { return }
-    for _ in 0..<2 {
+    guard let body = await Self.encodeReply(to: need.id, images, maximumBytes: configuration.maximumBodyBytes) else { return }
+    for _ in 0..<2 where !stopped && !Task.isCancelled {
       if let status = try? await transport.send(AskHTTPRequest(method: .post, path: "v1/ask/\(id)/result", body: body)), (200..<300).contains(status) { return }
-      if stopped { return }
     }
   }
 
-  private func checked(_ id: String, _ images: [PageImage]) -> NeedResult {
-    func refuse(_ why: String) -> NeedResult { NeedResult(id: id, ok: false, images: nil, error: why) }
-    guard !images.isEmpty else { return refuse("the page is not available") }
-    for image in images {
-      guard let size = PNGHeader.pixelSize(of: image.png) else { return refuse("the picture is not a PNG") }
-      if max(size.width, size.height) > configuration.maximumImageSide { return refuse("the picture is larger than \(configuration.maximumImageSide) px") }
-    }
-    let result = NeedResult(id: id, ok: true, images: images, error: nil)
-    guard let data = try? JSONEncoder().encode(result), data.count <= configuration.maximumBodyBytes else { return refuse("the pictures are too large") }
-    return result
+  private nonisolated static func encodeReply(to id: String, _ images: [PageImage]?, maximumBytes: Int) async -> Data? {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    if let images, !images.isEmpty, images.allSatisfy({ AskPicture.isAllowed($0.png) }),
+       let body = try? encoder.encode(NeedResult(id: id, ok: true, images: images, error: nil)), body.count <= maximumBytes { return body }
+    return try? JSONEncoder().encode(NeedResult(id: id, ok: false, images: nil, error: "the page is not available"))
   }
 
   @discardableResult
@@ -376,6 +361,8 @@ public final class AskClient {
     let final = stopped ? AskEnd.stopped : end
     if !stopped { setPhase(.ended) } else { phase = .ended }
     emit(.ended(final))
+    sink = nil
+    pageImages = nil
     return final
   }
 
