@@ -13,7 +13,9 @@ import (
 	"github.com/wabarurse/raven/internal/hnotes"
 	"github.com/wabarurse/raven/internal/inknotes"
 	"github.com/wabarurse/raven/internal/links"
+	"github.com/wabarurse/raven/internal/mcp"
 	"github.com/wabarurse/raven/internal/notes"
+	"github.com/wabarurse/raven/internal/reader"
 	"github.com/wabarurse/raven/internal/server"
 	sharepkg "github.com/wabarurse/raven/internal/share"
 	"github.com/wabarurse/raven/internal/shared"
@@ -77,20 +79,23 @@ func main() {
 		filesHandler.RegisterPublicRoutes,
 	}
 
-	// Private door: the full API.
+	// Private door: the full API, and the read-only MCP server (no login: the door is the guard).
+	pictures := inknotes.NewPreviewStore(store)
+	mcpServer := mcp.New(mcp.Info{Name: "raven", Version: "1.0.0", Instructions: reader.Instructions},
+		reader.Tools(reader.NewPgLibrary(pool), pictures), cfg.MCPAllowedOrigins)
 	hnoteService := hnotes.NewService(hnotes.NewRepository(pool), store, privateBase)
 	api := []server.Mount{
 		notes.NewHandler(notesService).RegisterRoutes,
 		hnotes.NewHandler(hnoteService).RegisterRoutes,
 		hnotes.NewSyncHandler(hnotes.NewSyncService(pool, hnoteService), store).RegisterRoutes,
 		// ravenink's notebooks (mobile/ink): their own table and object keys, never the hnotes ones ravenh reads.
-		inknotes.NewHandler(inknotes.NewService(inknotes.NewRepository(pool)), store).RegisterRoutes,
+		inknotes.NewHandler(inknotes.NewService(inknotes.NewRepository(pool)), store).WithPreviews(pictures).RegisterRoutes,
 		links.NewHandler(links.NewService(links.NewRepository(pool))).RegisterRoutes,
 		filesHandler.RegisterRoutes,
 		// Generic local-first delta sync (notes + files) — plan 2026-07-10.
 		syncpkg.NewHandler(syncpkg.NewService(pool, store, privateBase), store).RegisterRoutes,
 	}
-	private := server.PrivateRouter(public, api)
+	private := server.PrivateRouter(public, api, server.WithMCP(mcpServer))
 
 	var servers []*http.Server
 	if cfg.PrivateAddr == "" {

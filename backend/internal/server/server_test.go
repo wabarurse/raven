@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/wabarurse/raven/internal/files"
+	"github.com/wabarurse/raven/internal/mcp"
 	"github.com/wabarurse/raven/internal/notes"
 	"github.com/wabarurse/raven/internal/share"
 	"github.com/wabarurse/raven/internal/shared"
@@ -79,7 +80,7 @@ func doors() (public, private http.Handler) {
 	// The same wiring as cmd/api/main.go.
 	pub := []Mount{g.RegisterRoutes, f.RegisterPublicRoutes}
 	api := []Mount{apiStub, f.RegisterRoutes}
-	return PublicRouter(pub...), PrivateRouter(pub, api)
+	return PublicRouter(pub...), PrivateRouter(pub, api, WithMCP(mcp.New(mcp.Info{Name: "raven", Version: "test"}, nil, nil)))
 }
 
 func do(h http.Handler, method, path, auth string) *httptest.ResponseRecorder {
@@ -240,5 +241,56 @@ func TestPublicDoorPathAndMethodTricksAre404(t *testing.T) {
 				t.Errorf("%s %s sent CORS headers on the public door", method, path)
 			}
 		}
+	}
+}
+
+// The read-only MCP server has no login, so the door is its only guard: it is not on the public door at all, whatever the method, path or header.
+func TestMCPIsOnThePrivateDoorOnly(t *testing.T) {
+	public, private := doors()
+	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
+	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+		for _, path := range []string{"/mcp", "/mcp/", "/MCP", "/%6dcp", "/api/mcp", "/mcp/tools/list", "//mcp", "/./mcp", "/x/../mcp"} {
+			req := httptest.NewRequest(method, path, strings.NewReader(ping))
+			req.Header.Set("Content-Type", "application/json")
+			res := httptest.NewRecorder()
+			public.ServeHTTP(res, req)
+			if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "jsonrpc") {
+				t.Errorf("public door: %s %s = %d %q, want a plain 404", method, path, res.Code, res.Body)
+			}
+		}
+	}
+	req := httptest.NewRequest("POST", "/mcp", strings.NewReader(ping))
+	res := httptest.NewRecorder()
+	private.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"result"`) {
+		t.Fatalf("private door: POST /mcp = %d %q, want a JSON-RPC result with no key", res.Code, res.Body)
+	}
+	for _, method := range []string{"GET", "DELETE"} {
+		if got := do(private, method, "/mcp", "").Code; got != http.StatusMethodNotAllowed {
+			t.Errorf("private door: %s /mcp = %d, want 405", method, got)
+		}
+	}
+}
+
+// The API's CORS (any origin) must not reach /mcp: a web page may neither call it nor read an answer, even through a preflight.
+func TestMCPRefusesWebPagesAndSendsNoCORS(t *testing.T) {
+	_, private := doors()
+	for _, method := range []string{"POST", "OPTIONS"} {
+		req := httptest.NewRequest(method, "/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+		req.Header.Set("Origin", "https://evil.example")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		res := httptest.NewRecorder()
+		private.ServeHTTP(res, req)
+		if res.Code != http.StatusForbidden || res.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Errorf("%s with a page's Origin = %d (CORS %q), want 403 and no CORS headers", method, res.Code, res.Header().Get("Access-Control-Allow-Origin"))
+		}
+	}
+	// The rest of the API keeps its CORS.
+	req := httptest.NewRequest("GET", "/api/notes", nil)
+	req.Header.Set("Origin", "https://elsewhere.example")
+	res := httptest.NewRecorder()
+	private.ServeHTTP(res, req)
+	if res.Header().Get("Access-Control-Allow-Origin") == "" {
+		t.Error("/api lost its CORS headers")
 	}
 }

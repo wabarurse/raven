@@ -134,6 +134,41 @@ func (s *Storage) GetObject(ctx context.Context, key string) ([]byte, string, er
 	return data, ct, nil
 }
 
+// Object is one key in a listing.
+type Object struct {
+	Key      string
+	Size     int64
+	Modified time.Time
+}
+
+// ListObjects returns every object whose key starts with prefix (all pages of the listing).
+func (s *Storage) ListObjects(ctx context.Context, prefix string) ([]Object, error) {
+	var out []Object
+	pages := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
+	for pages.HasMorePages() {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list objects %q: %w", prefix, err)
+		}
+		for _, o := range page.Contents {
+			obj := Object{Key: aws.ToString(o.Key), Size: aws.ToInt64(o.Size)}
+			if o.LastModified != nil {
+				obj.Modified = *o.LastModified
+			}
+			out = append(out, obj)
+		}
+	}
+	return out, nil
+}
+
+// DeleteObject removes one object; a key that is not there is not an error.
+func (s *Storage) DeleteObject(ctx context.Context, key string) error {
+	if _, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key)}); err != nil {
+		return fmt.Errorf("delete object %q: %w", key, err)
+	}
+	return nil
+}
+
 // Client returns the underlying S3 client for direct use in feature packages.
 func (s *Storage) Client() *s3.Client { return s.client }
 

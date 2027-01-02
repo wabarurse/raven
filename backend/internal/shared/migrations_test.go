@@ -703,3 +703,107 @@ func TestInkFoldersMigration(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// Migration 0024 (title lookup for the read-only MCP server) is expand-only: two partial indexes and nothing else. The previous binary's
+// note and notebook statements keep running, no row changes, the indexes serve "exact" and "starts with" lookups on live rows, and the down
+// file drops them.
+func TestTitleLookupIndexesMigration(t *testing.T) {
+	db := testDatabase(t)
+	m := newMigrator(t, db)
+	if err := m.Migrate(23); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO notes (id, title, content) VALUES ('aaaaaaaa-0000-4000-8000-000000000001', 'Alpha', 'body')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO ink_notebooks (id, title) VALUES ('bbbbbbbb-0000-4000-8000-000000000001', 'Beta')`); err != nil {
+		t.Fatal(err)
+	}
+	var notesBefore, booksBefore string
+	if err := db.QueryRow(`SELECT (SELECT string_agg(n::text, ',') FROM notes n), (SELECT string_agg(b::text, ',') FROM ink_notebooks b)`).Scan(&notesBefore, &booksBefore); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(24); err != nil {
+		t.Fatalf("apply 0024: %v", err)
+	}
+	var notesAfter, booksAfter string
+	if err := db.QueryRow(`SELECT (SELECT string_agg(n::text, ',') FROM notes n), (SELECT string_agg(b::text, ',') FROM ink_notebooks b)`).Scan(&notesAfter, &booksAfter); err != nil || notesAfter != notesBefore || booksAfter != booksBefore {
+		t.Fatalf("0024 must not change a row: %v\n%s\n%s", err, notesAfter, booksAfter)
+	}
+
+	// The previous binary's statements (notes/repository.go, inknotes/repository.go, the title trigger) still run.
+	for _, stmt := range []string{
+		`INSERT INTO notes (title, content, is_pinned) VALUES ('', 'x', false)`,
+		`UPDATE notes SET content = 'y' WHERE id = 'aaaaaaaa-0000-4000-8000-000000000001'`,
+		`SELECT id, title, content, is_pinned, is_public, created_at, updated_at FROM notes WHERE deleted_at IS NULL ORDER BY is_pinned DESC, created_at DESC`,
+		`UPDATE ink_notebooks SET title = 'Beta 2' WHERE id = 'bbbbbbbb-0000-4000-8000-000000000001'`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("the previous binary's %q must still run: %v", stmt, err)
+		}
+	}
+
+	// The indexes: live rows only, lower(title), usable for = and LIKE 'x%'.
+	for _, index := range []string{"notes_title_lower_idx", "ink_notebooks_title_lower_idx"} {
+		var def string
+		if err := db.QueryRow(`SELECT indexdef FROM pg_indexes WHERE indexname = $1`, index).Scan(&def); err != nil {
+			t.Fatalf("index %s: %v", index, err)
+		}
+		if !strings.Contains(def, "lower(title) text_pattern_ops") || !strings.Contains(def, "deleted_at IS NULL") {
+			t.Fatalf("index %s = %s", index, def)
+		}
+	}
+	// Enough rows that an index beats reading them all (the plan of two rows proves nothing).
+	for _, stmt := range []string{
+		`INSERT INTO notes (title, content) SELECT 'filler ' || g, '' FROM generate_series(1, 3000) g`,
+		`INSERT INTO ink_notebooks (id, title) SELECT gen_random_uuid(), 'filler ' || g FROM generate_series(1, 3000) g`,
+		`ANALYZE notes`, `ANALYZE ink_notebooks`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(context.Background(), `SET enable_seqscan = off`); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`SELECT id FROM notes WHERE deleted_at IS NULL AND lower(title) = lower('alpha')`,
+		`SELECT id FROM notes WHERE deleted_at IS NULL AND lower(title) LIKE lower('al') || '%'`,
+		`SELECT id FROM ink_notebooks WHERE deleted_at IS NULL AND lower(title) LIKE lower('be') || '%'`,
+	} {
+		rows, err := conn.QueryContext(context.Background(), `EXPLAIN `+q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := ""
+		for rows.Next() {
+			var line string
+			_ = rows.Scan(&line)
+			plan += line + "\n"
+		}
+		rows.Close()
+		if !strings.Contains(plan, "_title_lower_idx") {
+			t.Errorf("%s does not use the index:\n%s", q, plan)
+		}
+	}
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	var left int
+	if err := db.QueryRow(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('notes_title_lower_idx', 'ink_notebooks_title_lower_idx')`).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("the down file must drop both indexes: %d %v", left, err)
+	}
+	var notes int
+	if err := db.QueryRow(`SELECT count(*) FROM notes`).Scan(&notes); err != nil || notes != 3002 {
+		t.Fatalf("the notes survive the down file: %d %v", notes, err)
+	}
+	if err := m.Migrate(24); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

@@ -3,6 +3,7 @@ package shared
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -39,6 +40,10 @@ type Config struct {
 	// tailnet gets links that work there: the public door has no /api. Read from
 	// API_PRIVATE_BASE_URL; defaults to APIPublicBaseURL (the single-door setup).
 	APIPrivateBaseURL string
+
+	// MCPAllowedOrigins are the Origin values the read-only MCP server (/mcp, private door) accepts. Read from MCP_ALLOWED_ORIGINS, a
+	// comma-separated list. Normally empty: agents and command-line clients send no Origin, and any request that has one (a web page) is refused.
+	MCPAllowedOrigins []string
 }
 
 // devDefault forces env var name to the local-dev value, overriding anything
@@ -128,6 +133,12 @@ func LoadConfig() (*Config, error) {
 	cfg.PrivateAddr = os.Getenv("PRIVATE_ADDR")
 	if cfg.PrivateAddr != "" && cfg.PrivateAddr == cfg.PublicAddr {
 		return nil, fmt.Errorf("PRIVATE_ADDR and PUBLIC_ADDR are both %q: the two doors need different ports", cfg.PrivateAddr)
+	}
+
+	for _, origin := range strings.Split(os.Getenv("MCP_ALLOWED_ORIGINS"), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			cfg.MCPAllowedOrigins = append(cfg.MCPAllowedOrigins, origin)
+		}
 	}
 
 	return cfg, nil

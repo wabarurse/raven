@@ -105,6 +105,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   an `Authorization` header a client still sends is ignored. The apps keep no token: raven-tui ignores a leftover `api_token` in settings.toml,
   ravenink and raven native delete their old Keychain item (`LegacyApiToken.purge()`) when they start. An unreachable server reads
   "can't reach server — on tailscale?" in each app's sync status. Do not add a key, a login or a per-route guard back without the owner.
+- **Read-only MCP server** (owner 2027-01-02: "what if we created a read only mcp server for raven ... reading pages will be done thru the mcp now"; `backend/internal/mcp` protocol, `backend/internal/reader` tools, docs/mcp.md): `POST /mcp` on the PRIVATE door only (a 404 on the public one; tested in `internal/server`),
+  no key and no OAuth like the rest of that door, hand-written stateless streamable HTTP (no SDK). Six tools, all `readOnlyHint`: `search`, `recent`, `read_note`, `read_notebook`, `read_pages`, `see_pages` (server name `raven` in orca's `~/.orca/mcp.json`).
+  Nothing in it may write: the queries run in READ ONLY transactions, the picture store is only listed and read, any request with an `Origin` header is refused (DNS rebinding) and `/mcp` sits outside the API's CORS. Titles are `notes.title` / `ink_notebooks.title` (migration 0024 = lookup indexes only).
+  Page pictures (one PNG per page, named by the page's hash, `PUT /api/inknotes/<id>/blobs/preview/<page>/<hash>`) are uploaded by ravenink (a later PR; format in docs/mcp.md); a change to what the tools return is a change agents' prompts depend on.
 - **No external connections** (owner 2026-12-16: "there should be no external connections at all"): neither the server
   nor any of the three apps calls a third-party service, except where the owner says otherwise (the owner's own
   server — the Go API and its MinIO / Postgres — is not a third party). No OAuth, no account linking, no API
