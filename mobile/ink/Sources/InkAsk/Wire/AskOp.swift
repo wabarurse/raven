@@ -1,7 +1,7 @@
 import Foundation
 import InkCore
 
-/// A point of a freehand stroke: page units, and the pen pressure 0...1 when the model gave one.
+/// A point of a freehand stroke: card units, and the pen pressure 0...1 when the model gave one.
 public struct PenPoint: Equatable {
   public var x: Double
   public var y: Double
@@ -65,8 +65,8 @@ public struct GraphSpec: Equatable {
   }
 }
 
-/// What an op draws. `unsupported` is an op kind this client does not know (answered "unsupported"); `malformed` is a known kind
-/// whose fields are missing or of the wrong type (answered "invalid"). Neither is an error of the stream.
+/// What an op draws. `unreadable` is a kind this client does not know, or a known one whose fields are missing or of the wrong
+/// type: it is skipped, never an error of the stream.
 public enum OpShape: Equatable {
   case stroke([PenPoint])
   case line(from: Vec2, to: Vec2)
@@ -79,8 +79,7 @@ public enum OpShape: Equatable {
   case graph(GraphSpec)
   case highlight(Rect)
   case undo(ids: [String])
-  case unsupported(kind: String)
-  case malformed(reason: String)
+  case unreadable
 }
 
 /// One drawing step of the answer. Fields the contract does not know are ignored.
@@ -89,30 +88,18 @@ public struct AskOp: Equatable {
   /// "RRGGBB" read to a colour; nil when absent or not a colour (the draft's own colour is used then).
   public var colorHex: UInt32?
   public var width: Double?
-  /// 1-based page number; nil = the page that was asked about.
-  public var page: Int?
 
-  public init(shape: OpShape, colorHex: UInt32? = nil, width: Double? = nil, page: Int? = nil) {
+  public init(shape: OpShape, colorHex: UInt32? = nil, width: Double? = nil) {
     self.shape = shape
     self.colorHex = colorHex
     self.width = width
-    self.page = page
   }
 
   /// Reads the op from a JSON value. Never fails: see `OpShape`. The names on the wire are all in this file.
   public init(json: JSONValue) {
     colorHex = json["color"]?.string.flatMap(AskOp.parseColor)
     width = json["width"]?.double
-    page = json["page"]?.int
-    guard json.object != nil else {
-      shape = .malformed(reason: "not an object")
-      return
-    }
-    guard let kind = json["k"]?.string else {
-      shape = .malformed(reason: "no k")
-      return
-    }
-    shape = AskOp.readShape(kind: kind, json: json)
+    shape = json["k"]?.string.flatMap { AskOp.readShape(kind: $0, json: json) } ?? .unreadable
   }
 
   static func parseColor(_ text: String) -> UInt32? {
@@ -123,30 +110,29 @@ public struct AskOp: Equatable {
     return v
   }
 
-  private static func readShape(kind: String, json: JSONValue) -> OpShape {
+  private static func readShape(kind: String, json: JSONValue) -> OpShape? {
     func number(_ key: String) -> Double? { json[key]?.double }
     func point(_ key: String) -> Vec2? { json[key].flatMap(readPoint) }
     func frame() -> Rect? {
       guard let x = number("x"), let y = number("y"), let w = number("w"), let h = number("h") else { return nil }
       return Rect(x: x, y: y, width: w, height: h)
     }
-    func missing(_ what: String) -> OpShape { .malformed(reason: "\(kind): \(what)") }
 
     switch kind {
     case "stroke":
-      guard let list = json["points"]?.array else { return missing("no points") }
+      guard let list = json["points"]?.array else { return nil }
       var points: [PenPoint] = []
       points.reserveCapacity(min(list.count, 4096))
       for item in list {
-        guard let p = readPenPoint(item) else { return missing("bad point") }
+        guard let p = readPenPoint(item) else { return nil }
         points.append(p)
       }
       return .stroke(points)
     case "line", "arrow":
-      guard let from = point("from"), let to = point("to") else { return missing("from/to") }
+      guard let from = point("from"), let to = point("to") else { return nil }
       return kind == "line" ? .line(from: from, to: to) : .arrow(from: from, to: to)
     case "rect", "ellipse", "diamond", "highlight":
-      guard let frame = frame() else { return missing("x/y/w/h") }
+      guard let frame = frame() else { return nil }
       let label = json["text"]?.string.flatMap { $0.isEmpty ? nil : BoxLabel(text: $0, size: number("size")) }
       switch kind {
       case "rect": return .rect(frame, label: label)
@@ -155,31 +141,31 @@ public struct AskOp: Equatable {
       default: return .highlight(frame)
       }
     case "curve":
-      guard let list = json["points"]?.array else { return missing("no points") }
+      guard let list = json["points"]?.array else { return nil }
       var points: [Vec2] = []
       points.reserveCapacity(min(list.count, 4096))
       for item in list {
-        guard let p = readPoint(item) else { return missing("bad point") }
+        guard let p = readPoint(item) else { return nil }
         points.append(p)
       }
       return .curve(points)
     case "text":
       guard let x = number("x"), let y = number("y"), let size = number("size"), let text = json["text"]?.string else {
-        return missing("x/y/size/text")
+        return nil
       }
       let align: TextAlign = json["align"]?.string == "center" ? .center : .left
       return .text(TextSpec(x: x, y: y, size: size, text: text, maxWidth: number("maxWidth"), align: align))
     case "graph":
       guard let frame = frame(), let xr = json["xRange"].flatMap(readRange), let yr = json["yRange"].flatMap(readRange),
-            let fns = json["fns"]?.array else { return missing("frame/ranges/fns") }
+            let fns = json["fns"]?.array else { return nil }
       let names = fns.compactMap { $0.string }
-      guard names.count == fns.count else { return missing("fns must be strings") }
+      guard names.count == fns.count else { return nil }
       return .graph(GraphSpec(frame: frame, xRange: xr, yRange: yr, functions: names, axes: json["axes"]?.bool ?? true))
     case "undo":
-      guard let ids = json["ids"]?.array else { return missing("no ids") }
+      guard let ids = json["ids"]?.array else { return nil }
       return .undo(ids: ids.compactMap { $0.string })
     default:
-      return .unsupported(kind: kind)
+      return nil
     }
   }
 

@@ -47,6 +47,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The lasso's selection: its state (drawn by the renderer, followed by the menu and the HUD) and what it does to the notebook.
   public let selectionController: SelectionController
   private let menuController: SelectionMenuController
+  /// The Metal objects of the notebook's renderer, shared with the ask cards' own renderers.
+  private var metalContext: MetalContext?
+  /// "Ask" on this notebook (the question bar's model, the mark on the page, the cards).
+  public private(set) lazy var ask: AskController = makeAsk()
   /// Pictures onto pages (the photo picker, the pasteboard, a test's generated picture).
   private var insertion: ImageInsertionController?
   /// PDFs into the notebook as pages (the document picker, "open in", a test's generated PDF).
@@ -151,6 +155,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
     do {
       let context = try MetalContext(unionFetch: options.unionFetch)
+      metalContext = context
       context.configure(metalView.metalLayer)
       renderer = try NotebookRenderer.contentRenderer(
         context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets), pdf: CGPDFPageRasterizer(assets: self.context.assets))
@@ -165,7 +170,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       guard let self, let renderer = self.renderer else { return false }
       return self.draw(renderer, camera: camera)
     }
-    coordinator.onFrameStart = { [weak self] _ in self?.consumePenInput() }
+    coordinator.onFrameStart = { [weak self] _ in
+      self?.consumePenInput()
+    }
     coordinator.cameraStamp = { [weak self] time in self?.cameraRecorder.stampOverride = time }
     coordinator.onTick = { [weak self] drew, started in self?.frameTicked(drew: drew, frameStart: started) }
     coordinator.onSleep = { [weak self] in
@@ -174,6 +181,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     }
     coordinator.toolCursorDidChange(toolCursor)
     toolCursor.observers.add(coordinator)
+    ask.install(in: metalView)
     selectionController.state.observers.add(coordinator)
     selectionController.state.observers.add(self)
     arbiter.stylusClaim = { [weak self] point, time in self?.tools.claimsTouch(atView: point, time: time) ?? false }
@@ -190,6 +198,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     self.coordinator = coordinator
 
     applyLaunchContent()
+    if let a = options.askArea { DispatchQueue.main.async { [weak self] in self?.ask.beginOnFirstPage(area: Rect(x: a[0], y: a[1], width: a[2], height: a[3])) } }
     startPersistence()
     if let problem = context.openError { showFailure(problem) }
 
@@ -280,7 +289,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// the canvas.)
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
     guard let view = touch.view else { return true }
-    return !view.isDescendant(of: picker) && !pictureChrome.owns(view)
+    return !view.isDescendant(of: picker) && !pictureChrome.owns(view) && !ask.owns(view)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {
@@ -522,6 +531,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// until the next switch (measured: two notebook screens alive after every switch, never more), so what this one holds of the GPU goes now:
   /// its PDF rasters (up to the cache's 160 MB) and picture textures. The ink's buffers go with the controller.
   public func releaseForClose() {
+    ask.close()
     renderer?.imageResources?.textureCache.purge()
     renderer?.pdfResources?.releaseAll()
   }
@@ -670,6 +680,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     } else if options.calibration, let first = session.document.pages.first {
       SampleContent.addCalibration(to: first, store: strokes)
     }
+    if let backdrop = options.backdrop, let page = session.document.pages.first, let data = try? Data(contentsOf: URL(fileURLWithPath: backdrop.path)),
+       let prepared = try? ImageImporter.prepare(data), let asset = try? context.assets.put(prepared.data) {
+      let item = ImageItem(id: images.makeImageID(), asset: asset, pixelWidth: prepared.pixelWidth, pixelHeight: prepared.pixelHeight, center: Vec2(backdrop.x + backdrop.width / 2, backdrop.y), width: backdrop.width)
+      let height = item.height
+      images.append([ImageItem(id: item.id, asset: asset, pixelWidth: prepared.pixelWidth, pixelHeight: prepared.pixelHeight, center: Vec2(backdrop.x + backdrop.width / 2, backdrop.y + height / 2), width: backdrop.width)], to: page.id)
+    }
     if let name = options.saveName {
       do { try saveNotebook(named: name) } catch { showFailure("could not save \(name): \(error)") }
     }
@@ -715,6 +731,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       refreshReadout()
     }
     menuController.update()
+    ask.frameTicked()
     refreshPicker()
     refreshPictureChrome()
     if drew && options.uiTest && frameStart - lastReadout > 0.1 {
@@ -824,6 +841,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
       "closeMs=\(String(format: "%.1f", previousCloseMs))",
       "memMB=\(ProcessMemory.footprintBytes() / 1_048_576)",
       "controllers=\(Self.alive)",
+      ask.readout,
     ].joined(separator: " ")
   }
 
@@ -942,6 +960,25 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   }
 }
 
+// MARK: Ask
+
+extension NotebookViewController {
+  /// Hands `AskController` what it needs of this screen: the camera and layout, a picture of part of a page, the frame loop.
+  fileprivate func makeAsk() -> AskController {
+    let controller = AskController(
+      context: context, selection: selectionController, pen: penConfiguration,
+      layout: { [weak self] in self?.session.layout ?? NotebookLayout(pages: []) },
+      camera: { [weak self] in self?.session.movement.camera ?? Camera(centre: .zero, zoom: 1, viewport: .zero) },
+      picture: { [weak self] page, rect, perUnit in
+        guard let self else { return nil }
+        return self.renderer?.submitRegion(scene: self.session.scene, page: page, rect: rect, pixelsPerUnit: perUnit)
+      },
+      metal: { [weak self] in self?.metalContext })
+    controller.onChange = { [weak self] in self?.refreshReadout() }
+    return controller
+  }
+}
+
 // MARK: The selection menu's host
 
 extension NotebookViewController: SelectionMenuController.Host {
@@ -959,6 +996,8 @@ extension NotebookViewController: SelectionMenuController.Host {
   func menuPresent(_ controller: UIViewController, animated: Bool, completion: (() -> Void)?) { present(controller, animated: animated, completion: completion) }
 
   func menuDidAct() { refreshReadout() }
+  func menuAsk() { ask.beginFromSelection() }
+  var menuCanAsk: Bool { true }
   func menuPictureData(for asset: AssetID) -> Data? { try? context.assets.data(for: asset) }
 
 }

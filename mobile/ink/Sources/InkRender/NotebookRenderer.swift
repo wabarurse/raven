@@ -48,11 +48,11 @@ public final class NotebookRenderer {
     for template in PageTemplate.all { _ = try layers(for: template.paper(pageWidth: PageSize.standard.x)) }
   }
 
-  /// A renderer that draws paper and the strokes of `store` over it.
-  public static func inkRenderer(context: MetalContext, strokes store: StrokeStore) throws -> NotebookRenderer {
+  /// A renderer that draws paper and the strokes of `store` over it (`ground` is what shows around the pages: an ask card's own renderer has the paper's colour).
+  public static func inkRenderer(context: MetalContext, strokes store: StrokeStore, ground: RGBA = NotebookRenderer.defaultGround) throws -> NotebookRenderer {
     let resources = try StrokeRenderResources(context: context, store: store)
     let factory = StrokeLayerFactory(base: DefaultPageLayerFactory(context: context), resources: resources)
-    let renderer = try NotebookRenderer(context: context, factory: factory, content: resources)
+    let renderer = try NotebookRenderer(context: context, factory: factory, content: resources, ground: ground)
     renderer.register(resources)
     return renderer
   }

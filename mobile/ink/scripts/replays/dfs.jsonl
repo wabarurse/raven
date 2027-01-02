@@ -1,0 +1,24 @@
+{"k":"ellipse","x":160,"y":16,"w":40,"h":40,"size":20,"text":"A"}
+{"k":"text","x":208,"y":27,"size":18,"text":"1"}
+{"k":"arrow","from":[167,51],"to":[113,111]}
+{"k":"ellipse","x":80,"y":106,"w":40,"h":40,"size":20,"text":"B"}
+{"k":"text","x":128,"y":117,"size":18,"text":"2"}
+{"k":"arrow","from":[90,144],"to":[60,198]}
+{"k":"ellipse","x":30,"y":196,"w":40,"h":40,"size":20,"text":"D"}
+{"k":"text","x":78,"y":207,"size":18,"text":"3"}
+{"k":"arrow","from":[46,191],"to":[76,135],"color":"E05050"}
+{"k":"text","x":16,"y":146,"size":16,"text":"back","color":"E05050"}
+{"k":"arrow","from":[110,144],"to":[140,198]}
+{"k":"ellipse","x":130,"y":196,"w":40,"h":40,"size":20,"text":"E"}
+{"k":"text","x":178,"y":207,"size":18,"text":"4"}
+{"k":"arrow","from":[193,51],"to":[247,111]}
+{"k":"ellipse","x":240,"y":106,"w":40,"h":40,"size":20,"text":"C"}
+{"k":"text","x":288,"y":117,"size":18,"text":"5"}
+{"k":"arrow","from":[260,146],"to":[260,196]}
+{"k":"ellipse","x":240,"y":196,"w":40,"h":40,"size":20,"text":"F"}
+{"k":"text","x":288,"y":207,"size":18,"text":"6"}
+{"k":"text","x":16,"y":252,"size":20,"text":"Go as deep as you can: A, B, D"}
+{"k":"text","x":16,"y":282,"size":20,"text":"Dead end at D: go back to B"}
+{"k":"text","x":16,"y":312,"size":20,"text":"B still has E: visit E"}
+{"k":"text","x":16,"y":342,"size":20,"text":"B is done: back to A, then C, F"}
+{"k":"rect","x":63,"y":380,"w":234,"h":38,"size":20,"text":"A → B → D → E → C → F"}

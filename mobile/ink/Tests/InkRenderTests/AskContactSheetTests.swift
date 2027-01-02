@@ -5,8 +5,8 @@ import ImageIO
 @testable import InkAsk
 @testable import InkRender
 
-/// Every op of the ask contract, and the whole stroke font, drawn by the engine's own renderer (the answer's strokes are kept into a notebook,
-/// written to its package, read back and rendered like a cover) into PNGs under $ORCA_ARTIFACTS to be looked at, with a check that each
+/// Every op of the ask contract, and the whole stroke font, drawn by the engine's own renderer (the answer's strokes are written into a notebook's
+/// package, read back and rendered like a cover) into PNGs under $ORCA_ARTIFACTS to be looked at, with a check that each
 /// example put ink where it belongs.
 final class AskContactSheetTests: XCTestCase {
   private struct Cell {
@@ -32,29 +32,23 @@ final class AskContactSheetTests: XCTestCase {
     #"{"k":"text","x":\#(x),"y":\#(y),"size":9,"text":"\#(text)","color":"777777","width":0.6}"#
   }
 
-  /// Draws `pagesOps[i]` on page i+1 of a notebook of light pages, keeps it, saves it and renders each page at `width` pixels.
+  /// Draws `pagesOps[i]` on page i+1 of a notebook of light pages (each page is a card of the size of a page), saves it and renders each page at `width` pixels.
   private func render(_ name: String, pages pagesOps: [[String]], width: Int = 1224) throws -> [(png: Data, image: (width: Int, height: Int, pixel: (Int, Int) -> (r: Int, g: Int, b: Int)))] {
     let pages = pagesOps.map { _ in Page(background: .template(.blankLight)) }
     let directory = self.directory.appendingPathComponent(name)
     let opened = try NotebookStorage.open(at: directory, makePages: { pages })
-    let notebook = AskNotebook(pages: pages.map { AskPageInfo(id: $0.id, size: $0.size) }, askedPage: 1)
-    let draft = DraftDrawing(notebook: notebook, style: InkStyle(colorHex: 0x1A1A1A, penWidth: 1.6, highlightHex: 0xFFD60A))
+    var strokes: [PageID: [Stroke]] = [:]
     var index = 0
     for (pageIndex, ops) in pagesOps.enumerated() {
+      let page = pages[pageIndex]
+      let draft = DraftDrawing(notebook: AskNotebook(page: AskPageInfo(id: page.id, size: page.size)), style: InkStyle(colorHex: 0x1A1A1A, penWidth: 1.6, highlightHex: 0xFFD60A))
       for json in ops {
         index += 1
-        var withPage = json
-        withPage.insert(contentsOf: #""page":\#(pageIndex + 1),"#, at: withPage.index(after: withPage.startIndex))
-        let result = draft.applyDraw(id: "o\(index)", op: AskOp(json: JSONValue.parse(Data(withPage.utf8)) ?? .null))
-        XCTAssertTrue(result.ok, "\(name): \(json.prefix(80)) -> \(result.error ?? "")")
+        let drawn = draft.applyDraw(id: "o\(index)", op: AskOp(json: JSONValue.parse(Data(json.utf8)) ?? .null))
+        XCTAssertTrue(drawn, "\(name): \(json.prefix(80))")
       }
+      strokes[page.id] = draft.ops.flatMap(\.strokes)
     }
-    let store = StrokeStore()
-    let stack = CommandStack(store: store)
-    let command = try XCTUnwrap(draft.keep(into: store, existing: Set(pages.map(\.id))))
-    stack.perform(command)
-    var strokes: [PageID: [Stroke]] = [:]
-    for page in pages { strokes[page.id] = store.strokes(on: page.id)?.strokes ?? [] }
     try opened.storage.write(pages: pages, strokes: strokes)
     let renderer = try PagePreviewRenderer()
     var out: [(Data, (width: Int, height: Int, pixel: (Int, Int) -> (r: Int, g: Int, b: Int)))] = []

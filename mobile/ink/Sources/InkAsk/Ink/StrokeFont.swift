@@ -89,19 +89,22 @@ final class StrokeFont: GlyphFont {
     }
   }
 
-  private static let scriptScale = 0.62
+  private static let scriptScale = 0.6
+  /// A script glyph is drawn with the pen of the full size, so it gets more room than its scaled width: two subscript digits must not run together.
+  private static let scriptSpacing = 1.35
 
   private static func raised(_ g: FontGlyph) -> FontGlyph {
-    g.mapped(advance: g.advance * scriptScale) { Vec2($0.x * scriptScale, $0.y * scriptScale - 330) }
+    g.mapped(advance: g.advance * scriptScale * scriptSpacing) { Vec2($0.x * scriptScale, $0.y * scriptScale - 330) }
   }
 
   private static func lowered(_ g: FontGlyph) -> FontGlyph {
-    g.mapped(advance: g.advance * scriptScale) { Vec2($0.x * scriptScale, $0.y * scriptScale + 130) }
+    g.mapped(advance: g.advance * scriptScale * scriptSpacing) { Vec2($0.x * scriptScale, $0.y * scriptScale + 130) }
   }
 }
 
-/// Turns a text into the characters to lay out: typographic lookalikes the font has no glyph for become their plain equivalents, control
-/// characters other than newline go, any other whitespace is a space.
+/// Turns a text into the characters to lay out: typographic lookalikes the font has no glyph for become their plain equivalents (a circle is a small o, a dotted
+/// bar is a bar), control characters other than newline go, any other whitespace is a space, and a sign the font has no glyph for (an emoji, a box-drawing line, a
+/// shape) is left out: a "?" or an empty box would say something that was not written. A letter of a script the font lacks is still a "?".
 enum TextNormalizer {
   static func characters(of text: String, font: GlyphFont) -> [Unicode.Scalar] {
     var out: [Unicode.Scalar] = []
@@ -116,11 +119,21 @@ enum TextNormalizer {
         out.append(contentsOf: replacement.unicodeScalars)
       } else if scalar.properties.isWhitespace {
         out.append(" ")
+      } else if !font.hasGlyph(scalar), isSign(scalar) {
+        continue
       } else {
         out.append(scalar)
       }
     }
     return out
+  }
+
+  private static func isSign(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.properties.generalCategory {
+    case .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation, .finalPunctuation,
+         .connectorPunctuation, .otherPunctuation: return true
+    default: return false
+    }
   }
 
   private static let plain: [UInt32: String] = {
@@ -134,6 +147,12 @@ enum TextNormalizer {
       0x2153: "1/3", 0x2154: "2/3", 0x2245: "\u{2248}", 0x2A7D: "\u{2264}", 0x2A7E: "\u{2265}", 0x2715: "x", 0x2713: "v", 0x2714: "v",
     ]
     table.merge(more) { $1 }
+    let near: [(String, String)] = [
+      ("\u{25CB}\u{2218}\u{25E6}\u{25EF}\u{26AA}", "o"), ("\u{25CF}\u{25A0}\u{25AA}\u{2B24}", "*"), ("\u{25B6}\u{25BA}\u{25B8}", ">"), ("\u{25C0}\u{25C4}\u{25C2}", "<"),
+      ("\u{25B2}\u{25B3}\u{25B4}", "^"), ("\u{25BC}\u{25BD}\u{25BE}", "v"),
+      ("\u{2502}\u{2503}\u{2506}\u{2507}\u{250A}\u{250B}\u{254E}\u{254F}\u{00A6}\u{23D0}", "|"), ("\u{2500}\u{2501}\u{2504}\u{2505}\u{2508}\u{2509}\u{254C}\u{254D}", "-"),
+    ]
+    for (signs, plainText) in near { for sign in signs.unicodeScalars { table[sign.value] = plainText } }
     return table
   }()
 }

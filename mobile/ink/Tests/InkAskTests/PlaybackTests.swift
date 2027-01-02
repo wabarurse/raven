@@ -22,7 +22,7 @@ private final class PlaybackRecorder: DraftPlaybackObserver {
 
 final class PlaybackTests: XCTestCase {
   private let clock = ManualClock()
-  private let draft = DraftDrawing(notebook: notebook)
+  private let draft = DraftDrawing(notebook: wideNotebook)
   private let recorder = PlaybackRecorder()
 
   private func playback(_ configuration: PlaybackConfiguration = PlaybackConfiguration()) -> DraftPlayback {
@@ -34,7 +34,7 @@ final class PlaybackTests: XCTestCase {
 
   /// A line of `length` units: a second of pen at the natural speed is 420.
   private func line(_ id: String, length: Double = 420, y: Double = 10) {
-    XCTAssertTrue(draft.applyDraw(id: id, op: decodeOp(#"{"k":"line","from":[10,\#(y)],"to":[\#(10 + length),\#(y)]}"#)).ok)
+    XCTAssertTrue(draft.applyDraw(id: id, op: decodeOp(#"{"k":"line","from":[10,\#(y)],"to":[\#(10 + length),\#(y)]}"#)))
   }
 
   private func run(_ p: DraftPlayback, seconds: Double, step: Double = 1.0 / 60) {
@@ -150,7 +150,7 @@ final class PlaybackTests: XCTestCase {
   func testAFrameIsCheapWithTheLargestAnswerWaiting() {
     let p = playback()
     let text = decodeOp(#"{"k":"text","x":10,"y":10,"size":8,"text":"\#(String(repeating: "writing ", count: 120))"}"#)
-    for i in 0..<20 { XCTAssertTrue(draft.applyDraw(id: "t\(i)", op: text).ok) }
+    for i in 0..<20 { XCTAssertTrue(draft.applyDraw(id: "t\(i)", op: text)) }
     XCTAssertGreaterThan(p.pendingStrokeCount, 15_000)
     clock.now += 0.0001
     p.tick()
@@ -160,7 +160,7 @@ final class PlaybackTests: XCTestCase {
     XCTAssertLessThan(each, 0.0005)
   }
 
-  // MARK: Ending early, undo, keep
+  // MARK: Ending early, undo, clear
 
   func testFinishNowShowsTheRest() {
     let p = playback()
@@ -185,36 +185,30 @@ final class PlaybackTests: XCTestCase {
     XCTAssertEqual(recorder.revealed.count, 1)
     XCTAssertEqual(p.growing?.stroke.id, draft.ops[1].strokes[0].id)
     let gone = [draft.ops[0], draft.ops[1]].flatMap(\.strokes).map(\.id)
-    XCTAssertTrue(draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["a","b","d"]}"#)).ok)
+    XCTAssertTrue(draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["a","b","d"]}"#)))
     XCTAssertEqual(Set(recorder.removed), Set(gone), "the finished one and the half drawn one go; the queued one was never shown")
     XCTAssertNil(p.growing)
     XCTAssertEqual(p.pendingStrokeCount, 1)
-    XCTAssertEqual(p.revealedStrokes(on: notebook.pages[1].id), [])
+    XCTAssertEqual(p.revealedStrokes(on: wideNotebook.page.id), [])
     run(p, seconds: 3)
     XCTAssertEqual(recorder.revealed.map(\.stroke.id).suffix(1), [draft.ops[0].strokes[0].id], "only c is left, and it is drawn")
     XCTAssertEqual(draft.ops.map(\.id), ["c"])
-    XCTAssertEqual(p.revealedStrokes(on: notebook.pages[1].id), draft.ops[0].strokes)
+    XCTAssertEqual(p.revealedStrokes(on: wideNotebook.page.id), draft.ops[0].strokes)
     XCTAssertFalse(p.isBusy)
   }
 
-  func testKeepAndClearWhilePlaying() {
-    for keep in [true, false] {
-      let fresh = DraftDrawing(notebook: notebook)
+  func testClearWhilePlaying() {
+    for _ in 0..<1 {
+      let fresh = DraftDrawing(notebook: wideNotebook)
       let recording = PlaybackRecorder()
       let p = DraftPlayback(draft: fresh, clock: clock)
       p.observers.add(recording)
-      for i in 0..<4 { XCTAssertTrue(fresh.applyDraw(id: "o\(i)", op: decodeOp(#"{"k":"line","from":[10,\#(10 + i * 20)],"to":[400,\#(30 + i * 20)]}"#)).ok) }
+      for i in 0..<4 { XCTAssertTrue(fresh.applyDraw(id: "o\(i)", op: decodeOp(#"{"k":"line","from":[10,\#(10 + i * 20)],"to":[400,\#(30 + i * 20)]}"#))) }
       for _ in 0..<70 { clock.now += 1.0 / 60; p.tick() }
       let shown = recording.revealed.map(\.stroke.id) + (p.growing.map { [$0.stroke.id] } ?? [])
       XCTAssertFalse(shown.isEmpty)
       XCTAssertLessThan(recording.revealed.count, 4, "still playing")
-      let store = StrokeStore()
-      if keep {
-        let command = fresh.keep(into: store, existing: Set(notebook.pages.map(\.id)))
-        XCTAssertEqual((command as? AskDrawingCommand)?.pages.flatMap(\.strokes).count, 4, "keep has everything received, played or not")
-      } else {
-        fresh.clear()
-      }
+      fresh.clear()
       XCTAssertEqual(Set(recording.removed), Set(shown), "the view loses what it showed")
       XCTAssertFalse(p.isBusy)
       XCTAssertNil(p.growing)
@@ -233,7 +227,7 @@ final class PlaybackTests: XCTestCase {
       #"{"k":"stroke","points":[[10,10,0.1],[50,80,1],[90,20,0.3],[140,90]]}"#, #"{"k":"text","x":10,"y":10,"size":60,"text":"S&g"}"#, #"{"k":"line","from":[10,10],"to":[10,10]}"#,
     ]
     for json in ops {
-      guard case .success(let output) = interpreter.interpret(decodeOp(json), pageSize: Vec2(612, 792)) else { return XCTFail(json) }
+      guard let output = interpreter.interpret(decodeOp(json), pageSize: Vec2(612, 792)) else { return XCTFail(json) }
       for path in output.paths {
         let full = Stroke(id: StrokeID(1), color: output.color, nodes: StrokeNodeBuilder.nodes(for: path))
         let profile = StrokeProfile(full)

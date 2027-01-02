@@ -10,29 +10,36 @@ func pngStub(width: Int = 100, height: Int = 100, padding: Int = 0) -> Data {
   return Data(bytes)
 }
 
-func makeRequest(id: String = "ask-1", png: Data = pngStub()) -> AskRequest {
+func sampleRequest(question: String = "why?", history: [AskConversation.Turn] = [], png: Data = pngStub(), conversation: String = "conv-1") -> AskRequest {
   AskRequest(
-    id: id, question: "why?", notebook: .init(id: "nb", title: "Physics"),
-    page: .init(id: "p1", number: 2, count: 5, width: 612, height: 792),
-    selection: .init(x: 10, y: 20, w: 100, h: 50, png: png, pixelsPerUnit: 2),
-    free: [WireRect(x: 0, y: 0, w: 100, h: 100)], ink: .init(color: "1F6FEB", width: 2))
+    history: history, question: question, png: png,
+    raven: .init(
+      conversation: conversation, notebook: .init(id: "nb", title: "Physics"), page: .init(id: "p1", number: 2, count: 5, width: 612, height: 792, paper: "dark"),
+      selection: .init(x: 10, y: 20, w: 100, h: 50, pixelsPerUnit: 2), card: .init(width: 360, usedHeight: 0), ink: .init(color: "1F6FEB", width: 2)))
 }
 
-func line(_ n: Int, _ t: String, _ fields: String = "") -> String {
-  #"{"n":\#(n),"t":"\#(t)"\#(fields.isEmpty ? "" : "," + fields)}"#
+/// One server-sent event: a chunk of the chat completion carrying `content` (which may be cut anywhere, inside a line).
+func chunk(_ content: String, finish: String? = nil, extra: String = "") -> String {
+  let encoded = String(decoding: (try? JSONEncoder().encode(content)) ?? Data(), as: UTF8.self)
+  let reason = finish.map { "\"\($0)\"" } ?? "null"
+  return #"data: {"id":"c","object":"chat.completion.chunk"\#(extra),"choices":[{"index":0,"delta":{"content":\#(encoded)},"finish_reason":\#(reason)}]}"# + "\n\n"
 }
 
-func drawLine(_ n: Int, _ id: String, _ op: String) -> String { line(n, "draw", #""id":"\#(id)","op":\#(op)"#) }
-
+func bubbleChunk(_ name: String) -> String { chunk("", extra: #","raven":{"bubble":{"name":"\#(name)","desc":"draws"}}"#) }
+func opLine(_ json: String) -> String { chunk(json + "\n") }
+let beat = ": keep-alive\n\n"
+let finishChunk = chunk("", finish: "stop")
+let doneMark = "data: [DONE]\n\n"
 let smallLine = #"{"k":"line","from":[10,10],"to":[100,100]}"#
+func errorEvent(_ message: String) -> String { #"data: {"error":{"message":"\#(message)","type":"server_error"}}"# + "\n\n" }
 
-func bytes(_ lines: [String]) -> Data { Data((lines.joined(separator: "\n") + "\n").utf8) }
+func bytes(_ events: [String]) -> Data { Data(events.joined().utf8) }
 
 /// A server that plays connections one after another: what each sends, and how it ends.
 final class ScriptedTransport: AskTransport {
   enum Step {
     case data(Data)
-    case lines([String])
+    case events([String])
     case wait(TimeInterval)
     case hang
     case fail
@@ -42,36 +49,32 @@ final class ScriptedTransport: AskTransport {
     var status = 200
     var steps: [Step] = []
     var refuse = false
-    var stalls = false
   }
 
   private let lock = NSLock()
   private var queue: [Connection]
-  private var streams: [AskHTTPRequest] = []
-  private var sends: [AskHTTPRequest] = []
-  var sendStatus: @Sendable (AskHTTPRequest) -> Int = { _ in 204 }
+  private var requestList: [AskHTTPRequest] = []
+  private var closedCount = 0
 
   init(_ connections: [Connection]) { queue = connections }
 
-  var streamRequests: [AskHTTPRequest] { lock.withLock { streams } }
-  var sent: [AskHTTPRequest] { lock.withLock { sends } }
-
-  func sent(to path: String) -> [AskHTTPRequest] { sent.filter { $0.path.hasSuffix(path) } }
+  var requests: [AskHTTPRequest] { lock.withLock { requestList } }
+  /// Connections the client closed before the server was done.
+  var closed: Int { lock.withLock { closedCount } }
 
   func stream(_ request: AskHTTPRequest) async throws -> AskHTTPStream {
     let next: Connection? = lock.withLock {
-      streams.append(request)
+      requestList.append(request)
       return queue.isEmpty ? nil : queue.removeFirst()
     }
     guard let connection = next, !connection.refuse else { throw URLError(.cannotConnectToHost) }
-    if connection.stalls { try await Task.sleep(nanoseconds: 60_000_000_000) }
     let body = AsyncThrowingStream<Data, Error> { continuation in
       let task = Task {
         for step in connection.steps {
           if Task.isCancelled { return }
           switch step {
           case .data(let d): continuation.yield(d)
-          case .lines(let l): continuation.yield(bytes(l))
+          case .events(let e): continuation.yield(bytes(e))
           case .wait(let s): try? await Task.sleep(nanoseconds: UInt64(s * 1e9))
           case .hang: try? await Task.sleep(nanoseconds: 60_000_000_000)
           case .fail:
@@ -81,29 +84,26 @@ final class ScriptedTransport: AskTransport {
         }
         continuation.finish()
       }
-      continuation.onTermination = { _ in task.cancel() }
+      continuation.onTermination = { [weak self] reason in
+        if case .cancelled = reason { self?.lock.withLock { self?.closedCount += 1 } }
+        task.cancel()
+      }
     }
     return AskHTTPStream(status: connection.status, body: body)
-  }
-
-  func send(_ request: AskHTTPRequest) async throws -> Int {
-    lock.withLock { sends.append(request) }
-    return sendStatus(request)
   }
 }
 
 extension AskHTTPRequest {
-  var json: JSONValue? { body.flatMap(JSONValue.parse) }
+  var json: JSONValue? { JSONValue.parse(body) }
 }
 
 final class RecordingSink: AskDrawSink, AskClientObserver {
   var draws: [(id: String, op: AskOp)] = []
   var events: [AskEvent] = []
-  var failing: Set<String> = []
 
-  func applyDraw(id: String, op: AskOp) -> DrawResult {
+  func applyDraw(id: String, op: AskOp) -> Bool {
     draws.append((id, op))
-    return failing.contains(id) ? .failed(id: id, .outside) : .drawn(id: id, bounds: WireRect(x: 1, y: 2, w: 3, h: 4))
+    return true
   }
 
   func askClient(_ client: AskClient, didEmit event: AskEvent) { events.append(event) }
@@ -111,34 +111,22 @@ final class RecordingSink: AskDrawSink, AskClientObserver {
   var ids: [String] { draws.map(\.id) }
 }
 
-final class FakePages: PageImageProvider {
-  var requests: [PageNeed] = []
-  var delay: TimeInterval = 0
-  var result: Result<[PageImage], Error> = .success([])
-
-  func images(for need: PageNeed) async throws -> [PageImage] {
-    requests.append(need)
-    if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay * 1e9)) }
-    return try result.get()
-  }
-}
-
 extension AskClientConfiguration {
   /// Fast enough for a test: waits of milliseconds.
   static var quick: AskClientConfiguration {
     var c = AskClientConfiguration()
-    c.pingTimeout = 0.3
-    c.resultInterval = 0.02
-    c.backoffInitial = 0.01
-    c.backoffCap = 0.04
-    c.needTimeout = 0.3
-    c.maximumFailedAttempts = 3
-    c.maximumFailedPosts = 2
+    c.silenceTimeout = 0.3
+    c.conflictRetries = 2
+    c.conflictDelay = 0.02
     return c
   }
 }
 
-let notebook = AskNotebook(pages: [Vec2(612, 792), Vec2(612, 792), Vec2(300, 300)].map { AskPageInfo(id: PageID(), size: $0) }, askedPage: 2)
+/// A card as the tests draw on it: 360 wide, as tall as an answer may grow.
+let notebook = AskNotebook(page: AskPageInfo(id: PageID(), size: Vec2(AskCardMetrics.width, AskCardMetrics.maximumHeight)))
+
+/// A page wide enough for the long lines the timing tests draw (a card is 360 wide).
+let wideNotebook = AskNotebook(page: AskPageInfo(id: PageID(), size: Vec2(4000, AskCardMetrics.maximumHeight)))
 
 final class ManualClock: PlaybackClock {
   var now: TimeInterval = 1000

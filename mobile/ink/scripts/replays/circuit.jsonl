@@ -1,0 +1,20 @@
+{"k":"line","from":[16,96],"to":[36,96]}
+{"k":"rect","x":36,"y":77,"w":84,"h":38,"size":18,"text":"R1 = 2"}
+{"k":"line","from":[120,96],"to":[160,96]}
+{"k":"line","from":[160,50],"to":[160,142]}
+{"k":"line","from":[160,50],"to":[196,50]}
+{"k":"line","from":[160,142],"to":[196,142]}
+{"k":"rect","x":196,"y":31,"w":84,"h":38,"size":18,"text":"R2 = 3","color":"E05050"}
+{"k":"rect","x":196,"y":123,"w":84,"h":38,"size":18,"text":"R3 = 6","color":"E05050"}
+{"k":"line","from":[280,50],"to":[316,50]}
+{"k":"line","from":[280,142],"to":[316,142]}
+{"k":"line","from":[316,50],"to":[316,142]}
+{"k":"line","from":[316,96],"to":[344,96]}
+{"k":"text","x":140,"y":68,"size":18,"text":"A"}
+{"k":"text","x":326,"y":68,"size":18,"text":"B"}
+{"k":"text","x":16,"y":182,"size":20,"text":"R2 and R3 are in parallel:"}
+{"k":"text","x":16,"y":212,"size":20,"text":"both go from A to B"}
+{"k":"text","x":16,"y":252,"size":20,"text":"1/R = 1/3 + 1/6 = 1/2"}
+{"k":"text","x":16,"y":282,"size":20,"text":"R = 2 for the pair"}
+{"k":"text","x":16,"y":312,"size":20,"text":"R1 is in series, so add it"}
+{"k":"rect","x":16,"y":352,"w":214,"h":38,"size":20,"text":"total = 2 + 2 = 4 Ω"}

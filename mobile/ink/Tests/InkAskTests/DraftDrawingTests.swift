@@ -11,92 +11,52 @@ private final class Recorder: DraftDrawingObserver {
 
 final class DraftDrawingTests: XCTestCase {
   private let draft = DraftDrawing(notebook: notebook)
-  private let existing = Set(notebook.pages.map(\.id))
-  private let store = StrokeStore()
-  private lazy var stack = CommandStack(store: store)
 
-  /// The owner's ink: a few strokes on every page, and a snapshot of it to compare with later.
-  private func ownerInk() -> [[Stroke]] {
-    for page in notebook.pages {
-      for i in 0..<6 {
-        let nodes = StrokeChain.smooth((0..<5).map { StrokeNode(x: Float(20 + i * 30 + $0 * 9), y: Float(40 + $0 * 7), r: 1.2) })
-        store.append(Stroke(id: store.makeStrokeID(), color: InkColor(hex: 0x222222), nodes: nodes), to: page.id)
-      }
-    }
-    return snapshot()
-  }
-
-  private func snapshot() -> [[Stroke]] { notebook.pages.map { store.strokes(on: $0.id)?.strokes ?? [] } }
-
-  func testTheDraftHoldsTheInkApartAndTellsObserversPerOp() {
-    let before = ownerInk()
+  func testTheDraftTellsObserversPerOpAndUndoTakesOpsOff() {
     let recorder = Recorder()
     draft.observers.add(recorder)
-    let drawn = draft.applyDraw(id: "d1", op: decodeOp(smallLine))
-    let text = draft.applyDraw(id: "d2", op: decodeOp(#"{"k":"text","x":30,"y":300,"size":18,"text":"v = d/t","page":1}"#))
-    XCTAssertTrue(drawn.ok)
-    XCTAssertTrue(text.ok)
+    XCTAssertTrue(draft.applyDraw(id: "d1", op: decodeOp(smallLine)))
+    XCTAssertTrue(draft.applyDraw(id: "d2", op: decodeOp(#"{"k":"text","x":30,"y":300,"size":18,"text":"v = d/t"}"#)))
     XCTAssertEqual(recorder.added, ["d1", "d2"])
-    XCTAssertEqual(draft.strokes(on: notebook.pages[1].id).count, 1, "no page number = the page asked about (2)")
-    XCTAssertGreaterThan(draft.strokes(on: notebook.pages[0].id).count, 3, "the text, one stroke per pen stroke of its letters")
-    XCTAssertEqual(snapshot(), before, "nothing is in the notebook before keep")
-    XCTAssertEqual(drawn.bounds?.x ?? -1, 10 - 1, accuracy: 0.01)
+    XCTAssertEqual(Set(draft.ops.map(\.page)), [notebook.page.id], "every op is on the card's one page (an op's own page field is ignored)")
+    XCTAssertGreaterThan(draft.ops[1].strokes.count, 3, "the text, one stroke per pen stroke of its letters")
 
-    let undone = draft.applyDraw(id: "d3", op: decodeOp(#"{"k":"undo","ids":["d2","nope"]}"#))
-    XCTAssertTrue(undone.ok)
+    XCTAssertTrue(draft.applyDraw(id: "d3", op: decodeOp(#"{"k":"undo","ids":["d2","nope"]}"#)))
     XCTAssertEqual(recorder.removed, [["d2"]])
     XCTAssertEqual(draft.ops.map(\.id), ["d1"])
-    let nothing = draft.applyDraw(id: "d4", op: decodeOp(#"{"k":"undo","ids":["nope","d2"]}"#))
-    XCTAssertTrue(nothing.ok, "undoing what is gone (a restarted reply) is a no-op, not an error")
+    XCTAssertTrue(draft.applyDraw(id: "d4", op: decodeOp(#"{"k":"undo","ids":["nope","d2"]}"#)), "undoing what is gone (a restarted reply) is a no-op, not an error")
     XCTAssertEqual(recorder.removed, [["d2"]])
-    XCTAssertEqual(snapshot(), before)
   }
 
-  func testKeepIsOneUndoStepAcrossPagesAndTheOwnersInkIsUntouched() {
-    let before = ownerInk()
-    for (i, json) in [smallLine, #"{"k":"rect","x":50,"y":50,"w":80,"h":40,"page":1}"#, #"{"k":"highlight","x":20,"y":20,"w":200,"h":60,"page":3}"#,
-                      #"{"k":"circle"}"#, #"{"k":"ellipse","x":50,"y":50,"w":80,"h":40,"page":9}"#, #"{"k":"text","x":20,"y":500,"size":22,"text":"two pages"}"#].enumerated() {
-      _ = draft.applyDraw(id: "d\(i)", op: decodeOp(json))
+  func testTheCardIs360WideAndOpsAreCardCoordinates() {
+    let cases: [(name: String, json: String, bottom: Double?, maxX: Double?)] = [
+      ("a line inside", #"{"k":"line","from":[16,50],"to":[120,50]}"#, 51, 121),
+      ("a rect with its text, slid back from the right edge", #"{"k":"rect","x":330,"y":16,"w":84,"h":38,"size":20,"text":"fox"}"#, 55, 360),
+      ("a line past the right edge is clipped", #"{"k":"line","from":[300,10],"to":[900,10]}"#, 11, 360),
+      ("far below: the card grows down to its limit, not past it", #"{"k":"line","from":[10,5990],"to":[100,9000]}"#, 6000, 11.3),
+      ("left of the card, nothing of it", #"{"k":"line","from":[-50,10],"to":[-5,90]}"#, nil, nil),
+      ("an op for another page is drawn on the card", #"{"k":"line","from":[10,10],"to":[100,100],"page":3}"#, 101, 101),
+      ("unknown kind", #"{"k":"circle"}"#, nil, nil),
+    ]
+    for item in cases {
+      let fresh = DraftDrawing(notebook: notebook)
+      let drawn = fresh.applyDraw(id: "a", op: decodeOp(item.json))
+      XCTAssertEqual(drawn, item.bottom != nil, item.name)
+      guard let bottom = item.bottom, let maxX = item.maxX else { continue }
+      XCTAssertEqual(fresh.bottom, bottom, accuracy: 2, item.name)
+      let right = fresh.ops.flatMap(\.strokes).compactMap(\.bounds?.maxX).max() ?? 0
+      XCTAssertEqual(right, maxX, accuracy: 2, item.name)
     }
-    XCTAssertEqual(draft.ops.count, 4, "the unknown op and the missing page drew nothing")
-    let drawnStrokes = draft.ops.flatMap(\.strokes).count
-    XCTAssertEqual(snapshot(), before)
-
-    let command = try! XCTUnwrap(draft.keep(into: store, existing: existing))
-    XCTAssertTrue(draft.isEmpty)
-    XCTAssertTrue(draft.isClosed)
-    XCTAssertEqual(snapshot(), before, "keep() only makes the command")
-    stack.perform(command)
-    XCTAssertEqual(stack.undoCount, 1)
-    let after = snapshot()
-    XCTAssertEqual(after.reduce(0) { $0 + $1.count }, before.reduce(0) { $0 + $1.count } + drawnStrokes)
-    for (page, owner) in zip(after, before) { XCTAssertEqual(Array(page.prefix(owner.count)), owner, "the owner's strokes are first and unchanged") }
-    let ids = after.flatMap { $0.map(\.id) }
-    XCTAssertEqual(Set(ids).count, ids.count, "no id meets another")
-    XCTAssertEqual(stack.nextUndoName, "ask drawing")
-
-    XCTAssertTrue(stack.undo())
-    XCTAssertEqual(snapshot(), before, "ONE undo takes the whole drawing off every page")
-    XCTAssertFalse(stack.canUndo)
-    XCTAssertTrue(stack.redo())
-    XCTAssertEqual(snapshot(), after)
-    XCTAssertTrue(stack.undo())
-    XCTAssertEqual(snapshot(), before)
   }
 
-  func testAHighlightKeepsItsBarsInOneGroup() {
+  func testAHighlightIsOneStrokeOfOneSegmentAndStaysOne() {
     _ = draft.applyDraw(id: "h", op: decodeOp(#"{"k":"highlight","x":20,"y":20,"w":200,"h":100}"#))
     let drafted = draft.ops[0].strokes
-    XCTAssertGreaterThan(drafted.count, 2)
-    XCTAssertEqual(Set(drafted.map(\.group)).count, 1)
-    stack.perform(draft.keep(into: store, existing: existing)!)
-    let kept = store.strokes(on: notebook.pages[1].id)!.strokes
-    XCTAssertEqual(Set(kept.map(\.group)), [kept[0].id], "the group follows the new ids")
-    XCTAssertEqual(kept.count, drafted.count)
+    XCTAssertEqual(drafted.count, 1, "one band: nothing of it overlaps itself, so it is one even colour on any GPU")
+    XCTAssertEqual(drafted[0].segmentCount, 1, "one segment = one instance drawn once")
   }
 
-  func testClearLeavesNothingAndNothingIsSavedOrDrawnAfterwards() {
-    let before = ownerInk()
+  func testClearLeavesNothingAndNothingIsDrawnAfterwards() {
     let recorder = Recorder()
     draft.observers.add(recorder)
     _ = draft.applyDraw(id: "a", op: decodeOp(smallLine))
@@ -104,25 +64,24 @@ final class DraftDrawingTests: XCTestCase {
     draft.clear()
     XCTAssertTrue(draft.isEmpty)
     XCTAssertEqual(recorder.removed, [["a", "b"]])
-    XCTAssertEqual(draft.applyDraw(id: "c", op: decodeOp(smallLine)).error, "invalid", "a closed draft draws nothing")
-    XCTAssertNil(draft.keep(into: store, existing: existing))
-    XCTAssertEqual(snapshot(), before)
-    XCTAssertEqual(store.totalStrokeCount, 18)
+    XCTAssertFalse(draft.applyDraw(id: "c", op: decodeOp(smallLine)), "a closed draft draws nothing")
   }
 
-  func testKeepOfAnEmptyDraftIsNothingAndADuplicateDrawIDIsRefused() {
-    XCTAssertNil(DraftDrawing(notebook: notebook).keep(into: store, existing: existing))
-    XCTAssertTrue(draft.applyDraw(id: "a", op: decodeOp(smallLine)).ok)
-    XCTAssertEqual(draft.applyDraw(id: "a", op: decodeOp(smallLine)).error, "invalid")
+  func testADuplicateDrawIDIsRefusedUntilItIsUndone() {
+    XCTAssertTrue(draft.applyDraw(id: "a", op: decodeOp(smallLine)))
+    XCTAssertFalse(draft.applyDraw(id: "a", op: decodeOp(smallLine)), "a reply that starts over does not draw on top of itself")
+    XCTAssertEqual(draft.ops.count, 1)
+    draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["a"]}"#))
+    XCTAssertTrue(draft.applyDraw(id: "a", op: decodeOp(smallLine)), "undone and drawn again, better, under the same id")
     XCTAssertEqual(draft.ops.count, 1)
   }
 
   func testTheDraftIsBoundedByStrokes() {
     let small = DraftDrawing(notebook: notebook)
-    let text = #"{"k":"text","x":10,"y":10,"size":12,"text":"\#(String(repeating: "Mm8@% ", count: 160))","maxWidth":590}"#
+    let text = #"{"k":"text","x":10,"y":10,"size":12,"text":"\#(String(repeating: "Mm8@% ", count: 160))","maxWidth":330}"#
     var refused = false
     for i in 0..<400 where !refused {
-      refused = small.applyDraw(id: "t\(i)", op: decodeOp(text)).ok == false
+      refused = small.applyDraw(id: "t\(i)", op: decodeOp(text)) == false
     }
     XCTAssertTrue(refused, "the draft stops at \(DraftDrawing.maximumStrokes) strokes")
     XCTAssertLessThanOrEqual(small.ops.flatMap(\.strokes).count, DraftDrawing.maximumStrokes)
@@ -130,24 +89,10 @@ final class DraftDrawingTests: XCTestCase {
 
   func testTheDraftIsBoundedByTheSizeOfItsStrokes() {
     // The longest line the contract allows, 400 points from edge to edge: 40 000 nodes each.
-    let zigzag = decodeOp(#"{"k":"stroke","points":[\#((0..<400).map { $0 % 2 == 0 ? "[0,\($0)]" : "[612,\($0)]" }.joined(separator: ","))]}"#)
-    let refused = (0..<2000).first { !draft.applyDraw(id: "z\($0)", op: zigzag).ok }
+    let zigzag = decodeOp(#"{"k":"stroke","points":[\#((0..<400).map { $0 % 2 == 0 ? "[0,\($0)]" : "[360,\($0)]" }.joined(separator: ","))]}"#)
+    let refused = (0..<2000).first { !draft.applyDraw(id: "z\($0)", op: zigzag) }
     XCTAssertNotNil(refused, "2000 of them would be a gigabyte")
-    XCTAssertTrue(draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["z0"]}"#)).ok)
-    XCTAssertTrue(draft.applyDraw(id: "again", op: zigzag).ok, "an undone op makes room")
+    XCTAssertTrue(draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["z0"]}"#)))
+    XCTAssertTrue(draft.applyDraw(id: "again", op: zigzag), "an undone op makes room")
   }
-
-  func testWhatWasDrawnOnAPageDeletedMeanwhileIsDroppedAndTheRestIsStillOneUndoStep() throws {
-    let (deleted, left) = (notebook.pages[0].id, notebook.pages[1].id)
-    let other = DraftDrawing(notebook: notebook)
-    for draft in [draft, other] { XCTAssertTrue(draft.applyDraw(id: "gone", op: decodeOp(#"{"k":"line","from":[10,10],"to":[90,90],"page":1}"#)).ok) }
-    XCTAssertTrue(draft.applyDraw(id: "stays", op: decodeOp(smallLine)).ok)
-    stack.perform(try XCTUnwrap(draft.keep(into: store, existing: existing.subtracting([deleted]))))
-    XCTAssertEqual(store.strokeCount(on: deleted), 0)
-    XCTAssertEqual(store.strokeCount(on: left), 1)
-    XCTAssertTrue(stack.undo())
-    XCTAssertEqual(store.totalStrokeCount, 0)
-    XCTAssertNil(other.keep(into: store, existing: existing.subtracting([deleted])), "nothing left: no undo step that does nothing")
-  }
-
 }

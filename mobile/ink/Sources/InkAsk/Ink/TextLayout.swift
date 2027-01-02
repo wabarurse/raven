@@ -5,6 +5,7 @@ import InkCore
 /// and returns the pen paths in page units. `size` is the line height; `(x, y)` the top left of the first line. No fraction layout.
 struct TextLayout {
   static let maximumLines = 80
+  static let slanted: Set<Character> = ["/", "\\", "|"]
 
   let font: GlyphFont
 
@@ -15,6 +16,8 @@ struct TextLayout {
     var glyph: FontGlyph
     var isSpace = false
     var isNewline = false
+    /// The character, for the one kerning rule: a slash, backslash or bar next to its twin needs room (`//` must not run into one thick bar).
+    var character: Character?
   }
 
   /// The pen paths. `(x, y)` is the top left of the first line, or its top middle when centred.
@@ -37,7 +40,7 @@ struct TextLayout {
   }
 
   func letters(_ text: String) -> [Letter] {
-    TextNormalizer.characters(of: text, font: font).map { Letter(glyph: font.glyph(for: $0), isSpace: $0 == " ", isNewline: $0 == "\n") }
+    TextNormalizer.characters(of: text, font: font).map { Letter(glyph: font.glyph(for: $0), isSpace: $0 == " ", isNewline: $0 == "\n", character: Character($0)) }
   }
 
   private func width(_ letters: [Letter]) -> Double { letters.reduce(0) { $0 + $1.glyph.advance } }
@@ -48,11 +51,14 @@ struct TextLayout {
     for (index, line) in lines.prefix(TextLayout.maximumLines).enumerated() {
       var pen = align == .center ? x - width(line) * scale / 2 : x
       let top = y + Double(index) * size
+      var before: Character?
       for letter in line {
+        if let c = letter.character, c == before, TextLayout.slanted.contains(c) { pen += letter.glyph.advance * scale * 0.35 }
         for stroke in letter.glyph.strokes {
           out.append(stroke.map { Vec2(pen + $0.x * scale, top + ($0.y - font.lineTop) * scale) })
         }
         pen += letter.glyph.advance * scale
+        before = letter.character
       }
     }
     return out

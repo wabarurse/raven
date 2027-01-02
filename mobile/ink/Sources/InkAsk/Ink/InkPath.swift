@@ -19,19 +19,21 @@ struct PathPoint: Equatable {
 struct InkPath: Equatable {
   var points: [PathPoint]
   var smooth: Bool
+  /// Two points drawn as exactly ONE quadratic segment (one instance on the GPU) however far apart: a see-through band must not be made of pieces whose round ends
+  /// overlap and add up where a renderer cannot union them.
+  var single: Bool
 
-  init(_ points: [PathPoint], smooth: Bool = false) {
+  init(_ points: [PathPoint], smooth: Bool = false, single: Bool = false) {
     self.points = points
     self.smooth = smooth
+    self.single = single
   }
 }
 
-/// What an op draws: paths in one colour. `unionized` paths draw as one shape (a translucent highlight made of overlapping bars must
-/// not be darker where they overlap).
+/// What an op draws: paths in one colour.
 struct InkOutput: Equatable {
   var paths: [InkPath]
   var color: InkColor
-  var unionized = false
 
   var bounds: Rect? {
     var box: Rect?
@@ -71,7 +73,7 @@ enum PathClipper {
       }
     }
     if current.count > 0 { pieces.append(current) }
-    return pieces.map { InkPath($0, smooth: path.smooth) }
+    return pieces.map { InkPath($0, smooth: path.smooth, single: path.single) }
   }
 
   private static func lerp(_ a: PathPoint, _ b: PathPoint, _ t: Double) -> PathPoint {
@@ -118,6 +120,7 @@ enum StrokeNodeBuilder {
       points.append(node)
     }
     if points.count <= 1 { return points }
+    if path.single, points.count == 2 { return [points[0], StrokeNode.mix(points[0], points[1], 0.5), points[1]] }
     if path.smooth { return StrokeChain.smooth(densified(points)) }
     var nodes = [points[0]]
     for i in 1..<points.count {

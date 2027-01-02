@@ -119,8 +119,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   pre-0022 binary runs. Do not edit 0016 / 0021 / 0022. The previous binary also still requires `ENCRYPTION_KEY`
   in its env (the current one ignores it), so keep it set in Dokploy until that old binary is gone.
   Known third-party calls NOT yet decided by the owner (listed, not removed): raven-tui's OpenAI refine; see the PR report.
-  **Exception (owner 2027-01-02)**: ravenink's "ask" sends the lassoed picture, the question and the pages the agent asks for to the owner's own orca
-  over the tailnet (`docs/orca-draw-contract.md`), and orca passes them to its model provider. Nothing else leaves the device, and the address is the owner's own.
+  **Exception (owner 2027-01-02)**: ravenink's "ask" sends the lassoed picture and the question (and the earlier turns of that conversation) to the owner's own orca agent
+  over the tailnet (`docs/orca-draw-contract.md`), and orca passes them to its model provider; the agent reads other pages of the notebook itself, over MCP at raven's backend. Nothing else leaves the device, and the address is the owner's own.
 
 ## ravenh (deleted 2026-12-14) and the import into ravenink
 - ravenh (`mobile/hnotes/`, SwiftUI + PencilKit, bundle id `com.twozero.ravenh`) was replaced by ravenink (owner 2026-12-14: "completely replace the hnotes
@@ -232,15 +232,23 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `SelectionGesture`, `SelectionController`, `ClipboardArchive` + `ClipboardStore`, `PageContent`), (step 7) `PDF/` (`PDFPageRef`, `PDFPageSizing`, `PDFTileScheme`, `PDFTileKey`, `PDFTilePlanner`, `InsertPagesCommand`), (step 6) `Images/` (`ImageItem`, `ImageStore`, `ImageEdit`, `ImageSet`, `ImageClip`, `ImageItemHandler`, `ImagePlacement`, `AssetStore`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
   `EraserConfiguration`, `ToolCursor`, `EraserStatistics`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
   template offscreen with the Mac's GPU against a CPU reference.
-  `InkAsk` (pure Swift + Foundation, InkCore only; owner 2027-01-02, PR 1 of 2, plan in the PR; contract `docs/orca-draw-contract.md`): the lasso's "ask" below the UI. `AskClient`
-  (`@MainActor`, one ask: POST `/v1/ask`, NDJSON read as it arrives through `AskTransport` (`URLSessionAskTransport`, a scripted one in tests), resume with `GET ?after=N` and backoff, dedupe by line number
-  and draw id, 30 s of no answer or no line = dead, batched draw results, `need` through `PageImageProvider`, every picture under 2000 px and 3.7 MB with `AskPicture.fit`, `stop()` local / `cancel()` + server, `phase` for the "working" state), wire types tolerant of
-  anything (`JSONValue`, `AskLine`, `AskOp`), `OpInterpreter` (op → paths: stroke line arrow rect ellipse diamond curve text graph highlight; validates, slides a
-  slightly-off frame back, clips; `MathExpression` + `GraphPlotter`, `StrokeFont` = bundled single-line EMS Tech (OFL; notices in `StrokeFontLicenses`, which the app must show) behind `GlyphFont`, `TextLayout`),
-  `DraftDrawing` (the answer's strokes held apart from the notebook, observers per op, `undo` ops, page numbers = the `AskNotebook` snapshot taken when asked, `keep(into:existing:)` = ONE `AskDrawingCommand` for the `CommandStack`, `clear()`; never touches the owner's ink),
-  `DraftPlayback` (draws the draft at pen speed, a growing stroke as a live stroke, injected `PlaybackClock`, `finishNow()`), `FreeSpaceFinder` (largest empty rectangles, ≤ 5). `mobile/ink/scripts/fake-orca.ts`
-  (Bun, 127.0.0.1 only, hard lifetime; scripts chosen by `[name]` in the question: draw burst need overview drop restart lost error slow late garbage undo long, `[reject403]`, `[unavailable]`, `[notsetup]`) is the
-  server double for tests (`FakeOrcaTests` runs the client over a real URLSession against it when bun exists) and for PR 2's UI tests (`bun mobile/ink/scripts/fake-orca.ts --port 8787`).
+  `InkAsk` (pure Swift + Foundation, InkCore only; owner 2027-01-02; contract v3 `docs/orca-draw-contract.md`): the lasso's "ask" below the UI; the answer is drawn on a card of its own, never on the page. ONE request, ONE streamed response in the shape of an OpenAI chat completion:
+  `AskClient` (`@MainActor`, one ask: POST `<base>/v1/chat/completions` through `AskTransport` (`URLSessionAskTransport`, a scripted one in tests), server-sent events read as bytes arrive (`AnswerStream`), the text read as lines,
+  one op per line (`OpLineReader`); no resume, no ids, no results route: closing the connection is cancelling, a broken or 30 s silent connection before `[DONE]` is `dropped` and keeps what was drawn), `AskRequest` (the chat:
+  earlier turns as text, the newest with the picture, and `raven` = conversation, notebook id, page id + paper, selection box, the card (`width`, `usedHeight`), pen; `AskConversation` keeps the turns), every picture under 2000 px and 3.7 MB with
+  `AskPicture.fit`, wire types tolerant of anything (`JSONValue`, `AskOp`), `OpInterpreter` (op → paths: stroke line arrow rect ellipse diamond curve text graph highlight; validates, slides a slightly-off frame back, clips;
+  a colour is moved into a range that reads on the page's paper (`Legibility`); a stroke keeps its corners; a highlight is ONE segment; `MathExpression` + `GraphPlotter`, `StrokeFont` = bundled single-line EMS Tech (OFL; notices
+  in `StrokeFontLicenses`, shown in Settings) behind `GlyphFont`, `TextLayout`), `DraftDrawing` (the answer's strokes held apart from the notebook, in card coordinates on the card's one-page `AskNotebook` (360 units wide),
+  observers per op, `undo` ops, `clear()`; never touches the owner's page), `DraftPlayback` (draws the draft at pen speed, a growing stroke as a live stroke, injected
+  `PlaybackClock`, `finishNow()`), `AskCardRecord` (a card as plain values: id, page, anchor rect, origin + scale, collapsed, questions, answers as op lines: what the next change saves, see the PR notes), `AskCardPlacer` (right of the area, else left, else below), `AskCardConnector`, `AskAnswerReplay` (an answer received earlier, drawn again). `mobile/ink/scripts/fake-orca.ts` (Bun, 127.0.0.1 only, hard lifetime; random cuts of the bytes and of the text; scripts chosen by `[name]` in the
+  question: draw slow burst drop error late undo garbage long essay replay, `[rejectNNN]`, `[thinkMS]` waits first; `[replay] dfs|dfs-more|circuit|crowded` plays a real answer from `scripts/replays`; `/_debug/latest` says what the last request carried) is the server double for tests (`FakeOrcaTests` runs the client over a real URLSession against it when
+  bun exists) and for the UI tests (`mobile/ink/scripts/test-ask-ui.sh`).
+  The UI: `AskSession` (one card's state machine: composing → working → drawing → answered/failed, close, follow-ups in one conversation, Ask again; `AskDraftHost` and `AskRequestSource` come in as protocols, so it runs on the Mac),
+  `AskProblem` (the words), `SelectionPicturePlan`, `AreaMark`;
+  `InkUI/Ask` has `AskController` (one per open notebook: the cards, the one bar's target, the mark on the page, the lines; `close()` on leaving), `AskCard` (values + session + drafts), `AskCardView` (header to drag, collapse, delete, corner resize, a circle when
+  collapsed; its own `NotebookRenderer.inkRenderer` over the card's own `StrokeStore`; a subview of the notebook's view above the page, so its touches never reach the page's recognizers), `AskCardDrafts` + `AskDraftDisplay`, `AskCardDeletion` (ONE undo step),
+  `AskRequestBuilder`; `InkLibrary.AskSettings` (address, empty by default;
+  `-RAVENINK_FAKE_ORCA` loopback only); the app has `AskBarModel` + `AskBar`.
   Ask contact sheets: `InkRenderTests/AskContactSheetTests` renders every op and the whole font through the real renderer into `$ORCA_ARTIFACTS`.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow, the image layer and the stroke layer),

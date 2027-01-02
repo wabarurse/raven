@@ -3,7 +3,7 @@ import Foundation
 /// Cuts a byte stream into lines at 0x0A. It works on bytes, never on text, so a chunk boundary may fall anywhere, inside a
 /// multi-byte character too: a line is decoded only when it is whole.
 public struct NDJSONSplitter {
-  /// A line longer than this is dropped (the contract allows 16 KB).
+  /// A line longer than this is dropped (the longest op, 400 points, takes about 16 KB).
   public let maximumLineLength: Int
   private var buffer = Data()
   private var dropping = false
