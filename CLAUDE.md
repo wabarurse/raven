@@ -119,6 +119,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   pre-0022 binary runs. Do not edit 0016 / 0021 / 0022. The previous binary also still requires `ENCRYPTION_KEY`
   in its env (the current one ignores it), so keep it set in Dokploy until that old binary is gone.
   Known third-party calls NOT yet decided by the owner (listed, not removed): raven-tui's OpenAI refine; see the PR report.
+  **Exception (owner 2027-01-02)**: ravenink's "ask" sends the lassoed picture, the question and the pages the agent asks for to the owner's own orca
+  over the tailnet (`docs/orca-draw-contract.md`), and orca passes them to its model provider. Nothing else leaves the device, and the address is the owner's own.
 
 ## ravenh (deleted 2026-12-14) and the import into ravenink
 - ravenh (`mobile/hnotes/`, SwiftUI + PencilKit, bundle id `com.twozero.ravenh`) was replaced by ravenink (owner 2026-12-14: "completely replace the hnotes
@@ -230,6 +232,16 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `SelectionGesture`, `SelectionController`, `ClipboardArchive` + `ClipboardStore`, `PageContent`), (step 7) `PDF/` (`PDFPageRef`, `PDFPageSizing`, `PDFTileScheme`, `PDFTileKey`, `PDFTilePlanner`, `InsertPagesCommand`), (step 6) `Images/` (`ImageItem`, `ImageStore`, `ImageEdit`, `ImageSet`, `ImageClip`, `ImageItemHandler`, `ImagePlacement`, `AssetStore`), (step 4) the eraser: `Eraser/` (`EraserCutter`,
   `EraserConfiguration`, `ToolCursor`, `EraserStatistics`), `NotebookPackage` + `Autosaver`; `swift test` runs `Tests/InkCoreTests` on the Mac, and `Tests/InkRenderTests` renders every
   template offscreen with the Mac's GPU against a CPU reference.
+  `InkAsk` (pure Swift + Foundation, InkCore only; owner 2027-01-02, PR 1 of 2, plan in the PR; contract `docs/orca-draw-contract.md`): the lasso's "ask" below the UI. `AskClient`
+  (`@MainActor`, one ask: POST `/v1/ask`, NDJSON read as it arrives through `AskTransport` (`URLSessionAskTransport`, a scripted one in tests), resume with `GET ?after=N` and backoff, dedupe by line number
+  and draw id, 30 s of no line = dead, batched draw results, `need` through `PageImageProvider`, `stop()` local / `cancel()` + server, `phase` for the "working" state), wire types tolerant of
+  anything (`JSONValue`, `AskLine`, `AskOp`; every op key name in ONE place, `OpVocabulary`), `OpInterpreter` (op → paths: stroke line arrow rect ellipse diamond curve text graph highlight; validates, slides a
+  slightly-off frame back, clips; `MathExpression` + `GraphPlotter`, `StrokeFont` = bundled single-line EMS Tech (OFL, notices in `StrokeFontLicenses` and `mobile/ink/LICENSES`) behind `GlyphFont`, `TextLayout`),
+  `DraftDrawing` (the answer's strokes held apart from the notebook, observers per op, `undo` ops, `keep(into:)` = ONE `AskDrawingCommand` for the `CommandStack`, `clear()`; never touches the owner's ink),
+  `DraftPlayback` (draws the draft at pen speed, a growing stroke as a live stroke, injected `PlaybackClock`, `finishNow()`), `FreeSpaceFinder` (largest empty rectangles, ≤ 5). `mobile/ink/scripts/fake-orca.ts`
+  (Bun, 127.0.0.1 only, hard lifetime; scripts chosen by `[name]` in the question: draw burst need overview drop restart lost error slow late garbage undo long, `[reject403]`, `[unavailable]`) is the
+  server double for tests (`FakeOrcaTests` runs the client over a real URLSession against it when bun exists) and for PR 2's UI tests (`bun mobile/ink/scripts/fake-orca.ts --port 8787`).
+  Ask contact sheets: `InkRenderTests/AskContactSheetTests` renders every op and the whole font through the real renderer into `$ORCA_ARTIFACTS`.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow, the image layer and the stroke layer),
   per-page GPU stroke buffers, `LiftedLayer` per kind, `ImageTextureCache`, `ImageDecoder` / `ImageImporter`, (step 7) `PDFRenderResources` / `PDFLayerDecorator` / `PDFTextureCache` / `CGPDFPageRasterizer` / `PDFImporter` / `GeneratedPDF`. `InkUI` (compiled only where UIKit exists): `RenderCoordinator` (display
