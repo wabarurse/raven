@@ -5,18 +5,24 @@ public final class URLSessionAskTransport: AskTransport {
   public let baseURL: URL
   private let session: URLSession
 
-  /// `baseURL` is the agent's address (the owner's orca over the tailnet). The session never times a quiet stream out (an hour without a byte: the client
-  /// watches the silence itself).
-  public init(baseURL: URL, session: URLSession? = nil) {
+  /// `baseURL` is the agent's address (the owner's orca over the tailnet). A server that does not answer, or stops in the middle, for a minute is given up;
+  /// once the answer streams, the client watches the silence itself, more closely.
+  public init(baseURL: URL) {
     self.baseURL = baseURL
-    if let session {
-      self.session = session
-    } else {
-      let configuration = URLSessionConfiguration.ephemeral
-      configuration.timeoutIntervalForRequest = 60 * 60
-      configuration.timeoutIntervalForResource = 60 * 60 * 24
-      configuration.waitsForConnectivity = false
-      self.session = URLSession(configuration: configuration)
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.timeoutIntervalForRequest = 60
+    configuration.timeoutIntervalForResource = 60 * 60 * 24
+    configuration.waitsForConnectivity = false
+    session = URLSession(configuration: configuration)
+  }
+
+  deinit { session.finishTasksAndInvalidate() }   // a session lives until it is told
+
+  /// The picture goes to the address the owner set and nowhere else, whatever that server says.
+  private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+      completionHandler(nil)
     }
   }
 
@@ -26,7 +32,7 @@ public final class URLSessionAskTransport: AskTransport {
     urlRequest.httpBody = request.body
     urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
     urlRequest.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-    let (bytes, response) = try await session.bytes(for: urlRequest)
+    let (bytes, response) = try await session.bytes(for: urlRequest, delegate: NoRedirects())
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     let body = AsyncThrowingStream<Data, Error> { continuation in
       let pump = Task {

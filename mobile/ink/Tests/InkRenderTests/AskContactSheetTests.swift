@@ -45,8 +45,8 @@ final class AskContactSheetTests: XCTestCase {
         index += 1
         var withPage = json
         withPage.insert(contentsOf: #""page":\#(pageIndex + 1),"#, at: withPage.index(after: withPage.startIndex))
-        let result = draft.applyDraw(id: "o\(index)", op: AskOp(json: JSONValue.parse(Data(withPage.utf8)) ?? .null))
-        XCTAssertTrue(result.ok, "\(name): \(json.prefix(80)) -> \(result.error ?? "")")
+        let drawn = draft.applyDraw(id: "o\(index)", op: AskOp(json: JSONValue.parse(Data(withPage.utf8)) ?? .null))
+        XCTAssertTrue(drawn, "\(name): \(json.prefix(80))")
       }
     }
     let store = StrokeStore()

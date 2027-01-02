@@ -9,11 +9,11 @@ final class CompositeKeepTests: XCTestCase {
     let stack = CommandStack(store: store)
     let existing = Set(notebook.pages.map(\.id))
     let first = DraftDrawing(notebook: notebook), second = DraftDrawing(notebook: notebook)
-    XCTAssertTrue(first.applyDraw(id: "d1", op: decodeOp(smallLine)).ok)
-    XCTAssertTrue(second.applyDraw(id: "d1", op: decodeOp(#"{"k":"rect","x":20,"y":20,"w":80,"h":40}"#)).ok, "a follow-up numbers its draws from d1 again: its own draft, no clash")
-    let commands = [first, second].compactMap { $0.keep(into: store, existing: existing) }
-    XCTAssertEqual(commands.count, 2)
-    stack.perform(AskCompositeCommand(commands))
+    XCTAssertTrue(first.applyDraw(id: "d1", op: decodeOp(smallLine)))
+    XCTAssertTrue(second.applyDraw(id: "d1", op: decodeOp(#"{"k":"rect","x":20,"y":20,"w":80,"h":40}"#)), "a follow-up numbers its draws from d1 again: its own draft, no clash")
+    let pages = [first, second].flatMap { $0.keep(into: store, existing: existing)?.pages ?? [] }
+    XCTAssertEqual(pages.count, 2)
+    stack.perform(AskDrawingCommand(pages: pages))
     let page = notebook.pages[notebook.askedPage - 1].id
     let kept = store.strokes(on: page)?.count ?? 0
     XCTAssertGreaterThanOrEqual(kept, 2)

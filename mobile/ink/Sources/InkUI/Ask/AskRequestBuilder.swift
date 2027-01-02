@@ -29,15 +29,17 @@ final class AskRequestBuilder: AskRequestSource {
   /// Runs before the picture is made and the question goes out (the app makes sure the server has the notebook's pages the agent may read over MCP; its outcome is a hint: the ask goes ahead whatever it says).
   var beforeSending: () async -> Void = {}
   private let strokes: StrokeStore
+  private let draftStrokes: (PageID) -> [Stroke]
   private let images: ImageStore
   private let pen: PenConfigurationStore
   private let notebook: () -> (id: String, title: String)
   private let snapshot: () -> AskNotebook?
   private let submitPicture: (PageID, Rect, Double) -> NotebookRenderer.PendingImage?
 
-  init(strokes: StrokeStore, images: ImageStore, pen: PenConfigurationStore, notebook: @escaping () -> (id: String, title: String),
+  init(strokes: StrokeStore, draftStrokes: @escaping (PageID) -> [Stroke], images: ImageStore, pen: PenConfigurationStore, notebook: @escaping () -> (id: String, title: String),
        snapshot: @escaping () -> AskNotebook?, submitPicture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?) {
     self.strokes = strokes
+    self.draftStrokes = draftStrokes
     self.images = images
     self.pen = pen
     self.notebook = notebook
@@ -53,7 +55,8 @@ final class AskRequestBuilder: AskRequestSource {
     guard let plan = SelectionPicturePlan(area: area.box, pageSize: page.size) else { throw AskProblem.selection("that area is not on the page any more") }
 
     // What is on the page, as boxes, taken now on the main thread (value copies); the emptiest areas are found off it.
-    let ink = strokes.strokes(on: page.id)?.strokes ?? []
+    // The answers he has not decided on yet count too, or a follow-up would be told their place is free.
+    let ink = (strokes.strokes(on: page.id)?.strokes ?? []) + draftStrokes(page.id)
     let pictures = images.images(on: page.id).map { $0.bounds } + [plan.rect]
     let size = page.size
     let freeTask = Task.detached(priority: .userInitiated) { FreeSpaceFinder.largestEmptyRects(pageSize: size, occupied: FreeSpaceFinder.occupiedRects(of: ink) + pictures) }

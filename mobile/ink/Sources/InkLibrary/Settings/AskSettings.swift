@@ -1,9 +1,4 @@
 import Foundation
-import InkCore
-
-public protocol AskSettingsObserver: AnyObject {
-  func askSettingsDidChange(_ settings: AskSettings)
-}
 
 /// Where orca listens, for "ask" (a preference in UserDefaults): the owner's own devserver on the tailnet. **Empty by default**: no address is guessed,
 /// and nothing is sent anywhere until one is typed. No key and no login: who may reach it is the tailnet.
@@ -12,7 +7,6 @@ public protocol AskSettingsObserver: AnyObject {
 /// so a test run, or a manual run pointed at the fake, can never reach any other host. A test run has no other address at all: whatever is stored
 /// is ignored and nothing is stored.
 public final class AskSettings {
-  public let observers = ObserverList<AskSettingsObserver>()
   private let defaults: UserDefaults
   private let key = "ravenink.askURL"
   private let isTestRun: Bool
@@ -30,7 +24,6 @@ public final class AskSettings {
     set {
       let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
       if trimmed.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(trimmed, forKey: key) }
-      observers.notify { $0.askSettingsDidChange(self) }
     }
   }
 

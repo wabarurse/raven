@@ -52,7 +52,7 @@ public protocol DraftDrawingObserver: AnyObject {
 /// - `keep(into:existing:)` hands back ONE command that puts every stroke on its page (above the owner's ink) and takes them all off again on
 ///   undo, whatever number of pages it spans; the draft is empty and closed after it.
 /// - `clear()` leaves nothing.
-/// After either, the draft is closed: a later draw line is answered "invalid".
+/// After either, the draft is closed: a later draw line draws nothing.
 public final class DraftDrawing: AskDrawSink {
   /// What a draft may hold (the nodes are 6 MB): an op that would pass either is refused.
   public static let maximumStrokes = 30_000
@@ -62,11 +62,9 @@ public final class DraftDrawing: AskDrawSink {
   public private(set) var ops: [DraftOp] = []
   public private(set) var isClosed = false
 
-  /// Set it again before a follow-up question is drawn into the same draft.
-  public var notebook: AskNotebook
+  public let notebook: AskNotebook
   private let interpreter: OpInterpreter
   private var nextStroke: UInt64 = 1
-  private var usedIDs = Set<String>()
   private var strokeCount = 0
   private var nodeCount = 0
 
@@ -84,67 +82,49 @@ public final class DraftDrawing: AskDrawSink {
 
   // MARK: Draw lines
 
-  public func applyDraw(id: String, op: AskOp) -> DrawResult {
-    guard !isClosed, usedIDs.insert(id).inserted else { return .failed(id: id, .invalid) }
-    if case .undo(let ids) = op.shape { return undo(id: id, ids: ids) }
-    guard let page = notebook.page(number: op.page ?? notebook.askedPage) else { return .failed(id: id, .outside) }
-    switch interpreter.interpret(op, pageSize: page.size, darkPaper: page.darkPaper) {
-    case .failure(let failure):
-      return .failed(id: id, failure)
-    case .success(let output):
-      let strokes = makeStrokes(output)
-      let nodes = DraftDrawing.nodeCount(strokes)
-      guard !strokes.isEmpty, strokeCount + strokes.count <= DraftDrawing.maximumStrokes, nodeCount + nodes <= DraftDrawing.maximumNodes else {
-        return .failed(id: id, .invalid)
-      }
-      strokeCount += strokes.count
-      nodeCount += nodes
-      let added = DraftOp(id: id, page: page.id, strokes: strokes)
-      ops.append(added)
-      observers.notify { $0.draft(self, didAdd: added) }
-      return .drawn(id: id, bounds: wireBounds(of: strokes, within: page.size))
+  /// False when the op drew nothing: it is not one, it is off the page, the draft is full or closed, or its id is on the page already (a reply that starts over). An id
+  /// is free again once it was undone: "undo it and draw it better" may use the same one.
+  @discardableResult
+  public func applyDraw(id: String, op: AskOp) -> Bool {
+    guard !isClosed else { return false }
+    if case .undo(let ids) = op.shape {
+      undo(Set(ids))
+      return true
     }
+    guard !ops.contains(where: { $0.id == id }), let page = notebook.page(number: op.page ?? notebook.askedPage),
+          let output = interpreter.interpret(op, pageSize: page.size, darkPaper: page.darkPaper) else { return false }
+    let strokes = makeStrokes(output)
+    let nodes = DraftDrawing.nodeCount(strokes)
+    guard !strokes.isEmpty, strokeCount + strokes.count <= DraftDrawing.maximumStrokes, nodeCount + nodes <= DraftDrawing.maximumNodes else { return false }
+    strokeCount += strokes.count
+    nodeCount += nodes
+    let added = DraftOp(id: id, page: page.id, strokes: strokes)
+    ops.append(added)
+    observers.notify { $0.draft(self, didAdd: added) }
+    return true
   }
 
-  private func undo(id: String, ids: [String]) -> DrawResult {
-    let wanted = Set(ids)
-    let removed = ops.filter { wanted.contains($0.id) }
-    guard !removed.isEmpty else { return .drawn(id: id, bounds: WireRect(x: 0, y: 0, w: 0, h: 0)) }
-    ops.removeAll { wanted.contains($0.id) }
+  private func undo(_ ids: Set<String>) {
+    let removed = ops.filter { ids.contains($0.id) }
+    guard !removed.isEmpty else { return }
+    ops.removeAll { ids.contains($0.id) }
     strokeCount -= removed.reduce(0) { $0 + $1.strokes.count }
     nodeCount -= removed.reduce(0) { $0 + DraftDrawing.nodeCount($1.strokes) }
     observers.notify { $0.draft(self, didRemove: removed) }
-    let all = removed.flatMap(\.strokes)
-    return .drawn(id: id, bounds: wireBounds(of: all, within: nil))
   }
 
   private static func nodeCount(_ strokes: [Stroke]) -> Int { strokes.reduce(0) { $0 + $1.nodes.count } }
 
   private func makeStrokes(_ output: InkOutput) -> [Stroke] {
     var strokes: [Stroke] = []
-    var group: StrokeID?
     for path in output.paths {
       let nodes = StrokeNodeBuilder.nodes(for: path)
       guard !nodes.isEmpty else { continue }
-      let stroke = Stroke(id: StrokeID(nextStroke), color: output.color, nodes: nodes, group: output.unionized ? group : nil)
+      let stroke = Stroke(id: StrokeID(nextStroke), color: output.color, nodes: nodes)
       nextStroke += 1
-      if output.unionized, group == nil { group = stroke.id }
       strokes.append(stroke)
     }
     return strokes
-  }
-
-  private func wireBounds(of strokes: [Stroke], within size: Vec2?) -> WireRect {
-    var box: Rect?
-    for stroke in strokes {
-      if let b = stroke.bounds { box = box.map { $0.union(b) } ?? b }
-    }
-    guard var rect = box else { return WireRect(x: 0, y: 0, w: 0, h: 0) }
-    if let size {
-      let x0 = max(rect.minX, 0), y0 = max(rect.minY, 0)
-      rect = Rect(x: x0, y: y0, width: max(min(rect.maxX, size.x) - x0, 0), height: max(min(rect.maxY, size.y) - y0, 0))
-    }
-    return WireRect(x: rect.minX, y: rect.minY, w: rect.width, h: rect.height)
   }
 
   // MARK: Ending
@@ -152,21 +132,15 @@ public final class DraftDrawing: AskDrawSink {
   /// The owner keeps the drawing: one command for the document's undo stack (perform it on the `CommandStack`). Every stroke gets a fresh id
   /// from `store`, so it cannot meet one of the owner's. `existing` is the pages
   /// the notebook has now: what was drawn on a page deleted meanwhile is dropped (it would be ink, and an undo step, that nobody can see). Nil when nothing is left to keep.
-  public func keep(into store: StrokeStore, existing: Set<PageID>) -> Command? {
+  public func keep(into store: StrokeStore, existing: Set<PageID>) -> AskDrawingCommand? {
     guard !isClosed else { return nil }
     let kept = ops
     close()
     guard !kept.isEmpty else { return nil }
     observers.notify { $0.draft(self, didRemove: kept) }
-    var renamed: [StrokeID: StrokeID] = [:]
     var byPage: [(page: PageID, strokes: [Stroke])] = []
     for op in kept where existing.contains(op.page) {
-      var strokes: [Stroke] = []
-      for stroke in op.strokes {
-        let id = store.makeStrokeID()
-        renamed[stroke.id] = id
-        strokes.append(Stroke(id: id, color: stroke.color, nodes: stroke.nodes, group: renamed[stroke.group]))
-      }
+      let strokes = op.strokes.map { Stroke(id: store.makeStrokeID(), color: $0.color, nodes: $0.nodes) }
       if let at = byPage.firstIndex(where: { $0.page == op.page }) {
         byPage[at].strokes += strokes
       } else {
@@ -195,6 +169,9 @@ public final class DraftDrawing: AskDrawSink {
 public struct AskDrawingCommand: Command {
   public let name = "ask drawing"
   public let pages: [(page: PageID, strokes: [Stroke])]
+
+  /// The pages of several drafts one after another are still one step (an answer and its follow-ups).
+  public init(pages: [(page: PageID, strokes: [Stroke])]) { self.pages = pages }
 
   public func apply(in context: CommandContext) {
     for entry in pages { context.store.append(contentsOf: entry.strokes, to: entry.page) }

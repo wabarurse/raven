@@ -43,16 +43,18 @@ background**, within the limits above). Only the newest turn carries a picture.
 Server-sent events (`Content-Type: text/event-stream`), OpenAI's `chat.completion.chunk`:
 
 - The **first chunk** also carries a top-level `raven: { bubble: { name, desc? } }`: the agent the server picked. The app shows its name, small and quiet, by the bar.
-- `choices[0].delta.content` is text, **split anywhere** (inside a line, inside a word). The client buffers it to lines. **Each line is one op**, a JSON object (see "Ops"); it may carry an `id`, which an `undo`
+- `choices[0].delta.content` is text, **split anywhere** (inside a line, inside a word; never inside one character: half an emoji is not JSON). The client buffers it to lines. **Each line is one op**, a JSON object (see "Ops"); it may carry an `id`, which an `undo`
   names (an op without one still works). `{"k":"say","text":"…"}`, or any line that is not JSON, is the answer's short text line (rare: the answer is mostly drawing; the client cuts it to 160 characters).
-  A line that starts like an op and is not one (cut, malformed, an op the client does not know) is skipped without a word.
+  A line that starts like an op and is not one (cut, malformed, an op the client does not know) is skipped without a word, and so is a code fence (three backticks).
+  A line may be 64 KB long, an event 4 MB, the answer's whole text 4 MB (past that the ask is dropped).
 - Then a chunk with `finish_reason`, then `data: [DONE]`.
 - **Comment lines** (`: keep-alive`) are heartbeats, sent from the first second. The first op often takes 4 to 24 s: silence with heartbeats is never a failure. Nothing limits how long an answer takes.
 - **Errors**: an OpenAI error object (`{ "error": { "message", … } }`), as the HTTP body of **400** (invalid), **403** (this device's Tailscale login is not allowed), **409** (this conversation is already answering),
   **413** (too large), **503** (busy: three answers at a time), or as a `data:` event inside the stream. The client shows the message as it is (403: "not allowed from this device").
 
 There is no resume, no line number, no draw result and no cancel route. **Closing the connection is cancelling.** A connection that breaks, or sends no byte at all for 30 s, before `[DONE]` ends the ask as
-**dropped**: what was drawn stays (to keep or clear), the bar says so and offers "Ask again" with the question kept. Nothing is posted twice on its own.
+**dropped**: what was drawn stays (to keep or clear), the bar says so and offers "Ask again" with the question kept. Nothing is posted twice on its own, except after a **409**, which took nothing: the client
+asks again after 1.5 s, at most 4 times, then says so. A close after `finish_reason` counts as the end. A **redirect is not followed**: the picture goes to the address in Settings and nowhere else.
 
 ## Ops
 
@@ -68,19 +70,19 @@ default = the draft's pen, about 2), `page` (1-based page number; default: the a
 | `text` | `x, y, size, text, maxWidth?, align?`. `size` = **line height**. `x, y` = top left (`align: "center"`: `x` is the middle of every line). `\n` and wrapping at `maxWidth` (default: the page's edge). At most 1000 characters (Unicode code points). Drawn with a single-line stroke font (below) |
 | `graph` | `x, y, w, h, xRange: [a, b], yRange: [c, d], fns: ["sin(x)"], axes: true`. The **client** evaluates the functions of x. 1 … 4 functions; the frame at least 20 × 20; range ends within ±1e12 and a range no narrower than a billionth of its larger end; axes cross at 0 when it is in range, else sit at the frame's edge, with ticks at round steps |
 | `highlight` | `x, y, w, h`. Translucent ink (35 %) **on top of** the owner's ink (the page has no layer below it; the writing shows through). Default colour yellow. Drawn as one shape with rounded ends |
-| `undo` | `ids: ["d3"]`. Removes earlier ops of THIS answer, by the `id` their line carried, also ones still waiting to be drawn or half drawn. An id that is not there (an interrupted and restarted reply may undo ops that are gone) is **a no-op, not an error** |
+| `undo` | `ids: ["d3"]`. Removes earlier ops of THIS answer, by the `id` their line carried, also ones still waiting to be drawn or half drawn. An id that is not there (an interrupted and restarted reply may undo ops that are gone) is **a no-op, not an error**. Its id may be used again after that; a second op with the id of one that is still there is skipped |
 
 **A shape with text** (`rect`, `ellipse`, `diamond` + `text`): the text is centred inside the shape, wrapped to its width, and shrunk (down to size 6) until
 it fits (text that does not fit at size 6 runs over the shape's edge); `size` is the most it may be (default 20). A shape too small to hold text is drawn without it. For an ellipse the text area is the
 inscribed rectangle, for a diamond the inner half.
 
 **Out of the page.** A frame op (rect, ellipse, diamond, text, graph, highlight) that hangs over the page edge by at most 40 units is **slid back
-onto the page**; anything else is **clipped** at the edge (lines, strokes, curves and arrows are always clipped). An op with nothing left on the page is answered `outside`.
+onto the page**; anything else is **clipped** at the edge (lines, strokes, curves and arrows are always clipped). An op with nothing left on the page is skipped.
 
-**Refused** ops are answered `invalid`: non-finite numbers (`NaN`, `"inf"`), coordinates beyond ±1 000 000, too many points, empty text, a range that is empty,
+**Skipped** too, without a word to the owner or the agent: non-finite numbers (`NaN`, `"inf"`), coordinates beyond ±1 000 000, too many points, empty text, a range that is empty,
 too narrow or too large, an expression that does not parse, a required field missing or of the wrong type, an op past the 2000th, or a drawing that has grown
 too large to hold (30,000 pen strokes or 500,000 curve points in all; ordinary answers use a few percent of that). The interpreter is forgiving where it can (numbers as strings,
-slightly-off-page frames, a colour it cannot read), because a failed draw is only told to the agent with its next question.
+slightly-off-page frames, a colour it cannot read), because nobody is told of an op that failed.
 
 ### Expressions (`graph.fns`)
 

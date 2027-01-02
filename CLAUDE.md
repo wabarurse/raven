@@ -239,12 +239,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `AskPicture.fit`, wire types tolerant of anything (`JSONValue`, `AskOp`), `OpInterpreter` (op → paths: stroke line arrow rect ellipse diamond curve text graph highlight; validates, slides a slightly-off frame back, clips;
   a colour is moved into a range that reads on the page's paper (`Legibility`); a stroke keeps its corners; a highlight is ONE segment; `MathExpression` + `GraphPlotter`, `StrokeFont` = bundled single-line EMS Tech (OFL; notices
   in `StrokeFontLicenses`, shown in Settings) behind `GlyphFont`, `TextLayout`), `DraftDrawing` (the answer's strokes held apart from the notebook, observers per op, `undo` ops, page numbers = the `AskNotebook` snapshot taken when
-  asked, `keep(into:existing:)` = ONE `AskDrawingCommand` for the `CommandStack`, `clear()`; never touches the owner's ink), `DraftPlayback` (draws the draft at pen speed, a growing stroke as a live stroke, injected
+  asked, `keep(into:existing:)` = ONE `AskDrawingCommand` for the `CommandStack` (the pages of several drafts go into one), `clear()`; never touches the owner's ink), `DraftPlayback` (draws the draft at pen speed, a growing stroke as a live stroke, injected
   `PlaybackClock`, `finishNow()`), `FreeSpaceFinder` (largest empty rectangles, ≤ 5). `mobile/ink/scripts/fake-orca.ts` (Bun, 127.0.0.1 only, hard lifetime; random cuts of the bytes and of the text; scripts chosen by `[name]` in the
   question: draw burst drop error late undo garbage long essay replay, `[rejectNNN]`; `/_debug/latest` says what the last request carried) is the server double for tests (`FakeOrcaTests` runs the client over a real URLSession against it when
   bun exists) and for the UI tests (`mobile/ink/scripts/test-ask-ui.sh`).
   The UI: `AskSession` (the bar's state machine: composing → working → drawing → answered/failed, Keep/Clear/close, follow-ups in one conversation, Ask again; `AskDraftHost` and `AskRequestSource` come in as protocols, so it runs on the Mac),
-  `AskProblem` (the words), `AskCompositeCommand` (several drafts, ONE undo), `SelectionPicturePlan`, `OffViewHint` + `AreaMark`; `InkRender` draws a draft store over every page's ink (`NotebookRenderer.contentRenderer(draft:)`);
+  `AskProblem` (the words), `SelectionPicturePlan`, `OffViewHint` + `AreaMark`; `InkRender` draws a draft store over every page's ink (`NotebookRenderer.contentRenderer(draft:)`);
   `InkUI/Ask` has `AskController` (one per open notebook: mark, drafts, client, hint; `close()` on leaving), `AskDraftStack` + `AskDraftDisplay`, `AskRequestBuilder`; `InkLibrary.AskSettings` (address, empty by default;
   `-RAVENINK_FAKE_ORCA` loopback only); the app has `AskBarModel` + `AskBar`.
   Ask contact sheets: `InkRenderTests/AskContactSheetTests` renders every op and the whole font through the real renderer into `$ORCA_ARTIFACTS`.

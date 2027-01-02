@@ -44,8 +44,8 @@ struct NotebookScreen: View {
     }
     .animation(Mono.smooth, value: model.askBar.state.stage == .closed)
     .background(Mono.bg)
-    // The pages run under the home indicator; the rows keep to the top.
-    .ignoresSafeArea(.container, edges: .bottom)
+    // The pages run under the home indicator (the question bar stays above it); the rows keep to the top.
+    .ignoresSafeArea(.container, edges: askBar.state.stage == .closed ? .bottom : [])
     .overlay { if export.preparing { PreparingOverlay() } }
     .alert("Rename notebook", isPresented: $renaming) {
       TextField("Title", text: $draft)

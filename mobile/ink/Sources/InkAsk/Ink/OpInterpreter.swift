@@ -42,73 +42,74 @@ struct OpInterpreter {
 
   init(style: InkStyle = InkStyle()) { self.style = style }
 
+  /// Nil when nothing can be drawn: a field missing or out of range, a kind of op this client does not know, nothing of it on the page.
+  ///
   /// `darkPaper`: the page the op is drawn on is dark. An op's own colour is moved into a lightness range that can be read on that paper (a dark blue the
   /// model picked for light paper would vanish on a dark one); a highlight's colour is a marker and is left as it is.
-  func interpret(_ op: AskOp, pageSize: Vec2, darkPaper: Bool = false) -> Result<InkOutput, DrawFailure> {
+  func interpret(_ op: AskOp, pageSize: Vec2, darkPaper: Bool = false) -> InkOutput? {
     let width = min(max(finite(op.width) ?? style.penWidth, OpInterpreter.minimumWidth), OpInterpreter.maximumWidth)
     let radius = width / 2
     let color = InkColor(hex: op.colorHex.map { Legibility.adjust($0, darkPaper: darkPaper) } ?? (darkPaper ? style.darkColorHex : style.colorHex))
     var output: InkOutput
     var isFrame = false
     switch op.shape {
-    case .unsupported: return .failure(.unsupported)
-    case .malformed, .undo: return .failure(.invalid)
+    case .unreadable, .undo: return nil
     case .stroke(let points):
-      guard (1...OpInterpreter.maximumPoints).contains(points.count), points.allSatisfy({ ok($0.x, $0.y) }) else { return .failure(.invalid) }
+      guard (1...OpInterpreter.maximumPoints).contains(points.count), points.allSatisfy({ ok($0.x, $0.y) }) else { return nil }
       let nodes = points.map { PathPoint($0.x, $0.y, r: radius * pressureFactor($0.pressure)) }
       // Smoothed, but a corner stays a corner (a box drawn as one stroke has four alike, not two round ones): the stroke is cut at each sharp turn, every run smooth.
       output = InkOutput(paths: OpInterpreter.runs(between: nodes).map { InkPath($0, smooth: $0.count > 2) }, color: color)
     case .line(let a, let b):
-      guard ok(a), ok(b) else { return .failure(.invalid) }
+      guard ok(a), ok(b) else { return nil }
       let pts = a == b ? [PathPoint(a, r: radius)] : [PathPoint(a, r: radius), PathPoint(b, r: radius)]
       output = InkOutput(paths: [InkPath(pts)], color: color)
     case .arrow(let a, let b):
-      guard ok(a), ok(b), (b - a).length >= 1 else { return .failure(.invalid) }
+      guard ok(a), ok(b), (b - a).length >= 1 else { return nil }
       output = InkOutput(paths: arrow(from: a, to: b, radius: radius), color: color)
     case .rect(let frame, let label):
-      guard let f = normalised(frame), f.width >= 0.5 || f.height >= 0.5, okLabel(label) else { return .failure(.invalid) }
+      guard let f = normalised(frame), f.width >= 0.5 || f.height >= 0.5, okLabel(label) else { return nil }
       let corners = [Vec2(f.minX, f.minY), Vec2(f.maxX, f.minY), Vec2(f.maxX, f.maxY), Vec2(f.minX, f.maxY), Vec2(f.minX, f.minY)]
       output = InkOutput(paths: [InkPath(corners.map { PathPoint($0, r: radius) })] + labelPaths(label, in: f, inner: 1, radius: radius), color: color)
       isFrame = true
     case .diamond(let frame, let label):
-      guard let f = normalised(frame), f.width >= 0.5, f.height >= 0.5, okLabel(label) else { return .failure(.invalid) }
+      guard let f = normalised(frame), f.width >= 0.5, f.height >= 0.5, okLabel(label) else { return nil }
       let corners = [Vec2(f.mid.x, f.minY), Vec2(f.maxX, f.mid.y), Vec2(f.mid.x, f.maxY), Vec2(f.minX, f.mid.y), Vec2(f.mid.x, f.minY)]
       output = InkOutput(paths: [InkPath(corners.map { PathPoint($0, r: radius) })] + labelPaths(label, in: f, inner: 0.5, radius: radius), color: color)
       isFrame = true
     case .ellipse(let frame, let label):
-      guard let f = normalised(frame), f.width >= 0.5, f.height >= 0.5, okLabel(label) else { return .failure(.invalid) }
+      guard let f = normalised(frame), f.width >= 0.5, f.height >= 0.5, okLabel(label) else { return nil }
       output = InkOutput(paths: [InkPath(ellipse(f).map { PathPoint($0, r: radius) })] + labelPaths(label, in: f, inner: 0.5.squareRoot(), radius: radius), color: color)
       isFrame = true
     case .curve(let points):
-      guard (2...OpInterpreter.maximumPoints).contains(points.count), points.allSatisfy(ok) else { return .failure(.invalid) }
+      guard (2...OpInterpreter.maximumPoints).contains(points.count), points.allSatisfy(ok) else { return nil }
       let dense = CurveSampler.catmullRom(points).map { PathPoint($0, r: radius) }
       output = InkOutput(paths: [InkPath(dense, smooth: true)], color: color)
     case .text(let spec):
-      guard ok(spec.x, spec.y), spec.size.isFinite, spec.size > 0, !spec.text.isEmpty, okLength(spec.text) else { return .failure(.invalid) }
-      if let m = spec.maxWidth, !m.isFinite { return .failure(.invalid) }
+      guard ok(spec.x, spec.y), spec.size.isFinite, spec.size > 0, !spec.text.isEmpty, okLength(spec.text) else { return nil }
+      if let m = spec.maxWidth, !m.isFinite { return nil }
       let size = min(max(spec.size, OpInterpreter.minimumTextSize), OpInterpreter.maximumTextSize)
       let room = spec.align == .center ? 2 * min(spec.x, pageSize.x - spec.x) - 16 : pageSize.x - spec.x - 8
       let wrapAt = min(max(spec.maxWidth ?? room, size), OpInterpreter.maximumCoordinate)
       let lines = layout.polylines(text: spec.text, x: spec.x, y: spec.y, size: size, maxWidth: wrapAt, align: spec.align)
-      guard !lines.isEmpty else { return .failure(.invalid) }
+      guard !lines.isEmpty else { return nil }
       let textRadius = textRadius(size: size, explicit: finite(op.width) != nil, radius: radius)
       output = InkOutput(paths: lines.map { InkPath($0.map { PathPoint($0, r: textRadius) }) }, color: color)
       isFrame = true
     case .graph(let spec):
-      guard let plotted = graph(spec, radius: radius, color: color) else { return .failure(.invalid) }
+      guard let plotted = graph(spec, radius: radius, color: color) else { return nil }
       output = plotted
       isFrame = true
     case .highlight(let frame):
-      guard let f = normalised(frame), f.width >= 1, f.height >= 1 else { return .failure(.invalid) }
+      guard let f = normalised(frame), f.width >= 1, f.height >= 1 else { return nil }
       // Cut to the page before it is filled with bars: a bar is as thick as the frame is long, and the clip below only sees its centre line.
-      guard let visible = OpInterpreter.visiblePart(of: f, on: pageSize) else { return .failure(.outside) }
+      guard let visible = OpInterpreter.visiblePart(of: f, on: pageSize) else { return nil }
       let hex = op.colorHex ?? style.highlightHex
       output = InkOutput(paths: [highlightBand(visible)], color: InkColor(RGBA(hex: hex, alpha: OpInterpreter.highlightAlpha)))
     }
     let page = Rect(origin: .zero, size: pageSize)
     if isFrame { output = moved(onto: page, output) }
     output.paths = output.paths.flatMap { PathClipper.clip($0, to: page) }
-    return output.paths.isEmpty ? .failure(.outside) : .success(output)
+    return output.paths.isEmpty ? nil : output
   }
 
   /// The points cut into runs at every sharp turn (more than `cornerAngle` between two segments that are both longer than a few units): each run ends

@@ -67,7 +67,6 @@ final class FakeOrcaTests: XCTestCase {
     XCTAssertEqual(r.end, .finished)
     XCTAssertTrue(r.sink.events.contains(.text("this line is not json, so it is the text line")))
     XCTAssertTrue(r.sink.draws.contains { if case .text(let t) = $0.op.shape { return t.text == "héllo 😀 日本 ±√π" } else { return false } }, "a multi-byte text arrives whole")
-    XCTAssertEqual(r.sink.draws.filter { $0.id == "g1" }.count, 1, "an id is drawn once")
   }
 
   @MainActor
@@ -87,6 +86,8 @@ final class FakeOrcaTests: XCTestCase {
       let r = try await ask("[reject\(code)]")
       XCTAssertEqual(r.end, .failed(.rejected(status: code, message: words)))
     }
+    let moved = try await ask("[redirect]")
+    XCTAssertEqual(moved.end, .failed(.rejected(status: 307, message: "")), "the picture goes to the address he set and nowhere else")
   }
 
   @MainActor

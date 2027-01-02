@@ -34,20 +34,19 @@ final class DraftDrawingTests: XCTestCase {
     draft.observers.add(recorder)
     let drawn = draft.applyDraw(id: "d1", op: decodeOp(smallLine))
     let text = draft.applyDraw(id: "d2", op: decodeOp(#"{"k":"text","x":30,"y":300,"size":18,"text":"v = d/t","page":1}"#))
-    XCTAssertTrue(drawn.ok)
-    XCTAssertTrue(text.ok)
+    XCTAssertTrue(drawn)
+    XCTAssertTrue(text)
     XCTAssertEqual(recorder.added, ["d1", "d2"])
     XCTAssertEqual(draft.strokes(on: notebook.pages[1].id).count, 1, "no page number = the page asked about (2)")
     XCTAssertGreaterThan(draft.strokes(on: notebook.pages[0].id).count, 3, "the text, one stroke per pen stroke of its letters")
     XCTAssertEqual(snapshot(), before, "nothing is in the notebook before keep")
-    XCTAssertEqual(drawn.bounds?.x ?? -1, 10 - 1, accuracy: 0.01)
 
     let undone = draft.applyDraw(id: "d3", op: decodeOp(#"{"k":"undo","ids":["d2","nope"]}"#))
-    XCTAssertTrue(undone.ok)
+    XCTAssertTrue(undone)
     XCTAssertEqual(recorder.removed, [["d2"]])
     XCTAssertEqual(draft.ops.map(\.id), ["d1"])
     let nothing = draft.applyDraw(id: "d4", op: decodeOp(#"{"k":"undo","ids":["nope","d2"]}"#))
-    XCTAssertTrue(nothing.ok, "undoing what is gone (a restarted reply) is a no-op, not an error")
+    XCTAssertTrue(nothing, "undoing what is gone (a restarted reply) is a no-op, not an error")
     XCTAssertEqual(recorder.removed, [["d2"]])
     XCTAssertEqual(snapshot(), before)
   }
@@ -104,16 +103,19 @@ final class DraftDrawingTests: XCTestCase {
     draft.clear()
     XCTAssertTrue(draft.isEmpty)
     XCTAssertEqual(recorder.removed, [["a", "b"]])
-    XCTAssertEqual(draft.applyDraw(id: "c", op: decodeOp(smallLine)).error, "invalid", "a closed draft draws nothing")
+    XCTAssertFalse(draft.applyDraw(id: "c", op: decodeOp(smallLine)), "a closed draft draws nothing")
     XCTAssertNil(draft.keep(into: store, existing: existing))
     XCTAssertEqual(snapshot(), before)
     XCTAssertEqual(store.totalStrokeCount, 18)
   }
 
-  func testKeepOfAnEmptyDraftIsNothingAndADuplicateDrawIDIsRefused() {
+  func testKeepOfAnEmptyDraftIsNothingAndADuplicateDrawIDIsRefusedUntilItIsUndone() {
     XCTAssertNil(DraftDrawing(notebook: notebook).keep(into: store, existing: existing))
-    XCTAssertTrue(draft.applyDraw(id: "a", op: decodeOp(smallLine)).ok)
-    XCTAssertEqual(draft.applyDraw(id: "a", op: decodeOp(smallLine)).error, "invalid")
+    XCTAssertTrue(draft.applyDraw(id: "a", op: decodeOp(smallLine)))
+    XCTAssertFalse(draft.applyDraw(id: "a", op: decodeOp(smallLine)), "a reply that starts over does not draw on top of itself")
+    XCTAssertEqual(draft.ops.count, 1)
+    draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["a"]}"#))
+    XCTAssertTrue(draft.applyDraw(id: "a", op: decodeOp(smallLine)), "undone and drawn again, better, under the same id")
     XCTAssertEqual(draft.ops.count, 1)
   }
 
@@ -122,7 +124,7 @@ final class DraftDrawingTests: XCTestCase {
     let text = #"{"k":"text","x":10,"y":10,"size":12,"text":"\#(String(repeating: "Mm8@% ", count: 160))","maxWidth":590}"#
     var refused = false
     for i in 0..<400 where !refused {
-      refused = small.applyDraw(id: "t\(i)", op: decodeOp(text)).ok == false
+      refused = small.applyDraw(id: "t\(i)", op: decodeOp(text)) == false
     }
     XCTAssertTrue(refused, "the draft stops at \(DraftDrawing.maximumStrokes) strokes")
     XCTAssertLessThanOrEqual(small.ops.flatMap(\.strokes).count, DraftDrawing.maximumStrokes)
@@ -131,17 +133,17 @@ final class DraftDrawingTests: XCTestCase {
   func testTheDraftIsBoundedByTheSizeOfItsStrokes() {
     // The longest line the contract allows, 400 points from edge to edge: 40 000 nodes each.
     let zigzag = decodeOp(#"{"k":"stroke","points":[\#((0..<400).map { $0 % 2 == 0 ? "[0,\($0)]" : "[612,\($0)]" }.joined(separator: ","))]}"#)
-    let refused = (0..<2000).first { !draft.applyDraw(id: "z\($0)", op: zigzag).ok }
+    let refused = (0..<2000).first { !draft.applyDraw(id: "z\($0)", op: zigzag) }
     XCTAssertNotNil(refused, "2000 of them would be a gigabyte")
-    XCTAssertTrue(draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["z0"]}"#)).ok)
-    XCTAssertTrue(draft.applyDraw(id: "again", op: zigzag).ok, "an undone op makes room")
+    XCTAssertTrue(draft.applyDraw(id: "u", op: decodeOp(#"{"k":"undo","ids":["z0"]}"#)))
+    XCTAssertTrue(draft.applyDraw(id: "again", op: zigzag), "an undone op makes room")
   }
 
   func testWhatWasDrawnOnAPageDeletedMeanwhileIsDroppedAndTheRestIsStillOneUndoStep() throws {
     let (deleted, left) = (notebook.pages[0].id, notebook.pages[1].id)
     let other = DraftDrawing(notebook: notebook)
-    for draft in [draft, other] { XCTAssertTrue(draft.applyDraw(id: "gone", op: decodeOp(#"{"k":"line","from":[10,10],"to":[90,90],"page":1}"#)).ok) }
-    XCTAssertTrue(draft.applyDraw(id: "stays", op: decodeOp(smallLine)).ok)
+    for draft in [draft, other] { XCTAssertTrue(draft.applyDraw(id: "gone", op: decodeOp(#"{"k":"line","from":[10,10],"to":[90,90],"page":1}"#))) }
+    XCTAssertTrue(draft.applyDraw(id: "stays", op: decodeOp(smallLine)))
     stack.perform(try XCTUnwrap(draft.keep(into: store, existing: existing.subtracting([deleted]))))
     XCTAssertEqual(store.strokeCount(on: deleted), 0)
     XCTAssertEqual(store.strokeCount(on: left), 1)

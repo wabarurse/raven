@@ -16,14 +16,10 @@ struct AnswerStream {
     case done
   }
 
-  private var splitter = NDJSONSplitter()
-  /// Bytes came in (a comment line included): the connection is alive.
-  private(set) var sawBytes = false
+  /// Long enough for an answer sent as one event.
+  private var splitter = NDJSONSplitter(maximumLineLength: 4 * 1024 * 1024)
 
-  mutating func feed(_ chunk: Data) -> [Item] {
-    if !chunk.isEmpty { sawBytes = true }
-    return splitter.feed(chunk).flatMap(Self.items)
-  }
+  mutating func feed(_ chunk: Data) -> [Item] { splitter.feed(chunk).flatMap(Self.items) }
 
   mutating func finish() -> [Item] { splitter.finish().map(Self.items) ?? [] }
 
@@ -34,7 +30,7 @@ struct AnswerStream {
     text = text.trimmingCharacters(in: .whitespaces)
     if text == "[DONE]" { return [.done] }
     guard let json = JSONValue.parse(Data(text.utf8)), json.object != nil else { return [] }
-    if let error = json["error"] {
+    if let error = json["error"], error != .null {
       return [.error(error["message"]?.string ?? error.string ?? "orca could not answer")]
     }
     var out: [Item] = []
@@ -55,27 +51,16 @@ struct OpLineReader {
     case text(String)
   }
 
-  private var pending = ""
+  private var splitter = NDJSONSplitter()
 
-  mutating func feed(_ content: String) -> [Line] {
-    pending += content
-    var out: [Line] = []
-    while let newline = pending.firstIndex(of: "\n") {
-      if let line = Self.line(String(pending[..<newline])) { out.append(line) }
-      pending.removeSubrange(...newline)
-    }
-    return out
-  }
+  mutating func feed(_ content: String) -> [Line] { splitter.feed(Data(content.utf8)).compactMap(Self.line) }
 
   /// The last line, when the answer ends without a newline.
-  mutating func finish() -> [Line] {
-    defer { pending = "" }
-    return Self.line(pending).map { [$0] } ?? []
-  }
+  mutating func finish() -> [Line] { splitter.finish().flatMap(Self.line).map { [$0] } ?? [] }
 
-  private static func line(_ raw: String) -> Line? {
-    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { return nil }
+  private static func line(_ raw: Data) -> Line? {
+    let text = String(decoding: raw, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, !text.hasPrefix("```") else { return nil }   // a model may fence its lines: the fence is no text
     guard text.hasPrefix("{") else { return .text(text) }
     guard let json = JSONValue.parse(Data(text.utf8)), json.object != nil else { return nil }
     if json["k"]?.string == "say" { return json["text"]?.string.map(Line.text) }

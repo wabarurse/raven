@@ -46,13 +46,12 @@ final class AskClientTests: XCTestCase {
     let transport = ScriptedTransport([.init(steps: [.events([bubbleChunk("sage")] + pieces.map { chunk($0) } + [finishChunk, doneMark])])])
     let result = await run(transport)
     XCTAssertEqual(result.end, .finished)
-    XCTAssertEqual(result.sink.ids, ["a", "o2", "o3"], "ids come from the lines; an op without one is numbered by its place; a repeated id is drawn once")
+    XCTAssertEqual(result.sink.ids, ["a", "o2", "o3", "a"], "ids come from the lines; an op without one is numbered by its place; an id that was undone may come again")
     XCTAssertTrue(result.sink.events.contains(.text("this is the text line")))
     XCTAssertTrue(result.sink.events.contains(.text("and this one")), "a say op is the text line")
     XCTAssertTrue(result.sink.events.contains(.bubble(name: "sage", description: "draws")))
     XCTAssertEqual(result.client.answerText, whole, "the answer's text as it came, for the conversation")
     XCTAssertFalse(result.sink.events.contains { if case .text(let t) = $0 { return t.hasPrefix("{") } else { return false } }, "a broken op is skipped, never shown as words")
-    XCTAssertEqual(result.sink.draws.filter { $0.id == "a" }.count, 1, "an id is drawn once")
   }
 
   func testHeartbeatsAndUnknownThingsAreIgnored() async {

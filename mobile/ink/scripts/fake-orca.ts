@@ -449,6 +449,9 @@ function startServer(settings: Settings) {
     if (reject !== undefined) {
       return errorResponse(Number(reject), `rejected on purpose (${reject})`);
     }
+    if (question.includes("[redirect]") && url.search !== "?moved") {
+      return new Response(null, { status: 307, headers: { location: "/v1/chat/completions?moved" } });
+    }
     if (answering.has(seen.conversation)) {
       return errorResponse(409, "this conversation is already answering");
     }

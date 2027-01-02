@@ -30,12 +30,10 @@ struct InkPath: Equatable {
   }
 }
 
-/// What an op draws: paths in one colour. `unionized` paths draw as one shape (a translucent highlight made of overlapping bars must
-/// not be darker where they overlap).
+/// What an op draws: paths in one colour.
 struct InkOutput: Equatable {
   var paths: [InkPath]
   var color: InkColor
-  var unionized = false
 
   var bounds: Rect? {
     var box: Rect?

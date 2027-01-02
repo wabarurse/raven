@@ -21,7 +21,6 @@ public final class AskClient {
   private var started = false
   private var stopped = false
   private var job: Task<AskEnd, Never>?
-  private var seenDraws = Set<String>()
   private var opCount = 0
   private var lastActivity = ContinuousClock.now
 
@@ -38,7 +37,7 @@ public final class AskClient {
     started = true
     setPhase(.working)
     let body: Data
-    switch encodeChecked(request) {
+    switch await Self.encode(request, atMost: configuration.maximumBodyBytes) {
     case .success(let data): body = data
     case .failure(let failure): return finish(.failed(failure))
     }
@@ -57,10 +56,11 @@ public final class AskClient {
 
   // MARK: Request
 
-  private func encodeChecked(_ request: AskRequest) -> Result<Data, AskFailure> {
+  /// Off the main thread: the picture is megabytes of base64.
+  private nonisolated static func encode(_ request: AskRequest, atMost limit: Int) async -> Result<Data, AskFailure> {
     guard AskPicture.isAllowed(request.png) else { return .failure(.invalidRequest("the picture of the selection is not a PNG within the limits")) }
     guard let data = try? JSONEncoder().encode(request) else { return .failure(.invalidRequest("the request cannot be encoded")) }
-    if data.count > configuration.maximumBodyBytes { return .failure(.invalidRequest("the request is \(data.count) bytes; at most \(configuration.maximumBodyBytes)")) }
+    if data.count > limit { return .failure(.invalidRequest("the request is \(data.count) bytes; at most \(limit)")) }
     return .success(data)
   }
 
@@ -117,17 +117,18 @@ public final class AskClient {
     var stream = AnswerStream()
     var lines = OpLineReader()
     var finished = false
-    func handle(_ items: [AnswerStream.Item]) -> AskEnd? {
+    func handle(_ items: [AnswerStream.Item]) async -> AskEnd? {
       for item in items {
         switch item {
         case .bubble(let name, let description): emit(.bubble(name: name, description: description))
         case .content(let text):
           answerText += text
-          for line in lines.feed(text) { apply(line) }
+          await apply(lines.feed(text))
+          if answerText.utf8.count > configuration.maximumAnswerBytes { return .failed(.dropped) }
         case .error(let message): return .failed(.agent(message))
         case .finished: finished = true
         case .done:
-          for line in lines.finish() { apply(line) }
+          await apply(lines.finish())
           return .finished
         }
       }
@@ -137,15 +138,15 @@ public final class AskClient {
       for try await chunk in body {
         lastActivity = .now
         if stopped { return .stopped }
-        if let end = handle(stream.feed(chunk)) { return end }
+        if let end = await handle(stream.feed(chunk)) { return end }
       }
     } catch {
       return .failed(.dropped)
     }
-    if let end = handle(stream.finish()) { return end }
+    if let end = await handle(stream.finish()) { return end }
     // The server closed without [DONE]: fine after its finish_reason, a drop before it.
     guard finished else { return .failed(.dropped) }
-    for line in lines.finish() { apply(line) }
+    await apply(lines.finish())
     return .finished
   }
 
@@ -161,6 +162,14 @@ public final class AskClient {
 
   // MARK: Lines
 
+  /// One op a turn of the main thread: an answer that comes in one burst must not hold up the pen.
+  private func apply(_ lines: [OpLineReader.Line]) async {
+    for line in lines {
+      apply(line)
+      await Task.yield()
+    }
+  }
+
   private func apply(_ line: OpLineReader.Line) {
     guard !stopped else { return }
     switch line {
@@ -170,9 +179,8 @@ public final class AskClient {
     case .op(let given, let op):
       setPhase(.drawing)
       opCount += 1
-      let id = given ?? "o\(opCount)"
-      guard opCount <= configuration.maximumOps, seenDraws.insert(id).inserted else { return }
-      _ = sink.applyDraw(id: id, op: op)   // an op the drawing cannot use is skipped without a word
+      guard opCount <= configuration.maximumOps else { return }
+      sink.applyDraw(id: given ?? "o\(opCount)", op: op)
       emit(.drew)
     }
   }

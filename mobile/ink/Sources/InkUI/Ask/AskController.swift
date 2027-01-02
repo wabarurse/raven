@@ -68,7 +68,7 @@ public final class AskController: AskSessionObserver {
       askedPage: { weakSelf.flatMap { controller in controller.builder.area.flatMap { area in document.pages.firstIndex { $0.id == area.page } }.map { $0 + 1 } } ?? 1 },
       style: { InkStyle(penWidth: min(max(pen.configuration.thickness, 1.5), 4)) })
     builder = AskRequestBuilder(
-      strokes: context.strokes, images: context.images, pen: pen,
+      strokes: context.strokes, draftStrokes: { weakSelf?.stack.strokes(on: $0) ?? [] }, images: context.images, pen: pen,
       notebook: { weakSelf?.notebook() ?? ("", "Notebook") }, snapshot: { weakSelf?.stack.newestNotebook }, submitPicture: picture)
     weakSelf = self
     session = AskSession(requests: builder, drafts: stack) { [weak self] sink in self?.makeClient(sink: sink) }
@@ -119,10 +119,7 @@ public final class AskController: AskSessionObserver {
   }
 
   /// The bar's close, or the notebook going away: the ask is cancelled, every draft is cleared (nothing is kept), the mark and the hint go.
-  public func close() {
-    session.close()
-    finishClosing()
-  }
+  public func close() { session.close() }
 
   private func makeClient(sink: AskDrawSink) -> AskClient? {
     guard let url = baseURL() else { return nil }
@@ -228,9 +225,6 @@ public final class AskController: AskSessionObserver {
     let pending = stack.entries.reduce(0) { $0 + $1.playback.pendingStrokeCount }
     return "ask=\(stage) askStrokes=\(strokes) askShown=\(shown) askPending=\(pending) askTicks=\(ticks)"
   }
-
-  /// Everything the playback has left is shown at once.
-  public func finishDrawingNow() { stack.finishNow(); wake() }
 }
 private extension RGBA {
   /// Rec. 709 luma of the colour (0 black ... 1 white).

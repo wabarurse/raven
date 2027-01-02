@@ -119,10 +119,15 @@ public final class AskSession: AskClientObserver {
     change { $0.stage = .composing }
   }
 
-  /// A new lasso while the bar is open: the next question starts another conversation (the drafts so far stay to be decided).
+  /// A new lasso while the bar is open: the next question starts another conversation (the drafts so far stay to be decided, a failed ask's too: what is
+  /// sent next is not that ask again).
   public func newConversation() {
     guard !state.stage.isRunning else { return }
     conversation = AskConversation()
+    if case .failed = state.stage {
+      run = nil
+      change { $0.stage = .composing }
+    }
   }
 
   public func setQuestion(_ text: String) {
@@ -130,7 +135,7 @@ public final class AskSession: AskClientObserver {
     change { $0.question = text }
   }
 
-  /// The bar's close button, or the notebook going away: a running ask is cancelled, the draft (running or finished) is cleared, the bar goes.
+  /// Clear, the bar's close button, or the notebook going away: a running ask is cancelled, the draft (running or finished) is cleared, the bar goes.
   public func close() {
     guard state.stage != .closed else { return }
     endRun()
@@ -191,6 +196,7 @@ public final class AskSession: AskClientObserver {
         $0.stage = .answered
         $0.question = ""
         $0.hasDraft = drafts.draftHasInk
+        if !$0.hasDraft, $0.textLine == nil { $0.textLine = "nothing was drawn" }
       }
     case .stopped:
       break
@@ -224,9 +230,6 @@ public final class AskSession: AskClientObserver {
     drafts.keepDrafts()
     change { $0 = AskSessionState() }
   }
-
-  /// Clear: the drawing is thrown away; the bar goes.
-  public func clear() { close() }
 
   // MARK: The run
 

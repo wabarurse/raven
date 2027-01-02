@@ -5,8 +5,9 @@ import InkAsk
 ///
 /// - Open: `[ ask about this area…            ↑ ] [x]`. Send (or the keyboard's Send) asks.
 /// - Waiting: a calm line ("thinking"; the first stroke often takes 4 to 24 s, that is not an error) and the close button.
-/// - Drawing: the same line; once something is drawn, Keep and Clear are on offer (the drawing is a draft until one is pressed) and the field takes a follow-up.
-/// - Rare text from the agent is one short line over the bar.
+/// - Drawing: the same line; once something is drawn, Keep and Clear are on offer (the drawing is a draft until one is pressed).
+/// - Answered: the field is back for a follow-up.
+/// - Rare text from the agent is a short line over the bar.
 /// - A problem is one short line with "Ask again"; the typed question stays in the field.
 struct AskBar: View {
   @ObservedObject var model: AskBarModel
@@ -16,7 +17,7 @@ struct AskBar: View {
     if model.state.stage != .closed {
       VStack(spacing: 8) {
         if let line = model.state.textLine, !line.isEmpty {
-          Text(line).font(Mono.body(13)).foregroundStyle(Mono.fg).lineLimit(1).truncationMode(.head)
+          Text(line).font(Mono.body(13)).foregroundStyle(Mono.fg).lineLimit(3)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
             .accessibilityIdentifier("ask-text-line")
         }

@@ -5,7 +5,7 @@ import InkCore
 /// that is smaller than the lasso, or an area that hangs over the edge, gives only paper that exists). The picture's pixel size follows the box,
 /// never the zoom or the device: the same area is asked about the same way on an iPad, an iPhone and a turned screen.
 ///
-/// `AskPicture.fit` (PR 1) renders at `firstLongSide` and scales down until the picture fits the limits.
+/// `AskPicture.fit` renders at `firstLongSide` and scales down until the picture fits the limits.
 public struct SelectionPicturePlan: Equatable {
   /// The part to draw, page units, inside the page.
   public let rect: Rect

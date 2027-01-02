@@ -79,6 +79,7 @@ final class FreeSpaceAndWireTests: XCTestCase {
       ("done", "data: [DONE]", [.done]),
       ("an error object", #"data: {"error":{"message":"boom","type":"server_error"}}"#, [.error("boom")]),
       ("an error string", #"data: {"error":"plain"}"#, [.error("plain")]),
+      ("no error", #"data: {"error":null,"choices":[{"delta":{"content":"x"}}]}"#, [.content("x")]),
       ("a heartbeat", ": keep-alive", []),
       ("another field", "event: ping", []),
       ("not json", "data: not json", []),
@@ -91,6 +92,21 @@ final class FreeSpaceAndWireTests: XCTestCase {
     }
     var stream = AnswerStream()
     XCTAssertEqual(stream.feed(Data([0xFF, 0xFE, 0x0A])), [], "invalid UTF-8 is skipped")
-    XCTAssertTrue(stream.sawBytes)
+  }
+
+  func testTheAnswersTextIsReadAsLinesWhateverIsAroundThem() {
+    let op = OpLineReader.Line.op(id: nil, decodeOp(smallLine))
+    let endless = String(repeating: "x", count: 200_000)
+    let cases: [(name: String, pieces: [String], lines: [OpLineReader.Line])] = [
+      ("windows line ends", [smallLine + "\r\n" + smallLine + "\r\n"], [op, op]),
+      ("cut between \\r and \\n", [smallLine + "\r", "\n" + smallLine + "\n"], [op, op]),
+      ("fenced by the model", ["```json\n" + smallLine + "\n```\n"], [op]),
+      ("an endless line, then an op", Array(repeating: endless, count: 5) + ["\n" + smallLine + "\n"], [op]),
+      ("no newline at the end", [smallLine], [op]),
+    ]
+    for item in cases {
+      var reader = OpLineReader()
+      XCTAssertEqual(item.pieces.flatMap { reader.feed($0) } + reader.finish(), item.lines, item.name)
+    }
   }
 }

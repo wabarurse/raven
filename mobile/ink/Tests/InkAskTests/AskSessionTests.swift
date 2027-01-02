@@ -98,7 +98,7 @@ final class AskSessionTests: XCTestCase {
     let session = session([answer()])
     session.open(); session.setQuestion("q"); session.send()
     await settle(session) { $0.stage == .answered }
-    session.clear()
+    session.close()
     XCTAssertEqual(drafts.cleared, 1)
     XCTAssertEqual(drafts.kept, 0)
     XCTAssertEqual(session.state.stage, .closed)
@@ -172,6 +172,25 @@ final class AskSessionTests: XCTestCase {
     await settle(session) { $0.stage == .answered }
     XCTAssertEqual(requests.made.map(\.question), ["explain", "explain"])
     XCTAssertTrue(requests.made[1].history.isEmpty, "a failed answer is not part of the conversation")
+  }
+
+  func testANewLassoAfterAFailureIsAnotherQuestionAndLeavesTheDrawingToBeDecided() async {
+    let session = session([.init(steps: [.events([opLine(smallLine), errorEvent("boom")])]), answer()])
+    session.open(); session.setQuestion("explain"); session.send()
+    await settle(session, until: isFailed)
+    session.newConversation()
+    XCTAssertEqual(session.state.stage, .composing)
+    session.send()
+    await settle(session) { $0.stage == .answered }
+    XCTAssertTrue(drafts.discarded.isEmpty)
+    XCTAssertEqual(drafts.sinks.count, 2)
+  }
+
+  func testAnAnswerWithNothingInItSaysSo() async {
+    let session = session([.init(steps: [.events([beat, bubbleChunk("sage"), finishChunk, doneMark])])])
+    session.open(); session.setQuestion("q"); session.send()
+    await settle(session) { $0.stage == .answered }
+    XCTAssertEqual(session.state.textLine, "nothing was drawn")
   }
 
   func testAPictureThatCannotBeMadeIsAProblemNotACrash() async {

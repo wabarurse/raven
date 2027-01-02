@@ -100,11 +100,10 @@ extension AskHTTPRequest {
 final class RecordingSink: AskDrawSink, AskClientObserver {
   var draws: [(id: String, op: AskOp)] = []
   var events: [AskEvent] = []
-  var failing: Set<String> = []
 
-  func applyDraw(id: String, op: AskOp) -> DrawResult {
+  func applyDraw(id: String, op: AskOp) -> Bool {
     draws.append((id, op))
-    return failing.contains(id) ? .failed(id: id, .outside) : .drawn(id: id, bounds: WireRect(x: 1, y: 2, w: 3, h: 4))
+    return true
   }
 
   func askClient(_ client: AskClient, didEmit event: AskEvent) { events.append(event) }

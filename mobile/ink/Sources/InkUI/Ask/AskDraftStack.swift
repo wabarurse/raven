@@ -12,8 +12,6 @@ final class AskDraftStack: AskDraftHost {
     let draft: DraftDrawing
     let playback: DraftPlayback
     let display: AskDraftDisplay
-    /// The notebook as it was when this ask was sent: what its page numbers mean.
-    let notebook: AskNotebook
   }
 
   private(set) var entries: [Entry] = []
@@ -42,10 +40,10 @@ final class AskDraftStack: AskDraftHost {
   }
 
   /// The notebook as the newest draft saw it (the request of that ask says the same).
-  var newestNotebook: AskNotebook? { entries.last?.notebook }
+  var newestNotebook: AskNotebook? { entries.last?.draft.notebook }
 
-  /// The notebook the draft `sink` was made for.
-  func notebook(for sink: AskDrawSink) -> AskNotebook? { entries.first { $0.draft === sink }?.notebook }
+  /// The undecided ink on a page, drawn by the pen already or not.
+  func strokes(on page: PageID) -> [Stroke] { entries.flatMap { $0.draft.strokes(on: page) } }
 
   func beginDraft() -> AskDrawSink {
     let notebook = AskNotebook(pages: pages(), askedPage: askedPage())
@@ -56,7 +54,7 @@ final class AskDraftStack: AskDraftHost {
     display.onReveal = { [weak self] boxes in self?.onReveal?(boxes) }
     display.onBusyChange = { [weak self] _ in self?.refreshBusy() }
     playback.observers.add(display)
-    entries.append(Entry(draft: draft, playback: playback, display: display, notebook: notebook))
+    entries.append(Entry(draft: draft, playback: playback, display: display))
     return draft
   }
 
@@ -75,11 +73,11 @@ final class AskDraftStack: AskDraftHost {
     let existing = Set(pages().map(\.id))
     let kept = entries
     entries = []
-    let commandsToRun = kept.compactMap { $0.draft.keep(into: strokes, existing: existing) }
+    let pages = kept.flatMap { $0.draft.keep(into: strokes, existing: existing)?.pages ?? [] }
     refreshBusy()
     onChange?()
-    guard !commandsToRun.isEmpty else { return false }
-    commands.perform(commandsToRun.count == 1 ? commandsToRun[0] : AskCompositeCommand(commandsToRun))
+    guard !pages.isEmpty else { return false }
+    commands.perform(AskDrawingCommand(pages: pages))
     return true
   }
 
@@ -94,12 +92,6 @@ final class AskDraftStack: AskDraftHost {
   /// One frame of the pen: every draft's playback moves by the time since the last frame.
   func tick() {
     for entry in entries { entry.playback.tick() }
-    refreshBusy()
-  }
-
-  /// Shows what is left at once (the owner asked, or a test).
-  func finishNow() {
-    for entry in entries { entry.playback.finishNow() }
     refreshBusy()
   }
 

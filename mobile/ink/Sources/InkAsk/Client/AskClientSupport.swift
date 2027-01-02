@@ -8,6 +8,8 @@ public struct AskClientConfiguration: Equatable {
   public var silenceTimeout: TimeInterval = 30
   /// An ask holds at most this many ops; a later one is skipped.
   public var maximumOps = 2000
+  /// An answer longer than this is cut off there (it is sent back with every follow-up, and the longest real one is a few hundred KB).
+  public var maximumAnswerBytes = 4 * 1024 * 1024
   /// A request above this is refused by the server (413), so the client checks it first.
   public var maximumBodyBytes = 12 * 1024 * 1024
   /// The answer's text line (the rare words) is cut to this many characters.
@@ -47,8 +49,6 @@ public enum AskPhase: Equatable {
   case working
   case drawing
   case ended
-
-  public var isWaitingForFirstOp: Bool { self == .working }
 }
 
 /// What an observer is told as the answer comes in.
@@ -67,7 +67,7 @@ public protocol AskClientObserver: AnyObject {
   func askClient(_ client: AskClient, didEmit event: AskEvent)
 }
 
-/// Where the draw lines go: the draft drawing. Called on the main actor, once per draw id, in the order of the stream.
+/// Where the draw lines go: the draft drawing. Called on the main actor, in the order of the stream; an op it cannot use is skipped (false).
 public protocol AskDrawSink: AnyObject {
-  func applyDraw(id: String, op: AskOp) -> DrawResult
+  @discardableResult func applyDraw(id: String, op: AskOp) -> Bool
 }
