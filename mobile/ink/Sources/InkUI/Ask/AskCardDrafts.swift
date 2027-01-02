@@ -85,7 +85,7 @@ final class AskCardDrafts: AskDraftHost {
     let busy = entries.contains { $0.playback.isBusy }
     guard busy != isBusy else { return }
     isBusy = busy
-    if busy { onChange?() }
+    onChange?()
   }
 
   /// What the test readout says: strokes accepted, strokes shown, strokes waiting.
