@@ -114,4 +114,16 @@ final class GraphAndTextTests: XCTestCase {
       XCTAssertTrue(p.y >= 57 && p.y <= 103, "\(p)")
     }
   }
+
+  func testASignTheFontLacksIsNeverAnEmptyBox() {
+    let font = StrokeFont.standard
+    let cases: [(name: String, text: String, drawn: String)] = [
+      ("a circle is a small o", "a ○ b", "a o b"), ("a dotted bar is a bar", "x ┆ y", "x | y"), ("box-drawing lines", "a─b│c", "a-b|c"), ("an emoji is left out", "go 🙂!", "go !"),
+      ("a shape with no close match is left out", "a ⌘ b", "a  b"), ("a letter of a script it lacks is a ?", "日", "?"), ("what it has is kept", "a ≤ b → c", "a ≤ b → c"),
+      ("curly quotes are plain", "\u{201C}hi\u{201D}", "\"hi\""), ("a tab is two spaces", "a\tb", "a  b"),
+    ]
+    for item in cases {
+      XCTAssertEqual(String(String.UnicodeScalarView(TextNormalizer.characters(of: item.text, font: font))), item.drawn, item.name)
+    }
+  }
 }

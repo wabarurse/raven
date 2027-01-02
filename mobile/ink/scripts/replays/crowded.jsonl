@@ -1,0 +1,18 @@
+{"k":"text","x":98,"y":16,"size":18,"text":"less salt","align":"center"}
+{"k":"text","x":262,"y":16,"size":18,"text":"more salt","align":"center"}
+{"k":"rect","x":16,"y":44,"w":328,"h":136}
+{"k":"line","from":[180,44],"to":[180,180]}
+{"k":"ellipse","x":40,"y":64,"w":14,"h":14}
+{"k":"ellipse","x":110,"y":60,"w":14,"h":14}
+{"k":"ellipse","x":60,"y":120,"w":14,"h":14}
+{"k":"ellipse","x":120,"y":150,"w":14,"h":14}
+{"k":"ellipse","x":40,"y":152,"w":14,"h":14}
+{"k":"ellipse","x":210,"y":64,"w":14,"h":14}
+{"k":"ellipse","x":300,"y":150,"w":14,"h":14}
+{"k":"text","x":260,"y":60,"size":20,"text":"×"}
+{"k":"text","x":310,"y":90,"size":20,"text":"×"}
+{"k":"text","x":214,"y":140,"size":20,"text":"×"}
+{"k":"text","x":270,"y":120,"size":20,"text":"×"}
+{"k":"arrow","from":[110,106],"to":[250,106]}
+{"k":"text","x":180,"y":190,"size":16,"text":"○ water   × salt   ┆ membrane","align":"center"}
+{"k":"rect","x":16,"y":220,"w":328,"h":38,"size":20,"text":"water flows to the salty side"}

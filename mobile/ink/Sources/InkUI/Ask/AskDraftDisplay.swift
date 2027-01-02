@@ -3,38 +3,19 @@ import Foundation
 import InkAsk
 import InkCore
 
-/// Shows one draft over the page: what the playback finishes becomes ink of a store of its own (the renderer draws that store over every page's ink,
-/// through buffers of its own, so the page's ink is never rebuilt for the answer), and the stroke being drawn is that store's live stroke, rewritten
-/// every frame from its own small buffer. Nothing here is the notebook's: no save, no sync, no lasso, no eraser, no undo.
-///
-/// The draft's ink looks a little different from the owner's until it is decided: a little closer to the paper (`fade`: 15 % of the paper's colour mixed
-/// in; opaque, so strokes that overlap at a joint do not darken there on a GPU that cannot union them). The strokes that are kept are the draft's own, at
-/// full strength: only this picture of them is faded. A see-through stroke (a highlight) is shown as it is.
+/// Shows one ask's drawing on its card: what the playback finishes becomes ink of the card's own store (the card's renderer draws that store over the card's
+/// paper), and the stroke being drawn is that store's live stroke, rewritten every frame from its own small buffer. Nothing here is the notebook's: no save,
+/// no sync, no lasso, no eraser; the page under the card is never touched.
 final class AskDraftDisplay: DraftPlaybackObserver {
-  static let fade = 0.15
-
   private let store: StrokeStore
-  /// Whether a page's paper is dark.
-  private let darkPaper: (PageID) -> Bool
-  /// The draft's stroke ids are the draft's own (every draft starts at 1): the store gets ids of its own, so several drafts share one store.
+  /// The draft's stroke ids are the draft's own (every draft starts at 1): the store gets ids of its own, so the drafts of a card (an answer and its follow-ups) share one store.
   private var displayed: [StrokeID: (page: PageID, shown: StrokeID)] = [:]
   private var liveShown: StrokeID?
-  /// Told, with the boxes of what was just finished (page, box in page units): the off-view hint follows the newest ink.
-  var onReveal: (([(page: PageID, box: Rect)]) -> Void)?
+  /// Told how far down the ink reaches, card units, as strokes are finished or grow: the card's height follows it.
+  var onReveal: ((_ bottom: Double) -> Void)?
   var onBusyChange: ((Bool) -> Void)?
 
-  init(store: StrokeStore, darkPaper: @escaping (PageID) -> Bool) {
-    self.store = store
-    self.darkPaper = darkPaper
-  }
-
-  /// The colour the draft's ink is shown in, on paper of the given brightness (dark: 0x2A, light: 0xFF).
-  static func faded(_ color: InkColor, paperIsDark: Bool) -> InkColor {
-    guard color.alpha == 255 else { return color }
-    let paper = paperIsDark ? 0x2A : 0xFF
-    func mix(_ v: UInt8) -> UInt8 { UInt8((Double(v) * (1 - fade) + Double(paper) * fade).rounded()) }
-    return InkColor(r: mix(color.red), g: mix(color.green), b: mix(color.blue))
-  }
+  init(store: StrokeStore) { self.store = store }
 
   private func shownID(of id: StrokeID, on page: PageID) -> StrokeID {
     if let known = displayed[id] { return known.shown }
@@ -45,22 +26,18 @@ final class AskDraftDisplay: DraftPlaybackObserver {
 
   private func shown(_ play: PlayedStroke) -> Stroke {
     let stroke = play.stroke
-    let group = shownID(of: stroke.group, on: play.page)
-    return Stroke(id: shownID(of: stroke.id, on: play.page), color: Self.faded(stroke.color, paperIsDark: darkPaper(play.page)), nodes: stroke.nodes, group: group)
+    return Stroke(id: shownID(of: stroke.id, on: play.page), color: stroke.color, nodes: stroke.nodes, group: shownID(of: stroke.group, on: play.page))
   }
 
   func playback(_ playback: DraftPlayback, didReveal strokes: [PlayedStroke]) {
     guard !strokes.isEmpty else { return }
     if let live = store.live, strokes.contains(where: { shownID(of: $0.stroke.id, on: $0.page) == live.id }) { store.clearLive() }
-    var runs: [(page: PageID, strokes: [Stroke])] = []
-    var boxes: [(page: PageID, box: Rect)] = []
+    var bottom = 0.0
     for play in strokes {
-      let stroke = shown(play)
-      if let last = runs.last, last.page == play.page { runs[runs.count - 1].strokes.append(stroke) } else { runs.append((play.page, [stroke])) }
-      if let box = stroke.bounds { boxes.append((play.page, box)) }
+      store.append(shown(play), to: play.page)
+      bottom = max(bottom, play.stroke.bounds?.maxY ?? 0)
     }
-    for run in runs { store.append(contentsOf: run.strokes, to: run.page) }
-    onReveal?(boxes)
+    onReveal?(bottom)
   }
 
   func playback(_ playback: DraftPlayback, didGrow stroke: PlayedStroke?) {
@@ -70,7 +47,8 @@ final class AskDraftDisplay: DraftPlaybackObserver {
     }
     let id = shownID(of: stroke.stroke.id, on: stroke.page)
     liveShown = id
-    store.setLive(page: stroke.page, id: id, color: Self.faded(stroke.stroke.color, paperIsDark: darkPaper(stroke.page)), nodes: stroke.stroke.nodes)
+    store.setLive(page: stroke.page, id: id, color: stroke.stroke.color, nodes: stroke.stroke.nodes)
+    onReveal?(stroke.stroke.nodes.reduce(0) { max($0, Double($1.y + $1.r)) })
   }
 
   func playback(_ playback: DraftPlayback, didRemove ids: [StrokeID]) {

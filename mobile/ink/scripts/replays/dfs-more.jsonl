@@ -1,0 +1,19 @@
+{"k":"ellipse","x":160,"y":346,"w":40,"h":40,"size":20,"text":"A"}
+{"k":"ellipse","x":80,"y":426,"w":40,"h":40,"size":20,"text":"B"}
+{"k":"ellipse","x":240,"y":426,"w":40,"h":40,"size":20,"text":"C"}
+{"k":"ellipse","x":30,"y":506,"w":40,"h":40,"size":20,"text":"D"}
+{"k":"ellipse","x":130,"y":506,"w":40,"h":40,"size":20,"text":"E"}
+{"k":"line","from":[166,380],"to":[114,432]}
+{"k":"line","from":[194,380],"to":[246,432]}
+{"k":"line","from":[89,463],"to":[61,509]}
+{"k":"line","from":[111,463],"to":[139,509]}
+{"k":"text","x":208,"y":356,"size":18,"text":"1"}
+{"k":"text","x":62,"y":436,"size":18,"text":"2"}
+{"k":"arrow","from":[126,446],"to":[234,446],"color":"E05050"}
+{"k":"text","x":288,"y":436,"size":18,"text":"3"}
+{"k":"text","x":46,"y":552,"size":18,"text":"4"}
+{"k":"arrow","from":[76,526],"to":[124,526],"color":"E05050"}
+{"k":"text","x":146,"y":552,"size":18,"text":"5"}
+{"k":"text","x":16,"y":586,"size":20,"text":"finish a level, then go deeper"}
+{"k":"text","x":16,"y":616,"size":20,"text":"bfs: queue, dfs: stack"}
+{"k":"rect","x":16,"y":652,"w":194,"h":38,"size":20,"text":"A → B → C → D → E"}

@@ -291,11 +291,9 @@ const scripts: Record<string, Script> = {
   replay: async (ctx) => {
     const name = /\[replay\]\s*([\w.-]+)/.exec(ctx.seen.question)?.[1] ?? "";
     const reply = await Bun.file(`${settingsFrom(Bun.argv.slice(2)).replayDir}/${name}.jsonl`).text();
-    for (const line of reply.split("\n")) {
-      if (line.trim().length > 0) {
-        await ctx.text(`${line}\n`, 300);
-      }
-    }
+    const think = Number(/\[think(\d+)\]/.exec(ctx.seen.question)?.[1] ?? "0");
+    await ctx.wait(think);
+    await ctx.text(reply.endsWith("\n") ? reply : `${reply}\n`);
   },
 };
 
@@ -311,7 +309,7 @@ function settingsFrom(argv: string[]): Settings {
     lifetimeMs: number("--lifetime-ms", 10 * 60 * 1000),
     heartbeatMs: number("--heartbeat-ms", 2000),
     speed: number("--speed", 1),
-    replayDir: word("--replay-dir"),
+    replayDir: word("--replay-dir").length > 0 ? word("--replay-dir") : `${import.meta.dir}/replays`,
     dumpDir: word("--dump-dir"),
     maxParallel: number("--max-parallel", 3),
   };
