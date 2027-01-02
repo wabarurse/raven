@@ -109,21 +109,29 @@ struct AskBar: View {
 
   private var decision: some View {
     HStack(spacing: 8) {
-      Text(model.state.bubble.map { model.state.hasDraft ? "\($0) · draft" : $0 } ?? "draft").font(Mono.caption(12)).foregroundStyle(Mono.dim).lineLimit(1)
-        .accessibilityIdentifier("ask-bubble")
+      Text(caption).font(Mono.caption(12)).foregroundStyle(Mono.dim).lineLimit(1).accessibilityIdentifier("ask-bubble")
       Spacer(minLength: 0)
       if model.state.hasDraft {
-      Button { model.clear() } label: {
-        Text("Clear").font(Mono.title(14)).foregroundStyle(Mono.fg).padding(.horizontal, 16).frame(height: 36).background(Mono.p3, in: Capsule())
-      }
-      .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("ask-clear")
-      Button { model.keep() } label: {
-        Text("Keep").font(Mono.title(14)).foregroundStyle(.black).padding(.horizontal, 18).frame(height: 36).background(Color.white, in: Capsule())
-      }
-      .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("ask-keep")
+        Button { model.clear() } label: {
+          Text("Clear").font(Mono.title(14)).foregroundStyle(Mono.fg).padding(.horizontal, 16).frame(height: 36).background(Mono.p3, in: Capsule())
+        }
+        .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("ask-clear")
+        Button { model.keep() } label: {
+          Text("Keep").font(Mono.title(14)).foregroundStyle(.black).padding(.horizontal, 18).frame(height: 36).background(Color.white, in: Capsule())
+        }
+        .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("ask-keep")
       }
     }
     .padding(.horizontal, 6)
+  }
+
+  /// Who answers (small and quiet), and that what is drawn is a draft.
+  private var caption: String {
+    switch (model.state.bubble, model.state.hasDraft) {
+    case (let name?, true): return "\(name) · draft"
+    case (let name?, false): return name
+    case (nil, _): return "draft"
+    }
   }
 }
 
