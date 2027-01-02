@@ -21,8 +21,8 @@ public struct InkStyle: Equatable {
   }
 }
 
-/// Turns one op into paths on a page: validates every number, draws the shape, moves a frame that is only slightly off the page back onto it,
-/// and clips the rest to the page. Pure: the same op gives the same paths.
+/// Turns one op into paths on the card: validates every number, draws the shape, moves a frame that is only slightly off the card back onto it,
+/// and clips the rest to the card. Pure: the same op gives the same paths.
 struct OpInterpreter {
   static let maximumCoordinate = 1e6
   static let minimumWidth = 0.3
@@ -36,6 +36,8 @@ struct OpInterpreter {
   /// A frame (rect, ellipse, text, graph, highlight) that overhangs the page by no more than this is moved onto it.
   static let nudge = 40.0
   static let highlightAlpha = 0.35
+  /// Text keeps this far from the card's right edge (and, centred, from its left): it wraps earlier rather than touch the border.
+  static let textMargin = 16.0
 
   var style: InkStyle
   var layout = TextLayout()
@@ -88,8 +90,9 @@ struct OpInterpreter {
       guard ok(spec.x, spec.y), spec.size.isFinite, spec.size > 0, !spec.text.isEmpty, okLength(spec.text) else { return nil }
       if let m = spec.maxWidth, !m.isFinite { return nil }
       let size = min(max(spec.size, OpInterpreter.minimumTextSize), OpInterpreter.maximumTextSize)
-      let room = spec.align == .center ? 2 * min(spec.x, pageSize.x - spec.x) - 16 : pageSize.x - spec.x - 8
-      let wrapAt = min(max(spec.maxWidth ?? room, size), OpInterpreter.maximumCoordinate)
+      let margin = OpInterpreter.textMargin
+      let room = spec.align == .center ? 2 * min(spec.x - margin, pageSize.x - margin - spec.x) : pageSize.x - margin - spec.x
+      let wrapAt = min(max(min(spec.maxWidth ?? room, room), size), OpInterpreter.maximumCoordinate)
       let lines = layout.polylines(text: spec.text, x: spec.x, y: spec.y, size: size, maxWidth: wrapAt, align: spec.align)
       guard !lines.isEmpty else { return nil }
       let textRadius = textRadius(size: size, explicit: finite(op.width) != nil, radius: radius)

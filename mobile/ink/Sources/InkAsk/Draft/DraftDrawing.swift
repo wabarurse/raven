@@ -1,7 +1,7 @@
 import Foundation
 import InkCore
 
-/// A page of the notebook as the draft needs to know it.
+/// The one page an answer is drawn on: the card's own (card units, origin at the top left of the card's drawing area).
 public struct AskPageInfo: Equatable {
   public var id: PageID
   public var size: Vec2
@@ -15,19 +15,13 @@ public struct AskPageInfo: Equatable {
   }
 }
 
-/// The notebook as it was when the question was asked: what the page numbers of the answer mean, whatever the owner adds, moves or deletes meanwhile.
+/// A card's notebook: one page, as wide as the card and as tall as the answer may grow (`AskCardMetrics.maximumHeight`).
 public struct AskNotebook: Equatable {
-  /// In the notebook's order: page number n (1-based, as on the wire) is `pages[n - 1]`.
-  public var pages: [AskPageInfo]
-  /// The number of the page that was asked about: what an op without a page means.
-  public var askedPage: Int
+  public var page: AskPageInfo
 
-  public init(pages: [AskPageInfo], askedPage: Int) {
-    self.pages = pages
-    self.askedPage = askedPage
-  }
+  public init(page: AskPageInfo) { self.page = page }
 
-  public func page(number: Int) -> AskPageInfo? { number >= 1 && number <= pages.count ? pages[number - 1] : nil }
+  public var pages: [AskPageInfo] { [page] }
 }
 
 /// What one draw line left in the draft.
@@ -44,15 +38,12 @@ public protocol DraftDrawingObserver: AnyObject {
   func draft(_ draft: DraftDrawing, didRemove ops: [DraftOp])
 }
 
-/// The ink of one ask, held apart from the notebook: the strokes are in no store, so nothing is saved, synced, lassoed or erased before
-/// the owner keeps them, and nothing of the owner's ink can be changed by an op (the draft never sees it).
+/// The ink of one ask on a card, held apart from the notebook: the strokes are in no page store, so nothing is saved, synced, lassoed or erased, and
+/// nothing of the owner's ink can be changed by an op (the draft never sees it).
 ///
 /// - `applyDraw` (the client's `AskDrawSink`) interprets an op and adds its strokes, and tells the observers per op;
 ///   an `undo` op removes earlier ops of this draft by their draw id.
-/// - `keep(into:existing:)` hands back ONE command that puts every stroke on its page (above the owner's ink) and takes them all off again on
-///   undo, whatever number of pages it spans; the draft is empty and closed after it.
-/// - `clear()` leaves nothing.
-/// After either, the draft is closed: a later draw line draws nothing.
+/// - `clear()` leaves nothing and closes the draft: a later draw line draws nothing.
 public final class DraftDrawing: AskDrawSink {
   /// What a draft may hold (the nodes are 6 MB): an op that would pass either is refused.
   public static let maximumStrokes = 30_000
@@ -75,10 +66,8 @@ public final class DraftDrawing: AskDrawSink {
 
   public var isEmpty: Bool { ops.isEmpty }
 
-  /// The draft's strokes on a page, in the order they were drawn (later is on top).
-  public func strokes(on page: PageID) -> [Stroke] {
-    ops.filter { $0.page == page }.flatMap(\.strokes)
-  }
+  /// The lowest edge of the draft's ink, card units (0 when it has none): what the card's height follows.
+  public var bottom: Double { ops.reduce(0) { top, op in op.strokes.reduce(top) { max($0, $1.bounds?.maxY ?? 0) } } }
 
   // MARK: Draw lines
 
@@ -91,8 +80,8 @@ public final class DraftDrawing: AskDrawSink {
       undo(Set(ids))
       return true
     }
-    guard !ops.contains(where: { $0.id == id }), let page = notebook.page(number: op.page ?? notebook.askedPage),
-          let output = interpreter.interpret(op, pageSize: page.size, darkPaper: page.darkPaper) else { return false }
+    let page = notebook.page
+    guard !ops.contains(where: { $0.id == id }), let output = interpreter.interpret(op, pageSize: page.size, darkPaper: page.darkPaper) else { return false }
     let strokes = makeStrokes(output)
     let nodes = DraftDrawing.nodeCount(strokes)
     guard !strokes.isEmpty, strokeCount + strokes.count <= DraftDrawing.maximumStrokes, nodeCount + nodes <= DraftDrawing.maximumNodes else { return false }
@@ -129,28 +118,7 @@ public final class DraftDrawing: AskDrawSink {
 
   // MARK: Ending
 
-  /// The owner keeps the drawing: one command for the document's undo stack (perform it on the `CommandStack`). Every stroke gets a fresh id
-  /// from `store`, so it cannot meet one of the owner's. `existing` is the pages
-  /// the notebook has now: what was drawn on a page deleted meanwhile is dropped (it would be ink, and an undo step, that nobody can see). Nil when nothing is left to keep.
-  public func keep(into store: StrokeStore, existing: Set<PageID>) -> AskDrawingCommand? {
-    guard !isClosed else { return nil }
-    let kept = ops
-    close()
-    guard !kept.isEmpty else { return nil }
-    observers.notify { $0.draft(self, didRemove: kept) }
-    var byPage: [(page: PageID, strokes: [Stroke])] = []
-    for op in kept where existing.contains(op.page) {
-      let strokes = op.strokes.map { Stroke(id: store.makeStrokeID(), color: $0.color, nodes: $0.nodes) }
-      if let at = byPage.firstIndex(where: { $0.page == op.page }) {
-        byPage[at].strokes += strokes
-      } else {
-        byPage.append((op.page, strokes))
-      }
-    }
-    return byPage.isEmpty ? nil : AskDrawingCommand(pages: byPage)
-  }
-
-  /// The owner throws the drawing away.
+  /// The card is deleted, or the notebook goes: nothing is left.
   public func clear() {
     guard !isClosed else { return }
     let removed = ops
@@ -161,23 +129,5 @@ public final class DraftDrawing: AskDrawSink {
   private func close() {
     isClosed = true
     ops = []
-  }
-}
-
-/// A kept drawing as one undo step: the strokes of every page it touched go on top of the page on `apply` (first time and redo) and come off on
-/// `revert`. Like any stroke, they are then saved, synced, lassoed and erased.
-public struct AskDrawingCommand: Command {
-  public let name = "ask drawing"
-  public let pages: [(page: PageID, strokes: [Stroke])]
-
-  /// The pages of several drafts one after another are still one step (an answer and its follow-ups).
-  public init(pages: [(page: PageID, strokes: [Stroke])]) { self.pages = pages }
-
-  public func apply(in context: CommandContext) {
-    for entry in pages { context.store.append(contentsOf: entry.strokes, to: entry.page) }
-  }
-
-  public func revert(in context: CommandContext) {
-    for entry in pages.reversed() { context.store.remove(Set(entry.strokes.map(\.id)), from: entry.page) }
   }
 }

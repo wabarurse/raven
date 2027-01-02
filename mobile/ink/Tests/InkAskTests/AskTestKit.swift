@@ -15,7 +15,7 @@ func sampleRequest(question: String = "why?", history: [AskConversation.Turn] = 
     history: history, question: question, png: png,
     raven: .init(
       conversation: conversation, notebook: .init(id: "nb", title: "Physics"), page: .init(id: "p1", number: 2, count: 5, width: 612, height: 792, paper: "dark"),
-      selection: .init(x: 10, y: 20, w: 100, h: 50, pixelsPerUnit: 2), free: [WireRect(x: 0, y: 0, w: 100, h: 100)], ink: .init(color: "1F6FEB", width: 2)))
+      selection: .init(x: 10, y: 20, w: 100, h: 50, pixelsPerUnit: 2), card: .init(width: 360, usedHeight: 0), ink: .init(color: "1F6FEB", width: 2)))
 }
 
 /// One server-sent event: a chunk of the chat completion carrying `content` (which may be cut anywhere, inside a line).
@@ -122,7 +122,11 @@ extension AskClientConfiguration {
   }
 }
 
-let notebook = AskNotebook(pages: [Vec2(612, 792), Vec2(612, 792), Vec2(300, 300)].map { AskPageInfo(id: PageID(), size: $0) }, askedPage: 2)
+/// A card as the tests draw on it: 360 wide, as tall as an answer may grow.
+let notebook = AskNotebook(page: AskPageInfo(id: PageID(), size: Vec2(AskCardMetrics.width, AskCardMetrics.maximumHeight)))
+
+/// A page wide enough for the long lines the timing tests draw (a card is 360 wide).
+let wideNotebook = AskNotebook(page: AskPageInfo(id: PageID(), size: Vec2(4000, AskCardMetrics.maximumHeight)))
 
 final class ManualClock: PlaybackClock {
   var now: TimeInterval = 1000

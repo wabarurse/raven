@@ -1,7 +1,7 @@
 import Foundation
 import InkCore
 
-/// A point of a freehand stroke: page units, and the pen pressure 0...1 when the model gave one.
+/// A point of a freehand stroke: card units, and the pen pressure 0...1 when the model gave one.
 public struct PenPoint: Equatable {
   public var x: Double
   public var y: Double
@@ -88,21 +88,17 @@ public struct AskOp: Equatable {
   /// "RRGGBB" read to a colour; nil when absent or not a colour (the draft's own colour is used then).
   public var colorHex: UInt32?
   public var width: Double?
-  /// 1-based page number; nil = the page that was asked about.
-  public var page: Int?
 
-  public init(shape: OpShape, colorHex: UInt32? = nil, width: Double? = nil, page: Int? = nil) {
+  public init(shape: OpShape, colorHex: UInt32? = nil, width: Double? = nil) {
     self.shape = shape
     self.colorHex = colorHex
     self.width = width
-    self.page = page
   }
 
   /// Reads the op from a JSON value. Never fails: see `OpShape`. The names on the wire are all in this file.
   public init(json: JSONValue) {
     colorHex = json["color"]?.string.flatMap(AskOp.parseColor)
     width = json["width"]?.double
-    page = json["page"]?.int
     shape = json["k"]?.string.flatMap { AskOp.readShape(kind: $0, json: json) } ?? .unreadable
   }
 

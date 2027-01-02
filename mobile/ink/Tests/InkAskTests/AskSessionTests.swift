@@ -6,7 +6,6 @@ import InkCore
 private final class FakeDrafts: AskDraftHost {
   var sinks: [RecordingSink] = []
   var discarded: [AskDrawSink] = []
-  var kept = 0
   var cleared = 0
 
   func beginDraft() -> AskDrawSink {
@@ -16,7 +15,6 @@ private final class FakeDrafts: AskDraftHost {
   }
   func discardDraft(_ draft: AskDrawSink) { discarded.append(draft); sinks.removeAll { $0 === draft } }
   var draftHasInk: Bool { sinks.contains { !$0.draws.isEmpty } }
-  func keepDrafts() -> Bool { kept += 1; sinks = []; return true }
   func clearDrafts() { cleared += 1; sinks = [] }
 }
 
@@ -39,7 +37,7 @@ private final class StageLog: AskSessionObserver {
   }
 }
 
-/// The whole of a question bar's life against a scripted server: the session, the real client, a fake draft. What the screens add (views, the renderer, the
+/// The whole of a card's conversation against a scripted server: the session, the real client, a fake draft. What the screens add (views, the renderer, the
 /// notebook) is in the UI tests.
 @MainActor
 final class AskSessionTests: XCTestCase {
@@ -71,7 +69,7 @@ final class AskSessionTests: XCTestCase {
     .init(steps: [.events([beat, bubbleChunk("sage"), opLine(smallLine)] + extra + [finishChunk, doneMark])])
   }
 
-  func testFromTheMenuToKeep() async {
+  func testFromTheMenuToAnAnswer() async {
     let session = session([answer()])
     XCTAssertEqual(session.state.stage, .closed)
     session.open()
@@ -81,33 +79,28 @@ final class AskSessionTests: XCTestCase {
     XCTAssertEqual(session.state.stage, .working, "sent: a calm working state until the first stroke")
     await settle(session) { $0.stage == .answered }
     XCTAssertEqual(session.state.stage, .answered)
-    XCTAssertTrue(session.state.hasDraft, "what was drawn waits for a decision")
-    XCTAssertEqual(session.state.bubble, "sage", "who answers, for a small quiet name by the bar")
+    XCTAssertTrue(drafts.draftHasInk)
+    XCTAssertEqual(session.state.bubble, "sage", "who answers, for a small quiet name in the card's header")
     XCTAssertEqual(session.state.question, "", "the field is ready for a follow-up")
     XCTAssertEqual(requests.made.map(\.question), ["why is the sky blue?"])
-    XCTAssertEqual(drafts.kept, 0, "nothing is kept by itself")
-
-    session.keep()
-    XCTAssertEqual(drafts.kept, 1)
-    XCTAssertEqual(session.state, AskSessionState(), "the bar goes")
-    XCTAssertEqual(log.stages, [.composing, .working, .drawing, .answered, .closed])
+    XCTAssertEqual(session.transcript, [AskConversation.Turn(question: "why is the sky blue?", answer: smallLine + "\n")], "what the card keeps of the conversation")
+    XCTAssertEqual(log.stages, [.composing, .working, .drawing, .answered])
     XCTAssertEqual(transport.requests.count, 1, "one request, one response: nothing else is sent")
   }
 
-  func testClearAndCloseDropTheDraftAndKeepNothing() async {
+  func testDeletingTheCardClearsTheDrafts() async {
     let session = session([answer()])
     session.open(); session.setQuestion("q"); session.send()
     await settle(session) { $0.stage == .answered }
     session.close()
     XCTAssertEqual(drafts.cleared, 1)
-    XCTAssertEqual(drafts.kept, 0)
     XCTAssertEqual(session.state.stage, .closed)
   }
 
   func testClosingWhileItRunsClosesTheConnectionAndStopsApplyingLines() async {
     let session = session([.init(steps: [.events([opLine(smallLine)]), .wait(0.15), .events([opLine(smallLine)]), .hang])])
     session.open(); session.setQuestion("q"); session.send()
-    await settle(session) { $0.hasDraft }
+    await settle(session) { $0.stage == .drawing }
     XCTAssertEqual(session.state.stage, .drawing)
     session.close()
     XCTAssertEqual(session.state.stage, .closed)
@@ -115,7 +108,6 @@ final class AskSessionTests: XCTestCase {
     await settle(session, until: { _ in self.transport.closed == 1 })
     XCTAssertEqual(transport.closed, 1, "closing is closing the connection")
     try? await Task.sleep(nanoseconds: 400_000_000)
-    XCTAssertEqual(drafts.kept, 0)
     XCTAssertTrue(drafts.sinks.isEmpty, "no line reaches a draft after the close")
   }
 
@@ -127,15 +119,31 @@ final class AskSessionTests: XCTestCase {
     XCTAssertTrue(session.state.canSend, "a follow-up is possible in the same bar")
     session.send()
     await settle(session) { $0.stage == .answered && self.requests.made.count == 2 }
-    XCTAssertEqual(drafts.sinks.count, 2, "each ask has a draft of its own, both undecided")
+    XCTAssertEqual(drafts.sinks.count, 2, "each ask has a draft of its own, both on the card")
     let second = requests.made[1]
     XCTAssertEqual(second.raven.conversation, requests.made[0].raven.conversation, "the same conversation")
     XCTAssertEqual(second.history, [AskConversation.Turn(question: "first", answer: smallLine + "\n")], "the turn before, with the answer as it was received")
-    session.keep()
-    XCTAssertEqual(drafts.kept, 1, "one decision for both")
-    session.open()
-    XCTAssertNotEqual(session.conversation.id, second.raven.conversation, "a new lasso, another conversation")
-    XCTAssertTrue(session.conversation.turns.isEmpty)
+    XCTAssertEqual(session.transcript.map(\.question), ["first", "and then?"])
+  }
+
+  func testACardThatComesBackIsAConversationAgain() async {
+    let turns = [AskConversation.Turn(question: "first", answer: smallLine + "\n")]
+    let session = session([answer()])
+    session.restore(turns: turns, textLine: "that is it")
+    XCTAssertEqual(session.state.stage, .answered, "a follow-up may be asked")
+    XCTAssertEqual(session.state.textLine, "that is it")
+    session.setQuestion("and?"); session.send()
+    await settle(session) { $0.stage == .answered && self.requests.made.count == 1 }
+    XCTAssertEqual(requests.made[0].history, turns, "the restored turns are sent with the next question")
+    XCTAssertEqual(session.transcript.map(\.question), ["first", "and?"])
+  }
+
+  func testTheTranscriptHoldsWhatWasReceivedOfARunningAnswer() async {
+    let session = session([.init(steps: [.events([opLine(smallLine)]), .hang])])
+    session.open(); session.setQuestion("q"); session.send()
+    await settle(session) { $0.stage == .drawing }
+    XCTAssertEqual(session.transcript, [AskConversation.Turn(question: "q", answer: smallLine + "\n")], "a card deleted mid-draw keeps its answer so far, for its undo")
+    session.close()
   }
 
   func testWhatEachProblemSays() async {
@@ -164,7 +172,7 @@ final class AskSessionTests: XCTestCase {
     let session = session([failing, answer()])
     session.open(); session.setQuestion("explain"); session.send()
     await settle(session, until: isFailed)
-    XCTAssertTrue(session.state.hasDraft, "what was drawn before the error is still there to keep")
+    XCTAssertTrue(drafts.draftHasInk, "what was drawn before the error stays on the card")
     let first = drafts.sinks.first
     session.send()
     XCTAssertEqual(drafts.discarded.count, 1, "the failed attempt's drawing goes before the next one draws")
@@ -172,18 +180,6 @@ final class AskSessionTests: XCTestCase {
     await settle(session) { $0.stage == .answered }
     XCTAssertEqual(requests.made.map(\.question), ["explain", "explain"])
     XCTAssertTrue(requests.made[1].history.isEmpty, "a failed answer is not part of the conversation")
-  }
-
-  func testANewLassoAfterAFailureIsAnotherQuestionAndLeavesTheDrawingToBeDecided() async {
-    let session = session([.init(steps: [.events([opLine(smallLine), errorEvent("boom")])]), answer()])
-    session.open(); session.setQuestion("explain"); session.send()
-    await settle(session, until: isFailed)
-    session.newConversation()
-    XCTAssertEqual(session.state.stage, .composing)
-    session.send()
-    await settle(session) { $0.stage == .answered }
-    XCTAssertTrue(drafts.discarded.isEmpty)
-    XCTAssertEqual(drafts.sinks.count, 2)
   }
 
   func testAnAnswerWithNothingInItSaysSo() async {
@@ -215,6 +211,6 @@ final class AskSessionTests: XCTestCase {
     session.open(); session.setQuestion("q"); session.send()
     await settle(session) { $0.stage == .answered }
     XCTAssertEqual(session.state.textLine, "second line", "the newest line replaces the one before")
-    XCTAssertFalse(session.state.hasDraft, "text alone leaves nothing to keep")
+    XCTAssertFalse(drafts.draftHasInk, "text alone draws nothing")
   }
 }

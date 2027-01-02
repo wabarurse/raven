@@ -205,7 +205,6 @@ final class OpInterpreterTests: XCTestCase {
     let decoded = decodeOp(#"{"k":"line","from":[1,2],"to":[3,4],"flourish":{"a":[1]},"color":"f00","page":3}"#)
     XCTAssertEqual(decoded.shape, .line(from: Vec2(1, 2), to: Vec2(3, 4)))
     XCTAssertEqual(decoded.colorHex, 0xFF0000)
-    XCTAssertEqual(decoded.page, 3)
   }
 
   func testRandomGarbageNeverCrashesTheDecoders() {

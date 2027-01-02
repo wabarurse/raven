@@ -1,6 +1,6 @@
 import Foundation
 
-/// The conversation of one open bar: its id (the same for every follow-up; a new lasso starts another) and what was asked and answered so far. The
+/// The conversation of one card: its id (the same for every follow-up; a new lasso is a new card and another conversation) and what was asked and answered so far. The
 /// answer is kept as the text received, which is what the model is shown of its own earlier turns.
 public struct AskConversation: Equatable {
   public struct Turn: Equatable {
@@ -21,21 +21,6 @@ public struct AskConversation: Equatable {
   }
 
   public mutating func record(question: String, answer: String) { turns.append(Turn(question: question, answer: answer)) }
-}
-
-/// A rectangle of page units, as the wire spells it.
-public struct WireRect: Codable, Equatable {
-  public var x: Double
-  public var y: Double
-  public var w: Double
-  public var h: Double
-
-  public init(x: Double, y: Double, w: Double, h: Double) {
-    self.x = x
-    self.y = y
-    self.w = w
-    self.h = h
-  }
 }
 
 /// The body of POST <agent>/v1/chat/completions: the chat as OpenAI spells it (every earlier turn as text, the newest with the picture of the lassoed area), and
@@ -84,6 +69,16 @@ public struct AskRequest: Encodable, Equatable {
     }
   }
 
+  /// The card the answer is drawn on (card units): the width of its drawing area and how far the answers before this one reach down (0 on a new card).
+  public struct Card: Encodable, Equatable {
+    public var width: Double
+    public var usedHeight: Double
+    public init(width: Double, usedHeight: Double) {
+      self.width = width
+      self.usedHeight = usedHeight
+    }
+  }
+
   /// The pen in hand: a size and legibility hint.
   public struct Ink: Encodable, Equatable {
     public var color: String
@@ -100,15 +95,15 @@ public struct AskRequest: Encodable, Equatable {
     public var notebook: Notebook
     public var page: Page
     public var selection: Selection
-    public var free: [WireRect]
+    public var card: Card
     public var ink: Ink
 
-    public init(conversation: String, notebook: Notebook, page: Page, selection: Selection, free: [WireRect], ink: Ink) {
+    public init(conversation: String, notebook: Notebook, page: Page, selection: Selection, card: Card, ink: Ink) {
       self.conversation = conversation
       self.notebook = notebook
       self.page = page
       self.selection = selection
-      self.free = Array(free.prefix(5))
+      self.card = card
       self.ink = ink
     }
   }

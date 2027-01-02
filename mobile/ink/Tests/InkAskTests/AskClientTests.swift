@@ -169,9 +169,8 @@ final class AskClientTests: XCTestCase {
     XCTAssertEqual(raven["selection"]?["pixelsPerUnit"]?.double, 2)
     XCTAssertNil(raven["selection"]?["png"], "the picture is the message's image, once")
     XCTAssertEqual(raven["ink"]?["color"]?.string, "1F6FEB")
-    XCTAssertEqual(raven["free"]?.array?.count, 1)
-    var crowded = sampleRequest()
-    crowded.raven.free = Array(repeating: WireRect(x: 1, y: 2, w: 3, h: 4), count: 9)
-    XCTAssertEqual(AskRequest.Raven(conversation: "c", notebook: crowded.raven.notebook, page: crowded.raven.page, selection: crowded.raven.selection, free: crowded.raven.free, ink: crowded.raven.ink).free.count, 5, "at most 5")
+    XCTAssertNil(raven["free"], "there are no free areas: the answer has a card of its own")
+    XCTAssertEqual(raven["card"]?["width"]?.double, 360)
+    XCTAssertEqual(raven["card"]?["usedHeight"]?.double, 0)
   }
 }

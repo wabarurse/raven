@@ -22,7 +22,7 @@ private final class PlaybackRecorder: DraftPlaybackObserver {
 
 final class PlaybackTests: XCTestCase {
   private let clock = ManualClock()
-  private let draft = DraftDrawing(notebook: notebook)
+  private let draft = DraftDrawing(notebook: wideNotebook)
   private let recorder = PlaybackRecorder()
 
   private func playback(_ configuration: PlaybackConfiguration = PlaybackConfiguration()) -> DraftPlayback {
@@ -160,7 +160,7 @@ final class PlaybackTests: XCTestCase {
     XCTAssertLessThan(each, 0.0005)
   }
 
-  // MARK: Ending early, undo, keep
+  // MARK: Ending early, undo, clear
 
   func testFinishNowShowsTheRest() {
     let p = playback()
@@ -189,17 +189,17 @@ final class PlaybackTests: XCTestCase {
     XCTAssertEqual(Set(recorder.removed), Set(gone), "the finished one and the half drawn one go; the queued one was never shown")
     XCTAssertNil(p.growing)
     XCTAssertEqual(p.pendingStrokeCount, 1)
-    XCTAssertEqual(p.revealedStrokes(on: notebook.pages[1].id), [])
+    XCTAssertEqual(p.revealedStrokes(on: wideNotebook.page.id), [])
     run(p, seconds: 3)
     XCTAssertEqual(recorder.revealed.map(\.stroke.id).suffix(1), [draft.ops[0].strokes[0].id], "only c is left, and it is drawn")
     XCTAssertEqual(draft.ops.map(\.id), ["c"])
-    XCTAssertEqual(p.revealedStrokes(on: notebook.pages[1].id), draft.ops[0].strokes)
+    XCTAssertEqual(p.revealedStrokes(on: wideNotebook.page.id), draft.ops[0].strokes)
     XCTAssertFalse(p.isBusy)
   }
 
-  func testKeepAndClearWhilePlaying() {
-    for keep in [true, false] {
-      let fresh = DraftDrawing(notebook: notebook)
+  func testClearWhilePlaying() {
+    for _ in 0..<1 {
+      let fresh = DraftDrawing(notebook: wideNotebook)
       let recording = PlaybackRecorder()
       let p = DraftPlayback(draft: fresh, clock: clock)
       p.observers.add(recording)
@@ -208,13 +208,7 @@ final class PlaybackTests: XCTestCase {
       let shown = recording.revealed.map(\.stroke.id) + (p.growing.map { [$0.stroke.id] } ?? [])
       XCTAssertFalse(shown.isEmpty)
       XCTAssertLessThan(recording.revealed.count, 4, "still playing")
-      let store = StrokeStore()
-      if keep {
-        let command = fresh.keep(into: store, existing: Set(notebook.pages.map(\.id)))
-        XCTAssertEqual((command as? AskDrawingCommand)?.pages.flatMap(\.strokes).count, 4, "keep has everything received, played or not")
-      } else {
-        fresh.clear()
-      }
+      fresh.clear()
       XCTAssertEqual(Set(recording.removed), Set(shown), "the view loses what it showed")
       XCTAssertFalse(p.isBusy)
       XCTAssertNil(p.growing)

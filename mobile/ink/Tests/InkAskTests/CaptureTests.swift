@@ -2,9 +2,9 @@ import XCTest
 import InkCore
 @testable import InkAsk
 
-/// The mappings between the page, the picture, the glass and the hint: the arithmetic that zoom, a turned device, a page that grew and other page sizes
+/// The mappings between the page, the picture and the glass: the arithmetic that zoom, a turned device, a page that grew and other page sizes
 /// could get wrong. Pure, so each case is a line of a table.
-final class CaptureAndHintTests: XCTestCase {
+final class CaptureTests: XCTestCase {
   func testThePictureOfAnArea() {
     let letter = Vec2(612, 792)
     let cases: [(name: String, area: Rect, page: Vec2, rect: Rect?, longSide: Int?)] = [
@@ -31,34 +31,6 @@ final class CaptureAndHintTests: XCTestCase {
     XCTAssertEqual(selection.pixelsPerUnit, 2, accuracy: 1e-9, "a picture scaled down to fit says so")
     XCTAssertEqual([selection.x, selection.y, selection.w, selection.h], [10, 20, 400, 100])
     XCTAssertEqual(plan.pixelsPerUnit(longSide: 1200), 3, accuracy: 1e-9)
-  }
-
-  func testWhereTheHintPoints() {
-    // A camera on page 1 (Letter, 612 wide, at notebook y 20...812) and another page below it (y 830...1622).
-    func camera(centre: Vec2, zoom: Double, viewport: Vec2) -> Camera { Camera(centre: centre, zoom: zoom, viewport: viewport) }
-    let portrait = camera(centre: Vec2(306, 416), zoom: 1, viewport: Vec2(612, 800))
-    let landscape = camera(centre: Vec2(306, 416), zoom: 1, viewport: Vec2(1100, 612))
-    let zoomedIn = camera(centre: Vec2(306, 416), zoom: 4, viewport: Vec2(612, 800))
-    let onPage2 = Rect(x: 100, y: 900, width: 200, height: 100)
-    let nearMiddle = Rect(x: 280, y: 400, width: 40, height: 30)
-    let cases: [(name: String, drawing: Rect?, camera: Camera, direction: OffViewHint.Direction?)] = [
-      ("in view", nearMiddle, portrait, nil),
-      ("nothing drawn", nil, portrait, nil),
-      ("the next page, below", onPage2, portrait, .below),
-      ("a turned device sees less height", onPage2, landscape, .below),
-      ("above", Rect(x: 100, y: -300, width: 50, height: 50), portrait, .above),
-      ("zoomed in: a corner of the same page is out of view", Rect(x: 20, y: 40, width: 80, height: 40), zoomedIn, .above),
-      ("to the left of a zoomed in view", Rect(x: 10, y: 400, width: 30, height: 30), zoomedIn, .left),
-      ("to the right", Rect(x: 590, y: 400, width: 20, height: 20), zoomedIn, .right),
-    ]
-    for item in cases {
-      let hint = OffViewHint.evaluate(drawing: item.drawing, pageNumber: 2, camera: item.camera)
-      XCTAssertEqual(hint?.direction, item.direction, item.name)
-      if let hint, let drawing = item.drawing { XCTAssertEqual(hint.target, drawing.mid, item.name) }
-    }
-    XCTAssertNil(OffViewHint.evaluate(drawing: onPage2, pageNumber: 2, camera: camera(centre: .zero, zoom: 1, viewport: .zero)), "no view yet")
-    let hint = OffViewHint.evaluate(drawing: onPage2, pageNumber: 2, camera: portrait)
-    XCTAssertEqual(hint?.camera(from: portrait).zoom, 1, "a tap moves the view, it never changes the zoom")
   }
 
   func testTheMarkFollowsTheGlass() {
