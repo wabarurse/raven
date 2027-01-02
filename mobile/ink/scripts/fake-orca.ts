@@ -28,14 +28,15 @@ type Seen = {
   pageId: string;
   notebookId: string;
   selection: Rect;
-  free: Rect[];
+  cardWidth: number;
+  cardUsedHeight: number;
   closed: boolean;
   finished: boolean;
 };
 
 type Context = {
   seen: Seen;
-  free: Rect;
+  area: Rect;
   text: (text: string, delayMs?: number) => Promise<void>;
   op: (op: JsonObject, delayMs?: number) => Promise<void>;
   comment: (delayMs?: number) => Promise<void>;
@@ -164,8 +165,12 @@ function parseRequest(body: unknown): Parsed {
   if (paper !== "dark" && paper !== "light") {
     return bad("page.paper must be dark or light");
   }
-  const freeValue = raven.free;
-  const free = Array.isArray(freeValue) ? freeValue.flatMap((item) => rectFrom(item) ?? []).slice(0, 5) : [];
+  const card = objectField(raven, "card");
+  const cardWidth = card === undefined ? undefined : numberField(card, "width");
+  const cardUsedHeight = card === undefined ? undefined : numberField(card, "usedHeight");
+  if (cardWidth === undefined || cardUsedHeight === undefined || cardWidth < 100 || cardUsedHeight < 0) {
+    return bad("raven.card needs width and usedHeight");
+  }
   return {
     ok: true,
     question,
@@ -186,7 +191,8 @@ function parseRequest(body: unknown): Parsed {
       pageId,
       notebookId,
       selection,
-      free,
+      cardWidth,
+      cardUsedHeight,
       closed: false,
       finished: false,
     },
@@ -207,23 +213,23 @@ function chop(text: string, random: () => number): string[] {
 
 const scripts: Record<string, Script> = {
   draw: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     await ctx.op({ k: "text", id: "d1", x: area.x, y: area.y, size: 22, text: "F = ma", color: "1F6FEB" }, 400);
-    await ctx.op({ k: "arrow", id: "d2", from: [area.x + 90, area.y + 40], to: [ctx.seen.selection.x + ctx.seen.selection.w / 2, ctx.seen.selection.y + ctx.seen.selection.h] }, 400);
+    await ctx.op({ k: "arrow", id: "d2", from: [area.x + 90, area.y + 40], to: [area.x + 170, area.y + 64] }, 400);
     await ctx.op({ k: "rect", id: "d3", x: area.x - 8, y: area.y - 6, w: 110, h: 40 }, 400);
     await ctx.op({ k: "graph", id: "d4", x: area.x, y: area.y + 70, w: 220, h: 130, xRange: [-6.3, 6.3], yRange: [-2, 2], fns: ["sin(x)", "cos(x)/2"], axes: true }, 500);
-    await ctx.op({ k: "highlight", id: "d5", x: ctx.seen.selection.x, y: ctx.seen.selection.y, w: ctx.seen.selection.w, h: Math.min(ctx.seen.selection.h, 30) }, 400);
+    await ctx.op({ k: "highlight", id: "d5", x: area.x, y: area.y - 6, w: 110, h: 34 }, 400);
     await ctx.op({ k: "say", text: "that is newton's second law" }, 200);
   },
   slow: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     for (let index = 0; index < 5; index += 1) {
       await ctx.op({ k: "text", x: area.x, y: area.y + index * 26, size: 20, text: `line ${String(index + 1)} of a slow answer, written one at a time` }, 1500);
     }
     await ctx.op({ k: "say", text: "that was slow" }, 200);
   },
   burst: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     await ctx.text(
       [
         JSON.stringify({ k: "text", x: area.x, y: area.y, size: 20, text: "all of this arrives at once" }),
@@ -236,18 +242,18 @@ const scripts: Record<string, Script> = {
     );
   },
   drop: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     await ctx.op({ k: "text", x: area.x, y: area.y, size: 20, text: "before the drop" }, 150);
     await ctx.op({ k: "line", from: [area.x, area.y + 30], to: [area.x + 200, area.y + 30] }, 150);
     await ctx.drop();
   },
   error: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     await ctx.op({ k: "line", from: [area.x, area.y], to: [area.x + 100, area.y + 40] }, 150);
     await ctx.fail("the agent ran out of budget", 150);
   },
   late: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     for (let second = 0; second < 25; second += 1) {
       await ctx.comment(1000);
     }
@@ -256,14 +262,14 @@ const scripts: Record<string, Script> = {
     );
   },
   undo: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     await ctx.op({ k: "rect", id: "a", x: area.x, y: area.y, w: 120, h: 60 }, 200);
     await ctx.op({ k: "ellipse", id: "b", x: area.x + 20, y: area.y + 10, w: 80, h: 40 }, 200);
     await ctx.op({ k: "undo", ids: ["a", "gone-long-ago"] }, 300);
     await ctx.op({ k: "text", x: area.x, y: area.y + 80, size: 20, text: "only the ellipse is left" }, 200);
   },
   garbage: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     await ctx.raw("this line is not json, so it is the text line\n", 50);
     await ctx.raw('{"k":"hologram","x":1}\n{"k":"line","from":["nan",1],"to":[5,5]}\n{"k":"stroke","points":[]}\n{"k":"line","from":[1,1\n', 50);
     await ctx.op({ k: "line", id: "g1", from: [area.x, area.y], to: [area.x + 120, area.y + 20], flourish: true, width: "3" }, 50);
@@ -272,14 +278,14 @@ const scripts: Record<string, Script> = {
     await ctx.op({ k: "ellipse", x: area.x, y: area.y + 130, w: 90, h: 50, color: "#d62828" }, 50);
   },
   long: async (ctx) => {
-    const area = ctx.free;
+    const area = ctx.area;
     for (let index = 0; index < 60; index += 1) {
-      await ctx.op({ k: "line", from: [area.x, area.y + index * 4], to: [area.x + 380, area.y + index * 4 + 2] }, 20);
+      await ctx.op({ k: "line", from: [area.x, area.y + index * 4], to: [area.x + 300, area.y + index * 4 + 2] }, 20);
     }
   },
   essay: async (ctx) => {
     for (let index = 0; index < 30; index += 1) {
-      await ctx.op({ k: "text", x: 40, y: 60 + index * 22, size: 16, text: "the quick brown fox jumps over the lazy dog, twice" }, 30);
+      await ctx.op({ k: "text", x: 16, y: 16 + index * 42, size: 16, maxWidth: 320, text: "the quick brown fox jumps over the lazy dog, twice" }, 30);
     }
   },
   replay: async (ctx) => {
@@ -368,7 +374,7 @@ function startServer(settings: Settings) {
     };
     const context: Context = {
       seen,
-      free: seen.free[0] ?? { x: 40, y: 40, w: Math.max(seen.pageWidth - 80, 100), h: 200 },
+      area: { x: 16, y: seen.cardUsedHeight > 0 ? seen.cardUsedHeight + 16 : 16, w: seen.cardWidth - 32, h: 200 },
       text,
       op: (op, delayMs = 0) => text(`${JSON.stringify(op)}\n`, delayMs),
       comment: (delayMs = 0) => write(": keep-alive\n\n", delayMs),
