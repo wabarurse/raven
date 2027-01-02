@@ -215,6 +215,13 @@ const scripts: Record<string, Script> = {
     await ctx.op({ k: "highlight", id: "d5", x: ctx.seen.selection.x, y: ctx.seen.selection.y, w: ctx.seen.selection.w, h: Math.min(ctx.seen.selection.h, 30) }, 400);
     await ctx.op({ k: "say", text: "that is newton's second law" }, 200);
   },
+  slow: async (ctx) => {
+    const area = ctx.free;
+    for (let index = 0; index < 5; index += 1) {
+      await ctx.op({ k: "text", x: area.x, y: area.y + index * 26, size: 20, text: `line ${String(index + 1)} of a slow answer, written one at a time` }, 1500);
+    }
+    await ctx.op({ k: "say", text: "that was slow" }, 200);
+  },
   burst: async (ctx) => {
     const area = ctx.free;
     await ctx.text(

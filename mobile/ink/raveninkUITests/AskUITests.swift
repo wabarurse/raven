@@ -138,7 +138,7 @@ final class AskUITests: InkTestCase {
   // MARK: The flow
 
   func testAskDrawKeepUndo() throws {
-    let before = try ask("[draw] what is this?")
+    let before = try ask("[slow] what is this?")
     let base = baseline.strokes
     let working = try readout(where: { ["working", "drawing", "answered"].contains(self.stage($0)) }, "it is working")
     XCTAssertEqual(working.selected, 0, "the lasso let go of the area")
