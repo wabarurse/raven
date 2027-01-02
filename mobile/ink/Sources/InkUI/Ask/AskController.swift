@@ -47,7 +47,8 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
   private let camera: () -> Camera
   private let picture: (PageID, Rect, Double) -> NotebookRenderer.PendingImage?
   private let metal: () -> MetalContext?
-  private let wake: () -> Void
+  /// The cards' own frame clock: runs while a pen is drawing or a card's picture is stale, sleeps otherwise (the page's frame loop is not woken for a card).
+  private let clock = AskFrameClock()
   private let mark = AskAreaMarkView()
   private let connectors = AskConnectorsView()
   private let layer = AskCardsLayerView()
@@ -62,7 +63,7 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
   private var dragStarts: [UUID: Vec2] = [:]
 
   init(context: InkNotebookContext, selection: SelectionController, pen: PenConfigurationStore, layout: @escaping () -> NotebookLayout, camera: @escaping () -> Camera,
-       picture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?, metal: @escaping () -> MetalContext?, wake: @escaping () -> Void) {
+       picture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?, metal: @escaping () -> MetalContext?) {
     document = context.document
     commands = context.commands
     self.selection = selection
@@ -71,7 +72,7 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
     self.camera = camera
     self.picture = picture
     self.metal = metal
-    self.wake = wake
+    clock.onFrame = { [weak self] in self?.cardFrame() }
   }
 
   /// The mark, the lines and the cards go into the screen's view (in that order, over the page and under the screen's own chrome).
@@ -235,7 +236,7 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
     dirty.remove(card.id)
     drawnSizes.removeValue(forKey: card.id)
     dragStarts.removeValue(forKey: card.id)
-    wake()
+    requestFrame()
   }
 
   /// A deletion's undo: the card is back where it was, its answers drawn again, and a follow-up may be asked.
@@ -290,6 +291,7 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
   /// The notebook going away, or switching tabs: every ask is cancelled, every card and the mark go. Nothing of it was ever saved.
   public func close() {
     for card in cards { discard(card) }
+    clock.stop()
     active = nil
     publishBar()
     refreshMark()
@@ -298,24 +300,26 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
 
   // MARK: Frames
 
-  /// First thing in a frame: every card's pen moves by the time since the last one.
-  func frameStart() {
-    guard !cards.isEmpty else { return }
+  private func requestFrame() { clock.run() }
+
+  /// One frame of the cards' own clock: every pen moves by the time since the last frame, the cards are placed and drawn again where something changed; the
+  /// clock sleeps when no pen is busy and nothing is stale.
+  private func cardFrame() {
     ticks += 1
     for card in cards { card.drafts.tick() }
+    layoutCards(force: false)
+    refreshMark()
+    if !cards.contains(where: { $0.drafts.isBusy }) { clock.sleep() }
   }
 
-  /// After a frame: the cards, their lines and the mark follow the camera; what changed is drawn again.
+  /// After a frame of the page (its camera moved, its layout changed): the cards, their lines and the mark follow.
   func frameTicked() {
-    // The pen still has strokes to draw: the next frame is asked for now, after this one was drawn (a request made while it was being drawn would be
-    // spent on it and the frame loop would go to sleep).
-    if cards.contains(where: { $0.drafts.isBusy }) { wake() }
     layoutCards(force: false)
     refreshMark()
   }
 
   private func refreshSoon() {
-    wake()
+    requestFrame()
     layoutCards(force: true)
     refreshMark()
   }
@@ -323,7 +327,7 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
   private func contentChanged(_ card: AskCard) {
     dirty.insert(card.id)
     placedCamera = nil
-    wake()
+    requestFrame()
     onChange?()
   }
 
@@ -331,7 +335,7 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
     if case .loaded = change { return }
     guard let card = cards.first(where: { $0.drafts.store === store }) else { return }
     dirty.insert(card.id)
-    wake()
+    requestFrame()
   }
 
   /// Puts every card where the camera and its page say, and draws the ones whose picture is stale. Cheap when nothing moved.
@@ -410,6 +414,32 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
     return "ask=\(stage) cards=\(cards.count) collapsed=\(cards.filter { $0.record.collapsed }.count) askStrokes=\(counts.reduce(0) { $0 + $1.accepted }) "
       + "askShown=\(counts.reduce(0) { $0 + $1.shown }) askPending=\(counts.reduce(0) { $0 + $1.pending }) askTicks=\(ticks)"
   }
+}
+
+/// A display link that runs only while asked to: the cards' frame clock.
+@MainActor
+final class AskFrameClock: NSObject {
+  var onFrame: (() -> Void)?
+  private var link: CADisplayLink?
+
+  func run() {
+    if let link {
+      link.isPaused = false
+      return
+    }
+    let made = CADisplayLink(target: self, selector: #selector(fire))
+    made.add(to: .main, forMode: .common)
+    link = made
+  }
+
+  func sleep() { link?.isPaused = true }
+
+  func stop() {
+    link?.invalidate()
+    link = nil
+  }
+
+  @objc private func fire() { onFrame?() }
 }
 
 extension RGBA {

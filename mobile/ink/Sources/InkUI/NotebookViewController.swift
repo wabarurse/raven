@@ -172,7 +172,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     }
     coordinator.onFrameStart = { [weak self] _ in
       self?.consumePenInput()
-      self?.ask.frameStart()
     }
     coordinator.cameraStamp = { [weak self] time in self?.cameraRecorder.stampOverride = time }
     coordinator.onTick = { [weak self] drew, started in self?.frameTicked(drew: drew, frameStart: started) }
@@ -974,8 +973,7 @@ extension NotebookViewController {
         guard let self else { return nil }
         return self.renderer?.submitRegion(scene: self.session.scene, page: page, rect: rect, pixelsPerUnit: perUnit)
       },
-      metal: { [weak self] in self?.metalContext },
-      wake: { [weak self] in self?.coordinator?.wake() })
+      metal: { [weak self] in self?.metalContext })
     controller.onChange = { [weak self] in self?.refreshReadout() }
     return controller
   }
