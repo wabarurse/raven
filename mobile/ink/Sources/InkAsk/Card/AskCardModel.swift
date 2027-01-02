@@ -10,8 +10,11 @@ public enum AskCardMetrics {
   public static let maximumHeight = 6000.0
   /// Space kept under the lowest ink.
   public static let bottomMargin = 16.0
-  /// The corner resize: how big a card may be on the page, as a multiple of its 360 units.
-  public static let scales = 0.6...2.4
+  /// How big a new card is shown: a multiple of its 360 units on the page (the ops and `raven.card.width` stay in 360 units; only the drawing is shown smaller, its pen
+  /// width and its text with it). The one number to tune.
+  public static let defaultScale = 0.75
+  /// The corner resize changes the same scale, between these.
+  public static let scales = 0.5...2.4
   /// The space between the lassoed area and a card beside it, page units.
   public static let gap = 24.0
 
@@ -34,13 +37,13 @@ public struct AskCardRecord: Equatable {
   public var anchor: Rect
   /// The top left of the card's drawing area on the page.
   public var origin: Vec2
-  /// 1 is 360 units wide on the page; the corner resize changes it.
+  /// 1 is 360 units wide on the page (`AskCardMetrics.defaultScale` at first); the corner resize changes it.
   public var scale: Double
   public var collapsed: Bool
   public var questions: [String]
   public var answers: [String]
 
-  public init(id: UUID = UUID(), page: PageID, anchor: Rect, origin: Vec2, scale: Double = 1, collapsed: Bool = false, questions: [String] = [], answers: [String] = []) {
+  public init(id: UUID = UUID(), page: PageID, anchor: Rect, origin: Vec2, scale: Double = AskCardMetrics.defaultScale, collapsed: Bool = false, questions: [String] = [], answers: [String] = []) {
     self.id = id
     self.page = page
     self.anchor = anchor

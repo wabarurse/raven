@@ -54,6 +54,10 @@ final class AskCardTests: XCTestCase {
     let record = AskCardRecord(page: PageID(), anchor: Rect(x: 0, y: 0, width: 10, height: 10), origin: Vec2(50, 60), scale: 9)
     XCTAssertEqual(record.scale, 2.4, "the corner resize has limits")
     XCTAssertEqual(record.frame(height: 100), Rect(x: 50, y: 60, width: 864, height: 240), "the drawing area on the page at its scale")
+    let fresh = AskCardRecord(page: PageID(), anchor: Rect(x: 0, y: 0, width: 10, height: 10), origin: .zero)
+    XCTAssertEqual(fresh.scale, AskCardMetrics.defaultScale)
+    XCTAssertEqual(fresh.frame(height: 100).size, Vec2(270, 75), "a new card is shown at 0.75: 270 units wide, the ops still in 360")
+    XCTAssertEqual(AskCardMetrics.width, 360, "the wire does not change with the display scale")
   }
 
   func testAnAnswerThatIsReceivedIsDrawnAgainTheSameWay() {

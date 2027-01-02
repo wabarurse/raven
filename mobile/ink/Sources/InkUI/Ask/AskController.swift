@@ -39,6 +39,8 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
   /// The session moved on, or a card did (the screen's readout follows).
   var onChange: (() -> Void)?
 
+  /// The scale a new card is shown at (`AskCardMetrics.defaultScale`; a launch flag tries others).
+  private let defaultScale: Double
   private let document: InkCore.Document
   private let selection: SelectionController
   private let commands: CommandStack
@@ -65,6 +67,7 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
   init(context: InkNotebookContext, selection: SelectionController, pen: PenConfigurationStore, layout: @escaping () -> NotebookLayout, camera: @escaping () -> Camera,
        picture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?, metal: @escaping () -> MetalContext?) {
     document = context.document
+    defaultScale = context.options.askScale ?? AskCardMetrics.defaultScale
     commands = context.commands
     self.selection = selection
     self.pen = pen
@@ -112,8 +115,8 @@ public final class AskController: AskSessionObserver, StrokeStoreObserver {
 
   private func open(on page: Page, anchor: Rect, outline: [Vec2]) {
     let others = cards.filter { $0.record.page == page.id }.map(\.frame)
-    let placed = AskCardPlacer.place(anchor: anchor, page: page.size, size: AskCardMetrics.size(height: AskCardMetrics.minimumHeight, scale: 1), others: others)
-    let record = AskCardRecord(page: page.id, anchor: anchor, origin: placed.origin)
+    let placed = AskCardPlacer.place(anchor: anchor, page: page.size, size: AskCardMetrics.size(height: AskCardMetrics.minimumHeight, scale: defaultScale), others: others)
+    let record = AskCardRecord(page: page.id, anchor: anchor, origin: placed.origin, scale: defaultScale)
     let card = makeCard(record, paper: page.paper.fill, outline: outline)
     card.session.open()
     add(card)
