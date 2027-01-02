@@ -24,16 +24,29 @@ type Storage interface {
 // Handler wires the ink notebooks' HTTP routes under /api/inknotes. Every route is under /api, so
 // only the private door (the tailnet) serves them, the blob reads too (none is a public path).
 type Handler struct {
-	svc     Service
-	storage Storage
+	svc      Service
+	storage  Storage
+	previews *PreviewStore // nil: page pictures are off (no routes)
 }
 
 func NewHandler(svc Service, storage Storage) *Handler { return &Handler{svc: svc, storage: storage} }
+
+// WithPreviews turns on the page pictures (previews.go): their upload, their list and the pruning after a push.
+func (h *Handler) WithPreviews(p *PreviewStore) *Handler {
+	h.previews = p
+	return h
+}
 
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Post("/inknotes/sync/push", shared.Handler(h.push))
 	r.Get("/inknotes/sync/pull", shared.Handler(h.pull))
 	r.Get("/inknotes/sync/snapshot", shared.Handler(h.snapshot))
+	if h.previews != nil {
+		// A page's picture (previews.go): a PNG, named by the page's UUID and the SHA-256 of the page file it was drawn from.
+		r.Put("/inknotes/{id}/blobs/preview/{page}/{hash}", shared.Handler(h.putPreview))
+		r.Get("/inknotes/{id}/blobs/preview/{page}/{hash}", shared.Handler(h.getPreview))
+		r.Get("/inknotes/{id}/previews", shared.Handler(h.listPreviews))
+	}
 	// The cover has no name; the manifest and an asset are named by their SHA-256, a page by its UUID and SHA-256 (BlobKey).
 	for _, path := range []string{"/inknotes/{id}/blobs/{kind}", "/inknotes/{id}/blobs/{kind}/{name}", "/inknotes/{id}/blobs/{kind}/{name}/{hash}"} {
 		r.Put(path, shared.Handler(h.putBlob))
@@ -50,7 +63,44 @@ func (h *Handler) push(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if h.previews != nil {
+		h.previews.PruneAfter(req, resp)
+	}
 	return shared.WriteData(w, http.StatusOK, resp)
+}
+
+func (h *Handler) putPreview(w http.ResponseWriter, r *http.Request) error {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, PreviewMaxBytes+1))
+	if err != nil {
+		return shared.Validation("a page picture is 3 MB at most")
+	}
+	key, err := h.previews.Put(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "page"), chi.URLParam(r, "hash"), data)
+	if err != nil {
+		return err
+	}
+	return shared.WriteData(w, http.StatusOK, map[string]string{"key": key})
+}
+
+func (h *Handler) getPreview(w http.ResponseWriter, r *http.Request) error {
+	data, err := h.previews.Get(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "page"), chi.URLParam(r, "hash"))
+	if err != nil {
+		var missing *types.NoSuchKey
+		if errors.As(err, &missing) {
+			return shared.NotFound("picture not found")
+		}
+		return err
+	}
+	return writeBlob(w, data, "image/png")
+}
+
+// listPreviews says which pictures the server holds for a notebook, so a device can send the ones that are missing (pictures of a notebook it
+// had deleted and restored, or a backfill after an update).
+func (h *Handler) listPreviews(w http.ResponseWriter, r *http.Request) error {
+	list, err := h.previews.List(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		return err
+	}
+	return shared.WriteList(w, list)
 }
 
 func (h *Handler) pull(w http.ResponseWriter, r *http.Request) error {
@@ -119,9 +169,13 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
+	return writeBlob(w, data, contentType)
+}
+
+func writeBlob(w http.ResponseWriter, data []byte, contentType string) error {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Cache-Control", "private, no-cache")
-	_, err = w.Write(data)
+	_, err := w.Write(data)
 	return err
 }

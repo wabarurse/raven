@@ -39,13 +39,28 @@ func PublicRouter(mounts ...Mount) http.Handler {
 	return r
 }
 
+// MCPPath is where the read-only MCP server (internal/mcp) sits on the private door.
+const MCPPath = "/mcp"
+
 // PrivateRouter is the full API: /health, the public routes (so a single
 // listener, the dev setup, serves everything) and every /api mount. Nothing
 // guards it but the door's reach (the tailnet ACL).
-func PrivateRouter(public []Mount, api []Mount) http.Handler {
+//
+// mcp is the read-only MCP server, at /mcp on this door and nowhere else. It answers before the CORS middleware: a web page must not be able to
+// call it, whatever Origin it comes from.
+func PrivateRouter(public []Mount, api []Mount, mcp http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == MCPPath {
+				mcp.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
