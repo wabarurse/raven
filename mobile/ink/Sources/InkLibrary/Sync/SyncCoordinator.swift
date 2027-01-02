@@ -38,18 +38,29 @@ public enum SyncStatus: Equatable {
   }
 }
 
+/// Told after each sync that went through (pull and push), with what it did. The page pictures are sent from here: after the push, never inside it.
+public protocol SyncRunObserver: AnyObject {
+  func syncDidFinish(_ coordinator: SyncCoordinator, report: SyncReport)
+}
+
+/// Something that can run a sync and say how it ended (the coordinator; a stand-in in tests).
+public protocol SyncRunning: AnyObject {
+  func syncAndWait() async -> SyncStatus
+}
+
 public protocol SyncStatusObserver: AnyObject {
   func syncStatusDidChange(_ coordinator: SyncCoordinator)
 }
 
 /// When the sync runs, and what it reports: after local changes settle (a few seconds), when the app comes to the front, on "sync now", and a
 /// little later again when something is still unsent. One run at a time. The screens watch the status; none of them calls the network.
-public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserver {
+public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserver, SyncRunning {
   public private(set) var status: SyncStatus
   /// Conflicts the owner has not dismissed.
   public private(set) var notices: [SyncNotice] = []
   public private(set) var lastReport: SyncReport?
   public let observers = ObserverList<SyncStatusObserver>()
+  public let runObservers = ObserverList<SyncRunObserver>()
 
   private let library: NotebookLibrary
   private let settings: SyncSettings
@@ -61,6 +72,9 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
   private var scheduled: DispatchWorkItem?
   private var lastSync: Date?
   private var enabled = true
+  /// Callers of `syncAndWait` whose run is the one in progress, and those who asked while another was in progress (they get the next one).
+  private var waiters: [CheckedContinuation<SyncStatus, Never>] = []
+  private var nextWaiters: [CheckedContinuation<SyncStatus, Never>] = []
 
   public init(library: NotebookLibrary, settings: SyncSettings, engine: @escaping () -> SyncEngine, quietPeriod: TimeInterval = 4, retryPeriod: TimeInterval = 30) {
     self.library = library
@@ -98,6 +112,18 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
     }
   }
 
+  /// Runs a sync that STARTS after this call (one already in progress is waited for, then another runs) and says how it ended. What was saved before the call is in it.
+  public func syncAndWait() async -> SyncStatus {
+    await withCheckedContinuation { continuation in
+      queue.async { [self] in
+        guard settings.isSyncAvailable else { continuation.resume(returning: status); return }
+        if running { nextWaiters.append(continuation); return }
+        waiters.append(continuation)
+        syncNow()
+      }
+    }
+  }
+
   /// Runs a sync after the quiet period (local changes keep pushing it back a little: one run for a burst of edits).
   public func requestSync(after delay: TimeInterval? = nil) {
     guard enabled, settings.isSyncAvailable, !running else { return }
@@ -129,6 +155,7 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
         // Still unsent (a notebook that was open, a copy just made): try again later.
         if library.hasUnsynced { requestSync(after: report.copiesMade > 0 ? quietPeriod : retryPeriod) }
         if report.deferred > 0 { requestSync(after: retryPeriod) }
+        runObservers.notify { $0.syncDidFinish(self, report: report) }
       case .failure(let error):
         switch error as? ApiFailure {
         case .serverLacksInkNotebooks?: set(.serverUnsupported)
@@ -136,6 +163,14 @@ public final class SyncCoordinator: NotebookLibraryObserver, SyncSettingsObserve
         case .some(let failure): set(.failed(failure.description))
         case nil: set(.failed("\(error)"))
         }
+      }
+      let done = waiters
+      waiters = []
+      for waiter in done { waiter.resume(returning: status) }
+      if !nextWaiters.isEmpty {
+        waiters = nextWaiters
+        nextWaiters = []
+        syncNow()
       }
     }
   }

@@ -12,6 +12,9 @@ final class PreviewService {
   private let memory = NSCache<NSString, UIImage>()
   private var renderer: PagePreviewRenderer?
   private var rendererFailed = false
+  private let rendererLock = NSLock()
+  /// The server's page pictures are drawn on a queue of their own, at the lowest priority, so a cover the library wants is never behind one.
+  private let pictureQueue = DispatchQueue(label: "ink.pictures", qos: .background)
   private let library: NotebookLibrary
 
   init(library: NotebookLibrary, directory: URL? = nil) {
@@ -48,6 +51,17 @@ final class PreviewService {
     }
   }
 
+  /// The PNG of a page as it goes to the server (`PagePictureRenderer`: about 1200 px wide, inside the server's limits), drawn off the main thread with the
+  /// renderer the covers use (one at a time: the renderer holds a lock while it draws). nil: the page cannot be drawn.
+  func pagePicture(notebook package: URL, page: PageID) async -> Data? {
+    await withCheckedContinuation { continuation in
+      pictureQueue.async { [self] in
+        guard let renderer = sharedRenderer() else { continuation.resume(returning: nil); return }
+        continuation.resume(returning: PagePictureRenderer(renderer: renderer).picture(notebook: package, pageID: page)?.png)
+      }
+    }
+  }
+
   func forget(notebook: UUID) {
     let prefix = "cover-\(notebook.uuidString.lowercased())-"
     queue.async { [directory] in
@@ -57,6 +71,16 @@ final class PreviewService {
 
   // MARK: Internals
 
+  private func sharedRenderer() -> PagePreviewRenderer? {
+    rendererLock.lock()
+    defer { rendererLock.unlock() }
+    if renderer == nil && !rendererFailed {
+      renderer = try? PagePreviewRenderer()
+      rendererFailed = renderer == nil
+    }
+    return renderer
+  }
+
   private func image(key: String, prefix: String, draw: @escaping (PagePreviewRenderer) -> Data?) async -> UIImage? {
     if let hit = memory.object(forKey: key as NSString) { return hit }
     return await withCheckedContinuation { continuation in
@@ -64,11 +88,7 @@ final class PreviewService {
         let file = directory.appendingPathComponent(key + ".png")
         var data = try? Data(contentsOf: file)
         if data == nil {
-          if renderer == nil && !rendererFailed {
-            renderer = try? PagePreviewRenderer()
-            rendererFailed = renderer == nil
-          }
-          if let renderer, let drawn = draw(renderer) {
+          if let renderer = sharedRenderer(), let drawn = draw(renderer) {
             data = drawn
             try? drawn.write(to: file, options: .atomic)
             // Older pictures of the same cover or page are of no use now.

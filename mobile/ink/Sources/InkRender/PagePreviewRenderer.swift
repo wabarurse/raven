@@ -26,6 +26,12 @@ public final class PagePreviewRenderer {
   }
 
   public func previewPNG(page: Page, storage: NotebookStorage, assets: AssetStore, width: Int) -> Data? {
+    previewImage(page: page, storage: storage, assets: assets, width: width).flatMap { PNGEncoder.encode($0) }
+  }
+
+  /// The page's pixels (BGRA, opaque) as the screen draws them, `width` pixels wide: what `previewPNG` encodes and what the page pictures
+  /// (`PagePictureRenderer`) encode their own way.
+  public func previewImage(page: Page, storage: NotebookStorage, assets: AssetStore, width: Int) -> NotebookRenderer.RenderedImage? {
     lock.lock(); defer { lock.unlock() }
     let queue = DispatchQueue(label: "ink.preview.apply")
     let strokes = StrokeStore(applyQueue: queue)
@@ -40,7 +46,12 @@ public final class PagePreviewRenderer {
     let layout = NotebookLayout(pages: [page])
     let scene = NotebookScene(pages: [page], layout: layout)
     let perUnit = Double(max(width, 8)) / page.size.x
-    guard let image = renderer.renderRegion(scene: scene, page: page.id, rect: Rect(origin: .zero, size: page.size), pixelsPerUnit: perUnit) else { return nil }
-    return PNGEncoder.encode(image)
+    return renderer.renderRegion(scene: scene, page: page.id, rect: Rect(origin: .zero, size: page.size), pixelsPerUnit: perUnit)
+  }
+
+  /// The page of a saved notebook, by id, with the stores to draw it from (nil: the notebook cannot be read or has no such page).
+  public func openPage(notebook url: URL, pageID: PageID) -> (page: Page, storage: NotebookStorage, assets: AssetStore)? {
+    guard let opened = try? NotebookStorage.open(at: url, makePages: { [] }), let page = opened.pages.first(where: { $0.id == pageID }) else { return nil }
+    return (page, opened.storage, DirectoryAssetStore(notebook: url))
   }
 }

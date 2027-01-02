@@ -92,6 +92,8 @@ public final class InkApi {
     case manifest(hash: String)
     case page(String, hash: String)
     case asset(String)
+    /// A picture of a page (PNG) as it looked from the page file with this hash: the server keeps it for readers of the notebook (the MCP server), never downloads it here.
+    case preview(String, hash: String)
     /// The notebook's cover (a PNG, page 1 as this device drew it): it has no name, a later one replaces the earlier.
     case cover
 
@@ -100,6 +102,7 @@ public final class InkApi {
       case .manifest(let hash): return "blobs/manifest/\(hash.lowercased())"
       case .page(let id, let hash): return "blobs/page/\(id.lowercased())/\(hash.lowercased())"
       case .asset(let hash): return "blobs/asset/\(hash.lowercased())"
+      case .preview(let id, let hash): return "blobs/preview/\(id.lowercased())/\(hash.lowercased())"
       case .cover: return "blobs/cover"
       }
     }
@@ -111,6 +114,14 @@ public final class InkApi {
 
   public func get(_ blob: BlobKind, of notebook: String) async throws -> Data {
     try await call("GET", "\(notebook.lowercased())/" + blob.path, timeout: 300).0
+  }
+
+  // MARK: Page pictures
+
+  /// The pictures the server holds for a notebook's pages (page and the hash of the page file each was drawn from).
+  public func previews(of notebook: String) async throws -> [WirePreview] {
+    let (data, _) = try await call("GET", "\(notebook.lowercased())/previews")
+    return try decode([WirePreview].self, data)
   }
 
   // MARK: The one request

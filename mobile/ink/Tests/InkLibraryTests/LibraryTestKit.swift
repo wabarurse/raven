@@ -50,6 +50,15 @@ final class FakeInkServer: ApiTransport {
   var hidePullOnce = false
   /// Called when a blob is downloaded (a test changes the device's notebook in the middle of a download).
   var onBlobGet: ((String) -> Void)?
+  /// Page pictures, as backend/internal/inknotes keeps them: notebook id -> "page/hash" -> PNG bytes. `previewRoutes` false = a server from before them.
+  var previews: [String: [String: Data]] = [:]
+  var previewRoutes = true
+  /// The next n picture uploads fail as if the connection dropped.
+  var failPictureUploads = 0
+  /// Each picture upload takes this long (a slow link).
+  var pictureDelay: TimeInterval = 0
+  var onPictureUpload: ((String) -> Void)?
+  var pictureUploads: [String] { requests.filter { $0.httpMethod == "PUT" && $0.url!.path.contains("/blobs/preview/") }.map { String($0.url!.path.split(separator: "/").suffix(3).joined(separator: "/")) } }
   var puts: [String] { requests.filter { $0.httpMethod == "PUT" }.map { $0.url!.path } }
 
   private func answer(_ status: Int, _ body: Data = Data(), for request: URLRequest) -> (Data, HTTPURLResponse) {
@@ -88,6 +97,29 @@ final class FakeInkServer: ApiTransport {
       return answer(200, data(WirePushResponse(results: results, folderResults: folderResults)), for: request)
     default:
       let parts = path.split(separator: "/").map(String.init)
+      if parts.count == 2, parts[1] == "previews", request.httpMethod == "GET" {
+        guard previewRoutes else { return answer(404, Data("404 page not found".utf8), for: request) }
+        let list = (previews[parts[0]] ?? [:]).map { key, png -> WirePreview in
+          let bits = key.split(separator: "/").map(String.init)
+          return WirePreview(pageId: bits[0], hash: bits[1], size: png.count)
+        }.sorted { $0.pageId + $0.hash < $1.pageId + $1.hash }
+        return answer(200, data(list), for: request)
+      }
+      if parts.count == 5, parts[1] == "blobs", parts[2] == "preview" {
+        guard previewRoutes else { return answer(400, Data(#"{"code":"VALIDATION","message":"kind must be manifest, page, asset or cover"}"#.utf8), for: request) }
+        if request.httpMethod == "PUT" {
+          if pictureDelay > 0 { try await Task.sleep(nanoseconds: UInt64(pictureDelay * 1_000_000_000)) }
+          if failPictureUploads > 0 { failPictureUploads -= 1; throw URLError(.networkConnectionLost) }
+          guard let row = rows[parts[0]], !row.deleted else { return answer(404, Data(#"{"code":"NOT_FOUND","message":"notebook not found"}"#.utf8), for: request) }
+          let body = request.httpBody ?? Data()
+          guard !body.isEmpty, body.count <= 3 << 20 else { return answer(400, Data(#"{"code":"VALIDATION","message":"a page picture is 3 MB at most"}"#.utf8), for: request) }
+          previews[parts[0], default: [:]][parts[3] + "/" + parts[4]] = body
+          onPictureUpload?(parts[3] + "/" + parts[4])
+          return answer(200, data(["key": path]), for: request)
+        }
+        if let png = previews[parts[0]]?[parts[3] + "/" + parts[4]] { return answer(200, png, for: request) }
+        return answer(404, Data(#"{"code":"NOT_FOUND","message":"picture not found"}"#.utf8), for: request)
+      }
       guard parts.count >= 3, parts[1] == "blobs" else { return answer(404, Data(), for: request) }
       let key = path
       if request.httpMethod == "PUT" {
@@ -126,8 +158,23 @@ final class FakeInkServer: ApiTransport {
       row.notebook.baseRevision = 0
       if incoming.deleted, var e = existing { e.notebook.revision = revision; e.notebook.editedAt = incoming.editedAt; e.deleted = true; row = e }
       rows[incoming.id] = row
+      prunePictures(of: row)
     }
     return WirePushResult(id: incoming.id, status: "applied", revision: rows[incoming.id]?.notebook.revision ?? 0, conflict: conflict, server: replaced, folderId: rows[incoming.id]?.notebook.folderId)
+  }
+
+  /// After an applied push: a page keeps the picture of its current hash once that one is there (until then the older one stays); a page that is gone loses its pictures; a deleted notebook all.
+  private func prunePictures(of row: Row) {
+    let id = row.notebook.id
+    guard var held = previews[id] else { return }
+    if row.deleted { previews[id] = nil; return }
+    let current = Dictionary(uniqueKeysWithValues: row.notebook.pages.map { ($0.id.lowercased(), $0.hash.lowercased()) })
+    for key in held.keys {
+      let bits = key.split(separator: "/").map(String.init)
+      guard let hash = current[bits[0]] else { held[key] = nil; continue }
+      if bits[1] != hash, held[bits[0] + "/" + hash] != nil { held[key] = nil }
+    }
+    previews[id] = held
   }
 
   private func nameTaken(_ name: String, under parent: String?, except: String) -> Bool {

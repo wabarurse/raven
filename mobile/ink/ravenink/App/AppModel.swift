@@ -26,6 +26,10 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let settings: SyncSettings
   let sync: SyncCoordinator
   let previews: PreviewService
+  /// Pictures of the pages for the server's readers (the MCP server): made after each push, in the background. `ensureOnServer` is the hook for the ask.
+  let pictures: PictureSyncService
+  /// When the owner last wrote in the open notebook (the pictures wait for it to be still).
+  private let writing = WritingActivity()
   let presets: ToolPresets
   let scans: ScansModel
   let export: PageExportModel
@@ -84,6 +88,10 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     sync = SyncCoordinator(
       library: env.library, settings: env.settings,
       engine: { SyncEngine(library: env.library, api: InkApi(settings: env.settings), isBusy: { busy.contains($0) }, cover: { env.previews.currentCoverPNG(of: $0) }) })
+    pictures = PictureSyncService(
+      library: env.library, server: InkApi(settings: env.settings), renderer: PreviewPageRenderer(previews: env.previews), conditions: DeviceConditions(activity: writing),
+      state: DefaultsPictureState(defaults: env.defaults), syncRunner: sync)
+    sync.runObservers.add(pictures)
     syncStatus = sync.status
     library.observers.add(self)
     tabs.observers.add(self)
@@ -152,6 +160,9 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
       model.controller.startsOnContent = true
       library.update(wanted) { $0.landsOnContent = nil }
     }
+    model.context.commands.observers.add(writing)
+    model.controller.session.movement.cameraObservers.add(writing)
+    writing.touch()
     model.controller.openStartedAt = started
     model.controller.previousCloseMs = closeMs
     busy.set([wanted])

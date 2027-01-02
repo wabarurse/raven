@@ -110,6 +110,7 @@ body: the PNG bytes (any Content-Type)
 - `<notebook id>` and `<page id>`: the UUIDs of the notebook and of the page (any case).
 - `<page hash>`: the SHA-256 (64 hex) of the page file this picture was drawn from, **the same `hash` the notebook's `pages` list carries for that page**. That name is what makes the picture a picture of exactly that version: a page that changes has a new hash, and the old picture is then reported as older than its ink until the new one is uploaded.
 - The body is a PNG, at most 3 MB and at most 2000 px on a side (about 1200 px wide, gray or colour, opaque paper is best). Anything else is `400`.
+- **Size rule for a client (ravenink's, the server keeps its 3 MB limit):** a picture is at most **700 KB** (about 1 MB as base64) and as small as readability allows, because an agent that reads pages sends its last 20 pictures with every request and the model provider's request limit is the tight one. A typical ink page is far below (a page of handwriting in one ink colour is gray and about 300 KB at 1200 px). A page over 700 KB (a dense page in many colours, a photographic scan) gets **fewer colours first** (its own colours cut to a 256-colour palette by median cut, then 64, 32, 16; a gray page to that many grey levels), **then fewer pixels** (1200, 1100, 1000 px wide, and below 1000 only when nothing else fits). A page is never left out for its size.
 - The answer is `200 {"data":{"key":"…"}}`. Sending the same name again is fine.
 - **Upload after the push that names the hash was applied**, not before: the clean-up below may drop a picture whose hash the notebook does not list yet. The answer is `404` when the server has no live notebook with that id (never pushed, or deleted); nothing is stored then. The PUT changes no row.
 - `GET /api/inknotes/<notebook id>/previews` lists what the server holds: `{"data":[{"pageId":"…","hash":"…","size":123}]}`. Use it to send only the missing ones (first run, a restored notebook, a page undone back to a version whose picture was dropped).
@@ -128,7 +129,7 @@ Decoding is bounded: the size is checked from the PNG header first, and at most 
 3. Check the public door says no: `curl -i https://<your-api-domain>/mcp` is `404`.
 4. Add the `raven` server to `~/.orca/mcp.json` on the machine that runs orca (above).
 5. The devserver is a **tagged** tailnet device and reaches only what the tailnet ACL allows. Check that it may reach the private door, from the devserver: `curl -s https://0x2e82a.tailc92ff8.ts.net:8443/health`. It answers `{"data":{"status":"ok"}}` when allowed and hangs or fails when not. In the ACL (tailnet policy file, Access controls) look for a rule (in `acls` or `grants`) that lets the devserver's tag reach the raven host on port `8443`, e.g. `{"action":"accept","src":["tag:devserver"],"dst":["0x2e82a:8443"]}` (use your tag and host name). If `tagOwners` / the rule is missing, add it.
-6. Pictures appear once the ravenink PR that uploads them is installed. Until then `read_pages` says "no picture yet" for every page.
+6. Pictures appear once a ravenink build that uploads them is installed and has synced (the old notebooks fill in slowly in the background, on Wi-Fi, newest first). Until then `read_pages` says "no picture yet" for every page.
 
 ## Encryption
 

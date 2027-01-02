@@ -44,6 +44,8 @@ public struct SyncReport: Equatable {
   /// Notebooks not touched because they are open for editing; they are taken after the owner leaves them.
   public var deferred = 0
   public var notices: [SyncNotice] = []
+  /// The notebooks whose push was applied this run (their page pictures follow: `PictureSyncService`).
+  public var pushedNotebooks: [UUID] = []
   /// Conflict copies made this run (their own push follows).
   var copiesMade = 0
 
@@ -407,6 +409,7 @@ public final class SyncEngine {
           }
         }
         report.pushed += 1
+        report.pushedNotebooks.append(record.id)
         if result.conflict {
           // This device's later edit replaced a version it had not seen (the server sends the row it replaced): that one is kept as a copy.
           var copy: UUID?

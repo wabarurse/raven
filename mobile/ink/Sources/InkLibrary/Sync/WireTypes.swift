@@ -246,3 +246,16 @@ enum WireDates {
     return e
   }
 }
+
+/// One page picture the server holds: the page, the hash of the page file it was drawn from, its size in bytes.
+public struct WirePreview: Codable, Equatable {
+  public var pageId: String
+  public var hash: String
+  public var size: Int
+
+  public init(pageId: String, hash: String, size: Int) {
+    self.pageId = pageId
+    self.hash = hash
+    self.size = size
+  }
+}
