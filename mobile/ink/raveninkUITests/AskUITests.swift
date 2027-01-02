@@ -9,8 +9,11 @@ import UIKit
 /// `ASK_SHOTS_DIR` when it is set (`TEST_RUNNER_ASK_SHOTS_DIR`).
 final class AskUITests: InkTestCase {
   static let fake = ProcessInfo.processInfo.environment["RAVEN_ASK_FAKE_URL"] ?? "http://127.0.0.1:8917"
-  static let shots = ProcessInfo.processInfo.environment["ASK_SHOTS_DIR"]
+  static let shots = ProcessInfo.processInfo.environment["ASK_SHOTS_DIR"].flatMap { $0.isEmpty ? nil : $0 }
   static func filled(_ strokes: Int) -> [String] { ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_STROKES", "\(strokes)"] }
+
+  /// The readout before anything was asked (`strokes` counts what the last frame drew: the draft's ink too while it is up).
+  private var baseline: Readout!
 
   // MARK: Helpers
 
@@ -57,7 +60,14 @@ final class AskUITests: InkTestCase {
   @discardableResult
   private func lassoAndMenu(address: Bool = true, strokes: Int = 300, extra: [String] = []) throws -> Readout {
     try launch(pages: 3, extra: Self.filled(strokes) + (address ? ["-RAVENINK_FAKE_ORCA", Self.fake] : []) + extra)
+    return try lassoAndMenuAgain()
+  }
+
+  /// A loop round part of the first page, then a tap inside it: the lasso's menu (the app is already running).
+  @discardableResult
+  private func lassoAndMenuAgain() throws -> Readout {
     let r = try atRest("at rest")
+    baseline = r
     let a = r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 200)), b = r.viewPoint(of: CGPoint(x: 340, y: Self.pageTop + 440))
     MultiTouch.perform([path(rectangle(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)), over: 1.6)], settle: 0.8)
     let selected = try readout(where: { $0.selected > 0 && !$0.selLifted && !$0.loopUp }, "the loop selected something")
@@ -70,6 +80,12 @@ final class AskUITests: InkTestCase {
   @discardableResult
   private func ask(_ question: String, address: Bool = true, extra: [String] = []) throws -> Readout {
     try lassoAndMenu(address: address, extra: extra)
+    return try askFromMenu(question)
+  }
+
+  /// Ask in the lasso's menu, type the question, Send.
+  @discardableResult
+  private func askFromMenu(_ question: String) throws -> Readout {
     tapMenuEntry("Ask")
     XCTAssertTrue(app.otherElements["ask-bar"].waitForExistence(timeout: 5), "the bar opens")
     let field = app.textFields["ask-field"]
@@ -116,28 +132,28 @@ final class AskUITests: InkTestCase {
 
   func testAskDrawKeepUndo() throws {
     let before = try ask("[draw] what is this?")
+    let base = baseline.strokes
     let working = try readout(where: { ["working", "drawing", "answered"].contains(self.stage($0)) }, "it is working")
     XCTAssertEqual(working.selected, 0, "the lasso let go of the area")
     XCTAssertTrue(app.otherElements["ask-area"].exists, "the asked area stays marked")
     shot("working")
     let drawingNow = try readout(where: { self.shown($0) > 0 }, "the first strokes are on the page")
-    XCTAssertEqual(drawingNow.strokes, before.strokes, "a draft is not his ink")
+    XCTAssertEqual(drawingNow.undo, before.undo, "a draft is not his ink: nothing to undo")
     shot("drawing")
     let done = try answered()
-    XCTAssertEqual(done.strokes, before.strokes, "still a draft: nothing saved, nothing his")
+    XCTAssertEqual(done.undo, before.undo, "still a draft: nothing saved, nothing his")
     XCTAssertTrue(app.buttons["ask-keep"].exists && app.buttons["ask-clear"].exists)
     XCTAssertTrue(app.staticTexts["ask-text-line"].exists, "the rare text line is one line by the bar")
     shot("answered")
     let count = drawn(done)
     app.buttons["ask-keep"].tap()
-    let kept = try readout(where: { self.stage($0) == "closed" }, "the bar goes")
-    XCTAssertEqual(kept.strokes, before.strokes + count, "every stroke of the draft is his ink now")
+    let kept = try readout(where: { self.stage($0) == "closed" && $0.strokes == base + count }, "the bar goes and every stroke of the draft is his ink now")
     XCTAssertEqual(kept.undo, before.undo + 1, "ONE undo step")
     XCTAssertEqual(shown(kept), 0, "the draft layer is empty")
     XCTAssertFalse(app.otherElements["ask-bar"].exists)
     shot("kept")
     app.buttons["undo-button"].tap()
-    let undone = try readout(where: { $0.strokes == before.strokes }, "one undo takes the whole drawing off")
+    let undone = try readout(where: { $0.strokes == base }, "one undo takes the whole drawing off")
     XCTAssertEqual(undone.undo, before.undo)
     XCTAssertEqual(try latestAsk(until: { $0["outcome"] as? Bool != nil })["outcome"] as? Bool, true, "orca is told it was kept")
   }
@@ -146,8 +162,7 @@ final class AskUITests: InkTestCase {
     let before = try ask("[burst] draw something")
     _ = try answered()
     app.buttons["ask-clear"].tap()
-    let cleared = try readout(where: { self.stage($0) == "closed" }, "the bar goes")
-    XCTAssertEqual(cleared.strokes, before.strokes)
+    let cleared = try readout(where: { self.stage($0) == "closed" && $0.strokes == self.baseline.strokes }, "the bar goes and the page is as it was")
     XCTAssertEqual(cleared.undo, before.undo, "nothing to undo: nothing was kept")
     XCTAssertEqual(shown(cleared), 0)
     XCTAssertFalse(app.otherElements["ask-area"].exists, "the mark goes with the bar")
@@ -156,12 +171,11 @@ final class AskUITests: InkTestCase {
 
   func testClosingWhileItRunsCancels() throws {
     let before = try ask("[late] take your time")
-    XCTAssertTrue(app.otherElements["ask-status"].waitForExistence(timeout: 5), "a calm working line while nothing is drawn")
+    XCTAssertTrue(app.descendants(matching: .any)["ask-status"].waitForExistence(timeout: 5), "a calm working line while nothing is drawn")
     XCTAssertFalse(app.buttons["ask-keep"].exists)
     shot("waiting")
     app.buttons["ask-close"].tap()
-    let closed = try readout(where: { self.stage($0) == "closed" }, "the bar goes")
-    XCTAssertEqual(closed.strokes, before.strokes)
+    let closed = try readout(where: { self.stage($0) == "closed" && $0.strokes == self.baseline.strokes }, "the bar goes")
     XCTAssertEqual(shown(closed), 0)
     XCTAssertEqual(try latestAsk(until: { ($0["cancelCalls"] as? Int ?? 0) > 0 })["cancelCalls"] as? Int, 1, "the server is told to stop")
   }
@@ -174,7 +188,8 @@ final class AskUITests: InkTestCase {
     XCTAssertGreaterThanOrEqual(ask["resumes"] as? Int ?? 0, 1, "it came back with GET after=n")
     XCTAssertEqual(ask["posts"] as? Int, 1, "and did not ask twice")
     app.buttons["ask-keep"].tap()
-    _ = try readout(where: { $0.strokes == before.strokes + self.drawn(done) }, "each stroke once")
+    let count = drawn(done)
+    _ = try readout(where: { self.stage($0) == "closed" && $0.strokes == self.baseline.strokes + count }, "each stroke once")
   }
 
   func testAnErrorKeepsTheQuestionAndTryAgainIsThere() throws {
@@ -198,15 +213,17 @@ final class AskUITests: InkTestCase {
     func images(_ ask: [String: Any]) -> [[String: Any]] {
       (ask["results"] as? [[String: Any]] ?? []).first { $0["images"] != nil }?["images"] as? [[String: Any]] ?? []
     }
-    let page = images(try latestAsk())
+    let page = images(try latestAsk(until: { !images($0).isEmpty }))
     XCTAssertEqual(page.count, 1)
     XCTAssertEqual(page.first?["page"] as? Int, 1)
     XCTAssertGreaterThan((page.first?["png"] as? String)?.count ?? 0, 1000, "a picture came back")
     app.buttons["ask-clear"].tap()
-    app.terminate()
-    try ask("[overview] look at all", extra: ["-RAVENINK_NOTEBOOK", "askpages"])
+    _ = try readout(where: { self.stage($0) == "closed" }, "the bar goes")
+    let box = try XCTUnwrap(try lassoAndMenuAgain().selViewBox)
+    _ = box
+    try askFromMenu("[overview] look at all")
     _ = try readout(where: { self.stage($0) == "answered" || self.stage($0) == "failed" }, "the overview was answered", timeout: 40)
-    let sheet = images(try latestAsk())
+    let sheet = images(try latestAsk(until: { !images($0).isEmpty }))
     XCTAssertEqual(sheet.count, 1, "ONE contact sheet")
     XCTAssertEqual(sheet.first?["page"] as? Int, 0)
     XCTAssertLessThanOrEqual(max(sheet.first?["width"] as? Int ?? 9999, sheet.first?["height"] as? Int ?? 9999), 2000)
@@ -234,8 +251,9 @@ final class AskUITests: InkTestCase {
     field.tap()
     field.typeText("[essay] write a lot")
     let r = try atRest("at rest")
-    tap(r.viewPoint(of: CGPoint(x: 560, y: Self.pageTop + 700)))   // a touch starts a new measurement of the frames
     app.buttons["ask-send"].tap()
+    _ = try readout(where: { self.shown($0) > 0 }, "the first strokes are on the page", timeout: 30)   // (sending has its own cost: the picture of the area)
+    tap(r.viewPoint(of: CGPoint(x: 560, y: Self.pageTop + 700)))   // a touch starts a new measurement of the frames: from here the pen draws
     let done = try answered(60)
     print("ASK-FRAMES strokes=\(drawn(done)) frames=\(done.frames) worstMs=\(done.worstMs) workMs=\(done.workMs) dropped=\(done.dropped)")
     shot("essay")

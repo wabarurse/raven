@@ -47,6 +47,7 @@ public final class AskController: AskSessionObserver {
   private let builder: AskRequestBuilder
   private let previewer = NotebookPageImages.PreviewerBox()
   private let mark = AskAreaMarkView()
+  private var ticks = 0
   private var lastDrawing: (page: PageID, box: Rect)?
   private var markedCamera: Camera?
   private var markedLayout: NotebookLayout?
@@ -139,15 +140,18 @@ public final class AskController: AskSessionObserver {
 
   // MARK: Frames
 
-  /// First thing in a frame: the pen moves by the time since the last one (and keeps the frame loop running while it has strokes left).
+  /// First thing in a frame: the pen moves by the time since the last one.
   func frameStart() {
     guard !stack.entries.isEmpty else { return }
+    ticks += 1
     stack.tick()
-    if stack.isBusy { wake() }
   }
 
   /// After a frame: the mark and the hint follow the camera.
   func frameTicked() {
+    // The pen still has strokes to draw: the next frame is asked for now, after this one was drawn (a request made while it was being drawn would be
+    // spent on it and the frame loop would go to sleep).
+    if stack.isBusy { wake() }
     refreshMark()
     refreshHint()
   }
@@ -217,7 +221,8 @@ public final class AskController: AskSessionObserver {
     }
     let strokes = stack.entries.reduce(0) { $0 + $1.draft.ops.reduce(0) { $0 + $1.strokes.count } }
     let shown = stack.store.totalStrokeCount
-    return "ask=\(stage) askStrokes=\(strokes) askShown=\(shown)"
+    let pending = stack.entries.reduce(0) { $0 + $1.playback.pendingStrokeCount }
+    return "ask=\(stage) askStrokes=\(strokes) askShown=\(shown) askPending=\(pending) askTicks=\(ticks)"
   }
 
   /// Everything the playback has left is shown at once.

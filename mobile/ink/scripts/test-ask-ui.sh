@@ -14,6 +14,8 @@ bun "$here/scripts/fake-orca.ts" --port "$port" --lifetime-ms 3600000 > /dev/nul
 fake=$!
 trap 'kill $fake 2>/dev/null' EXIT
 sleep 1
+only="-only-testing:raveninkUITests/AskUITests"
+for argument in "$@"; do case "$argument" in -only-testing*) only="" ;; esac; done
 TEST_RUNNER_RAVEN_ASK_FAKE_URL="http://127.0.0.1:$port" TEST_RUNNER_ASK_SHOTS_DIR="${ASK_SHOTS_DIR:-}" \
   xcodebuild test -project "$here/ravenink.xcodeproj" -scheme ravenink -derivedDataPath "$here/DerivedData" \
-  -destination "platform=iOS Simulator,name=$device" -only-testing:raveninkUITests/AskUITests "$@" 2>&1 | grep -E "Test Case .* (passed|failed)|error:|Executed [0-9]+ tests|\*\* TEST|ASK-FRAMES"
+  -destination "platform=iOS Simulator,name=$device" $only "$@" 2>&1 | tee "${ASK_LOG:-/dev/null}" | grep -E "Test Case .* (passed|failed)|error:|Executed [0-9]+ tests|TEST|ASK-FRAMES|BUSY|busy|Testing failed"

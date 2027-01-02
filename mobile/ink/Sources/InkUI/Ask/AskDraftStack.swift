@@ -106,6 +106,8 @@ final class AskDraftStack: AskDraftHost {
     let busy = entries.contains { $0.playback.isBusy }
     guard busy != isBusy else { return }
     isBusy = busy
+    // Something to draw and a frame loop that sleeps: wake it (nothing else changes on the page until the pen has moved).
+    if busy { onChange?() }
   }
 }
 #endif
