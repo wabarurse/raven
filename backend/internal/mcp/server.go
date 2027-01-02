@@ -91,15 +91,13 @@ func DecodeArgs(raw json.RawMessage, into any) error {
 
 // Server serves the tools at one URL.
 type Server struct {
-	info    Info
-	tools   []Tool
-	byName  map[string]Tool
-	origins []string
+	info   Info
+	tools  []Tool
+	byName map[string]Tool
 }
 
-// New builds a server. allowedOrigins are the Origin values a browser-based client may send (normally none).
-func New(info Info, tools []Tool, allowedOrigins []string) *Server {
-	s := &Server{info: info, tools: tools, byName: map[string]Tool{}, origins: allowedOrigins}
+func New(info Info, tools []Tool) *Server {
+	s := &Server{info: info, tools: tools, byName: map[string]Tool{}}
 	for _, t := range tools {
 		s.byName[t.Name] = t
 	}
@@ -111,8 +109,6 @@ type message struct {
 	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method,omitempty"`
 	Params  json.RawMessage `json:"params,omitempty"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   json.RawMessage `json:"error,omitempty"`
 }
 
 type rpcError struct {
@@ -121,7 +117,7 @@ type rpcError struct {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if origin := r.Header.Get("Origin"); origin != "" && !slices.Contains(s.origins, origin) {
+	if len(r.Header.Values("Origin")) > 0 {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
 	}
@@ -159,7 +155,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, nil, codeInvalidRequest, "id must be a string or a number")
 		return
 	}
-	result, rpcErr := s.dispatch(r.Context(), r, msg)
+	result, rpcErr := s.dispatch(r.Context(), msg)
 	if rpcErr != nil {
 		writeError(w, http.StatusOK, msg.ID, rpcErr.Code, rpcErr.Message)
 		return
@@ -179,7 +175,7 @@ func validID(raw json.RawMessage) bool {
 	return false
 }
 
-func (s *Server) dispatch(ctx context.Context, r *http.Request, msg message) (any, *rpcError) {
+func (s *Server) dispatch(ctx context.Context, msg message) (any, *rpcError) {
 	switch msg.Method {
 	case "initialize":
 		var p struct {
@@ -233,9 +229,12 @@ func (s *Server) call(ctx context.Context, params json.RawMessage) (any, *rpcErr
 	if err != nil {
 		var user UserError
 		text := "internal error"
-		if errors.As(err, &user) {
+		switch {
+		case errors.As(err, &user):
 			text = user.Error()
-		} else {
+		case errors.Is(err, context.DeadlineExceeded):
+			text = "the server is busy and this took too long, try again"
+		default:
 			slog.Error("mcp tool failed", "tool", p.Name, "err", err)
 		}
 		return map[string]any{"content": []Content{Text(text)}, "isError": true}, nil

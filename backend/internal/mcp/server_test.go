@@ -28,7 +28,7 @@ func testServer() *Server {
 			return nil, errors.New("pq: password authentication failed for user secret")
 		}},
 	}
-	return New(Info{Name: "raven", Version: "1", Instructions: "read only"}, tools, []string{"http://allowed.example"})
+	return New(Info{Name: "raven", Version: "1", Instructions: "read only"}, tools)
 }
 
 func post(t *testing.T, body string, headers ...string) *httptest.ResponseRecorder {
@@ -147,16 +147,10 @@ func TestOnlyPostAndNoBrowsers(t *testing.T) {
 	}
 	ping := `{"jsonrpc":"2.0","id":1,"method":"ping"}`
 	// DNS rebinding and cross-site calls: a page always sends its own Origin, even when its name resolves to the tailnet address.
-	for _, origin := range []string{"http://evil.example", "https://0x2e82a.tailc92ff8.ts.net:8443", "null", "http://allowed.example.evil.com"} {
+	for _, origin := range []string{"http://evil.example", "https://0x2e82a.tailc92ff8.ts.net:8443", "null", ""} {
 		if rec := post(t, ping, "Origin", origin); rec.Code != http.StatusForbidden {
 			t.Errorf("Origin %q: %d, want 403", origin, rec.Code)
 		}
-	}
-	if rec := post(t, ping, "Origin", "http://allowed.example"); rec.Code != http.StatusOK {
-		t.Errorf("a configured origin: %d, want 200", rec.Code)
-	}
-	if rec := post(t, ping, "Origin", "http://evil.example", "Content-Type", "text/plain"); rec.Code != http.StatusForbidden {
-		t.Errorf("a simple cross-site POST: %d, want 403", rec.Code)
 	}
 	if rec := post(t, ping, "MCP-Protocol-Version", "1999-01-01"); rec.Code != http.StatusBadRequest {
 		t.Errorf("an unknown protocol version header: %d, want 400", rec.Code)

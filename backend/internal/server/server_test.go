@@ -80,7 +80,7 @@ func doors() (public, private http.Handler) {
 	// The same wiring as cmd/api/main.go.
 	pub := []Mount{g.RegisterRoutes, f.RegisterPublicRoutes}
 	api := []Mount{apiStub, f.RegisterRoutes}
-	return PublicRouter(pub...), PrivateRouter(pub, api, WithMCP(mcp.New(mcp.Info{Name: "raven", Version: "test"}, nil, nil)))
+	return PublicRouter(pub...), PrivateRouter(pub, api, mcp.New(mcp.Info{Name: "raven", Version: "test"}, nil))
 }
 
 func do(h http.Handler, method, path, auth string) *httptest.ResponseRecorder {

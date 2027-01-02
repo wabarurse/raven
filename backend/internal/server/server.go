@@ -42,36 +42,32 @@ func PublicRouter(mounts ...Mount) http.Handler {
 // MCPPath is where the read-only MCP server (internal/mcp) sits on the private door.
 const MCPPath = "/mcp"
 
-// PrivateOption adds something to the private door only.
-type PrivateOption func(*privateConfig)
-
-type privateConfig struct{ mcp http.Handler }
-
-// WithMCP mounts the read-only MCP server at /mcp. It is on the private door and nowhere else (the public door has no such route, so it answers
-// 404 there), and it is kept out of the CORS middleware: a web page must not be able to call it, whatever Origin it comes from.
-func WithMCP(h http.Handler) PrivateOption { return func(c *privateConfig) { c.mcp = h } }
-
 // PrivateRouter is the full API: /health, the public routes (so a single
 // listener, the dev setup, serves everything) and every /api mount. Nothing
 // guards it but the door's reach (the tailnet ACL).
-func PrivateRouter(public []Mount, api []Mount, opts ...PrivateOption) http.Handler {
-	var cfg privateConfig
-	for _, opt := range opts {
-		opt(&cfg)
-	}
+//
+// mcp is the read-only MCP server, at /mcp on this door and nowhere else. It answers before the CORS middleware: a web page must not be able to
+// call it, whatever Origin it comes from.
+func PrivateRouter(public []Mount, api []Mount, mcp http.Handler) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(exceptMCP(cors.Handler(cors.Options{
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == MCPPath {
+				mcp.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders: []string{"Accept", "Content-Type", "Authorization"},
 		MaxAge:         300,
-	})))
+	}))
 	r.Get("/health", health)
-	if cfg.mcp != nil {
-		r.Handle(MCPPath, cfg.mcp) // every method: the handler answers anything but POST with 405
-	}
 	for _, mount := range public {
 		mount(r)
 	}
@@ -81,20 +77,6 @@ func PrivateRouter(public []Mount, api []Mount, opts ...PrivateOption) http.Hand
 		}
 	})
 	return r
-}
-
-// exceptMCP applies a middleware to everything but /mcp.
-func exceptMCP(mw func(http.Handler) http.Handler) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		wrapped := mw(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == MCPPath {
-				next.ServeHTTP(w, r)
-				return
-			}
-			wrapped.ServeHTTP(w, r)
-		})
-	}
 }
 
 func health(w http.ResponseWriter, _ *http.Request) {

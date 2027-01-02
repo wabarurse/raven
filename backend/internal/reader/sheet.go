@@ -22,7 +22,7 @@ const (
 
 type tile struct {
 	Number int
-	Img    image.Image // nil: no picture
+	Img    *image.RGBA // already shrunk to the tile; nil: no picture
 	Older  bool
 }
 
@@ -61,7 +61,7 @@ func drawTile(sheet *image.RGBA, cell image.Rectangle, t tile) {
 			sheet.Set(cell.Max.X-1-x, cell.Min.Y+y, crossColor)
 		}
 	} else {
-		pic := scaleToFit(t.Img, cellW, cellH)
+		pic := t.Img
 		at := image.Pt(cell.Min.X+(cellW-pic.Bounds().Dx())/2, cell.Min.Y+(cellH-pic.Bounds().Dy())/2)
 		box := image.Rectangle{Min: at, Max: at.Add(pic.Bounds().Size())}
 		draw.Draw(sheet, box, pic, image.Point{}, draw.Src)

@@ -1,7 +1,6 @@
 package reader
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -9,12 +8,12 @@ import (
 	"fmt"
 	"image"
 	"log/slog"
-	"math"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/wabarurse/raven/internal/inknotes"
 	"github.com/wabarurse/raven/internal/mcp"
 )
 
@@ -26,8 +25,9 @@ const Instructions = "raven: the owner's notes (Markdown) and handwritten notebo
 const (
 	defaultLimit = 10
 	maxLimit     = 25
-	noteChunk    = 12000 // characters of a note per read_note
-	pageLines    = 50    // pages listed per read_notebook
+	noteChunk    = 12000   // characters of a note per read_note
+	pageLines    = 50      // pages listed per read_notebook
+	maxBase64    = 5 << 20 // one picture, as an agent may be sent it
 )
 
 var uuidRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -84,24 +84,28 @@ var (
 		`"count":{"type":"integer","minimum":1,"maximum":12,"description":"how many pages, default 12"}},"required":["id"],"additionalProperties":false}`)
 )
 
-func parseKinds(kind string) ([]Kind, error) {
-	switch kind {
-	case "":
-		return []Kind{KindNote, KindNotebook}, nil
-	case "note", "notebook":
-		return []Kind{Kind(kind)}, nil
-	}
-	return nil, mcp.Failf(`kind must be "note" or "notebook" (or left out for both)`)
+// filter is what search and recent share.
+type filter struct {
+	Kind  string `json:"kind"`
+	Limit int    `json:"limit"`
 }
 
-func limitOf(n int) (int, error) {
-	switch {
-	case n < 0:
-		return 0, mcp.Failf("limit must be 1 to %d", maxLimit)
-	case n == 0:
-		return defaultLimit, nil
+func (f filter) parse() ([]Kind, int, error) {
+	kinds := []Kind{KindNote, KindNotebook}
+	switch Kind(f.Kind) {
+	case "":
+	case KindNote, KindNotebook:
+		kinds = []Kind{Kind(f.Kind)}
+	default:
+		return nil, 0, mcp.Failf(`kind must be "note" or "notebook" (or left out for both)`)
 	}
-	return min(n, maxLimit), nil
+	if f.Limit < 0 {
+		return nil, 0, mcp.Failf("limit must be 1 to %d", maxLimit)
+	}
+	if f.Limit == 0 {
+		f.Limit = defaultLimit
+	}
+	return kinds, min(f.Limit, maxLimit), nil
 }
 
 func validID(id string) (string, error) {
@@ -117,7 +121,14 @@ func title(s string) string {
 	if strings.TrimSpace(s) == "" {
 		return `"(untitled)"`
 	}
-	return strconv.Quote(s)
+	return strconv.Quote(truncate(s, 200))
+}
+
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 func listing(header string, found []Entry) []mcp.Content {
@@ -135,21 +146,16 @@ func listing(header string, found []Entry) []mcp.Content {
 func (t *tools) search(ctx context.Context, raw json.RawMessage) ([]mcp.Content, error) {
 	var a struct {
 		Query string `json:"query"`
-		Kind  string `json:"kind"`
-		Limit int    `json:"limit"`
+		filter
 	}
 	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return nil, err
 	}
 	a.Query = strings.TrimSpace(a.Query)
-	if a.Query == "" || utf8.RuneCountInString(a.Query) > 200 {
-		return nil, mcp.Failf("query must be 1 to 200 characters")
+	if a.Query == "" || utf8.RuneCountInString(a.Query) > 200 || strings.ContainsRune(a.Query, 0) { // PostgreSQL text has no NUL
+		return nil, mcp.Failf("query must be 1 to 200 characters of text")
 	}
-	kinds, err := parseKinds(a.Kind)
-	if err != nil {
-		return nil, err
-	}
-	limit, err := limitOf(a.Limit)
+	kinds, limit, err := a.parse()
 	if err != nil {
 		return nil, err
 	}
@@ -164,18 +170,11 @@ func (t *tools) search(ctx context.Context, raw json.RawMessage) ([]mcp.Content,
 }
 
 func (t *tools) recent(ctx context.Context, raw json.RawMessage) ([]mcp.Content, error) {
-	var a struct {
-		Kind  string `json:"kind"`
-		Limit int    `json:"limit"`
-	}
+	var a filter
 	if err := mcp.DecodeArgs(raw, &a); err != nil {
 		return nil, err
 	}
-	kinds, err := parseKinds(a.Kind)
-	if err != nil {
-		return nil, err
-	}
-	limit, err := limitOf(a.Limit)
+	kinds, limit, err := a.parse()
 	if err != nil {
 		return nil, err
 	}
@@ -281,45 +280,24 @@ func (t *tools) readNotebook(ctx context.Context, raw json.RawMessage) ([]mcp.Co
 	return []mcp.Content{mcp.Text(b.String())}, nil
 }
 
-// pageRef resolves one entry of `pages`: a number or a digit string (1-based) or a page id.
+// pageRef resolves one entry of `pages`: a page number (1 is the first), as a number or as text, or a page id.
 func pageRef(raw json.RawMessage, vs []pageView) (pageView, error) {
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		if n, err := strconv.Atoi(s); err == nil {
-			return byNumber(n, vs)
+	s := strings.Trim(string(raw), `"`)
+	if n, err := strconv.Atoi(s); err == nil {
+		if n < 1 || n > len(vs) {
+			return pageView{}, mcp.Failf("page %d does not exist: the notebook has %d pages", n, len(vs))
 		}
-		for _, v := range vs {
-			if strings.EqualFold(v.Page.ID, s) {
-				return v, nil
-			}
+		return vs[n-1], nil
+	}
+	if !uuidRE.MatchString(s) {
+		return pageView{}, mcp.Failf("a page is a page number (1 is the first) or a page id")
+	}
+	for _, v := range vs {
+		if strings.EqualFold(v.Page.ID, s) {
+			return v, nil
 		}
-		if !uuidRE.MatchString(s) {
-			return pageView{}, mcp.Failf("a page is a number or a page id, not %q", truncate(s, 40))
-		}
-		return pageView{}, mcp.Failf("page id %s is not in this notebook", s)
 	}
-	var f float64
-	if err := json.Unmarshal(raw, &f); err != nil || f != math.Trunc(f) {
-		return pageView{}, mcp.Failf("a page is a whole number or a page id")
-	}
-	if f < 1 || f > float64(len(vs)) {
-		return pageView{}, mcp.Failf("page %s does not exist: the notebook has %d pages", strconv.FormatFloat(f, 'g', -1, 64), len(vs))
-	}
-	return byNumber(int(f), vs)
-}
-
-func byNumber(n int, vs []pageView) (pageView, error) {
-	if n < 1 || n > len(vs) {
-		return pageView{}, mcp.Failf("page %d does not exist: the notebook has %d pages", n, len(vs))
-	}
-	return vs[n-1], nil
-}
-
-func truncate(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
-	}
-	return s
+	return pageView{}, mcp.Failf("page id %s is not in this notebook", s)
 }
 
 // picture fetches a page's picture when it has one the reader may send; the text says why not otherwise.
@@ -332,8 +310,8 @@ func (t *tools) picture(ctx context.Context, nbID string, v pageView) ([]byte, s
 		slog.Warn("page picture not readable", "notebook", nbID, "page", v.Page.ID, "err", err)
 		return nil, "its picture could not be read"
 	}
-	if !sendable(data) {
-		return nil, "its picture is too large to send (over 2000 px or 5 MB)"
+	if err := inknotes.CheckPreview(data); err != nil {
+		return nil, "its picture cannot be sent: " + err.Error()
 	}
 	return data, ""
 }
@@ -416,10 +394,13 @@ func (t *tools) seePages(ctx context.Context, raw json.RawMessage) ([]mcp.Conten
 		tiles[i] = tile{Number: v.Number}
 		data, _ := t.picture(ctx, nb.ID, v)
 		if data != nil {
-			img, _, err := image.Decode(bytes.NewReader(data))
-			if err == nil {
-				tiles[i].Img, tiles[i].Older = img, v.State == stateOlder
-			}
+			// Shrunk at once: twelve decoded pages would be up to 400 MB.
+			_ = inknotes.WithDecoded(ctx, data, func(img image.Image) {
+				tiles[i].Img, tiles[i].Older = scaleToFit(img, cellW, cellH), v.State == stateOlder
+			})
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err // a page not reached in time is not a page without a picture
 		}
 		switch {
 		case tiles[i].Img == nil:

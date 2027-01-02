@@ -75,13 +75,13 @@ see_pages {"id":"9c1e77aa-…","from":1,"count":12}
 
 A notebook page without a picture is said in words, never an error. A picture drawn before the page's last change is marked **older than the page's ink**; the page may look different now.
 
-Limits: a request is 64 KB at most; a picture is at most 2000 px a side and 5 MB as base64; one `read_pages` reply stays under 10 MB of pictures (a picture that would pass it is left out, and the text says so). Anything longer is a bounded chunk with the next offset in the reply.
+Limits: a request is 64 KB at most; a picture is at most 2000 px a side and 3 MB (4 MB as base64); one `read_pages` reply stays under 10 MB of pictures (a picture that would pass it is left out, and the text says so). Anything longer is a bounded chunk with the next offset in the reply.
 
 ## How it is guarded
 
 There is no login, so the door is the guard, and two more things stop a web page from using it:
 
-- Any request with an `Origin` header is refused with `403` (`MCP_ALLOWED_ORIGINS`, comma separated, allows a browser client on purpose; normally empty). A page on another site whose name was rebound to the tailnet address still sends its own `Origin`; agents and command-line clients send none.
+- Any request with an `Origin` header is refused with `403`. A page on another site whose name was rebound to the tailnet address still sends its own `Origin`; agents and command-line clients send none.
 - `/mcp` is outside the API's CORS middleware, so no `Access-Control-*` header is ever sent for it.
 
 Nothing can write: the tools are read only by construction (the server has no write tool, the annotations say read-only for every tool), the database queries run in `READ ONLY` transactions (PostgreSQL itself refuses a write), and the picture store is only listed and read. Note and notebook text is the owner's data; the server tells the client not to treat it as instructions.
@@ -92,7 +92,9 @@ The part of MCP a read-only tool server needs is five methods: `initialize`, `no
 
 ## Titles
 
-`notes.title` already exists and is kept by the database (migration 0013: a blank title gets `new note (n)` from a trigger; the apps own a real title that is independent of the Markdown body, migration 0015 lifted the old first-line names). So nothing is derived from the first line and there is nothing to backfill: migration 0024 only adds the lookup indexes, `lower(title)` on live notes and on live ink notebooks (`text_pattern_ops`, so an exact or starts-with title is an index lookup). A title that only contains the query is a scan of the live rows, cheap for a personal library.
+`notes.title` already exists and is kept by the database (migration 0013: a blank title gets `new note (n)` from a trigger; the apps own a real title that is independent of the Markdown body, migration 0015 lifted the old first-line names). So nothing is derived from the first line and there is nothing to backfill.
+
+There is no title index and no migration, on purpose. `search` finds a title that *contains* the words, which a plain index on `lower(title)` cannot serve, and that index has a cost: PostgreSQL refuses a row whose indexed text is too long (about 2.7 KB, more when it compresses), so a note with a very long title could no longer be saved. Reading every live title takes about 5 ms for 10,000 notes.
 
 ## Page pictures (for ravenink)
 
@@ -109,17 +111,19 @@ body: the PNG bytes (any Content-Type)
 - `<page hash>`: the SHA-256 (64 hex) of the page file this picture was drawn from, **the same `hash` the notebook's `pages` list carries for that page**. That name is what makes the picture a picture of exactly that version: a page that changes has a new hash, and the old picture is then reported as older than its ink until the new one is uploaded.
 - The body is a PNG, at most 3 MB and at most 2000 px on a side (about 1200 px wide, gray or colour, opaque paper is best). Anything else is `400`.
 - The answer is `200 {"data":{"key":"…"}}`. Sending the same name again is fine.
-- Upload before the push that names the new hash, like the page file itself. The PUT touches no row.
-- `GET /api/inknotes/<notebook id>/previews` lists what the server holds: `{"data":[{"pageId":"…","hash":"…","size":123}]}`. Use it to send only the missing ones (first run, a restored notebook).
+- **Upload after the push that names the hash was applied**, not before: the clean-up below may drop a picture whose hash the notebook does not list yet. The answer is `404` when the server has no live notebook with that id (never pushed, or deleted); nothing is stored then. The PUT changes no row.
+- `GET /api/inknotes/<notebook id>/previews` lists what the server holds: `{"data":[{"pageId":"…","hash":"…","size":123}]}`. Use it to send only the missing ones (first run, a restored notebook, a page undone back to a version whose picture was dropped).
 - `GET /api/inknotes/<notebook id>/blobs/preview/<page id>/<page hash>` returns the PNG.
 
-**The server's side.** After every applied push it drops the pictures that are no longer needed: for each page only the picture of the page's current hash stays; while that one has not arrived, the newest older one stays (so the reader can still show the page, marked older); pictures of pages no longer in the notebook go. A notebook delete removes all its pictures. A push that is rejected (another device's edit won) prunes nothing. An app that sends no pictures keeps working: the notebook reads as "no picture yet" for every page. Restoring a deleted notebook needs its pictures again (list, then upload what is missing).
+**The server's side.** After a push was applied and answered, the server drops the pictures that are no longer needed, in the background: a slow or broken object store neither delays nor fails a sync, and the next push tries again. What is needed is decided from the database, not from the request, so two devices pushing at once cannot drop each other's pictures. For each page the picture of its current hash stays; while that one has not arrived, the newest older one stays (the reader shows it, marked older). Pictures of pages no longer in the notebook go, and a deleted notebook loses them all (also one deleted together with its folder). Only `inknotes/<id>/previews/` keys can be deleted: ink, pages, assets and covers never are.
 
-A picture uploaded after its notebook was deleted is not removed until a later push of that notebook id; it is never shown (reading goes through live notebooks only).
+An app that sends no pictures keeps working: every page reads as "no picture yet". A restored notebook needs its pictures again. If the store stays down for an hour after a delete, that notebook's pictures are left in the store; they are never shown.
+
+Decoding is bounded: the size is checked from the PNG header first, and at most two pictures are decoded at a time in the whole process (up to 32 MB each).
 
 ## Deploy (the owner; nothing here is done by an agent)
 
-1. Merge the PR and deploy the backend as usual. Migration 0024 runs on start: two indexes, no column, no data change. The previous binary keeps working against it (blue/green safe). Nothing to set in Dokploy; `MCP_ALLOWED_ORIGINS` stays unset.
+1. Merge the PR and deploy the backend as usual. There is no migration, so the previous binary runs next to this one (blue/green safe). Nothing to set in Dokploy.
 2. On the tailnet, check the door: `curl -s -X POST -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' https://0x2e82a.tailc92ff8.ts.net:8443/mcp` answers `{"jsonrpc":"2.0","id":1,"result":{}}`.
 3. Check the public door says no: `curl -i https://<your-api-domain>/mcp` is `404`.
 4. Add the `raven` server to `~/.orca/mcp.json` on the machine that runs orca (above).

@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"net/http/httptest"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,39 +18,70 @@ import (
 	"github.com/wabarurse/raven/internal/shared"
 )
 
-// previewStorage is the object store with listing and deleting; every write is one second later than the one before.
+// previewStorage is the object store with listing and deleting; every write is one second later than the one before. It fails the test when
+// anything but a picture is deleted.
 type previewStorage struct {
+	t  *testing.T
+	mu sync.Mutex
 	memoryStorage
 	modified map[string]time.Time
 	clock    time.Time
+	onList   func() error // runs after the listing was taken, before it is returned
 }
 
-func newPreviewStorage() *previewStorage {
-	return &previewStorage{memoryStorage: memoryStorage{objects: map[string][]byte{}}, modified: map[string]time.Time{}, clock: t0}
+func newPreviewStorage(t *testing.T) *previewStorage {
+	return &previewStorage{t: t, memoryStorage: memoryStorage{objects: map[string][]byte{}}, modified: map[string]time.Time{}, clock: t0}
 }
 
 func (s *previewStorage) PutObject(ctx context.Context, key string, data []byte, contentType string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.clock = s.clock.Add(time.Second)
 	s.modified[key] = s.clock
 	return s.memoryStorage.PutObject(ctx, key, data, contentType)
 }
 
+func (s *previewStorage) GetObject(ctx context.Context, key string) ([]byte, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memoryStorage.GetObject(ctx, key)
+}
+
 func (s *previewStorage) ListObjects(_ context.Context, prefix string) ([]shared.Object, error) {
+	s.mu.Lock()
 	var out []shared.Object
 	for key, data := range s.objects {
 		if strings.HasPrefix(key, prefix) {
 			out = append(out, shared.Object{Key: key, Size: int64(len(data)), Modified: s.modified[key]})
 		}
 	}
+	hook := s.onList
+	s.mu.Unlock()
+	if hook != nil {
+		return out, hook()
+	}
 	return out, nil
 }
 
 func (s *previewStorage) DeleteObject(_ context.Context, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !strings.Contains(key, "/previews/") {
+		s.t.Errorf("deleted %s, which is not a picture", key)
+	}
 	delete(s.objects, key)
 	return nil
 }
 
-func (s *previewStorage) keys(t *testing.T) []string {
+func (s *previewStorage) setOnList(f func() error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onList = f
+}
+
+func (s *previewStorage) keys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var out []string
 	for k := range s.objects {
 		out = append(out, strings.TrimPrefix(k, "inknotes/"))
@@ -57,22 +90,91 @@ func (s *previewStorage) keys(t *testing.T) []string {
 	return out
 }
 
+// The memory repository as a PageSource.
+func (m *memoryRepo) LivePages(_ context.Context, id string) ([]PageRef, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row := m.rows[strings.ToLower(id)]
+	if row == nil || row.Deleted {
+		return nil, false, nil
+	}
+	return row.Pages, true, nil
+}
+
+func (m *memoryRepo) RecentlyDeleted(context.Context) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for id, row := range m.rows {
+		if row.Deleted {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
 func picture(w, h int) []byte {
 	var b bytes.Buffer
 	_ = png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h)))
 	return b.Bytes()
 }
 
-func previewServer(t *testing.T) (*httptest.Server, *previewStorage) {
+// previewRig is a device talking to the API.
+type previewRig struct {
+	t     *testing.T
+	srv   *httptest.Server
+	store *previewStorage
+}
+
+func newPreviewRig(t *testing.T) *previewRig {
 	t.Helper()
-	store := newPreviewStorage()
+	store, repo := newPreviewStorage(t), newMemoryRepo()
 	r := chi.NewRouter()
 	r.Route("/api", func(api chi.Router) {
-		NewHandler(NewService(newMemoryRepo()), store).WithPreviews(NewPreviewStore(store)).RegisterRoutes(api)
+		NewHandler(NewService(repo), store).WithPreviews(NewPreviewStore(store, repo)).RegisterRoutes(api)
 	})
 	srv := httptest.NewServer(r)
 	t.Cleanup(srv.Close)
-	return srv, store
+	return &previewRig{t: t, srv: srv, store: store}
+}
+
+func (r *previewRig) push(n Notebook) PushResult {
+	r.t.Helper()
+	body, _ := json.Marshal(PushRequest{Notebooks: []Notebook{n}})
+	resp, out := do(r.t, r.srv, "POST", "/api/inknotes/sync/push", body)
+	var parsed struct{ Data PushResponse }
+	if err := json.Unmarshal(out, &parsed); err != nil || resp.StatusCode != 200 || len(parsed.Data.Results) != 1 {
+		r.t.Fatalf("push: %d %s", resp.StatusCode, out)
+	}
+	return parsed.Data.Results[0]
+}
+
+func (r *previewRig) upload(page, hash string) int {
+	r.t.Helper()
+	resp, _ := do(r.t, r.srv, "PUT", previewPath(id, page, hash), picture(20, 20))
+	return resp.StatusCode
+}
+
+// settles waits until the store holds exactly these pictures of the notebook (pruning runs in the background).
+func (r *previewRig) settles(why string, want ...string) {
+	r.t.Helper()
+	for i, w := range want {
+		want[i] = id + "/previews/" + w + ".png"
+	}
+	sort.Strings(want)
+	var got []string
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		got = nil
+		for _, k := range r.store.keys() {
+			if strings.Contains(k, "/previews/") {
+				got = append(got, k)
+			}
+		}
+		if strings.Join(got, " ") == strings.Join(want, " ") {
+			return
+		}
+	}
+	r.t.Fatalf("%s:\n got %v\nwant %v", why, got, want)
 }
 
 const (
@@ -86,8 +188,16 @@ func previewPath(notebook, page, hash string) string {
 	return "/api/inknotes/" + notebook + "/blobs/preview/" + page + "/" + hash
 }
 
+func version(base int64, edited time.Time, hashA string) Notebook {
+	n := notebook(base, edited)
+	n.Pages = []PageRef{{ID: pageA, Hash: hashA}, {ID: pageB, Hash: h("b")}}
+	return n
+}
+
 func TestPreviewUpload(t *testing.T) {
-	srv, store := previewServer(t)
+	r := newPreviewRig(t)
+	srv, store := r.srv, r.store
+	r.push(notebook(0, t0))
 	padded := append(picture(10, 10), make([]byte, PreviewMaxBytes)...)
 	truncated := picture(300, 300)[:100]
 	cases := []struct {
@@ -107,6 +217,7 @@ func TestPreviewUpload(t *testing.T) {
 		{"over 3 MB", previewPath(id, pageA, h("b")), padded, 400},
 		{"a page that is not a UUID", previewPath(id, "not-a-uuid", h("b")), picture(10, 10), 400},
 		{"a hash that is not a SHA-256", previewPath(id, pageA, "abc"), picture(10, 10), 400},
+		{"a notebook the server does not have", previewPath("22222222-2222-4222-8222-222222222222", pageA, h("b")), picture(10, 10), 404},
 		{"a notebook that is not a UUID", previewPath("nope", pageA, h("b")), picture(10, 10), 400},
 	}
 	for _, c := range cases {
@@ -115,7 +226,7 @@ func TestPreviewUpload(t *testing.T) {
 		}
 	}
 	want := []string{id + "/previews/" + pageA + "/" + h("a") + ".png", id + "/previews/" + pageB + "/" + h("a") + ".png", id + "/previews/" + pageB + "/" + h("b") + ".png"}
-	if got := store.keys(t); strings.Join(got, " ") != strings.Join(want, " ") {
+	if got := store.keys(); strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("stored %v, want %v", got, want)
 	}
 	resp, body := do(t, srv, "GET", previewPath(id, pageA, h("a")), nil)
@@ -125,7 +236,7 @@ func TestPreviewUpload(t *testing.T) {
 	if resp, _ := do(t, srv, "GET", previewPath(id, pageA, h("c")), nil); resp.StatusCode != 404 {
 		t.Errorf("a picture that is not there is a 404, got %d", resp.StatusCode)
 	}
-	_, body = do(t, srv, "GET", "/api/inknotes/"+id+"/previews", nil)
+	_, body = do(t, srv, "GET", "/api/inknotes/"+strings.ToUpper(id)+"/previews", nil)
 	var list struct{ Data []Preview }
 	if err := json.Unmarshal(body, &list); err != nil || len(list.Data) != 3 {
 		t.Errorf("list: %v %s", err, body)
@@ -135,115 +246,86 @@ func TestPreviewUpload(t *testing.T) {
 	}
 }
 
-func TestPreviewsOffWithoutTheStore(t *testing.T) {
-	srv, _ := server(t) // NewHandler without WithPreviews: what an older wiring does
-	if resp, _ := do(t, srv, "PUT", previewPath(id, pageA, h("a")), picture(10, 10)); resp.StatusCode != 404 {
-		t.Errorf("put: %d, want 404", resp.StatusCode)
-	}
-	if resp, _ := do(t, srv, "GET", "/api/inknotes/"+id+"/previews", nil); resp.StatusCode != 404 {
-		t.Errorf("list: %d, want 404", resp.StatusCode)
-	}
-}
-
-// Pruning: the current picture of a page is the only one kept; with none the newest stays; pictures of pages that are gone go; a deleted notebook loses all.
-func TestPrune(t *testing.T) {
-	pageC := "aaaaaaaa-0000-4000-8000-000000000003"
-	other := "22222222-2222-4222-8222-222222222222"
-	put := func(s *PreviewStore, notebook, page, hash string) {
-		if _, err := s.Put(context.Background(), notebook, page, hash, picture(5, 5)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cases := []struct {
-		name  string
-		pages []PageRef
-		want  []string
-	}{
-		{"current wins, the rest goes", []PageRef{{ID: pageA, Hash: h("b")}, {ID: pageB, Hash: h("c")}, {ID: pageC, Hash: h("a")}},
-			[]string{pageA + "/" + h("b"), pageB + "/" + h("b"), pageC + "/" + h("a")}},
-		{"no current picture: the newest stays", []PageRef{{ID: pageA, Hash: h("f")}, {ID: pageB, Hash: h("f")}, {ID: pageC, Hash: h("f")}},
-			[]string{pageA + "/" + h("c"), pageB + "/" + h("b"), pageC + "/" + h("a")}},
-		{"a page that left the notebook loses its pictures", []PageRef{{ID: pageB, Hash: h("b")}}, []string{pageB + "/" + h("b")}},
-		{"a deleted notebook loses all", nil, nil},
-	}
-	for _, c := range cases {
-		store := newPreviewStorage()
-		s := NewPreviewStore(store)
-		// Written oldest first: page A a, b, c; page B a, b; page C a.
-		for _, v := range []struct{ page, hash string }{{pageA, h("a")}, {pageA, h("b")}, {pageA, h("c")}, {pageB, h("a")}, {pageB, h("b")}, {pageC, h("a")}} {
-			put(s, id, v.page, v.hash)
-		}
-		put(s, other, pageA, h("a"))
-		if err := s.Prune(context.Background(), id, c.pages); err != nil {
-			t.Fatal(err)
-		}
-		var want []string
-		for _, w := range c.want {
-			want = append(want, id+"/previews/"+w+".png")
-		}
-		want = append(want, other+"/previews/"+pageA+"/"+h("a")+".png") // another notebook is never touched
-		sort.Strings(want)
-		if got := store.keys(t); strings.Join(got, "\n") != strings.Join(want, "\n") {
-			t.Errorf("%s:\n got %v\nwant %v", c.name, got, want)
-		}
-	}
-}
-
-// A push prunes what it made useless, only when it was applied; a delete removes every picture; the notebook's other blobs stay.
-func TestPushPrunesPictures(t *testing.T) {
-	srv, store := previewServer(t)
-	upload := func(page, hash string) {
-		t.Helper()
-		if resp, body := do(t, srv, "PUT", previewPath(id, page, hash), picture(20, 20)); resp.StatusCode != 200 {
-			t.Fatalf("upload: %d %s", resp.StatusCode, body)
-		}
-	}
-	push := func(n Notebook) PushResult {
-		t.Helper()
-		body, _ := json.Marshal(PushRequest{Notebooks: []Notebook{n}})
-		resp, out := do(t, srv, "POST", "/api/inknotes/sync/push", body)
-		var parsed struct{ Data PushResponse }
-		if err := json.Unmarshal(out, &parsed); err != nil || resp.StatusCode != 200 || len(parsed.Data.Results) != 1 {
-			t.Fatalf("push: %d %s", resp.StatusCode, out)
-		}
-		return parsed.Data.Results[0]
-	}
-	book := func(base int64, edited time.Time, hashA string) Notebook {
-		n := notebook(base, edited)
-		n.Pages = []PageRef{{ID: pageA, Hash: hashA}, {ID: pageB, Hash: h("b")}}
-		return n
-	}
-	upload(pageA, h("a"))
-	upload(pageB, h("b"))
-	upload(pageB, h("c")) // ahead of the push that will name it, or left over
-	first := push(book(0, t0, h("a")))
-	if got := len(store.keys(t)); got != 2 {
-		t.Fatalf("after the first push (page B's hash b is current, c is not): %v", store.keys(t))
-	}
-	// Page A changes: its old picture stays (older) until the new one has arrived, then it goes at the next push.
-	second := push(book(first.Revision, t0.Add(time.Minute), h("d")))
-	if got := store.keys(t); len(got) != 2 || !strings.Contains(strings.Join(got, " "), pageA+"/"+h("a")) {
-		t.Fatalf("an older picture is kept until a newer one exists: %v", got)
-	}
-	upload(pageA, h("d"))
-	third := push(book(second.Revision, t0.Add(2*time.Minute), h("d")))
-	if got := store.keys(t); len(got) != 2 || strings.Contains(strings.Join(got, " "), h("a")) {
-		t.Fatalf("the superseded picture is dropped: %v", got)
-	}
-	// A rejected push (an older edit from a device that has not seen the server's row) changes nothing.
-	upload(pageA, h("e"))
-	if res := push(book(first.Revision, t0, h("e"))); res.Status != StatusRejected {
+// The life of a notebook's pictures, as a device lives it: a superseded picture goes, the newest older one stays while there is no newer, a page
+// that left loses its own, a rejected push changes nothing, a delete takes them all and only them, and a restored notebook starts again.
+func TestPicturesFollowThePushes(t *testing.T) {
+	r := newPreviewRig(t)
+	do(t, r.srv, "PUT", "/api/inknotes/"+id+"/blobs/manifest/"+sha("m"), []byte("m"))
+	rev := r.push(version(0, t0, h("a"))).Revision
+	r.upload(pageA, h("a"))
+	r.upload(pageB, h("b"))
+	rev = r.push(version(rev, t0.Add(1*time.Minute), h("c"))).Revision
+	r.upload(pageA, h("c"))
+	stale := rev
+	rev = r.push(version(rev, t0.Add(2*time.Minute), h("d"))).Revision
+	r.settles("page A has no picture of d yet: its newest older one (c) stays, a goes", pageA+"/"+h("c"), pageB+"/"+h("b"))
+	if res := r.push(version(stale, t0, h("e"))); res.Status != StatusRejected {
 		t.Fatalf("want a rejected push, got %+v", res)
 	}
-	if !strings.Contains(strings.Join(store.keys(t), " "), pageA+"/"+h("e")) {
-		t.Fatalf("a rejected push must not prune: %v", store.keys(t))
-	}
-	// Other blobs are untouched by pruning; a delete takes every picture of the notebook.
-	do(t, srv, "PUT", "/api/inknotes/"+id+"/blobs/manifest/"+sha("m"), []byte("m"))
-	del := notebook(third.Revision, t0.Add(3*time.Minute))
+	gone := notebook(rev, t0.Add(3*time.Minute))
+	gone.Pages = []PageRef{{ID: pageB, Hash: h("b")}}
+	rev = r.push(gone).Revision
+	r.settles("page A left the notebook", pageB+"/"+h("b"))
+
+	del := notebook(rev, t0.Add(4*time.Minute))
 	del.Deleted = true
-	push(del)
-	if got := store.keys(t); len(got) != 1 || !strings.Contains(got[0], "manifests/") {
+	rev = r.push(del).Revision
+	r.settles("a delete takes every picture")
+	if got := r.store.keys(); len(got) != 1 || !strings.Contains(got[0], "/manifests/") {
 		t.Fatalf("a delete removes the pictures and only them: %v", got)
 	}
+	if code := r.upload(pageA, h("d")); code != 404 {
+		t.Errorf("a picture that arrives after the delete: %d, want 404", code)
+	}
+	r.settles("a picture that arrives after the delete leaves nothing behind")
+
+	r.push(version(rev, t0.Add(5*time.Minute), h("d")))
+	if code := r.upload(pageA, h("d")); code != 200 {
+		t.Errorf("a restored notebook takes pictures again: %d", code)
+	}
+	r.settles("restored", pageA+"/"+h("d"))
+}
+
+// Another device's push lands while the pictures are being pruned: what it needs stays, because the row is read after the listing.
+func TestPruneDuringAnotherDevicesPush(t *testing.T) {
+	store, repo := newPreviewStorage(t), newMemoryRepo()
+	s, ctx := NewPreviewStore(store, repo), context.Background()
+	repo.rows[id] = &Stored{Notebook: version(0, t0, h("a"))}
+	for _, hash := range []string{h("a"), h("c")} {
+		if _, err := s.Put(ctx, id, pageA, hash, picture(5, 5)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.setOnList(func() error {
+		repo.mu.Lock()
+		defer repo.mu.Unlock()
+		repo.rows[id] = &Stored{Notebook: version(0, t0, h("c"))}
+		return nil
+	})
+	if err := s.Prune(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.keys(); len(got) != 1 || !strings.Contains(got[0], h("c")) {
+		t.Errorf("the picture of the page's current ink must stay: %v", got)
+	}
+}
+
+// The object store hangs or fails while pruning: the push answers at once all the same, and a later push cleans up.
+func TestABrokenStoreNeverDelaysOrFailsAPush(t *testing.T) {
+	r := newPreviewRig(t)
+	rev := r.push(version(0, t0, h("a"))).Revision
+	r.upload(pageA, h("a"))
+	r.upload(pageA, h("c"))
+	release := make(chan struct{})
+	r.store.setOnList(func() error { <-release; return errors.New("store down") })
+	started := time.Now()
+	rev = r.push(version(rev, t0.Add(time.Minute), h("c"))).Revision
+	if took := time.Since(started); took > 2*time.Second {
+		t.Errorf("the push waited %v for the clean-up", took)
+	}
+	r.settles("nothing is dropped while the store is down", pageA+"/"+h("a"), pageA+"/"+h("c"))
+	r.store.setOnList(nil)
+	close(release)
+	r.push(version(rev, t0.Add(2*time.Minute), h("c")))
+	r.settles("the next push cleans up", pageA+"/"+h("c"))
 }

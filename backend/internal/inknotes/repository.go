@@ -13,7 +13,7 @@ import (
 
 type pgRepository struct{ pool *pgxpool.Pool }
 
-func NewRepository(pool *pgxpool.Pool) Repository { return &pgRepository{pool: pool} }
+func NewRepository(pool *pgxpool.Pool) *pgRepository { return &pgRepository{pool: pool} }
 
 const columns = `id, title, bookmarked, page_count, cover_tone, has_cover, manifest_hash, pages, assets,
 	created_at, edited_at, sync_revision, deleted_at, folder_id`
@@ -134,6 +134,27 @@ func (r *pgRepository) Apply(ctx context.Context, in Notebook, decide func(exist
 		return PushResult{}, shared.DBError(err)
 	}
 	return res, nil
+}
+
+// LivePages and RecentlyDeleted are what the page pictures need to know (PageSource, previews.go).
+func (r *pgRepository) LivePages(ctx context.Context, id string) ([]PageRef, bool, error) {
+	var pages []PageRef
+	err := r.pool.QueryRow(ctx, `SELECT pages FROM ink_notebooks WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&pages)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, shared.DBError(err)
+	}
+	return pages, true, nil
+}
+
+func (r *pgRepository) RecentlyDeleted(ctx context.Context) ([]string, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id::text FROM ink_notebooks WHERE deleted_at > NOW() - INTERVAL '1 hour'`)
+	if err != nil {
+		return nil, shared.DBError(err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // Changes. Every list query filters deleted_at IS NULL; the tombstone queries below are the one deliberate exception: they read ONLY the id,

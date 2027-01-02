@@ -357,7 +357,7 @@ func (s *service) Snapshot(ctx context.Context) (PullResponse, error) {
 	return resp, nil
 }
 
-// Blob keys: canonical object-storage keys. `kind` is one of manifest, page, asset, cover, preview. Every blob but the cover is named by its
+// Blob keys: canonical object-storage keys. `kind` is one of manifest, page, asset, cover. Every blob but the cover is named by its
 // content: the manifest by its SHA-256 (`name`), a page by its UUID (`name`) and SHA-256 (`hash`), an asset by its SHA-256 (`name`). So an
 // upload never takes the place of another version's bytes: a device whose push is then rejected (another device's later edit won), or
 // never comes (it lost the connection), leaves only an extra object, and the files the row lists stay what their hashes say.
@@ -389,13 +389,6 @@ func BlobKey(notebookID, kind, name, hash string) (key, contentType, want string
 			return "", "", "", shared.Validation("an asset is named by its SHA-256 in hex")
 		}
 		return "inknotes/" + id + "/assets/" + name + ".img", "application/octet-stream", name, nil
-	case "preview":
-		// A page's picture, named by the page's UUID and the hash of the page file it shows (previews.go). The picture's own bytes have no
-		// known hash (it is a render), so `want` is empty; CheckPreview vets them instead.
-		if !uuidRE.MatchString(name) || !hashRE.MatchString(hash) {
-			return "", "", "", shared.Validation("a page picture is named by the page's UUID and the SHA-256 of the page file")
-		}
-		return "inknotes/" + id + "/previews/" + name + "/" + hash + ".png", "image/png", "", nil
 	}
-	return "", "", "", shared.Validation("kind must be manifest, page, asset, cover or preview")
+	return "", "", "", shared.Validation("kind must be manifest, page, asset or cover")
 }
