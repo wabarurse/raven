@@ -98,14 +98,10 @@ final class FakeOrcaTests: XCTestCase {
     try startServer()
     let refused = try await ask("[reject403]")
     XCTAssertEqual(refused.end, .failed(.rejected(status: 403, message: "rejected on purpose (403)")))
-    var patient = AskClientConfiguration.quick
-    patient.maximumFailedAttempts = 5
-    let retried = try await ask("[unavailable] [burst]", configuration: patient)
+    let retried = try await ask("[unavailable] [burst]")
     XCTAssertEqual(retried.end, .finished, "the 503s are retried with the same id")
-    var impatient = AskClientConfiguration.quick
-    impatient.maximumFailedAttempts = 1
-    let gaveUp = try await ask("[unavailable]", configuration: impatient)
-    XCTAssertEqual(gaveUp.end, .failed(.unavailable(message: "20 questions are waiting, try again in a moment")))
+    let notSetUp = try await ask("[notsetup]")
+    XCTAssertEqual(notSetUp.end, .failed(.unavailable(message: "the plugin is not set up yet: choose a chat for it in orca")))
   }
 
   @MainActor
@@ -116,9 +112,8 @@ final class FakeOrcaTests: XCTestCase {
     XCTAssertEqual(r.sink.ids, ["d1", "d2", "d3", "d4", "d5", "d6", "d7"])
     guard case .text(let spec) = r.sink.draws[3].op.shape else { return XCTFail() }
     XCTAssertEqual(spec.text, "héllo 😀 日本 ±√π", "seven bytes at a time, a character in two chunks")
-    let notebook = TestNotebook()
-    let draft = DraftDrawing(pages: notebook)
-    let verdicts = withExtendedLifetime(notebook) { r.sink.draws.map { draft.applyDraw(id: $0.id, op: $0.op).error ?? "ok" } }
+    let draft = DraftDrawing(notebook: notebook)
+    let verdicts = r.sink.draws.map { draft.applyDraw(id: $0.id, op: $0.op).error ?? "ok" }
     XCTAssertEqual(verdicts, ["unsupported", "ok", "ok", "ok", "invalid", "invalid", "ok"])
   }
 

@@ -84,7 +84,7 @@ public enum OpShape: Equatable {
 }
 
 /// One drawing step of the answer. Fields the contract does not know are ignored.
-public struct AskOp: Equatable, Decodable {
+public struct AskOp: Equatable {
   public var shape: OpShape
   /// "RRGGBB" read to a colour; nil when absent or not a colour (the draft's own colour is used then).
   public var colorHex: UInt32?
@@ -99,25 +99,20 @@ public struct AskOp: Equatable, Decodable {
     self.page = page
   }
 
-  public init(from decoder: Decoder) throws {
-    let value = try JSONValue(from: decoder)
-    self.init(json: value)
-  }
-
-  /// Reads the op from a JSON value. Never fails: see `OpShape`.
-  public init(json: JSONValue, vocabulary v: OpVocabulary = .standard) {
-    colorHex = json[v.color]?.string.flatMap(AskOp.parseColor)
-    width = json[v.width]?.double
-    page = json[v.page]?.int
+  /// Reads the op from a JSON value. Never fails: see `OpShape`. The names on the wire are all in this file.
+  public init(json: JSONValue) {
+    colorHex = json["color"]?.string.flatMap(AskOp.parseColor)
+    width = json["width"]?.double
+    page = json["page"]?.int
     guard json.object != nil else {
       shape = .malformed(reason: "not an object")
       return
     }
-    guard let kind = json[v.kind]?.string else {
-      shape = .malformed(reason: "no \(v.kind)")
+    guard let kind = json["k"]?.string else {
+      shape = .malformed(reason: "no k")
       return
     }
-    shape = AskOp.readShape(kind: kind, json: json, vocabulary: v)
+    shape = AskOp.readShape(kind: kind, json: json)
   }
 
   static func parseColor(_ text: String) -> UInt32? {
@@ -128,18 +123,18 @@ public struct AskOp: Equatable, Decodable {
     return v
   }
 
-  private static func readShape(kind: String, json: JSONValue, vocabulary v: OpVocabulary) -> OpShape {
+  private static func readShape(kind: String, json: JSONValue) -> OpShape {
     func number(_ key: String) -> Double? { json[key]?.double }
     func point(_ key: String) -> Vec2? { json[key].flatMap(readPoint) }
     func frame() -> Rect? {
-      guard let x = number(v.x), let y = number(v.y), let w = number(v.w), let h = number(v.h) else { return nil }
+      guard let x = number("x"), let y = number("y"), let w = number("w"), let h = number("h") else { return nil }
       return Rect(x: x, y: y, width: w, height: h)
     }
     func missing(_ what: String) -> OpShape { .malformed(reason: "\(kind): \(what)") }
 
     switch kind {
-    case v.stroke:
-      guard let list = json[v.points]?.array else { return missing("no points") }
+    case "stroke":
+      guard let list = json["points"]?.array else { return missing("no points") }
       var points: [PenPoint] = []
       points.reserveCapacity(min(list.count, 4096))
       for item in list {
@@ -147,20 +142,20 @@ public struct AskOp: Equatable, Decodable {
         points.append(p)
       }
       return .stroke(points)
-    case v.line, v.arrow:
-      guard let from = point(v.from), let to = point(v.to) else { return missing("from/to") }
-      return kind == v.line ? .line(from: from, to: to) : .arrow(from: from, to: to)
-    case v.rect, v.ellipse, v.diamond, v.highlight:
+    case "line", "arrow":
+      guard let from = point("from"), let to = point("to") else { return missing("from/to") }
+      return kind == "line" ? .line(from: from, to: to) : .arrow(from: from, to: to)
+    case "rect", "ellipse", "diamond", "highlight":
       guard let frame = frame() else { return missing("x/y/w/h") }
-      let label = json[v.text]?.string.flatMap { $0.isEmpty ? nil : BoxLabel(text: $0, size: number(v.size)) }
+      let label = json["text"]?.string.flatMap { $0.isEmpty ? nil : BoxLabel(text: $0, size: number("size")) }
       switch kind {
-      case v.rect: return .rect(frame, label: label)
-      case v.ellipse: return .ellipse(frame, label: label)
-      case v.diamond: return .diamond(frame, label: label)
+      case "rect": return .rect(frame, label: label)
+      case "ellipse": return .ellipse(frame, label: label)
+      case "diamond": return .diamond(frame, label: label)
       default: return .highlight(frame)
       }
-    case v.curve:
-      guard let list = json[v.points]?.array else { return missing("no points") }
+    case "curve":
+      guard let list = json["points"]?.array else { return missing("no points") }
       var points: [Vec2] = []
       points.reserveCapacity(min(list.count, 4096))
       for item in list {
@@ -168,20 +163,20 @@ public struct AskOp: Equatable, Decodable {
         points.append(p)
       }
       return .curve(points)
-    case v.textKind:
-      guard let x = number(v.x), let y = number(v.y), let size = number(v.size), let text = json[v.text]?.string else {
+    case "text":
+      guard let x = number("x"), let y = number("y"), let size = number("size"), let text = json["text"]?.string else {
         return missing("x/y/size/text")
       }
-      let align: TextAlign = json[v.align]?.string == v.center ? .center : .left
-      return .text(TextSpec(x: x, y: y, size: size, text: text, maxWidth: number(v.maxWidth), align: align))
-    case v.graph:
-      guard let frame = frame(), let xr = json[v.xRange].flatMap(readRange), let yr = json[v.yRange].flatMap(readRange),
-            let fns = json[v.functions]?.array else { return missing("frame/ranges/fns") }
+      let align: TextAlign = json["align"]?.string == "center" ? .center : .left
+      return .text(TextSpec(x: x, y: y, size: size, text: text, maxWidth: number("maxWidth"), align: align))
+    case "graph":
+      guard let frame = frame(), let xr = json["xRange"].flatMap(readRange), let yr = json["yRange"].flatMap(readRange),
+            let fns = json["fns"]?.array else { return missing("frame/ranges/fns") }
       let names = fns.compactMap { $0.string }
       guard names.count == fns.count else { return missing("fns must be strings") }
-      return .graph(GraphSpec(frame: frame, xRange: xr, yRange: yr, functions: names, axes: json[v.axes]?.bool ?? true))
-    case v.undo:
-      guard let ids = json[v.ids]?.array else { return missing("no ids") }
+      return .graph(GraphSpec(frame: frame, xRange: xr, yRange: yr, functions: names, axes: json["axes"]?.bool ?? true))
+    case "undo":
+      guard let ids = json["ids"]?.array else { return missing("no ids") }
       return .undo(ids: ids.compactMap { $0.string })
     default:
       return .unsupported(kind: kind)

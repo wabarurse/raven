@@ -6,11 +6,7 @@ final class OpInterpreterTests: XCTestCase {
   let page = Vec2(612, 792)
   let interpreter = OpInterpreter(style: InkStyle(colorHex: 0x112233, penWidth: 2))
 
-  private func op(_ json: String) -> AskOp {
-    try! JSONDecoder().decode(AskOp.self, from: Data(json.utf8))
-  }
-
-  private func result(_ json: String) -> Result<InkOutput, DrawFailure> { interpreter.interpret(op(json), pageSize: page) }
+  private func result(_ json: String) -> Result<InkOutput, DrawFailure> { interpreter.interpret(decodeOp(json), pageSize: page) }
 
   private func points(_ n: Int, _ f: (Int) -> String) -> String { "[" + (0..<n).map(f).joined(separator: ",") + "]" }
 
@@ -209,22 +205,15 @@ final class OpInterpreterTests: XCTestCase {
 
   // MARK: The wire
 
-  func testOpsDecodeWithUnknownFieldsAndARenamedVocabulary() {
-    let decoded = op(#"{"k":"line","from":[1,2],"to":[3,4],"flourish":{"a":[1]},"color":"f00","page":3}"#)
+  func testOpsDecodeWithUnknownFields() {
+    let decoded = decodeOp(#"{"k":"line","from":[1,2],"to":[3,4],"flourish":{"a":[1]},"color":"f00","page":3}"#)
     XCTAssertEqual(decoded.shape, .line(from: Vec2(1, 2), to: Vec2(3, 4)))
     XCTAssertEqual(decoded.colorHex, 0xFF0000)
     XCTAssertEqual(decoded.page, 3)
-    var short = OpVocabulary()
-    short.line = "l"
-    short.from = "a"
-    short.to = "b"
-    let renamed = AskOp(json: JSONValue.parse(Data(#"{"k":"l","a":[1,2],"b":[3,4]}"#.utf8))!, vocabulary: short)
-    XCTAssertEqual(renamed.shape, .line(from: Vec2(1, 2), to: Vec2(3, 4)))
-    XCTAssertEqual(AskOp(json: JSONValue.parse(Data(smallLine.utf8))!, vocabulary: short).shape, .unsupported(kind: "line"), "a renamed key is the only spelling")
   }
 
   func testRandomGarbageNeverCrashesTheDecoders() {
-    var generator = SystemRandomNumberGenerator()
+    var generator = SplitMix(seed: 3)
     let seeds = [smallLine, drawLine(3, "d1", smallLine), #"{"n":2,"t":"need","id":"a","kind":"page","pages":[1,2],"width":900}"#,
                  #"{"k":"graph","x":1,"y":1,"w":50,"h":50,"xRange":[0,1],"yRange":[0,1],"fns":["x"]}"#]
     for _ in 0..<3000 {
@@ -238,7 +227,6 @@ final class OpInterpreterTests: XCTestCase {
       }
       let data = Data(bytes)
       if let line = AskLine.parse(data), case .draw(_, let op) = line.payload { _ = interpreter.interpret(op, pageSize: page) }
-      _ = try? JSONDecoder().decode(AskOp.self, from: data)
     }
   }
 }

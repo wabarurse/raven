@@ -33,10 +33,12 @@ final class StrokeFont: GlyphFont {
   let lineHeight = 1250.0
 
   private var glyphs: [UInt32: FontGlyph] = [:]
+  private var missing = FontGlyph(advance: 400, strokes: [])
 
   init(data: [(UInt32, Double, String)] = StrokeFontData.glyphs) {
     for (scalar, advance, paths) in data { glyphs[scalar] = StrokeFont.parse(advance: advance, paths: paths) }
     compose()
+    missing = glyphs[0x3F] ?? missing
   }
 
   var scalars: [UInt32] { glyphs.keys.sorted() }
@@ -50,7 +52,7 @@ final class StrokeFont: GlyphFont {
     for base in String(scalar).decomposedStringWithCanonicalMapping.unicodeScalars where base.properties.generalCategory != .nonspacingMark {
       if let g = glyphs[base.value] { return g }
     }
-    return glyphs[0x3F] ?? FontGlyph(advance: 400, strokes: [])
+    return missing
   }
 
   /// "x,y x,y;x,y" (y up in the data) to strokes (y down).
@@ -127,7 +129,7 @@ enum TextNormalizer {
     for s in "\u{201C}\u{201D}\u{201E}\u{2033}" { table[s.unicodeScalars.first!.value] = "\"" }
     for s in "\u{2010}\u{2011}\u{2012}\u{2013}\u{2014}\u{2015}\u{2212}" { table[s.unicodeScalars.first!.value] = "-" }
     let more: [UInt32: String] = [
-      0x2026: "...", 0x2022: "*", 0x2219: "\u{B7}", 0x2044: "/", 0x2215: "/", 0x21D4: "<=>", 0x226A: "<<", 0x226B: ">>",
+      0x2026: "...", 0x2022: "*", 0x2219: "\u{B7}", 0x22C5: "\u{B7}", 0x2206: "\u{394}", 0x2126: "\u{3A9}", 0x2194: "<->", 0x2016: "||", 0x2044: "/", 0x2215: "/", 0x21D4: "<=>", 0x226A: "<<", 0x226B: ">>",
       0xB5: "\u{3BC}", 0x3C2: "\u{3C3}", 0x3D5: "\u{3C6}", 0x3D1: "\u{3B8}", 0x3F5: "\u{3B5}", 0x2113: "l", 0x2103: "\u{B0}C", 0x2109: "\u{B0}F",
       0x2153: "1/3", 0x2154: "2/3", 0x2245: "\u{2248}", 0x2A7D: "\u{2264}", 0x2A7E: "\u{2265}", 0x2715: "x", 0x2713: "v", 0x2714: "v",
     ]

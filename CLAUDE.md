@@ -234,12 +234,12 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   template offscreen with the Mac's GPU against a CPU reference.
   `InkAsk` (pure Swift + Foundation, InkCore only; owner 2027-01-02, PR 1 of 2, plan in the PR; contract `docs/orca-draw-contract.md`): the lasso's "ask" below the UI. `AskClient`
   (`@MainActor`, one ask: POST `/v1/ask`, NDJSON read as it arrives through `AskTransport` (`URLSessionAskTransport`, a scripted one in tests), resume with `GET ?after=N` and backoff, dedupe by line number
-  and draw id, 30 s of no line = dead, batched draw results, `need` through `PageImageProvider`, `stop()` local / `cancel()` + server, `phase` for the "working" state), wire types tolerant of
-  anything (`JSONValue`, `AskLine`, `AskOp`; every op key name in ONE place, `OpVocabulary`), `OpInterpreter` (op → paths: stroke line arrow rect ellipse diamond curve text graph highlight; validates, slides a
-  slightly-off frame back, clips; `MathExpression` + `GraphPlotter`, `StrokeFont` = bundled single-line EMS Tech (OFL, notices in `StrokeFontLicenses` and `mobile/ink/LICENSES`) behind `GlyphFont`, `TextLayout`),
-  `DraftDrawing` (the answer's strokes held apart from the notebook, observers per op, `undo` ops, `keep(into:)` = ONE `AskDrawingCommand` for the `CommandStack`, `clear()`; never touches the owner's ink),
+  and draw id, 30 s of no answer or no line = dead, batched draw results, `need` through `PageImageProvider`, every picture under 2000 px and 3.7 MB with `AskPicture.fit`, `stop()` local / `cancel()` + server, `phase` for the "working" state), wire types tolerant of
+  anything (`JSONValue`, `AskLine`, `AskOp`), `OpInterpreter` (op → paths: stroke line arrow rect ellipse diamond curve text graph highlight; validates, slides a
+  slightly-off frame back, clips; `MathExpression` + `GraphPlotter`, `StrokeFont` = bundled single-line EMS Tech (OFL; notices in `StrokeFontLicenses`, which the app must show) behind `GlyphFont`, `TextLayout`),
+  `DraftDrawing` (the answer's strokes held apart from the notebook, observers per op, `undo` ops, page numbers = the `AskNotebook` snapshot taken when asked, `keep(into:existing:)` = ONE `AskDrawingCommand` for the `CommandStack`, `clear()`; never touches the owner's ink),
   `DraftPlayback` (draws the draft at pen speed, a growing stroke as a live stroke, injected `PlaybackClock`, `finishNow()`), `FreeSpaceFinder` (largest empty rectangles, ≤ 5). `mobile/ink/scripts/fake-orca.ts`
-  (Bun, 127.0.0.1 only, hard lifetime; scripts chosen by `[name]` in the question: draw burst need overview drop restart lost error slow late garbage undo long, `[reject403]`, `[unavailable]`) is the
+  (Bun, 127.0.0.1 only, hard lifetime; scripts chosen by `[name]` in the question: draw burst need overview drop restart lost error slow late garbage undo long, `[reject403]`, `[unavailable]`, `[notsetup]`) is the
   server double for tests (`FakeOrcaTests` runs the client over a real URLSession against it when bun exists) and for PR 2's UI tests (`bun mobile/ink/scripts/fake-orca.ts --port 8787`).
   Ask contact sheets: `InkRenderTests/AskContactSheetTests` renders every op and the whole font through the real renderer into `$ORCA_ARTIFACTS`.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind

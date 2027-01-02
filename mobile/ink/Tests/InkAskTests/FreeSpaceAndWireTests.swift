@@ -26,11 +26,10 @@ final class FreeSpaceAndWireTests: XCTestCase {
       ("a full page", [Rect(x: 0, y: 0, width: 612, height: 792)], { XCTAssertTrue($0.isEmpty) }),
       ("ink everywhere in small pieces", (0..<20).flatMap { r in (0..<16).map { c in Rect(x: Double(c) * 40, y: Double(r) * 40, width: 30, height: 30) } }, { XCTAssertTrue($0.isEmpty) }),
     ]
-    for (name, occupied, check) in cases {
+    for (_, occupied, check) in cases {
       let found = FreeSpaceFinder.largestEmptyRects(pageSize: page, occupied: occupied)
       assertValid(found, page: page, occupied: occupied)
       check(found)
-      _ = name
     }
     XCTAssertTrue(FreeSpaceFinder.largestEmptyRects(pageSize: Vec2(0, 0), occupied: []).isEmpty)
     XCTAssertTrue(FreeSpaceFinder.largestEmptyRects(pageSize: Vec2(.nan, 5), occupied: []).isEmpty)
@@ -65,7 +64,6 @@ final class FreeSpaceAndWireTests: XCTestCase {
     var tiny = NDJSONSplitter(maximumLineLength: 10)
     let lines = tiny.feed(Data("ok\n0123456789abcdef\nfine\n0123".utf8))
     XCTAssertEqual(lines.map { String(decoding: $0, as: UTF8.self) }, ["ok", "fine"])
-    XCTAssertEqual(tiny.droppedLines, 1)
     var bad = NDJSONSplitter()
     XCTAssertEqual(bad.feed(Data([0xFF, 0xFE, 0x0A, 0xE2, 0x82, 0x0A])).count, 2, "invalid UTF-8 is still a line; the decoder refuses it")
     XCTAssertNil(AskLine.parse(Data([0xFF, 0xFE])))
@@ -112,17 +110,5 @@ final class FreeSpaceAndWireTests: XCTestCase {
     XCTAssertEqual(JSONValue.parse(ok), .object(["id": .string("d1"), "ok": .bool(true), "bounds": .object(["x": .number(1), "y": .number(2), "w": .number(3), "h": .number(4)])]))
     let failed = try JSONEncoder().encode(DrawResult.failed(id: "d2", .unsupported))
     XCTAssertEqual(JSONValue.parse(failed), .object(["id": .string("d2"), "ok": .bool(false), "error": .string("unsupported")]))
-  }
-}
-
-private struct SplitMix {
-  var state: UInt64
-  init(seed: UInt64) { state = seed }
-  mutating func next() -> UInt64 {
-    state &+= 0x9E3779B97F4A7C15
-    var z = state
-    z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
-    z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
-    return z ^ (z >> 31)
   }
 }

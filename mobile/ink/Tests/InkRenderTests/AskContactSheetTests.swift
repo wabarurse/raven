@@ -9,13 +9,6 @@ import ImageIO
 /// written to its package, read back and rendered like a cover) into PNGs under $ORCA_ARTIFACTS to be looked at, with a check that each
 /// example put ink where it belongs.
 final class AskContactSheetTests: XCTestCase {
-  private final class Pages: AskPageDirectory {
-    var pages: [AskPageInfo]
-    var askedPage = 1
-    init(_ pages: [AskPageInfo]) { self.pages = pages }
-    func page(number: Int) -> AskPageInfo? { pages.indices.contains(number - 1) ? pages[number - 1] : nil }
-  }
-
   private struct Cell {
     var rect: Rect
     var label: String
@@ -35,8 +28,6 @@ final class AskContactSheetTests: XCTestCase {
 
   override func tearDownWithError() throws { try? FileManager.default.removeItem(at: directory) }
 
-  private func op(_ json: String) -> AskOp { try! JSONDecoder().decode(AskOp.self, from: Data(json.utf8)) }
-
   private func label(_ text: String, _ x: Double, _ y: Double) -> String {
     #"{"k":"text","x":\#(x),"y":\#(y),"size":9,"text":"\#(text)","color":"777777","width":0.6}"#
   }
@@ -46,21 +37,21 @@ final class AskContactSheetTests: XCTestCase {
     let pages = pagesOps.map { _ in Page(background: .template(.blankLight)) }
     let directory = self.directory.appendingPathComponent(name)
     let opened = try NotebookStorage.open(at: directory, makePages: { pages })
-    let directoryOfPages = Pages(pages.map { AskPageInfo(id: $0.id, size: $0.size) })
-    let draft = DraftDrawing(pages: directoryOfPages, style: InkStyle(colorHex: 0x1A1A1A, penWidth: 1.6, highlightHex: 0xFFD60A))
+    let notebook = AskNotebook(pages: pages.map { AskPageInfo(id: $0.id, size: $0.size) }, askedPage: 1)
+    let draft = DraftDrawing(notebook: notebook, style: InkStyle(colorHex: 0x1A1A1A, penWidth: 1.6, highlightHex: 0xFFD60A))
     var index = 0
     for (pageIndex, ops) in pagesOps.enumerated() {
       for json in ops {
         index += 1
         var withPage = json
         withPage.insert(contentsOf: #""page":\#(pageIndex + 1),"#, at: withPage.index(after: withPage.startIndex))
-        let result = draft.applyDraw(id: "o\(index)", op: op(withPage))
+        let result = draft.applyDraw(id: "o\(index)", op: AskOp(json: JSONValue.parse(Data(withPage.utf8)) ?? .null))
         XCTAssertTrue(result.ok, "\(name): \(json.prefix(80)) -> \(result.error ?? "")")
       }
     }
     let store = StrokeStore()
     let stack = CommandStack(store: store)
-    let command = try XCTUnwrap(draft.keep(into: store))
+    let command = try XCTUnwrap(draft.keep(into: store, existing: Set(pages.map(\.id))))
     stack.perform(command)
     var strokes: [PageID: [Stroke]] = [:]
     for page in pages { strokes[page.id] = store.strokes(on: page.id)?.strokes ?? [] }

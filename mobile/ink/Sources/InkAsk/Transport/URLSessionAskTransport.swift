@@ -4,11 +4,13 @@ import Foundation
 public final class URLSessionAskTransport: AskTransport {
   public let baseURL: URL
   private let session: URLSession
+  private let ownsSession: Bool
 
   /// `baseURL` is the server's address (the owner's orca over the tailnet). The session never times a quiet stream out (an hour without a byte, a day in all:
   /// the client watches the pings itself).
   public init(baseURL: URL, session: URLSession? = nil) {
     self.baseURL = baseURL
+    ownsSession = session == nil
     if let session {
       self.session = session
     } else {
@@ -19,6 +21,9 @@ public final class URLSessionAskTransport: AskTransport {
       self.session = URLSession(configuration: configuration)
     }
   }
+
+  /// A session lives until it is told to end, whoever let go of it.
+  deinit { if ownsSession { session.finishTasksAndInvalidate() } }
 
   public func stream(_ request: AskHTTPRequest) async throws -> AskHTTPStream {
     let urlRequest = try makeRequest(request, accept: "application/x-ndjson")

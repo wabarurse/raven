@@ -52,7 +52,7 @@ final class AskClientTests: XCTestCase {
     let cancelled = await run(ScriptedTransport([connection(.lines([line(1, "done", #""cancelled":true"#)]))]))
     XCTAssertEqual(cancelled.end, .cancelledByServer)
     let events = await run(ScriptedTransport([connection(.lines([line(1, "queued", #""ahead":2"#), line(2, "start"), line(3, "text", #""text":"hi""#), line(4, "done")]))]))
-    XCTAssertEqual(events.sink.events, [.phase(.working), .connected, .phase(.queued(ahead: 2)), .queued(ahead: 2), .phase(.working), .started, .phase(.drawing), .text("hi"), .phase(.ended), .ended(.finished)])
+    XCTAssertEqual(events.sink.events, [.phase(.working), .connected, .phase(.queued(ahead: 2)), .phase(.working), .phase(.drawing), .text("hi"), .phase(.ended), .ended(.finished)])
   }
 
   // MARK: Reconnecting
@@ -119,13 +119,6 @@ final class AskClientTests: XCTestCase {
     XCTAssertEqual(result.end, .finished)
     XCTAssertEqual(transport.streamRequests.map(\.method), [.post, .get])
     XCTAssertEqual(result.sink.ids, ["d1"])
-
-    let pinged = ScriptedTransport([connection(
-      .lines([line(1, "start")]), .wait(0.1), .lines([#"{"t":"ping"}"#]), .wait(0.1), .lines([#"{"t":"ping"}"#]), .wait(0.1),
-      .lines([#"{"t":"ping"}"#, drawLine(2, "d1", smallLine), line(3, "done")]))])
-    let quiet = await run(pinged, configuration: configuration)
-    XCTAssertEqual(quiet.end, .finished)
-    XCTAssertEqual(pinged.streamRequests.count, 1, "pings keep a quiet stream alive")
   }
 
   func testALongSilenceWithPingsIsNotAFailureAndTheClientSaysItIsWorking() async {
@@ -155,19 +148,26 @@ final class AskClientTests: XCTestCase {
       XCTAssertEqual(result.end, .failed(.rejected(status: status, message: "nope \(status)")))
       XCTAssertEqual(transport.streamRequests.count, 1, "\(status) is not retried")
     }
-    let full = ScriptedTransport((0...4).map { _ in .init(status: 503, steps: [.data(Data(#"{"error":"20 questions are waiting"}"#.utf8))]) })
+    let full = ScriptedTransport((0...5).map { _ in .init(status: 503, steps: [.data(Data(#"{"error":"20 questions are waiting"}"#.utf8))]) })
     let waiting = await run(full)
-    XCTAssertEqual(waiting.end, .failed(.unavailable(message: "20 questions are waiting")), "retried, then the server's own words")
-    XCTAssertEqual(full.streamRequests.count, AskClientConfiguration.quick.maximumFailedAttempts + 1)
+    XCTAssertEqual(waiting.end, .failed(.unavailable(message: "20 questions are waiting")), "tried again for a moment, then the server's own words")
+    XCTAssertEqual(full.streamRequests.count, 3)
     let busy = ScriptedTransport([.init(status: 503), .init(status: 429), connection(.lines([line(1, "done")]))])
     let recovered = await run(busy)
     XCTAssertEqual(recovered.end, .finished)
     XCTAssertEqual(busy.streamRequests.count, 3)
 
+    let reloading = ScriptedTransport([connection(.lines([line(1, "start")]), .fail), .init(status: 503), .init(status: 502), .init(status: 502), connection(.lines([line(2, "done")]))])
+    let resumed = await run(reloading)
+    XCTAssertEqual(resumed.end, .finished, "an accepted ask outlives a plugin reload: the short limit is for the question only")
+
     let down = ScriptedTransport([])
     let gone = await run(down)
     XCTAssertEqual(gone.end, .failed(.unreachable))
-    XCTAssertEqual(down.streamRequests.count, AskClientConfiguration.quick.maximumFailedAttempts + 1)
+    XCTAssertEqual(down.streamRequests.count, 3)
+    let asleep = ScriptedTransport([.init(stalls: true), connection(.lines([line(1, "done")]))])
+    let woken = await run(asleep)
+    XCTAssertEqual(woken.end, .finished, "a server that does not even answer is tried again, not waited for")
 
     let lost = ScriptedTransport([connection(.lines([line(1, "start"), drawLine(2, "d1", smallLine)]), .fail), .init(status: 404)])
     let afterRestart = await run(lost)
@@ -209,7 +209,7 @@ final class AskClientTests: XCTestCase {
     let transport = ScriptedTransport([connection(.lines([line(1, "need", fields), line(2, "need", fields)]), .wait(0.25), .lines([line(3, "done")]))])
     let result = await run(transport, pages: pages)
     XCTAssertEqual(result.end, .finished)
-    XCTAssertEqual(pages.requests, [PageNeed(kind: .page, pages: [3, 4, 5, 6], width: 2000)])
+    XCTAssertEqual(pages.requests, [PageNeed(kind: .page, pages: [3, 4, 5, 6], width: 2000, maximumPNGBytes: 2_347_008)])
     let replies = transport.sent(to: "/result")
     XCTAssertEqual(replies.count, 1)
     let image = replies[0].json?["images"]?.array?.first
@@ -239,6 +239,24 @@ final class AskClientTests: XCTestCase {
       XCTAssertEqual(reply?["ok"]?.bool, false, name)
       XCTAssertNotNil(reply?["error"]?.string, name)
     }
+  }
+
+  func testAPictureIsScaledDownUntilItFitsOrGivenUp() async throws {
+    let tried = Tried()
+    // 4 bytes a pixel of a square page: 16 MB at 2000 px.
+    let png = try await AskPicture.fit(longSide: 3000) { side in
+      XCTAssertFalse(Thread.isMainThread)
+      tried.add(side)
+      return pngStub(width: side, height: side, padding: side * side * 4)
+    }
+    XCTAssertLessThanOrEqual(png.count, AskPicture.maximumPNGBytes)
+    XCTAssertEqual(tried.sides.first, 2000)
+    XCTAssertEqual(tried.sides.count, 2, "the size of the first says how small the second must be")
+    XCTAssertGreaterThan(tried.sides[1], 850)
+    do {
+      _ = try await AskPicture.fit(longSide: 2000, maximumBytes: 1000) { pngStub(width: $0, height: 10, padding: 5000) }
+      XCTFail("never small enough")
+    } catch { XCTAssertTrue(error is AskPicture.DoesNotFit) }
   }
 
   // MARK: Ending on this side
@@ -281,7 +299,7 @@ final class AskClientTests: XCTestCase {
       ("picture too wide", pngStub(width: 2001, height: 10)),
       ("picture too tall", pngStub(width: 10, height: 2500)),
       ("not a PNG", Data("hello".utf8)),
-      ("body over 12 MB", pngStub(padding: 10 * 1024 * 1024)),
+      ("picture over 5 MB of base64", pngStub(padding: AskPicture.maximumPNGBytes)),
     ]
     for (name, png) in cases {
       let transport = ScriptedTransport([])
@@ -300,6 +318,13 @@ private final class StopOnFirstDraw: AskClientObserver {
   nonisolated func askClient(_ client: AskClient, didEmit event: AskEvent) {
     if case .drew = event { MainActor.assumeIsolated { self.client.stop() } }
   }
+}
+
+private final class Tried: @unchecked Sendable {
+  private let lock = NSLock()
+  private var list: [Int] = []
+  var sides: [Int] { lock.withLock { list } }
+  func add(_ side: Int) { lock.withLock { list.append(side) } }
 }
 
 private final class Counter: @unchecked Sendable {
