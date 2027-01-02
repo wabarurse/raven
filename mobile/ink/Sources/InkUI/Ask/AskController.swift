@@ -70,7 +70,7 @@ public final class AskController: AskSessionObserver {
       style: { InkStyle(colorHex: 0x1F6FEB, penWidth: min(max(pen.configuration.thickness, 1.5), 4)) })
     builder = AskRequestBuilder(
       strokes: context.strokes, images: context.images, pen: pen,
-      notebook: { weakSelf?.notebook() ?? ("", "Notebook") }, snapshot: { weakSelf?.stack.newestPages }, submitPicture: picture)
+      notebook: { weakSelf?.notebook() ?? ("", "Notebook") }, snapshot: { weakSelf?.stack.newestNotebook }, submitPicture: picture)
     weakSelf = self
     session = AskSession(requests: builder, drafts: stack) { [weak self] sink in self?.makeClient(sink: sink) }
     session.observers.add(self)
@@ -116,8 +116,11 @@ public final class AskController: AskSessionObserver {
 
   private func makeClient(sink: AskDrawSink) -> AskClient? {
     guard let url = baseURL() else { return nil }
-    let pages = document.pages
-    let provider = NotebookPageImages(pages: pages, storage: storage, assets: assets, previewer: previewer, flush: flush)
+    let document = document
+    // The pictures the agent asks for are numbered by the notebook as it is now, the one the draft of this ask is made from.
+    let provider = NotebookPageImages(
+      notebook: stack.notebook(for: sink) ?? AskNotebook(pages: document.pages.map { AskPageInfo(id: $0.id, size: $0.size) }, askedPage: 1),
+      page: { id in document.pages.first { $0.id == id } }, storage: storage, assets: assets, previewer: previewer, flush: flush)
     return AskClient(transport: makeTransport(url), sink: sink, pageImages: provider)
   }
 

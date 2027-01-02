@@ -12,8 +12,8 @@ final class AskDraftStack: AskDraftHost {
     let draft: DraftDrawing
     let playback: DraftPlayback
     let display: AskDraftDisplay
-    let pages: [AskPageInfo]
-    let askedPage: Int
+    /// The notebook as it was when this ask was sent: what its page numbers mean.
+    let notebook: AskNotebook
   }
 
   private(set) var entries: [Entry] = []
@@ -42,18 +42,20 @@ final class AskDraftStack: AskDraftHost {
   }
 
   /// The notebook as the newest draft saw it (the request of that ask says the same).
-  var newestPages: (pages: [AskPageInfo], askedPage: Int)? { entries.last.map { ($0.pages, $0.askedPage) } }
+  var newestNotebook: AskNotebook? { entries.last?.notebook }
+
+  /// The notebook the draft `sink` was made for.
+  func notebook(for sink: AskDrawSink) -> AskNotebook? { entries.first { $0.draft === sink }?.notebook }
 
   func beginDraft() -> AskDrawSink {
-    let snapshot = pages()
-    let asked = askedPage()
-    let draft = DraftDrawing(pages: snapshot, askedPage: asked, style: style())
+    let notebook = AskNotebook(pages: pages(), askedPage: askedPage())
+    let draft = DraftDrawing(notebook: notebook, style: style())
     let playback = DraftPlayback(draft: draft, clock: clock)
     let display = AskDraftDisplay(store: store)
     display.onReveal = { [weak self] boxes in self?.onReveal?(boxes) }
     display.onBusyChange = { [weak self] _ in self?.refreshBusy() }
     playback.observers.add(display)
-    entries.append(Entry(draft: draft, playback: playback, display: display, pages: snapshot, askedPage: asked))
+    entries.append(Entry(draft: draft, playback: playback, display: display, notebook: notebook))
     return draft
   }
 

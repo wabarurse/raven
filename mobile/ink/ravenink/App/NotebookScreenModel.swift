@@ -35,8 +35,9 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   init(id: UUID, context: InkNotebookContext, onSaved: @escaping () -> Void) {
     self.id = id
     self.context = context
-    controller = NotebookViewController(context: context, embedded: true)
-    askBar = AskBarModel(controller: controller.ask)
+    let screen = NotebookViewController(context: context, embedded: true)
+    controller = screen
+    askBar = MainActor.assumeIsolated { AskBarModel(controller: screen.ask) }   // the app makes this on the main thread
     configuration = context.configuration.configuration
     eraser = context.eraser.configuration
     activeTool = context.options.tool.map { ToolID($0) } ?? .pen
@@ -61,7 +62,7 @@ final class NotebookScreenModel: ObservableObject, Identifiable, PenConfiguratio
   /// Where ask talks to (Settings' address) and what it is asking about; with no address "Ask" calls `needsAddress` (the app opens Settings).
   func configureAsk(settings: AskSettings, title: @escaping () -> String, needsAddress: @escaping () -> Void) {
     let id = self.id.uuidString.lowercased()
-    askBar.configure(settings: settings, notebook: { (id, title()) }, needsAddress: needsAddress)
+    MainActor.assumeIsolated { askBar.configure(settings: settings, notebook: { (id, title()) }, needsAddress: needsAddress) }
   }
 
   /// "Go to content": the camera on what is written on the page in view (or its top when it is empty).

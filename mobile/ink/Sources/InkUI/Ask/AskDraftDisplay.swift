@@ -36,7 +36,7 @@ final class AskDraftDisplay: DraftPlaybackObserver {
 
   private func shown(_ play: PlayedStroke) -> Stroke {
     let stroke = play.stroke
-    let group = stroke.group.map { shownID(of: $0, on: play.page) }
+    let group = shownID(of: stroke.group, on: play.page)
     return Stroke(id: shownID(of: stroke.id, on: play.page), color: Self.dimmed(stroke.color), nodes: stroke.nodes, group: group)
   }
 

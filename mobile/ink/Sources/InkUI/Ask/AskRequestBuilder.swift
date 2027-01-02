@@ -30,11 +30,11 @@ final class AskRequestBuilder: AskRequestSource {
   private let images: ImageStore
   private let pen: PenConfigurationStore
   private let notebook: () -> (id: String, title: String)
-  private let snapshot: () -> (pages: [AskPageInfo], askedPage: Int)?
+  private let snapshot: () -> AskNotebook?
   private let submitPicture: (PageID, Rect, Double) -> NotebookRenderer.PendingImage?
 
   init(strokes: StrokeStore, images: ImageStore, pen: PenConfigurationStore, notebook: @escaping () -> (id: String, title: String),
-       snapshot: @escaping () -> (pages: [AskPageInfo], askedPage: Int)?, submitPicture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?) {
+       snapshot: @escaping () -> AskNotebook?, submitPicture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?) {
     self.strokes = strokes
     self.images = images
     self.pen = pen
@@ -46,7 +46,7 @@ final class AskRequestBuilder: AskRequestSource {
   func makeRequest(id: String, question: String) async throws -> AskRequest {
     guard let area else { throw AskProblem.selection("lasso something first") }
     guard let seen = snapshot(), let index = seen.pages.firstIndex(where: { $0.id == area.page }) else { throw AskProblem.selection("that page is gone") }
-    let page = seen.pages[index]
+    let page = seen.pages[index]   // the page as it was when the question was sent: a page that grew since is asked about at its size then
     guard let plan = SelectionPicturePlan(area: area.box, pageSize: page.size) else { throw AskProblem.selection("that area is not on the page any more") }
 
     // What is on the page, as boxes, taken now on the main thread (value copies); the emptiest areas are found off it.
@@ -60,7 +60,7 @@ final class AskRequestBuilder: AskRequestSource {
       guard let image = pending.image?.finish(), let png = PNGEncoder.encode(image) else { throw AskProblem.selection("couldn't picture that area") }
       return png
     }
-    let png = try await AskPicture.fit(longSide: plan.firstLongSide, maximumBytes: AskPictureLimits.selectionBytes, render: render)
+    let png = try await AskPicture.fit(longSide: plan.firstLongSide, render: render)
     let free = await freeTask.value.map { WireRect(x: $0.minX, y: $0.minY, w: $0.width, h: $0.height) }
     let width = PNGEncoder.size(ofPNG: png)?.width ?? Int(plan.rect.width * plan.pixelsPerUnit(longSide: plan.firstLongSide))
     let color = pen.configuration.color

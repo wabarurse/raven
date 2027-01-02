@@ -17,7 +17,8 @@ final class NotebookPageImages: PageImageProvider {
   /// Brings the notebook's file up to date with what is on the screen (a stroke in progress included); returns when it is written.
   typealias Flush = @Sendable () async -> Void
 
-  private let pages: [Page]
+  private let notebook: AskNotebook
+  private let currentPage: @Sendable (PageID) -> Page?
   private let storage: NotebookStorage?
   private let assets: AssetStore
   private let flush: Flush
@@ -37,8 +38,9 @@ final class NotebookPageImages: PageImageProvider {
     }
   }
 
-  init(pages: [Page], storage: NotebookStorage?, assets: AssetStore, previewer: PreviewerBox, flush: @escaping Flush) {
-    self.pages = pages
+  init(notebook: AskNotebook, page: @escaping @Sendable (PageID) -> Page?, storage: NotebookStorage?, assets: AssetStore, previewer: PreviewerBox, flush: @escaping Flush) {
+    self.notebook = notebook
+    currentPage = page
     self.storage = storage
     self.assets = assets
     self.previewer = previewer
@@ -47,9 +49,15 @@ final class NotebookPageImages: PageImageProvider {
 
   struct Unavailable: Error {}
 
+  /// The page as it is drawn now, found by the id the snapshot gives its number.
+  private func pageToDraw(_ number: Int) -> Page {
+    guard let id = notebook.page(number: number)?.id, let page = currentPage(id) else { return Page(size: Vec2(612, 792), background: .template(.blankDark)) }
+    return page
+  }
+
   func images(for need: PageNeed) async throws -> [PageImage] {
     guard storage != nil else { throw Unavailable() }
-    let wanted = need.pages.filter { pages.indices.contains($0 - 1) }
+    let wanted = need.pages.filter { notebook.page(number: $0).flatMap { currentPage($0.id) } != nil }
     guard !wanted.isEmpty else { throw Unavailable() }
     await flush()
     switch need.kind {
@@ -68,7 +76,7 @@ final class NotebookPageImages: PageImageProvider {
   // MARK: One page
 
   private func pagePicture(number: Int, width: Int, maximumBytes: Int) async throws -> PageImage {
-    let page = pages[number - 1]
+    let page = pageToDraw(number)
     let aspect = page.size.y / max(page.size.x, 1)
     let longSide = min(max(Int((aspect > 1 ? Double(width) * aspect : Double(width)).rounded()), 64), 2000)
     let png = try await AskPicture.fit(longSide: longSide, maximumBytes: maximumBytes) { [self] side in
@@ -77,7 +85,7 @@ final class NotebookPageImages: PageImageProvider {
     }
     let size = PNGEncoder.size(ofPNG: png) ?? (width, Int(Double(width) * aspect))
     let free = await onQueue { self.freeAreas(of: page) }
-    return PageImage(page: number, png: png, width: size.width, height: size.height, unitsWidth: page.size.x, unitsHeight: page.size.y, free: free)
+    return PageImage(page: number, png: png, width: size.width, height: size.height, unitsWidth: notebook.page(number: number)?.size.x ?? page.size.x, unitsHeight: notebook.page(number: number)?.size.y ?? page.size.y, free: free)
   }
 
   private func render(_ page: Page, width: Int) throws -> Data {
@@ -96,7 +104,7 @@ final class NotebookPageImages: PageImageProvider {
   // MARK: The overview
 
   private func contactSheet(numbers: [Int], width: Int, maximumBytes: Int) async throws -> PageImage {
-    let first = pages[numbers[0] - 1]
+    let first = pageToDraw(numbers[0])
     let layout = ContactSheetLayout(pages: numbers, aspect: first.size.y / max(first.size.x, 1), width: width)
     let png = try await AskPicture.fit(longSide: max(layout.width, layout.height), maximumBytes: maximumBytes) { [self] side in
       let scale = min(Double(side) / Double(max(layout.width, layout.height)), 1)
@@ -118,7 +126,7 @@ final class NotebookPageImages: PageImageProvider {
       try autoreleasepool {
         let target = flipped(tile.picture)
         let pixelWidth = max(Int(target.width.rounded()), 16)
-        let png = try render(pages[tile.page - 1], width: pixelWidth)
+        let png = try render(pageToDraw(tile.page), width: pixelWidth)
         if let source = CGImageSourceCreateWithData(png as CFData, nil),
            let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: max(target.width, target.height).rounded(.up)] as CFDictionary) {
           context.draw(image, in: target)
