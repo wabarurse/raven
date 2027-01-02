@@ -53,9 +53,10 @@ final class AskRequestBuilder: AskRequestSource {
     guard let plan = SelectionPicturePlan(area: area.box, pageSize: page.size) else { throw AskProblem.selection("that area is not on the page any more") }
 
     // What is on the page, as boxes, taken now on the main thread (value copies); the emptiest areas are found off it.
-    let occupied = FreeSpaceFinder.occupiedRects(of: strokes.strokes(on: page.id)?.strokes ?? []) + images.images(on: page.id).map { $0.bounds } + [plan.rect]
+    let ink = strokes.strokes(on: page.id)?.strokes ?? []
+    let pictures = images.images(on: page.id).map { $0.bounds } + [plan.rect]
     let size = page.size
-    let freeTask = Task.detached(priority: .userInitiated) { FreeSpaceFinder.largestEmptyRects(pageSize: size, occupied: occupied) }
+    let freeTask = Task.detached(priority: .userInitiated) { FreeSpaceFinder.largestEmptyRects(pageSize: size, occupied: FreeSpaceFinder.occupiedRects(of: ink) + pictures) }
 
     let render: @Sendable (Int) async throws -> Data = { [weak self] longSide in
       let perUnit = plan.pixelsPerUnit(longSide: longSide)

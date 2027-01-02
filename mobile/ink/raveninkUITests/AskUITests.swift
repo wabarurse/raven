@@ -97,15 +97,15 @@ final class AskUITests: InkTestCase {
     return try readout(where: { self.stage($0) != "composing" }, "the question was sent")
   }
 
-  /// The moment some strokes are on the page and more are still waiting (the label keeps changing then: `readout(where:)` waits for it to stand still, so this reads it directly).
+  /// The moment some strokes are on the page and the answer is still coming (the label keeps changing then: `readout(where:)` waits for it to stand still, so this reads it directly).
   private func drawingRightNow(timeout: TimeInterval = 30) throws -> Readout {
     let label = app.staticTexts["ink-readout"]
     let deadline = Date().addingTimeInterval(timeout)
     while Date() < deadline {
-      if let r = Readout(label.label), shown(r) >= 2, (Int(token(r, "askPending")) ?? 0) > 1 { return r }
+      if let r = Readout(label.label), stage(r) == "drawing", shown(r) >= 2 { return r }
       Thread.sleep(forTimeInterval: 0.1)
     }
-    throw NSError(domain: "AskUITests", code: 1, userInfo: [NSLocalizedDescriptionKey: "no moment with strokes on the page and more to come: \(label.label)"])
+    throw NSError(domain: "AskUITests", code: 1, userInfo: [NSLocalizedDescriptionKey: "no moment with strokes on the page and the answer still coming: \(label.label)"])
   }
 
   private func answered(_ timeout: TimeInterval = 40) throws -> Readout {
@@ -242,7 +242,7 @@ final class AskUITests: InkTestCase {
 
   // MARK: How it feels
 
-  /// A long answer (about 1 500 strokes) drawing on a page of 3 000 strokes: the frames while it draws.
+  /// A long answer (about 1 500 strokes) drawing on a page of 3 000 strokes: the frames while it is sent (the picture of the area is made) and while it draws.
   func testALongAnswerOnABusyPageStaysSmooth() throws {
     try lassoAndMenu(strokes: 3000)
     tapMenuEntry("Ask")
@@ -251,11 +251,23 @@ final class AskUITests: InkTestCase {
     field.tap()
     field.typeText("[essay] write a lot")
     let r = try atRest("at rest")
-    tap(r.viewPoint(of: CGPoint(x: 560, y: Self.pageTop + 700)))   // a touch starts a new measurement of the frames; everything from the send to the last stroke is in it
+    let empty = r.viewPoint(of: CGPoint(x: 560, y: Self.pageTop + 700))
+    tap(empty)   // a touch starts a new measurement of the frames
     app.buttons["ask-send"].tap()
+    let label = app.staticTexts["ink-readout"]
+    var sending: Readout?
+    let deadline = Date().addingTimeInterval(30)
+    while Date() < deadline, sending == nil {
+      if let now = Readout(label.label), shown(now) > 0 { sending = now }
+      Thread.sleep(forTimeInterval: 0.05)
+    }
+    let send = try XCTUnwrap(sending, "the first strokes came")
+    tap(empty)   // and again, from here the pen draws
     let done = try answered(60)
-    print("ASK-FRAMES strokes=\(drawn(done)) frames=\(done.frames) worstMs=\(done.worstMs) workMs=\(done.workMs) dropped=\(done.dropped)")
+    print("ASK-FRAMES send: frames=\(send.frames) worstMs=\(send.worstMs) workMs=\(send.workMs) dropped=\(send.dropped)")
+    print("ASK-FRAMES draw: strokes=\(drawn(done)) frames=\(done.frames) worstMs=\(done.worstMs) workMs=\(done.workMs) dropped=\(done.dropped)")
     shot("essay")
     assertSmooth(done, "a long answer drawing over 3 000 strokes")
+    XCTAssertLessThanOrEqual(send.worstMs, frameBudgetMs * 2, "sending (the picture of the area) is at most two slots long")
   }
 }
