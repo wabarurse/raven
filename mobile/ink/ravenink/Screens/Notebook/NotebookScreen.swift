@@ -37,7 +37,6 @@ struct NotebookScreen: View {
         NotebookCanvas(model: model, hud: app.hud)
         PagePill(index: model.pageIndex, count: model.pageCount).padding(16).allowsHitTesting(false)
       }
-      .overlay(alignment: .top) { AskHintChip(model: model.askBar).padding(.top, 12) }
       .clipped()
       // The question bar sits under the pages and over the keyboard (the pages shrink to what is left; his view is never moved by it).
       AskBar(model: model.askBar)

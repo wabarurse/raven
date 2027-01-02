@@ -13,13 +13,16 @@ final class AskCard {
   let builder: AskRequestBuilder
   /// The paper the card is drawn on (the asked page's, what the owner sees), so the answer's colours can be read on it.
   let paper: RGBA
+  /// The lasso that was drawn, page units (the mark on the page while the bar is on this card).
+  let outline: [Vec2]
   private(set) var height: Double
   /// The card's content changed (size, ink, status): the view draws it again.
   var onChange: (() -> Void)?
 
-  init(record: AskCardRecord, paper: RGBA, session: AskSession, drafts: AskCardDrafts, builder: AskRequestBuilder) {
+  init(record: AskCardRecord, paper: RGBA, outline: [Vec2], session: AskSession, drafts: AskCardDrafts, builder: AskRequestBuilder) {
     self.record = record
     self.paper = paper
+    self.outline = outline
     self.session = session
     self.drafts = drafts
     self.builder = builder

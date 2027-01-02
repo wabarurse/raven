@@ -33,6 +33,8 @@ public struct AskSessionState: Equatable {
   /// Who the server picked to answer (a small quiet name in the card's header); nil before the answer starts.
   public var bubble: String?
 
+  public init() {}
+
   public var canSend: Bool {
     guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
     switch stage {

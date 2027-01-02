@@ -47,9 +47,9 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// The lasso's selection: its state (drawn by the renderer, followed by the menu and the HUD) and what it does to the notebook.
   public let selectionController: SelectionController
   private let menuController: SelectionMenuController
-  /// The answer's ink (an ask that is not decided yet): drawn over the pages by the renderer, never part of the notebook.
-  private let askDraftStore = StrokeStore()
-  /// "Ask" on this notebook (the question bar's model, the mark on the page, the drafts).
+  /// The Metal objects of the notebook's renderer, shared with the ask cards' own renderers.
+  private var metalContext: MetalContext?
+  /// "Ask" on this notebook (the question bar's model, the mark on the page, the cards).
   public private(set) lazy var ask: AskController = makeAsk()
   /// Pictures onto pages (the photo picker, the pasteboard, a test's generated picture).
   private var insertion: ImageInsertionController?
@@ -155,9 +155,10 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 
     do {
       let context = try MetalContext(unionFetch: options.unionFetch)
+      metalContext = context
       context.configure(metalView.metalLayer)
       renderer = try NotebookRenderer.contentRenderer(
-        context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets), pdf: CGPDFPageRasterizer(assets: self.context.assets), draft: askDraftStore)
+        context: context, content: content, pixels: AssetPixelSource(assets: self.context.assets), pdf: CGPDFPageRasterizer(assets: self.context.assets))
       renderer?.cursor = toolCursor
       renderer?.selection = selectionController.state
       if let renderer { idleWork = makeIdleWork(renderer: renderer) }
@@ -181,7 +182,6 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     }
     coordinator.toolCursorDidChange(toolCursor)
     toolCursor.observers.add(coordinator)
-    askDraftStore.observers.add(coordinator)
     ask.install(in: metalView)
     selectionController.state.observers.add(coordinator)
     selectionController.state.observers.add(self)
@@ -290,7 +290,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
   /// the canvas.)
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
     guard let view = touch.view else { return true }
-    return !view.isDescendant(of: picker) && !pictureChrome.owns(view)
+    return !view.isDescendant(of: picker) && !pictureChrome.owns(view) && !ask.owns(view)
   }
 
   public func inkPreferencesDidChange(_ preferences: InkPreferences) {
@@ -967,25 +967,16 @@ extension NotebookViewController {
   /// Hands `AskController` what it needs of this screen: the camera and layout, a picture of part of a page, the frame loop.
   fileprivate func makeAsk() -> AskController {
     let controller = AskController(
-      store: askDraftStore, context: context, selection: selectionController, pen: penConfiguration,
+      context: context, selection: selectionController, pen: penConfiguration,
       layout: { [weak self] in self?.session.layout ?? NotebookLayout(pages: []) },
       camera: { [weak self] in self?.session.movement.camera ?? Camera(centre: .zero, zoom: 1, viewport: .zero) },
       picture: { [weak self] page, rect, perUnit in
         guard let self else { return nil }
         return self.renderer?.submitRegion(scene: self.session.scene, page: page, rect: rect, pixelsPerUnit: perUnit)
       },
-      wake: { [weak self] in self?.coordinator?.setNeedsRender() })
+      metal: { [weak self] in self?.metalContext },
+      wake: { [weak self] in self?.coordinator?.wake() })
     controller.onChange = { [weak self] in self?.refreshReadout() }
-    controller.onGoTo = { [weak self] hint in
-      guard let self else { return }
-      let frames = self.session.layout.frames
-      if frames.indices.contains(hint.pageNumber - 1), hint.pageNumber - 1 != self.session.currentPageIndex {
-        self.session.movement.glide(toTopOf: frames[hint.pageNumber - 1])
-      } else {
-        self.session.movement.jump(to: hint.camera(from: self.session.movement.camera))
-      }
-      self.coordinator?.setNeedsRender()
-    }
     return controller
   }
 }
@@ -1008,7 +999,7 @@ extension NotebookViewController: SelectionMenuController.Host {
 
   func menuDidAct() { refreshReadout() }
   func menuAsk() { ask.beginFromSelection() }
-  var menuCanAsk: Bool { !ask.session.state.stage.isRunning }
+  var menuCanAsk: Bool { true }
   func menuPictureData(for asset: AssetID) -> Data? { try? context.assets.data(for: asset) }
 
 }
