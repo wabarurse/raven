@@ -291,8 +291,6 @@ const scripts: Record<string, Script> = {
   replay: async (ctx) => {
     const name = /\[replay\]\s*([\w.-]+)/.exec(ctx.seen.question)?.[1] ?? "";
     const reply = await Bun.file(`${settingsFrom(Bun.argv.slice(2)).replayDir}/${name}.jsonl`).text();
-    const think = Number(/\[think(\d+)\]/.exec(ctx.seen.question)?.[1] ?? "0");
-    await ctx.wait(think);
     await ctx.text(reply.endsWith("\n") ? reply : `${reply}\n`);
   },
 };
@@ -400,6 +398,7 @@ function startServer(settings: Settings) {
           await write(": keep-alive\n\n");
           await write(chunk({ role: "assistant", content: "" }, null, { raven: { bubble: { name: "sage", desc: "explains with a drawing" } } }));
           try {
+            await sleep(Number(/\[think(\d+)\]/.exec(question)?.[1] ?? "0") * settings.speed);
             await chosen.script(context);
           } finally {
             clearInterval(beat);

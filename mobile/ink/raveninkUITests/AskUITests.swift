@@ -1,15 +1,18 @@
 import XCTest
 import UIKit
 
-/// "Ask", end to end against the fake orca (`scripts/fake-orca.ts`, started by `scripts/test-ask-ui.sh` on 127.0.0.1:8917 and nowhere else): lasso a
-/// part of a page, Ask, type a question, and watch the drawing arrive as a draft, then Keep (and undo), Clear, close the bar while it runs, a dropped
-/// connection, an error and Ask again, a follow-up, and Ask with no address. The fake picks its script from the question
-/// (`[drop] why?`). What is proved here is what the screens add to the engine's own tests (the client, the draft and the playback are tested on the Mac):
-/// the menu entry, the bar, the mark, the draft over the page and the decisions. Each run takes the simulator's screenshots into
-/// `ASK_SHOTS_DIR` when it is set (`TEST_RUNNER_ASK_SHOTS_DIR`).
+/// "Ask", end to end against the fake orca (`scripts/fake-orca.ts`, started by `scripts/test-ask-ui.sh` on 127.0.0.1:8917 and nowhere else): lasso a part of a page,
+/// Ask, type a question, and watch the answer being drawn on a card of its own beside the area (the page is never drawn on), then delete the card at every moment of
+/// its life (and undo it), collapse, move and resize it, write on the page around it, follow up below the earlier answer, a dropped connection and an error, two cards,
+/// and Ask with no address. The fake picks its script from the question (`[drop] why?`). What is proved here is what the screens add to the engine's own tests (the
+/// client, the drafts and the playback are tested on the Mac). Each run takes the simulator's screenshots into `ASK_SHOTS_DIR` when it is set
+/// (`TEST_RUNNER_ASK_SHOTS_DIR`).
 final class AskUITests: InkTestCase {
   static let fake = ProcessInfo.processInfo.environment["RAVEN_ASK_FAKE_URL"] ?? "http://127.0.0.1:8917"
   static let shots = ProcessInfo.processInfo.environment["ASK_SHOTS_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+  /// A small area near the left edge of page 1 (a card fits to its right) and a wide one (no room at either side: the card goes below).
+  static let small = CGRect(x: 20, y: 200, width: 180, height: 180)
+  static let wide = CGRect(x: 40, y: 500, width: 520, height: 120)
   static func filled(_ strokes: Int) -> [String] { ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_STROKES", "\(strokes)"] }
 
   /// The readout before anything was asked (`strokes` counts what the last frame drew: the draft's ink too while it is up).
@@ -30,6 +33,16 @@ final class AskUITests: InkTestCase {
     try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
     try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(device)-\(name).png"))
+  }
+
+  private var drawing: XCUIElement { app.descendants(matching: .any)["ask-card-drawing"] }
+  private var status: XCUIElement { app.staticTexts["ask-card-status"] }
+
+  private func drag(from: CGPoint, by delta: CGPoint, over duration: TimeInterval = 0.5) {
+    var f = MultiTouch.Finger(start: from, lift: 0)
+    f.move(to: CGPoint(x: from.x + delta.x, y: from.y + delta.y), over: duration)
+    f.hold(until: duration + 0.2)
+    MultiTouch.perform([f], settle: 0.6)
   }
 
   private func path(_ points: [CGPoint], over duration: TimeInterval) -> MultiTouch.Finger {
@@ -58,17 +71,18 @@ final class AskUITests: InkTestCase {
 
   /// Launches on a filled first page, lassoes part of it and opens the lasso's menu.
   @discardableResult
-  private func lassoAndMenu(address: Bool = true, strokes: Int = 300, extra: [String] = []) throws -> Readout {
+  private func lassoAndMenu(address: Bool = true, strokes: Int = 300, area: CGRect = Self.small, extra: [String] = []) throws -> Readout {
+    baseline = nil
     try launch(pages: 3, extra: Self.filled(strokes) + (address ? ["-RAVENINK_FAKE_ORCA", Self.fake] : []) + extra)
-    return try lassoAndMenuAgain()
+    return try lassoAndMenuAgain(area: area)
   }
 
   /// A loop round part of the first page, then a tap inside it: the lasso's menu (the app is already running).
   @discardableResult
-  private func lassoAndMenuAgain() throws -> Readout {
+  private func lassoAndMenuAgain(area: CGRect = Self.small) throws -> Readout {
     let r = try atRest("at rest")
-    baseline = r
-    let a = r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 200)), b = r.viewPoint(of: CGPoint(x: 340, y: Self.pageTop + 440))
+    if baseline == nil { baseline = r }
+    let a = r.viewPoint(of: CGPoint(x: area.minX, y: Self.pageTop + area.minY)), b = r.viewPoint(of: CGPoint(x: area.maxX, y: Self.pageTop + area.maxY))
     MultiTouch.perform([path(rectangle(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)), over: 1.6)], settle: 0.8)
     let selected = try readout(where: { $0.selected > 0 && !$0.selLifted && !$0.loopUp }, "the loop selected something")
     let box = try XCTUnwrap(selected.selViewBox)
@@ -78,8 +92,8 @@ final class AskUITests: InkTestCase {
 
   /// Lasso, Ask, type the question, Send. Returns when the bar shows it is working.
   @discardableResult
-  private func ask(_ question: String, address: Bool = true, extra: [String] = []) throws -> Readout {
-    try lassoAndMenu(address: address, extra: extra)
+  private func ask(_ question: String, address: Bool = true, area: CGRect = Self.small, extra: [String] = []) throws -> Readout {
+    try lassoAndMenu(address: address, area: area, extra: extra)
     return try askFromMenu(question)
   }
 
@@ -88,11 +102,12 @@ final class AskUITests: InkTestCase {
   private func askFromMenu(_ question: String) throws -> Readout {
     tapMenuEntry("Ask")
     XCTAssertTrue(app.otherElements["ask-bar"].waitForExistence(timeout: 5), "the bar opens")
+    XCTAssertTrue(drawing.waitForExistence(timeout: 5), "a card opens beside the area")
     let field = app.textFields["ask-field"]
     XCTAssertTrue(field.waitForExistence(timeout: 5))
     field.tap()
     field.typeText(question)
-    shot("bar-open")
+    shot("card-open")
     app.buttons["ask-send"].tap()
     return try readout(where: { self.stage($0) != "composing" }, "the question was sent")
   }
@@ -137,99 +152,161 @@ final class AskUITests: InkTestCase {
 
   // MARK: The flow
 
-  func testAskDrawKeepUndo() throws {
-    let before = try ask("[slow] what is this?")
+  func testTheAnswerIsDrawnOnACardBesideTheArea() throws {
+    let before = try ask("[slow] [think4000] what is this?")
     let base = baseline.strokes
-    let working = try readout(where: { ["working", "drawing", "answered"].contains(self.stage($0)) }, "it is working")
-    XCTAssertEqual(working.selected, 0, "the lasso let go of the area")
     XCTAssertTrue(app.otherElements["ask-area"].exists, "the asked area stays marked")
-    shot("working")
-    let drawingNow = try drawingRightNow()
-    XCTAssertEqual(drawingNow.undo, before.undo, "a draft is not his ink: nothing to undo")
-    shot("drawing")
+    let area = app.otherElements["ask-area"].frame, card = drawing.frame
+    XCTAssertGreaterThan(card.minX, area.maxX, "the card sits to the right of the area")
+    XCTAssertTrue(status.waitForExistence(timeout: 5), "the card says it is thinking, calmly")
+    XCTAssertEqual(status.label, "thinking…")
+    shot("thinking")
+    let working = try drawingRightNow()
+    XCTAssertEqual(working.strokes, base, "the page is not drawn on")
+    XCTAssertEqual(working.undo, before.undo, "nothing of his to undo")
+    XCTAssertGreaterThan(drawing.frame.height, card.height, "the card grows with the answer")
+    shot("mid-draw")
     let done = try answered()
-    XCTAssertEqual(done.undo, before.undo, "still a draft: nothing saved, nothing his")
-    XCTAssertTrue(app.buttons["ask-keep"].exists && app.buttons["ask-clear"].exists)
-    XCTAssertTrue(app.staticTexts["ask-text-line"].exists, "the rare text line is one line by the bar")
+    XCTAssertEqual(done.strokes, base, "the page holds the same strokes after the answer")
+    XCTAssertEqual(done.undo, before.undo)
+    XCTAssertEqual(status.label, "that was slow", "the rare text is one line in the card")
+    XCTAssertFalse(app.buttons["ask-keep"].exists, "no draft to keep or clear: the card is the answer")
     shot("answered")
-    let count = drawn(done)
-    app.buttons["ask-keep"].tap()
-    let kept = try readout(where: { self.stage($0) == "closed" && $0.strokes == base + count }, "the bar goes and every stroke of the draft is his ink now")
-    XCTAssertEqual(kept.undo, before.undo + 1, "ONE undo step")
-    XCTAssertEqual(shown(kept), 0, "the draft layer is empty")
-    XCTAssertFalse(app.otherElements["ask-bar"].exists)
-    shot("kept")
-    app.buttons["undo-button"].tap()
-    let undone = try readout(where: { $0.strokes == base }, "one undo takes the whole drawing off")
-    XCTAssertEqual(undone.undo, before.undo)
   }
 
-  func testClearLeavesNothing() throws {
-    let before = try ask("[burst] draw something")
+  /// A card goes at any moment, with one tap and no question: thinking, drawing, answered. A running ask's connection is closed, and one undo brings the card back.
+  func testDeleteIsOneTapAtEveryMomentAndUndoBringsTheCardBack() throws {
+    let cases: [(name: String, script: String, ready: (AskUITests) throws -> Int, running: Bool)] = [
+      ("while it thinks", "[late]", { test in XCTAssertTrue(test.status.waitForExistence(timeout: 5)); XCTAssertEqual(test.status.label, "thinking…"); return 0 }, true),
+      ("while it draws", "[slow]", { test in _ = try test.drawingRightNow(); return 0 }, true),
+      ("when it is answered", "[burst]", { test in test.shown(try test.answered()) }, false),
+    ]
+    for item in cases {
+      let before = try ask("\(item.script) delete me")
+      let shownBefore = try item.ready(self)
+      app.buttons["ask-card-delete"].tap()
+      let gone = try readout(where: { $0.raw.contains("cards=0") }, "\(item.name): the card is gone")
+      XCTAssertEqual(gone.undo, before.undo + 1, "\(item.name): one undo step")
+      XCTAssertFalse(drawing.exists, "\(item.name): its picture is gone")
+      if item.running {
+        XCTAssertEqual(try latestAsk(until: { $0["closed"] as? Bool == true })["closed"] as? Bool, true, "\(item.name): the server sees the connection go")
+      }
+      shot("deleted-\(item.running ? "running" : "answered")")
+      app.buttons["undo-button"].tap()
+      let back = try readout(where: { $0.raw.contains("cards=1") }, "\(item.name): undo brings the card back")
+      XCTAssertEqual(back.undo, before.undo, "\(item.name): the step was undone")
+      XCTAssertTrue(drawing.waitForExistence(timeout: 5))
+      if !item.running { XCTAssertEqual(shown(try readout(where: { self.shown($0) > 0 }, "its answer is drawn again")), shownBefore, "\(item.name): as it was") }
+      app.terminate()
+    }
+  }
+
+  func testCollapseMoveResizeAndTheCardMenu() throws {
+    try ask("[burst] draw something")
     _ = try answered()
-    app.buttons["ask-clear"].tap()
-    let cleared = try readout(where: { self.stage($0) == "closed" && $0.strokes == self.baseline.strokes }, "the bar goes and the page is as it was")
-    XCTAssertEqual(cleared.undo, before.undo, "nothing to undo: nothing was kept")
-    XCTAssertEqual(shown(cleared), 0)
-    XCTAssertFalse(app.otherElements["ask-area"].exists, "the mark goes with the bar")
+    let start = drawing.frame
+    // moved by its header
+    drag(from: CGPoint(x: start.minX + 40, y: start.minY - 18), by: CGPoint(x: 0, y: 150))
+    XCTAssertEqual(drawing.frame.minY - start.minY, 150, accuracy: 12, "the header drags the card")
+    let moved = drawing.frame
+    // resized by its corner
+    let grip = CGPoint(x: moved.maxX - 12, y: moved.maxY - 12)
+    drag(from: grip, by: CGPoint(x: 50, y: 0))
+    XCTAssertGreaterThan(drawing.frame.width, moved.width + 30, "the corner resizes the card")
+    shot("moved-resized")
+    // collapsed to a circle, opened by a tap
+    app.buttons["ask-card-collapse"].tap()
+    let circle = app.buttons["ask-card-circle"]
+    XCTAssertTrue(circle.waitForExistence(timeout: 5), "a small circle")
+    XCTAssertLessThan(circle.frame.width, 60)
+    _ = try readout(where: { $0.raw.contains("collapsed=1") }, "collapsed")
+    shot("collapsed")
+    circle.tap()
+    XCTAssertTrue(drawing.waitForExistence(timeout: 5), "a tap on the circle opens it again")
+    // and the circle's long press: open or delete, one tap
+    app.buttons["ask-card-collapse"].tap()
+    circle.press(forDuration: 1.0)
+    XCTAssertTrue(app.buttons["Open"].waitForExistence(timeout: 5) && app.buttons["Delete"].exists, "long press: open or delete")
+    shot("circle-menu")
+    app.buttons["Delete"].tap()
+    _ = try readout(where: { $0.raw.contains("cards=0") }, "deleted from the circle")
   }
 
-  func testClosingWhileItRunsCancels() throws {
-    let before = try ask("[late] take your time")
-    XCTAssertTrue(app.descendants(matching: .any)["ask-status"].waitForExistence(timeout: 5), "a calm working line while nothing is drawn")
-    XCTAssertFalse(app.buttons["ask-keep"].exists)
-    shot("waiting")
-    try lassoAndMenuAgain()
-    XCTAssertFalse(revealMenuEntry("Ask").isEnabled, "one question at a time: greyed out while an answer runs")
-    shot("ask-greyed")
-    app.buttons["ask-close"].tap()
-    let closed = try readout(where: { self.stage($0) == "closed" && $0.strokes == self.baseline.strokes }, "the bar goes")
-    XCTAssertEqual(shown(closed), 0)
-    XCTAssertEqual(try latestAsk(until: { $0["closed"] as? Bool == true })["closed"] as? Bool, true, "closing the bar closes the connection: the server sees it go")
+  /// A touch on the card never reaches the page below it; the page around it works as before.
+  func testTheCardTakesItsTouchesAndThePageKeepsItsOwn() throws {
+    try launch(pages: 3, extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "pen", "-RAVENINK_FAKE_ORCA", Self.fake, "-RAVENINK_ASK_AREA", "20,200,180,180"])
+    XCTAssertTrue(drawing.waitForExistence(timeout: 10), "the card is open on the area")
+    let r = try atRest("at rest")
+    let card = drawing.frame
+    drag(from: CGPoint(x: card.minX + 40, y: card.midY - 30), by: CGPoint(x: 120, y: 60))
+    let onCard = try atRest("after a stroke on the card")
+    XCTAssertEqual(onCard.strokes, r.strokes, "a stroke on the card wrote nothing on the page")
+    XCTAssertEqual(onCard.undo, r.undo)
+    let free = r.viewPoint(of: CGPoint(x: 60, y: Self.pageTop + 450))
+    drag(from: free, by: CGPoint(x: 100, y: 40))
+    let beside = try readout(where: { $0.undo == r.undo + 1 }, "a stroke beside the card is on the page")
+    XCTAssertGreaterThan(beside.strokes, r.strokes)
   }
 
-  func testADroppedConnectionKeepsWhatWasDrawnAndOffersAskAgain() throws {
-    try ask("[drop] explain")
-    let failed = try readout(where: { self.stage($0) == "failed" && self.shown($0) == self.drawn($0) && self.drawn($0) > 0 }, "the connection dropped before the end")
-    XCTAssertEqual(app.staticTexts["ask-error"].label, "the answer stopped early")
-    XCTAssertEqual(app.textFields["ask-field"].value as? String, "[drop] explain", "the question is kept")
-    XCTAssertTrue(app.buttons["ask-retry"].exists, "Ask again")
-    XCTAssertTrue(app.buttons["ask-keep"].exists, "what was drawn can be kept")
-    shot("dropped")
-    let count = drawn(failed)
-    app.buttons["ask-keep"].tap()
-    _ = try readout(where: { self.stage($0) == "closed" && $0.strokes == self.baseline.strokes + count }, "each stroke once")
-  }
-
-  func testAFollowUpInTheSameBarKeepsTheConversationAndOneKeepDecidesBoth() throws {
-    try ask("[burst] first")
+  /// A follow-up is drawn below the earlier answer, on the same card, and the agent is told how far down that reaches.
+  func testAFollowUpGoesBelowTheEarlierAnswer() throws {
+    try ask("[replay] dfs")
     let first = try answered()
-    let firstCount = drawn(first)
+    let height = drawing.frame.height
+    let firstAsk = try latestAsk()
+    XCTAssertEqual(firstAsk["cardUsedHeight"] as? Double, 0, "a new card has nothing on it")
+    shot("first-answer")
     let field = app.textFields["ask-field"]
     field.tap()
-    field.typeText("[draw] and then?")
+    field.typeText("[replay] dfs-more")
     app.buttons["ask-send"].tap()
-    let both = try readout(where: { self.stage($0) == "answered" && self.drawn($0) > firstCount && self.shown($0) == self.drawn($0) }, "the follow-up is drawn too", timeout: 40)
-    let seen = try latestAsk()
+    _ = try readout(where: { self.stage($0) == "answered" && self.drawn($0) > self.drawn(first) && self.shown($0) == self.drawn($0) }, "the follow-up is drawn too", timeout: 40)
+    let seen = try latestAsk(until: { $0["messages"] as? Int == 3 })
     XCTAssertEqual(seen["messages"] as? Int, 3, "the question, its answer and the follow-up")
-    app.buttons["ask-keep"].tap()
-    let kept = try readout(where: { self.stage($0) == "closed" && $0.strokes == self.baseline.strokes + self.drawn(both) }, "both drawings are his ink")
-    XCTAssertEqual(kept.undo, baseline.undo + 1, "one undo step for both")
+    XCTAssertGreaterThan(seen["cardUsedHeight"] as? Double ?? 0, 200, "the agent is told how far down the first answer reaches")
+    XCTAssertGreaterThan(drawing.frame.height, height + 60, "the card grew: the new answer is below the old")
+    XCTAssertEqual(try readout(where: { _ in true }, "readout").raw.contains("cards=1"), true, "still one card")
+    shot("follow-up")
   }
 
-  func testAnErrorKeepsTheQuestionAndAskAgainIsThere() throws {
-    try ask("[error] why")
-    let failed = try readout(where: { self.stage($0) == "failed" }, "it failed")
-    XCTAssertEqual(app.staticTexts["ask-error"].label, "the agent ran out of budget")
-    XCTAssertEqual(app.textFields["ask-field"].value as? String, "[error] why", "the typed question is still there")
-    XCTAssertTrue(app.buttons["ask-retry"].exists)
-    XCTAssertTrue(app.buttons["ask-keep"].exists, "what was drawn before the error can still be kept")
-    shot("error")
-    _ = failed
-    app.buttons["ask-retry"].tap()
-    _ = try readout(where: { self.stage($0) == "failed" }, "it failed again, the same way")
-    XCTAssertEqual(app.textFields["ask-field"].value as? String, "[error] why")
-    XCTAssertEqual(drawn(try readout(where: { self.stage($0) == "failed" }, "still failed")), 1, "the failed attempt's line was replaced, not stacked")
+  func testAProblemIsOneLineInTheCardAndAskAgainKeepsTheQuestion() throws {
+    let cases: [(script: String, says: String)] = [("[drop]", "the answer stopped early"), ("[error]", "the agent ran out of budget")]
+    for item in cases {
+      try ask("\(item.script) why")
+      _ = try readout(where: { self.stage($0) == "failed" && self.shown($0) == self.drawn($0) }, "\(item.script) failed")
+      XCTAssertEqual(status.label, item.says)
+      XCTAssertEqual(app.staticTexts["ask-error"].label, item.says, "the bar says it too")
+      XCTAssertEqual(app.textFields["ask-field"].value as? String, "\(item.script) why", "the question is kept")
+      XCTAssertTrue(app.buttons["ask-retry"].exists, "Ask again")
+      shot("problem-\(item.script.dropFirst().dropLast())")
+      app.buttons["ask-retry"].tap()
+      _ = try readout(where: { self.stage($0) == "failed" && self.shown($0) == self.drawn($0) }, "it failed again, the same way")
+      XCTAssertEqual(app.textFields["ask-field"].value as? String, "\(item.script) why")
+      XCTAssertEqual(status.label, item.says)
+      app.terminate()
+    }
+  }
+
+  /// Two cards on one page: the second goes below (no room at either side) and the first is not covered; each asks on its own.
+  func testTwoCardsAndNoRoom() throws {
+    try ask("[burst] first")
+    _ = try answered()
+    let first = drawing.frame
+    app.buttons["ask-close"].tap()
+    try lassoAndMenuAgain(area: Self.wide)
+    tapMenuEntry("Ask")
+    XCTAssertTrue(app.otherElements["ask-bar"].waitForExistence(timeout: 5))
+    let field = app.textFields["ask-field"]
+    field.tap()
+    field.typeText("[burst] second")
+    app.buttons["ask-send"].tap()
+    let both = try readout(where: { $0.raw.contains("cards=2") && self.stage($0) == "answered" }, "two cards", timeout: 40)
+    XCTAssertTrue(both.raw.contains("cards=2"))
+    let cards = app.descendants(matching: .any).matching(identifier: "ask-card-drawing").allElementsBoundByIndex.map(\.frame)
+    XCTAssertEqual(cards.count, 2)
+    XCTAssertFalse(cards[0].intersects(cards[1]), "no card covers another")
+    XCTAssertGreaterThan(cards.map(\.minY).max() ?? 0, first.maxY - 1, "no room beside the wide area: the new card is below it")
+    shot("two-cards-no-room")
   }
 
   func testAskWithoutAnAddressOpensSettingsWithAnExplanation() throws {
@@ -240,12 +317,13 @@ final class AskUITests: InkTestCase {
     XCTAssertEqual(app.textFields["settings-ask-url"].value as? String, "https://…", "empty: nothing is guessed (the placeholder shows)")
     shot("no-address")
     XCTAssertFalse(app.otherElements["ask-bar"].exists, "no bar without an address")
+    XCTAssertFalse(drawing.exists, "and no card")
     app.buttons["settings-done"].tap()
   }
 
   // MARK: How it feels
 
-  /// A long answer (about 1 500 strokes) drawing on a page of 3 000 strokes: the frames while it is sent (the picture of the area is made) and while it draws.
+  /// A long answer (about 1 500 strokes) drawing on a card beside a page of 3 000 strokes: the frames while it is sent (the picture of the area is made) and while it draws.
   func testALongAnswerOnABusyPageStaysSmooth() throws {
     try lassoAndMenu(strokes: 3000)
     tapMenuEntry("Ask")

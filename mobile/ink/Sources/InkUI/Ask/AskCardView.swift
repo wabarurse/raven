@@ -127,7 +127,8 @@ final class AskCardView: UIView, UIContextMenuInteractionDelegate {
     shell.addSubview(header)
     contentView.isOpaque = true
     contentView.isUserInteractionEnabled = true
-    contentView.isAccessibilityElement = false
+    contentView.isAccessibilityElement = true
+    contentView.accessibilityIdentifier = "ask-card-drawing"
 
     footer.font = .systemFont(ofSize: 12)
     footer.lineBreakMode = .byTruncatingTail
