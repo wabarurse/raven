@@ -11,8 +11,8 @@ final class AskUITests: InkTestCase {
   static let fake = ProcessInfo.processInfo.environment["RAVEN_ASK_FAKE_URL"] ?? "http://127.0.0.1:8917"
   static let shots = ProcessInfo.processInfo.environment["ASK_SHOTS_DIR"].flatMap { $0.isEmpty ? nil : $0 }
   /// A small area near the left edge of page 1 (a card fits to its right) and a wide one (no room at either side: the card goes below).
-  static let small = CGRect(x: 20, y: 200, width: 180, height: 180)
-  static let wide = CGRect(x: 40, y: 500, width: 520, height: 120)
+  static let small = CGRect(x: 20, y: 320, width: 180, height: 180)
+  static let wide = CGRect(x: 40, y: 660, width: 520, height: 90)
   static func filled(_ strokes: Int) -> [String] { ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_STROKES", "\(strokes)"] }
 
   /// The readout before anything was asked (`strokes` counts what the last frame drew: the draft's ink too while it is up).
@@ -71,7 +71,7 @@ final class AskUITests: InkTestCase {
 
   /// Launches on a filled first page, lassoes part of it and opens the lasso's menu.
   @discardableResult
-  private func lassoAndMenu(address: Bool = true, strokes: Int = 300, area: CGRect = Self.small, extra: [String] = []) throws -> Readout {
+  private func lassoAndMenu(address: Bool = true, strokes: Int = 300, area: CGRect = AskUITests.small, extra: [String] = []) throws -> Readout {
     baseline = nil
     try launch(pages: 3, extra: Self.filled(strokes) + (address ? ["-RAVENINK_FAKE_ORCA", Self.fake] : []) + extra)
     return try lassoAndMenuAgain(area: area)
@@ -79,7 +79,7 @@ final class AskUITests: InkTestCase {
 
   /// A loop round part of the first page, then a tap inside it: the lasso's menu (the app is already running).
   @discardableResult
-  private func lassoAndMenuAgain(area: CGRect = Self.small) throws -> Readout {
+  private func lassoAndMenuAgain(area: CGRect = AskUITests.small) throws -> Readout {
     let r = try atRest("at rest")
     if baseline == nil { baseline = r }
     let a = r.viewPoint(of: CGPoint(x: area.minX, y: Self.pageTop + area.minY)), b = r.viewPoint(of: CGPoint(x: area.maxX, y: Self.pageTop + area.maxY))
@@ -92,7 +92,7 @@ final class AskUITests: InkTestCase {
 
   /// Lasso, Ask, type the question, Send. Returns when the bar shows it is working.
   @discardableResult
-  private func ask(_ question: String, address: Bool = true, area: CGRect = Self.small, extra: [String] = []) throws -> Readout {
+  private func ask(_ question: String, address: Bool = true, area: CGRect = AskUITests.small, extra: [String] = []) throws -> Readout {
     try lassoAndMenu(address: address, area: area, extra: extra)
     return try askFromMenu(question)
   }
@@ -156,8 +156,8 @@ final class AskUITests: InkTestCase {
     let before = try ask("[slow] [think4000] what is this?")
     let base = baseline.strokes
     XCTAssertTrue(app.otherElements["ask-area"].exists, "the asked area stays marked")
-    let area = app.otherElements["ask-area"].frame, card = drawing.frame
-    XCTAssertGreaterThan(card.minX, area.maxX, "the card sits to the right of the area")
+    let card = drawing.frame
+    XCTAssertGreaterThan(card.minX, baseline.viewPoint(of: CGPoint(x: AskUITests.small.maxX, y: 0)).x, "the card sits to the right of the area")
     XCTAssertTrue(status.waitForExistence(timeout: 5), "the card says it is thinking, calmly")
     XCTAssertEqual(status.label, "thinking…")
     shot("thinking")
@@ -234,7 +234,7 @@ final class AskUITests: InkTestCase {
 
   /// A touch on the card never reaches the page below it; the page around it works as before.
   func testTheCardTakesItsTouchesAndThePageKeepsItsOwn() throws {
-    try launch(pages: 3, extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "pen", "-RAVENINK_FAKE_ORCA", Self.fake, "-RAVENINK_ASK_AREA", "20,200,180,180"])
+    try launch(pages: 3, extra: ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "pen", "-RAVENINK_FAKE_ORCA", Self.fake, "-RAVENINK_ASK_AREA", "20,320,180,180"])
     XCTAssertTrue(drawing.waitForExistence(timeout: 10), "the card is open on the area")
     let r = try atRest("at rest")
     let card = drawing.frame
@@ -242,7 +242,7 @@ final class AskUITests: InkTestCase {
     let onCard = try atRest("after a stroke on the card")
     XCTAssertEqual(onCard.strokes, r.strokes, "a stroke on the card wrote nothing on the page")
     XCTAssertEqual(onCard.undo, r.undo)
-    let free = r.viewPoint(of: CGPoint(x: 60, y: Self.pageTop + 450))
+    let free = r.viewPoint(of: CGPoint(x: 60, y: Self.pageTop + 600))
     drag(from: free, by: CGPoint(x: 100, y: 40))
     let beside = try readout(where: { $0.undo == r.undo + 1 }, "a stroke beside the card is on the page")
     XCTAssertGreaterThan(beside.strokes, r.strokes)
