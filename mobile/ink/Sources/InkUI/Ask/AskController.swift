@@ -66,9 +66,9 @@ public final class AskController: AskSessionObserver {
     weak var weakSelf: AskController?
     stack = AskDraftStack(
       store: store, strokes: context.strokes, commands: context.commands,
-      pages: { document.pages.map { AskPageInfo(id: $0.id, size: $0.size) } },
+      pages: { document.pages.map { AskPageInfo(id: $0.id, size: $0.size, darkPaper: $0.paper.fill.luminance < 0.5) } },
       askedPage: { weakSelf.flatMap { controller in controller.builder.area.flatMap { area in document.pages.firstIndex { $0.id == area.page } }.map { $0 + 1 } } ?? 1 },
-      style: { InkStyle(colorHex: 0x1F6FEB, penWidth: min(max(pen.configuration.thickness, 1.5), 4)) })
+      style: { InkStyle(penWidth: min(max(pen.configuration.thickness, 1.5), 4)) })
     builder = AskRequestBuilder(
       strokes: context.strokes, images: context.images, pen: pen,
       notebook: { weakSelf?.notebook() ?? ("", "Notebook") }, snapshot: { weakSelf?.stack.newestNotebook }, submitPicture: picture)
@@ -109,6 +109,17 @@ public final class AskController: AskSessionObserver {
     wake()
   }
 
+  /// The question bar on an area of page 1, as if it had been lassoed (a launch flag for UI tests and screenshots).
+  func beginOnFirstPage(area rect: Rect) {
+    guard baseURL() != nil, let page = document.pages.first else { return }
+    let outline = [Vec2(rect.minX, rect.minY), Vec2(rect.maxX, rect.minY), Vec2(rect.maxX, rect.maxY), Vec2(rect.minX, rect.maxY)]
+    builder.area = AskRequestBuilder.Area(page: page.id, outline: outline, box: rect)
+    markedCamera = nil
+    refreshMark()
+    session.open()
+    wake()
+  }
+
   /// The bar's close, or the notebook going away: the ask is cancelled, every draft is cleared (nothing is kept), the mark and the hint go.
   public func close() {
     session.close()
@@ -120,7 +131,7 @@ public final class AskController: AskSessionObserver {
     let document = document
     // The pictures the agent asks for are numbered by the notebook as it is now, the one the draft of this ask is made from.
     let provider = NotebookPageImages(
-      notebook: stack.notebook(for: sink) ?? AskNotebook(pages: document.pages.map { AskPageInfo(id: $0.id, size: $0.size) }, askedPage: 1),
+      notebook: stack.notebook(for: sink) ?? AskNotebook(pages: document.pages.map { AskPageInfo(id: $0.id, size: $0.size, darkPaper: $0.paper.fill.luminance < 0.5) }, askedPage: 1),
       page: { id in document.pages.first { $0.id == id } }, storage: storage, assets: assets, previewer: previewer, flush: flush)
     return AskClient(transport: makeTransport(url), sink: sink, pageImages: provider)
   }
@@ -134,7 +145,7 @@ public final class AskController: AskSessionObserver {
   private func finishClosing() {
     builder.area = nil
     lastDrawing = nil
-    mark.show(polygon: nil)
+    mark.show(polygon: nil, darkPaper: true)
     setHint(nil)
   }
 
@@ -170,10 +181,11 @@ public final class AskController: AskSessionObserver {
     markedCamera = now
     markedLayout = layoutNow
     guard let frame = layoutNow.frames.first(where: { $0.id == area.page }) else {
-      mark.show(polygon: nil)
+      mark.show(polygon: nil, darkPaper: true)
       return
     }
-    mark.show(polygon: AreaMark.viewPolygon(outline: area.outline, pageOrigin: frame.rect.origin, camera: now).map { CGPoint(x: $0.x, y: $0.y) })
+    let dark = document.pages.first { $0.id == area.page }.map { $0.paper.fill.luminance < 0.5 } ?? true
+    mark.show(polygon: AreaMark.viewPolygon(outline: area.outline, pageOrigin: frame.rect.origin, camera: now).map { CGPoint(x: $0.x, y: $0.y) }, darkPaper: dark)
   }
 
   private func refreshHint() {
@@ -227,5 +239,9 @@ public final class AskController: AskSessionObserver {
 
   /// Everything the playback has left is shown at once.
   public func finishDrawingNow() { stack.finishNow(); wake() }
+}
+private extension RGBA {
+  /// Rec. 709 luma of the colour (0 black ... 1 white).
+  var luminance: Double { 0.2126 * r + 0.7152 * g + 0.0722 * b }
 }
 #endif

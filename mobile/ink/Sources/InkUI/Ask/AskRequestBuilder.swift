@@ -68,7 +68,7 @@ final class AskRequestBuilder: AskRequestSource {
     let who = notebook()
     return AskRequest(
       id: id, question: question, notebook: .init(id: who.id, title: who.title),
-      page: .init(id: page.id.raw.uuidString.lowercased(), number: index + 1, count: seen.pages.count, width: page.size.x, height: page.size.y),
+      page: .init(id: page.id.raw.uuidString.lowercased(), number: index + 1, count: seen.pages.count, width: page.size.x, height: page.size.y, paper: page.darkPaper ? "dark" : "light"),
       selection: plan.wireSelection(png: png, pixelWidth: width), free: free, ink: .init(color: hex, width: pen.configuration.thickness))
   }
 }

@@ -4,15 +4,18 @@ import InkCore
 
 /// The pen the answer draws with when an op names none: the colour of its ink and how thick it is.
 public struct InkStyle: Equatable {
-  /// 0xRRGGBB. The draft's own colour (not the owner's pen colour), so the owner can tell the answer from his ink.
+  /// 0xRRGGBB. The draft's own colour (not the owner's pen colour), so the owner can tell the answer from his ink: a blue, deep enough for light paper.
   public var colorHex: UInt32
+  /// The same on dark paper (a light blue: the deep one is hard to see there).
+  public var darkColorHex: UInt32
   /// The line width, page units.
   public var penWidth: Double
   /// The colour of a highlight that names none.
   public var highlightHex: UInt32
 
-  public init(colorHex: UInt32 = 0x1F6FEB, penWidth: Double = 2, highlightHex: UInt32 = 0xFFD60A) {
+  public init(colorHex: UInt32 = 0x1F5FD0, darkColorHex: UInt32 = 0x6CB4FF, penWidth: Double = 2, highlightHex: UInt32 = 0xFFD60A) {
     self.colorHex = colorHex
+    self.darkColorHex = darkColorHex
     self.penWidth = penWidth
     self.highlightHex = highlightHex
   }
@@ -39,10 +42,12 @@ struct OpInterpreter {
 
   init(style: InkStyle = InkStyle()) { self.style = style }
 
-  func interpret(_ op: AskOp, pageSize: Vec2) -> Result<InkOutput, DrawFailure> {
+  /// `darkPaper`: the page the op is drawn on is dark. An op's own colour is moved into a lightness range that can be read on that paper (a dark blue the
+  /// model picked for light paper would vanish on a dark one); a highlight's colour is a marker and is left as it is.
+  func interpret(_ op: AskOp, pageSize: Vec2, darkPaper: Bool = false) -> Result<InkOutput, DrawFailure> {
     let width = min(max(finite(op.width) ?? style.penWidth, OpInterpreter.minimumWidth), OpInterpreter.maximumWidth)
     let radius = width / 2
-    let color = InkColor(hex: op.colorHex ?? style.colorHex)
+    let color = InkColor(hex: op.colorHex.map { Legibility.adjust($0, darkPaper: darkPaper) } ?? (darkPaper ? style.darkColorHex : style.colorHex))
     var output: InkOutput
     var isFrame = false
     switch op.shape {
@@ -51,7 +56,8 @@ struct OpInterpreter {
     case .stroke(let points):
       guard (1...OpInterpreter.maximumPoints).contains(points.count), points.allSatisfy({ ok($0.x, $0.y) }) else { return .failure(.invalid) }
       let nodes = points.map { PathPoint($0.x, $0.y, r: radius * pressureFactor($0.pressure)) }
-      output = InkOutput(paths: [InkPath(nodes, smooth: nodes.count > 2)], color: color)
+      // Smoothed, but a corner stays a corner (a box drawn as one stroke has four alike, not two round ones): the stroke is cut at each sharp turn, every run smooth.
+      output = InkOutput(paths: OpInterpreter.runs(between: nodes).map { InkPath($0, smooth: $0.count > 2) }, color: color)
     case .line(let a, let b):
       guard ok(a), ok(b) else { return .failure(.invalid) }
       let pts = a == b ? [PathPoint(a, r: radius)] : [PathPoint(a, r: radius), PathPoint(b, r: radius)]
@@ -97,12 +103,35 @@ struct OpInterpreter {
       // Cut to the page before it is filled with bars: a bar is as thick as the frame is long, and the clip below only sees its centre line.
       guard let visible = OpInterpreter.visiblePart(of: f, on: pageSize) else { return .failure(.outside) }
       let hex = op.colorHex ?? style.highlightHex
-      output = InkOutput(paths: highlightBars(visible), color: InkColor(RGBA(hex: hex, alpha: OpInterpreter.highlightAlpha)), unionized: true)
+      output = InkOutput(paths: [highlightBand(visible)], color: InkColor(RGBA(hex: hex, alpha: OpInterpreter.highlightAlpha)))
     }
     let page = Rect(origin: .zero, size: pageSize)
     if isFrame { output = moved(onto: page, output) }
     output.paths = output.paths.flatMap { PathClipper.clip($0, to: page) }
     return output.paths.isEmpty ? .failure(.outside) : .success(output)
+  }
+
+  /// The points cut into runs at every sharp turn (more than `cornerAngle` between two segments that are both longer than a few units): each run ends
+  /// on the corner point and the next starts on it, so the drawing stays one line and the corner is as sharp at every turn.
+  static let cornerAngle = 40.0 * Double.pi / 180
+  static func runs(between points: [PathPoint]) -> [[PathPoint]] {
+    guard points.count > 2 else { return [points] }
+    var runs: [[PathPoint]] = []
+    var current = [points[0]]
+    for i in 1..<(points.count - 1) {
+      current.append(points[i])
+      let a = points[i].p - points[i - 1].p, b = points[i + 1].p - points[i].p
+      let la = a.length, lb = b.length
+      guard la >= 3, lb >= 3 else { continue }
+      let cosine = max(min((a.x * b.x + a.y * b.y) / (la * lb), 1), -1)
+      if acos(cosine) > cornerAngle {
+        runs.append(current)
+        current = [points[i]]
+      }
+    }
+    current.append(points[points.count - 1])
+    runs.append(current)
+    return runs
   }
 
   // MARK: Text
@@ -187,18 +216,17 @@ struct OpInterpreter {
     }
   }
 
-  /// A highlight as bars of ink laid side by side along the long side, overlapping by three quarters (so the ends look straight), drawn as one shape: a rounded rectangle of even colour.
-  private func highlightBars(_ f: Rect) -> [InkPath] {
+  /// A highlight as ONE capsule: a single segment as thick as the frame is thin, its round ends inside the frame. One instance is drawn once, so the marker is a single even band at
+  /// one alpha whatever the GPU (no bars that overlap and add up where a renderer cannot union them), with clean ends.
+  private func highlightBand(_ f: Rect) -> InkPath {
     let horizontal = f.width >= f.height
     let thin = horizontal ? f.height : f.width, long = horizontal ? f.width : f.height
-    let r = min(thin / 2, max(8, long / 30))
-    let count = max(Int(((thin - 2 * r) / (r / 2)).rounded(.up)), 0) + 1
-    return (0..<count).map { i in
-      let across = count == 1 ? thin / 2 : r + (thin - 2 * r) * Double(i) / Double(count - 1)
-      let from = horizontal ? Vec2(f.minX + r, f.minY + across) : Vec2(f.minX + across, f.minY + r)
-      let to = horizontal ? Vec2(f.maxX - r, f.minY + across) : Vec2(f.minX + across, f.maxY - r)
-      return InkPath(from == to || long <= 2 * r ? [PathPoint(from, r: r)] : [PathPoint(from, r: r), PathPoint(to, r: r)])
-    }
+    let r = thin / 2
+    let centre = horizontal ? Vec2(f.minX + long / 2, f.minY + r) : Vec2(f.minX + r, f.minY + long / 2)
+    guard long > thin + 0.5 else { return InkPath([PathPoint(centre, r: min(r, long / 2))]) }
+    let from = horizontal ? Vec2(f.minX + r, centre.y) : Vec2(centre.x, f.minY + r)
+    let to = horizontal ? Vec2(f.maxX - r, centre.y) : Vec2(centre.x, f.maxY - r)
+    return InkPath([PathPoint(from, r: r), PathPoint(to, r: r)])
   }
 
   private func graph(_ spec: GraphSpec, radius: Double, color: InkColor) -> InkOutput? {
@@ -242,5 +270,43 @@ struct OpInterpreter {
       InkPath(path.points.map { PathPoint($0.p + shift, r: $0.r) }, smooth: path.smooth)
     }
     return moved
+  }
+}
+
+
+/// Moves a colour into the lightness range that reads on a paper: light ink on dark paper, deep ink on light paper. Hue and saturation stay.
+enum Legibility {
+  static let onDark: ClosedRange<Double> = 0.62...0.92
+  static let onLight: ClosedRange<Double> = 0.12...0.42
+
+  static func adjust(_ hex: UInt32, darkPaper: Bool) -> UInt32 {
+    let r = Double((hex >> 16) & 255) / 255, g = Double((hex >> 8) & 255) / 255, b = Double(hex & 255) / 255
+    let hi = max(r, g, b), lo = min(r, g, b)
+    let l = (hi + lo) / 2
+    let range = darkPaper ? onDark : onLight
+    let target = min(max(l, range.lowerBound), range.upperBound)
+    guard abs(target - l) > 1e-9 else { return hex }
+    let d = hi - lo
+    let s = d == 0 ? 0 : d / (1 - abs(2 * l - 1))
+    var h = 0.0
+    if d != 0 {
+      if hi == r { h = ((g - b) / d).truncatingRemainder(dividingBy: 6) } else if hi == g { h = (b - r) / d + 2 } else { h = (r - g) / d + 4 }
+      h /= 6
+      if h < 0 { h += 1 }
+    }
+    let c = (1 - abs(2 * target - 1)) * s
+    let x = c * (1 - abs((h * 6).truncatingRemainder(dividingBy: 2) - 1))
+    let m = target - c / 2
+    let (r1, g1, b1): (Double, Double, Double)
+    switch Int(h * 6) % 6 {
+    case 0: (r1, g1, b1) = (c, x, 0)
+    case 1: (r1, g1, b1) = (x, c, 0)
+    case 2: (r1, g1, b1) = (0, c, x)
+    case 3: (r1, g1, b1) = (0, x, c)
+    case 4: (r1, g1, b1) = (x, 0, c)
+    default: (r1, g1, b1) = (c, 0, x)
+    }
+    func byte(_ v: Double) -> UInt32 { UInt32(min(max((v + m) * 255, 0), 255).rounded()) }
+    return byte(r1) << 16 | byte(g1) << 8 | byte(b1)
   }
 }

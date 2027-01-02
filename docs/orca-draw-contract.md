@@ -13,7 +13,7 @@ is the client; an orca plugin on the owner's devserver is the server. This file 
   strings (`"12.5"`). A reader never fails on what it does not know.
 - **Limits**: a line at most 16 KB; an ask at most 2000 ops; a request or result body at most 12 MB (413 above); a picture at most 2000 px on its long side
   **and at most 5 MB (5,000,000 characters) of base64**, the model's limit: a PNG file of at most 3.7 MB. The client scales a picture down until it fits and never sends a larger one.
-- **Page numbers** (`page` of an op, `pages` of a need) are 1-based and mean the notebook **as it was when the question was asked** (`page.number`, `page.count`),
+- **Page numbers** (`page` of an op) are 1-based and mean the notebook **as it was when the question was asked** (`page.number`, `page.count`),
   also when the owner adds, moves or deletes pages meanwhile. What is drawn on a page he deleted is dropped when he keeps the answer.
 
 ## POST /v1/ask
@@ -25,8 +25,8 @@ is the client; an orca plugin on the owner's devserver is the server. This file 
 | `v` | `1` |
 | `id` | uuid made by the client. Posting the same id again never asks twice: it returns the same stream from the start, also when the ask has finished (for at least 1 hour) |
 | `question` | string |
-| `notebook` | `{ id, title }` |
-| `page` | `{ id, number (1-based), count, width, height }` the page the lasso is on |
+| `notebook` | `{ id, title }` `id` is the notebook's id as the server knows it (`/api/inknotes/<id>`, lower case), so the agent can read the notebook's other pages over the read-only MCP at raven's backend |
+| `page` | `{ id, number (1-based), count, width, height, paper }` the page the lasso is on: `id` is the page's id in the notebook (for the MCP), `paper` is `"dark"` or `"light"`, what the owner sees, so the agent picks colours that can be read on it (the app also moves a colour it could not read on that paper into a readable range) |
 | `selection` | `{ x, y, w, h, png (base64), pixelsPerUnit }` the lassoed part of the page (page units) and its picture: **opaque background** (the paper), within the picture limits above. The agent sees it with the question; no tool is needed |
 | `free` | `[{ x, y, w, h }]` the largest empty areas of the page, biggest first, at most 5 |
 | `ink` | `{ color "RRGGBB", width }` the pen in hand, a size and legibility hint |
@@ -64,7 +64,6 @@ One JSON object per line, `\n`-terminated, UTF-8. Lines are numbered `n = 1, 2, 
 | `{ n, t: "start" }` | the agent started |
 | `{ n, t: "draw", id, op }` | one drawing step. `id` is any unique string in the ask (`d3`, `d3r1`, …; gaps allowed); the client never draws an id twice |
 | `{ n, t: "text", text }` | a delta of text; rare, the answer is mostly drawing |
-| `{ n, t: "need", id, kind: "page", pages: [2], width: 1200 }` | the agent wants pictures of pages: `kind: "overview"`, `pages: [1..12]` asks for ONE numbered contact sheet |
 | `{ n, t: "done", cancelled? }` | the end. `cancelled: true` after a cancel |
 | `{ n, t: "error", message }` | the end, with a message for the owner |
 | `{ t: "ping" }` | every 10 s when the stream is quiet |
@@ -78,7 +77,7 @@ How the client reads it:
 - A line that is not a JSON object, or has no `n` (other than `ping`), is skipped. A line with an `n` the client already applied is skipped (resumes
   may replay). An unknown `t`, or a known one with missing fields, still uses its `n`.
 - A hole in `n` makes the client GET `after` = the last applied line once; if the server still skips the number the client accepts the hole and goes on.
-- A draw or need `id` seen before is ignored.
+- A draw `id` seen before is ignored. A line of a type the client does not know (a `need` from an older plugin: pages are read over MCP now) is skipped.
 - What arrives is **drawn at pen speed** (see "Playback"), so the server does not need to pace its lines.
 - The client shows a "working" state from sending the question until the first op.
 
@@ -133,13 +132,8 @@ more than about 2 s behind the stream. The owner can finish it at once, keep it 
 
 ## POST /v1/ask/{id}/result
 
-Replies 204. Two bodies:
+Replies 204. The body:
 
-- **for a need**: `{ id, ok: true, images: [{ page, png (base64), width, height, unitsWidth, unitsHeight, free? }] }` or `{ id, ok: false, error }`.
-  Each image: `page` = the page number (**0** for an overview sheet, which is ONE image whose numbers are drawn on the tiles), `width`/`height` pixels,
-  `unitsWidth`/`unitsHeight` the page's size in units (so the agent can draw on it with `page: n`), `free` = that page's largest empty areas (at most 5).
-  PNG with an opaque paper background, within the picture limits above, the body at most 12 MB (so 4 pages get about 3 MB of base64 each). A page that cannot be made to fit counts as not available.
-  The client trims a need to 4 pages (12 for an overview) and 2000 px, and answers needs one at a time. The plugin waits at most 15 s for a need and then tells the agent the page is not available; the client gives up at 12 s with `ok: false`.
 - **for draws**: `{ draws: [{ id, ok: true, bounds: {x,y,w,h} } | { id, ok: false, error: "unsupported" | "outside" | "invalid" }] }`, batched about every 250 ms. They are
   sent **when an op is accepted, not when it has finished playing**, and the last batch still goes after the final line (they tell the agent what failed, with its next
   question). The agent does not have to wait for them. `bounds` is the ink's box on the page (an undo: the box of what was removed, zeros when nothing was).
@@ -174,7 +168,5 @@ into the notebook as ONE undoable step (ordinary strokes: lasso-able, erasable, 
   (the stream resumes with GET ?after=N); a killed app loses it (it is only in memory), and his own ink is saved as always. A follow-up sends the same area again (the picture then shows the draft too) with its own draft.
 - **Problems** are one short line and Try again (the typed question stays): "can't reach orca — on tailscale?", "not allowed from this device" (403), the server's own words for 503 and the agent's error line,
   "the answer was lost" (404 on resume; what was drawn stays to keep).
-- **Page pictures** (`need`): the existing `PagePreviewRenderer`, off the main thread, one page at a time from the saved file (the notebook is saved first), at most 4 pages or one contact sheet of 12 tiles,
-  each picture through `AskPicture.fit`. A 300-page notebook costs the pages asked for.
 - **Address**: Settings → Ask → one field, empty by default, no key. `-RAVENINK_FAKE_ORCA http://127.0.0.1:8917` points the app at `scripts/fake-orca.ts` and only at this machine (a test run reaches no other host).
 

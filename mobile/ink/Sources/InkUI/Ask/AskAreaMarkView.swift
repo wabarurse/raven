@@ -11,10 +11,8 @@ final class AskAreaMarkView: UIView {
     super.init(frame: frame)
     isUserInteractionEnabled = false
     backgroundColor = .clear
-    fill.fillColor = UIColor(white: 1, alpha: 0.07).cgColor
     fill.strokeColor = nil
     outline.fillColor = nil
-    outline.strokeColor = UIColor(white: 1, alpha: 0.85).cgColor
     outline.lineWidth = 1.5
     outline.lineDashPattern = [7, 5]
     outline.lineJoin = .round
@@ -28,8 +26,8 @@ final class AskAreaMarkView: UIView {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-  /// The outline in this view's points; nil takes the mark away.
-  func show(polygon: [CGPoint]?) {
+  /// The outline in this view's points; nil takes the mark away. White on dark paper, dark on light (a white frame is invisible on white).
+  func show(polygon: [CGPoint]?, darkPaper: Bool) {
     guard let polygon, polygon.count >= 3 else {
       isHidden = true
       return
@@ -40,6 +38,9 @@ final class AskAreaMarkView: UIView {
     path.close()
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    let ink: CGFloat = darkPaper ? 1 : 0
+    fill.fillColor = UIColor(white: ink, alpha: darkPaper ? 0.04 : 0.05).cgColor
+    outline.strokeColor = UIColor(white: ink, alpha: darkPaper ? 0.85 : 0.7).cgColor
     fill.path = path.cgPath
     outline.path = path.cgPath
     CATransaction.commit()

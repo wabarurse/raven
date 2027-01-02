@@ -51,7 +51,8 @@ final class AskDraftStack: AskDraftHost {
     let notebook = AskNotebook(pages: pages(), askedPage: askedPage())
     let draft = DraftDrawing(notebook: notebook, style: style())
     let playback = DraftPlayback(draft: draft, clock: clock)
-    let display = AskDraftDisplay(store: store)
+    let dark = Set(notebook.pages.filter(\.darkPaper).map(\.id))
+    let display = AskDraftDisplay(store: store) { dark.contains($0) }
     display.onReveal = { [weak self] boxes in self?.onReveal?(boxes) }
     display.onBusyChange = { [weak self] _ in self?.refreshBusy() }
     playback.observers.add(display)

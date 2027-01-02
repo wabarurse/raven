@@ -43,6 +43,7 @@ import InkCore
 ///   -RAVENINK_FAKE_HNOTES 1  the settings' "Import from ravenh" reads three generated notebooks (real PencilKit drawings, made on the device) instead of the server
 ///   -RAVENINK_FAKE_ORCA url  ask talks to this server (scripts/fake-orca.ts on 127.0.0.1) and to no other: an address whose host is not this machine is ignored
 ///   -RAVENINK_BACKDROP spec  page 1 gets this picture at a place: "/path/to/picture.png|x|y|width" (page units; a UI test's stand-in for a page with a drawing on it)
+///   -RAVENINK_ASK_AREA x,y,w,h  open the question bar at launch on this area of page 1 (page units), as if it had been lassoed (the lasso and its menu are tested on their own)
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -89,6 +90,8 @@ public struct InkLaunchOptions: Equatable {
   public var fakeOrca: String?
   /// `-RAVENINK_BACKDROP`: a picture put on page 1 at launch (path, x, y, width).
   public var backdrop: Backdrop?
+  /// `-RAVENINK_ASK_AREA`: x, y, width, height on page 1.
+  public var askArea: [Double]?
 
   public struct Backdrop: Equatable {
     public var path: String
@@ -155,6 +158,7 @@ public struct InkLaunchOptions: Equatable {
     fakeHnotes = defaults.bool(forKey: "RAVENINK_FAKE_HNOTES")
     seedFolders = defaults.bool(forKey: "RAVENINK_SEED_FOLDERS")
     fakeOrca = defaults.string(forKey: "RAVENINK_FAKE_ORCA")
+    askArea = defaults.string(forKey: "RAVENINK_ASK_AREA").map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 4 ? $0 : nil }
     if let spec = defaults.string(forKey: "RAVENINK_BACKDROP") {
       let parts = spec.split(separator: "|").map(String.init)
       if parts.count == 4, let x = Double(parts[1]), let y = Double(parts[2]), let w = Double(parts[3]) { backdrop = Backdrop(path: parts[0], x: x, y: y, width: w) }

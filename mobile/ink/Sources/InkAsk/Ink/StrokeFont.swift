@@ -89,14 +89,16 @@ final class StrokeFont: GlyphFont {
     }
   }
 
-  private static let scriptScale = 0.62
+  private static let scriptScale = 0.6
+  /// A script glyph is drawn with the pen of the full size, so it gets more room than its scaled width: two subscript digits must not run together.
+  private static let scriptSpacing = 1.35
 
   private static func raised(_ g: FontGlyph) -> FontGlyph {
-    g.mapped(advance: g.advance * scriptScale) { Vec2($0.x * scriptScale, $0.y * scriptScale - 330) }
+    g.mapped(advance: g.advance * scriptScale * scriptSpacing) { Vec2($0.x * scriptScale, $0.y * scriptScale - 330) }
   }
 
   private static func lowered(_ g: FontGlyph) -> FontGlyph {
-    g.mapped(advance: g.advance * scriptScale) { Vec2($0.x * scriptScale, $0.y * scriptScale + 130) }
+    g.mapped(advance: g.advance * scriptScale * scriptSpacing) { Vec2($0.x * scriptScale, $0.y * scriptScale + 130) }
   }
 }
 

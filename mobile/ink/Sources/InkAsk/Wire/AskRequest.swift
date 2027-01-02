@@ -32,12 +32,15 @@ public struct AskRequest: Encodable, Equatable {
     public var count: Int
     public var width: Double
     public var height: Double
-    public init(id: String, number: Int, count: Int, width: Double, height: Double) {
+    /// "dark" or "light": the paper the owner sees, so the agent picks colours that can be read on it.
+    public var paper: String
+    public init(id: String, number: Int, count: Int, width: Double, height: Double, paper: String = "light") {
       self.id = id
       self.number = number
       self.count = count
       self.width = width
       self.height = height
+      self.paper = paper
     }
   }
 

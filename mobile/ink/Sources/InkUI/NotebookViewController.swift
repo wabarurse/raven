@@ -199,6 +199,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     self.coordinator = coordinator
 
     applyLaunchContent()
+    if let a = options.askArea { DispatchQueue.main.async { [weak self] in self?.ask.beginOnFirstPage(area: Rect(x: a[0], y: a[1], width: a[2], height: a[3])) } }
     startPersistence()
     if let problem = context.openError { showFailure(problem) }
 

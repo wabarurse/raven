@@ -110,7 +110,7 @@ struct AskBar: View {
 
   private var decision: some View {
     HStack(spacing: 8) {
-      Text("a draft — not in your notebook yet").font(Mono.caption(12)).foregroundStyle(Mono.muted).lineLimit(1)
+      Text("draft").font(Mono.caption(12)).foregroundStyle(Mono.muted).lineLimit(1)
       Spacer(minLength: 0)
       Button { model.clear() } label: {
         Text("Clear").font(Mono.title(14)).foregroundStyle(Mono.fg).padding(.horizontal, 16).frame(height: 36).background(Mono.p3, in: Capsule())

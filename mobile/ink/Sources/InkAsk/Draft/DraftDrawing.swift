@@ -5,10 +5,13 @@ import InkCore
 public struct AskPageInfo: Equatable {
   public var id: PageID
   public var size: Vec2
+  /// The paper is dark (what the owner sees): the draft's colours are made readable on it.
+  public var darkPaper: Bool
 
-  public init(id: PageID, size: Vec2) {
+  public init(id: PageID, size: Vec2, darkPaper: Bool = false) {
     self.id = id
     self.size = size
+    self.darkPaper = darkPaper
   }
 }
 
@@ -85,7 +88,7 @@ public final class DraftDrawing: AskDrawSink {
     guard !isClosed, usedIDs.insert(id).inserted else { return .failed(id: id, .invalid) }
     if case .undo(let ids) = op.shape { return undo(id: id, ids: ids) }
     guard let page = notebook.page(number: op.page ?? notebook.askedPage) else { return .failed(id: id, .outside) }
-    switch interpreter.interpret(op, pageSize: page.size) {
+    switch interpreter.interpret(op, pageSize: page.size, darkPaper: page.darkPaper) {
     case .failure(let failure):
       return .failed(id: id, failure)
     case .success(let output):
