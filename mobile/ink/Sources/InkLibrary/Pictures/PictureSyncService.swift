@@ -86,21 +86,13 @@ public final class PictureSyncService: SyncRunObserver {
       }
     }
     guard pipeline.isSupported else { return .noPictures }
-    var missing = 0
-    for _ in 0..<2 {
-      let outcome = await worker.process(notebook, priority: .requested, pace: 0)
-      switch outcome {
-      case .done(_, _, let failed):
-        missing = failed
-        if missing == 0 { return .ready }
-        return .partial(missing: missing)
-      case .unsupported: return .noPictures
-      case .notOnServer: return .notSynced(reason: "the server does not hold this notebook")
-      case .retryLater(let why): return .notSynced(reason: why)
-      case .interrupted: return .timedOut
-      }
+    switch await worker.process(notebook, priority: .requested, pace: 0) {
+    case .done(_, _, let failed): return failed == 0 ? .ready : .partial(missing: failed)
+    case .unsupported: return .noPictures
+    case .notOnServer: return .notSynced(reason: "the server does not hold this notebook")
+    case .retryLater(let why): return .notSynced(reason: why)
+    case .interrupted, .refused: return .timedOut
     }
-    return .partial(missing: missing)
   }
 }
 

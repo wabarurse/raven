@@ -20,6 +20,8 @@ final class PictureWorker {
     case notOnServer
     /// The owner began writing, or the caller's time was up; what was not done is asked of the server again.
     case interrupted(sent: Int)
+    /// (Only inside a run.) The server refused this one picture (a 4xx): it is not sent again this session and the run goes on.
+    case refused
   }
 
   private let library: NotebookLibrary
@@ -70,7 +72,7 @@ final class PictureWorker {
         sent += 1
       } catch {
         switch Self.classify(error, listing: false) {
-        case .done: giveUp(item.key); failed += 1   // refused (a 4xx): this picture is not going to be taken
+        case .refused: giveUp(item.key); failed += 1
         case let other: return other
         }
       }
@@ -79,14 +81,13 @@ final class PictureWorker {
     return .done(sent: sent, skipped: skipped, failed: failed)
   }
 
-  /// `.done` here means "this one picture is refused, go on".
   static func classify(_ error: Error, listing: Bool) -> Outcome {
     if error is CancellationError { return .interrupted(sent: 0) }
     switch error as? ApiFailure {
     case .serverLacksInkNotebooks?: return .unsupported
     // The list of a server that keeps no pictures is a NOT_FOUND too; an upload's NOT_FOUND is a notebook the server does not hold.
     case .notFound?: return listing ? .unsupported : .notOnServer
-    case .http(let code, _)? where (400..<500).contains(code) && code != 408 && code != 429: return listing ? .retryLater("server error \(code)") : .done(sent: 0, skipped: 0, failed: 1)
+    case .http(let code, _)? where (400..<500).contains(code) && code != 408 && code != 429: return listing ? .retryLater("server error \(code)") : .refused
     case .offline(let why)?: return .retryLater(why)
     case .some(let other): return .retryLater(other.description)
     case nil: return .retryLater("\(error)")

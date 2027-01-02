@@ -146,7 +146,7 @@ final class PicturePipeline {
   private func handle(_ outcome: PictureWorker.Outcome, for entry: PictureQueue.Entry) {
     lock.lock()
     switch outcome {
-    case .done, .notOnServer:
+    case .done, .notOnServer, .refused:
       queue.finished(entry.notebook)
     case .retryLater:
       queue.failed(entry, now: now())
