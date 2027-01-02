@@ -35,7 +35,7 @@ let package = Package(
   targets: [
     .target(name: "InkCore", swiftSettings: optimised),
     .target(name: "InkRender", dependencies: ["InkCore"], swiftSettings: optimised),
-    .target(name: "InkUI", dependencies: ["InkCore", "InkRender"], swiftSettings: optimised),
+    .target(name: "InkUI", dependencies: ["InkCore", "InkRender", "InkAsk"], swiftSettings: optimised),
     .target(name: "InkLibrary", dependencies: ["InkCore"], swiftSettings: optimised),
     // The importer of ravenh's notebooks (PencilKit drawings read from the server's /api/hnotes, read only) into ravenink notebooks.
     .target(name: "InkImport", dependencies: ["InkCore", "InkLibrary", "InkRender"], swiftSettings: optimised),

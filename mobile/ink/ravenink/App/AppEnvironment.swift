@@ -11,6 +11,7 @@ struct AppEnvironment {
   let library: NotebookLibrary
   let tabs: OpenTabs
   let settings: SyncSettings
+  let ask: AskSettings
   let previews: PreviewService
   let presets: ToolPresets
   let scans: ScansModel
@@ -37,9 +38,10 @@ struct AppEnvironment {
     let testURL = ProcessInfo.processInfo.environment["RAVEN_TEST_API_URL"] ?? UserDefaults.standard.string(forKey: "RAVEN_TEST_API_URL")
     if !testRun { LegacyApiToken.purge() }
     let settings = SyncSettings(defaults: defaults, isTestRun: testRun, testURL: testURL)
+    let ask = AskSettings(defaults: defaults, isTestRun: testRun, launchAddress: options.fakeOrca)
     let tabs = OpenTabs(persistence: testRun ? MemoryTabPersistence() : DefaultsTabPersistence(defaults: defaults))
     return AppEnvironment(
-      options: options, library: library, tabs: tabs, settings: settings, previews: PreviewService(library: library, directory: testRun ? FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-uitest-previews") : nil),
+      options: options, library: library, tabs: tabs, settings: settings, ask: ask, previews: PreviewService(library: library, directory: testRun ? FileManager.default.temporaryDirectory.appendingPathComponent("ravenink-uitest-previews") : nil),
       presets: ToolPresets(defaults: defaults, selectedPen: PenConfigurationStore(defaults: defaults).configuration.thickness, selectedEraser: EraserConfigurationStore(defaults: defaults).configuration.size), scans: ScansModel(store: ScanStore(root: root), source: ScanSources.makeDefault(options: options)), scratch: scratch, defaults: defaults, export: PageExportModel(library: library))
   }
 }

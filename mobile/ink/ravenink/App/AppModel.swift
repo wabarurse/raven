@@ -24,6 +24,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   let library: NotebookLibrary
   let tabs: OpenTabs
   let settings: SyncSettings
+  /// Where orca listens, for "ask" (empty until the owner types it).
+  let askSettings: AskSettings
   let sync: SyncCoordinator
   let previews: PreviewService
   let presets: ToolPresets
@@ -51,6 +53,8 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
   @Published private(set) var syncStatus: SyncStatus
   @Published private(set) var notices: [SyncNotice] = []
   @Published var showSettings = false
+  /// Settings was opened by "Ask" because no address is set: the Ask section says so.
+  @Published var askNeedsAddress = false
   /// The library's order (remembered between launches; a test run keeps it in its own suite).
   @Published var sort: LibrarySort {
     didSet { defaults.set(sort.rawValue, forKey: Self.sortKey) }
@@ -67,6 +71,7 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     library = env.library
     tabs = env.tabs
     settings = env.settings
+    askSettings = env.ask
     previews = env.previews
     presets = env.presets
     scans = env.scans
@@ -155,6 +160,10 @@ final class AppModel: ObservableObject, NotebookLibraryObserver, OpenTabsObserve
     model.controller.openStartedAt = started
     model.controller.previousCloseMs = closeMs
     busy.set([wanted])
+    model.configureAsk(settings: askSettings, title: { [weak self] in self?.title(of: wanted) ?? "Notebook" }) { [weak self] in
+      self?.askNeedsAddress = true
+      self?.showSettings = true
+    }
     active = model
   }
 

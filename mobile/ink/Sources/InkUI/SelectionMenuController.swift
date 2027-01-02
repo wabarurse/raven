@@ -33,6 +33,8 @@ final class SelectionMenuController {
     func menuPictureData(for asset: AssetID) -> Data?
     /// An action changed something the screen shows (the readout, the toolbar).
     func menuDidAct()
+    /// "Ask" was picked: the selected area is asked about.
+    func menuAsk()
   }
 
   /// A system dismissal (a tap elsewhere) is taken as the user's "away" after this long: the lasso tool reads the same tap and decides for
@@ -51,7 +53,7 @@ final class SelectionMenuController {
         return area.intersection(host.menuContainer.bounds)
       }
       editMenu.itemsFor = { [weak self] mode in
-        SelectionMenuItem.items(for: mode, singlePicture: self?.selection.singlePicture != nil)
+        SelectionMenuItem.items(for: mode, singlePicture: self?.selection.singlePicture != nil, asking: true)
       }
       editMenu.install(on: host.menuContainer)
     }
@@ -153,6 +155,7 @@ final class SelectionMenuController {
     guard let host, !host.menuToolIsBusy, !selection.state.isLifted, !selection.hasPendingDrop else { return }
     if item == .screenshot { takeScreenshot() }
     if item == .share { sharePicture() }
+    if item == .ask { host.menuAsk() }
     selection.perform(item)
     update()
     host.menuDidAct()

@@ -59,10 +59,10 @@ public final class NotebookRenderer {
 
   /// A renderer that draws paper, then (for a PDF page) the PDF over it, then the images of `content.images`, then the strokes over those. `pixels` is
   /// where the images' pixels come from (the notebook's asset files in the app, a formula in a test) and `pdf` where the PDF pages' do (nil: a PDF
-  /// page shows as white paper).
+  /// page shows as white paper). `draft` is a store drawn over the ink of every page and outside the lasso, the undo stack and the file.
   public static func contentRenderer(
     context: MetalContext, content: PageContent, pixels: ImagePixelSource, pdf: PDFPageRasterizer? = nil, textureBudget: Int = ImageTextureCache.defaultBudget,
-    pdfBudget: Int = PDFTextureCache.defaultBudget, synchronousImages: Bool = false, synchronousPDF: Bool = false
+    pdfBudget: Int = PDFTextureCache.defaultBudget, synchronousImages: Bool = false, synchronousPDF: Bool = false, draft: StrokeStore? = nil
   ) throws -> NotebookRenderer {
     let ink = try StrokeRenderResources(context: context, store: content.strokes)
     let pictures = try ImageRenderResources(context: context, images: content.images, pixels: pixels, budget: textureBudget, synchronous: synchronousImages)
@@ -76,7 +76,14 @@ public final class NotebookRenderer {
       parts.insert(resources, at: 0)
       documents = resources
     }
-    let layers = StrokeLayerFactory(base: ImageLayerFactory(base: base, resources: pictures), resources: ink)
+    var layers: PageLayerFactory = StrokeLayerFactory(base: ImageLayerFactory(base: base, resources: pictures), resources: ink)
+    // A draft (an answer waiting to be kept: `InkAsk`) is a store of its own, drawn over each page's ink through its own buffers, so the page's ink
+    // is never rebuilt for it and nothing of it is in the notebook. It takes no part in the lasso's lift.
+    if let draft {
+      let resources = try StrokeRenderResources(context: context, store: draft)
+      layers = StrokeLayerFactory(base: layers, resources: resources)
+      parts.append(resources)
+    }
     // The images come first in everything that visits the kinds (their pages are prepared before the ink's, as they are drawn before it).
     let renderer = try NotebookRenderer(context: context, factory: layers, content: CompositePageContent(parts))
     renderer.register(pictures)

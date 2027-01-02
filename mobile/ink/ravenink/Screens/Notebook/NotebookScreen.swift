@@ -9,6 +9,7 @@ struct NotebookScreen: View {
   @ObservedObject var app: AppModel
   @ObservedObject var model: NotebookScreenModel
   @ObservedObject var export: PageExportModel
+  @ObservedObject private var askBar: AskBarModel
   @State private var renaming = false
   @State private var draft = ""
 
@@ -16,6 +17,7 @@ struct NotebookScreen: View {
     self.app = app
     self.model = model
     export = app.export
+    askBar = model.askBar
   }
 
   private func startRename() {
@@ -35,8 +37,12 @@ struct NotebookScreen: View {
         NotebookCanvas(model: model, hud: app.hud)
         PagePill(index: model.pageIndex, count: model.pageCount).padding(16).allowsHitTesting(false)
       }
+      .overlay(alignment: .top) { AskHintChip(model: model.askBar).padding(.top, 12) }
       .clipped()
+      // The question bar sits under the pages and over the keyboard (the pages shrink to what is left; his view is never moved by it).
+      AskBar(model: model.askBar)
     }
+    .animation(Mono.smooth, value: model.askBar.state.stage == .closed)
     .background(Mono.bg)
     // The pages run under the home indicator; the rows keep to the top.
     .ignoresSafeArea(.container, edges: .bottom)

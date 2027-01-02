@@ -1,4 +1,5 @@
 import SwiftUI
+import InkAsk
 import InkImport
 import InkLibrary
 
@@ -8,6 +9,7 @@ struct SettingsScreen: View {
   @ObservedObject var app: AppModel
   @ObservedObject private var hnoteImport: ImportModel
   @State private var url = ""
+  @State private var askURL = ""
   @Environment(\.dismiss) private var dismiss
 
   init(app: AppModel) {
@@ -34,6 +36,7 @@ struct SettingsScreen: View {
             if app.settings.isTestRun { note("A test run: the server is pinned to \(app.settings.testURL ?? "none (sync is off)").") }
             note("Your server on the tailnet. Turn Tailscale on to sync; there is no key to enter.")
           }
+          askSection
           section("Sync") {
             HStack(spacing: 10) {
               SyncChip(app: app)
@@ -59,6 +62,13 @@ struct SettingsScreen: View {
             }
           }
           importSection
+          section("Licences") {
+            DisclosureGroup("Fonts used for drawn text") {
+              Text(StrokeFontLicenses.all).font(.system(size: 10, design: .monospaced)).foregroundStyle(Mono.muted).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8).accessibilityIdentifier("settings-licences-text")
+            }
+            .font(Mono.body(14)).tint(Mono.muted).accessibilityIdentifier("settings-licences")
+          }
           section("This build") {
             note("Notebooks are kept on this device first and sent to the server in the background; nothing waits on the network.")
           }
@@ -71,7 +81,12 @@ struct SettingsScreen: View {
     .preferredColorScheme(.dark)
     .onAppear {
       url = app.settings.serverURL
+      askURL = app.askSettings.address
       hnoteImport.refresh()
+    }
+    .onDisappear {
+      commit()
+      app.askNeedsAddress = false
     }
   }
 
@@ -133,9 +148,31 @@ struct SettingsScreen: View {
     }
   }
 
-  /// Saves what was typed (the address).
+  /// Saves what was typed (the addresses).
   private func commit() {
     if url != app.settings.serverURL { app.settings.serverURL = url }
+    if askURL != app.askSettings.address { app.askSettings.address = askURL }
+    if app.askSettings.isSet { app.askNeedsAddress = false }
+  }
+
+  // MARK: Ask
+
+  /// Where orca listens: one field, empty until typed (nothing is guessed). "Ask" in the lasso's menu opens this screen when it is empty.
+  private var askSection: some View {
+    section("Ask") {
+      if app.askNeedsAddress && !app.askSettings.isSet {
+        Text("Ask needs orca's address first. Type it below, then lasso something and ask again.")
+          .font(Mono.body(13)).foregroundStyle(Mono.fg).fixedSize(horizontal: false, vertical: true)
+          .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+          .background(Mono.p3, in: RoundedRectangle(cornerRadius: 10)).accessibilityIdentifier("settings-ask-needed")
+      }
+      field("orca address") {
+        TextField("https://…", text: $askURL).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done).onSubmit(commit)
+          .accessibilityIdentifier("settings-ask-url")
+      }
+      if app.askSettings.isPinnedToLaunchAddress { note("Pinned by a launch argument to this machine's test server.") }
+      note("Your orca on the tailnet (for example https://devserver.tailXXXX.ts.net:8443). Ask sends the area you lassoed, your question and the pages orca asks for to it, and nowhere else. No key to enter.")
+    }
   }
 
   private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {

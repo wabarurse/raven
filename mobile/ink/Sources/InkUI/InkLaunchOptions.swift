@@ -41,6 +41,7 @@ import InkCore
 ///   -RAVENINK_FAKE_SCANS m   the scan button's scanner is a generated one (UI tests): 1 (two generated pages a scan), unsupported (like a device with no camera: no
 ///                            button) or denied (like a camera the person refused: the notice)
 ///   -RAVENINK_FAKE_HNOTES 1  the settings' "Import from ravenh" reads three generated notebooks (real PencilKit drawings, made on the device) instead of the server
+///   -RAVENINK_FAKE_ORCA url  ask talks to this server (scripts/fake-orca.ts on 127.0.0.1) and to no other: an address whose host is not this machine is ignored
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -83,6 +84,8 @@ public struct InkLaunchOptions: Equatable {
   public var fakeHnotes = false
   /// `-RAVENINK_SEED_FOLDERS`: a test run's library starts with generated folders and notebooks (UI tests, screenshots).
   public var seedFolders = false
+  /// `-RAVENINK_FAKE_ORCA`: the loopback address of the fake orca (UI tests, manual runs); nil: ask uses the address from Settings.
+  public var fakeOrca: String?
 
   public init() {}
 
@@ -141,6 +144,7 @@ public struct InkLaunchOptions: Equatable {
     fakeScans = defaults.string(forKey: "RAVENINK_FAKE_SCANS")
     fakeHnotes = defaults.bool(forKey: "RAVENINK_FAKE_HNOTES")
     seedFolders = defaults.bool(forKey: "RAVENINK_SEED_FOLDERS")
+    fakeOrca = defaults.string(forKey: "RAVENINK_FAKE_ORCA")
   }
 
   /// The bytes the pdf button imports in a test run, if one is asked for: a generated sample of `testPDF` pages, an encrypted PDF, or junk.
