@@ -978,6 +978,7 @@ extension NotebookViewController {
         if let saver { await Task.detached { saver.saver.waitUntilWritten() }.value }
       },
       wake: { [weak self] in self?.coordinator?.setNeedsRender() })
+    controller.onChange = { [weak self] in self?.refreshReadout() }
     controller.onGoTo = { [weak self] hint in
       guard let self else { return }
       let frames = self.session.layout.frames

@@ -266,6 +266,13 @@ const scripts: Record<string, Script> = {
       { type: "done" },
     ]);
   },
+  essay: async (ctx) => {
+    await ctx.say("start", {}, 100);
+    for (let index = 0; index < 30; index += 1) {
+      await ctx.draw(`e${String(index)}`, { k: "text", x: 40, y: 60 + index * 22, size: 16, text: "the quick brown fox jumps over the lazy dog, twice" }, 30);
+    }
+    await ctx.say("done", {}, 100);
+  },
   long: async (ctx) => {
     const area = freeArea(ctx.data);
     await ctx.say("start", {}, 100);
@@ -566,6 +573,10 @@ function startServer(settings: Settings) {
     const id = match?.[1];
     const action = match?.[2];
     const debug = /^\/_debug\/([^/]+)$/.exec(path)?.[1];
+    if (debug === "latest") {
+      const ids = [...asks.keys()];
+      return json(200, { id: ids[ids.length - 1] ?? null });
+    }
     if (debug !== undefined) {
       const ask = asks.get(debug);
       return ask === undefined

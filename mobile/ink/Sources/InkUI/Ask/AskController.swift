@@ -127,6 +127,7 @@ public final class AskController: AskSessionObserver {
   private func sessionChanged(_ state: AskSessionState) {
     if state.stage == .closed { finishClosing() }
     wake()
+    onChange?()
   }
 
   private func finishClosing() {
@@ -197,6 +198,8 @@ public final class AskController: AskSessionObserver {
     onGoTo?(hint)
   }
   var onGoTo: ((OffViewHint) -> Void)?
+  /// The session moved on (the screen's readout follows).
+  var onChange: (() -> Void)?
 
   // MARK: Tests and the readout
 

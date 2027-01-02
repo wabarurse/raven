@@ -1,0 +1,244 @@
+import XCTest
+import UIKit
+
+/// "Ask", end to end against the fake orca (`scripts/fake-orca.ts`, started by `scripts/test-ask-ui.sh` on 127.0.0.1:8917 and nowhere else): lasso a
+/// part of a page, Ask, type a question, and watch the drawing arrive as a draft, then Keep (and undo), Clear, close the bar while it runs, a dropped
+/// connection, an error and Try again, the pages the agent asks for, and Ask with no address. The fake picks its script from the question
+/// (`[drop] why?`). What is proved here is what the screens add to the engine's own tests (the client, the draft and the playback are tested on the Mac):
+/// the menu entry, the bar, the mark, the draft over the page and the decisions. Each run takes the simulator's screenshots into
+/// `ASK_SHOTS_DIR` when it is set (`TEST_RUNNER_ASK_SHOTS_DIR`).
+final class AskUITests: InkTestCase {
+  static let fake = ProcessInfo.processInfo.environment["RAVEN_ASK_FAKE_URL"] ?? "http://127.0.0.1:8917"
+  static let shots = ProcessInfo.processInfo.environment["ASK_SHOTS_DIR"]
+  static func filled(_ strokes: Int) -> [String] { ["-RAVENINK_PENCIL_ONLY", "0", "-RAVENINK_TOOL", "lasso", "-RAVENINK_STROKES", "\(strokes)"] }
+
+  // MARK: Helpers
+
+  private func stage(_ r: Readout) -> String { token(r, "ask") }
+  private func drawn(_ r: Readout) -> Int { Int(token(r, "askStrokes")) ?? 0 }
+  private func shown(_ r: Readout) -> Int { Int(token(r, "askShown")) ?? 0 }
+  private func token(_ r: Readout, _ key: String) -> String {
+    r.raw.split(separator: " ").first { $0.hasPrefix(key + "=") }.map { String($0.dropFirst(key.count + 1)) } ?? ""
+  }
+
+  /// Saves what the screen shows (when a folder is given).
+  private func shot(_ name: String) {
+    guard let dir = Self.shots else { return }
+    try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let device = UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+    try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(device)-\(name).png"))
+  }
+
+  private func path(_ points: [CGPoint], over duration: TimeInterval) -> MultiTouch.Finger {
+    var f = MultiTouch.Finger(start: points[0], lift: 0)
+    let step = duration / Double(max(points.count - 1, 1))
+    for p in points.dropFirst() { f.move(to: p, over: step) }
+    return f
+  }
+
+  private func rectangle(_ r: CGRect, perSide: Int = 8) -> [CGPoint] {
+    let c = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+    var out: [CGPoint] = []
+    for i in 0..<4 {
+      let a = c[i], b = c[(i + 1) % 4]
+      for k in 0..<perSide { let t = CGFloat(k) / CGFloat(perSide); out.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
+    }
+    out.append(c[0])
+    return out
+  }
+
+  private func tap(_ p: CGPoint) {
+    var f = MultiTouch.Finger(start: p, lift: 0)
+    f.hold(until: 0.08)
+    MultiTouch.perform([f], settle: 0.5)
+  }
+
+  /// Launches on a filled first page, lassoes part of it and opens the lasso's menu.
+  @discardableResult
+  private func lassoAndMenu(address: Bool = true, strokes: Int = 300, extra: [String] = []) throws -> Readout {
+    try launch(pages: 3, extra: Self.filled(strokes) + (address ? ["-RAVENINK_FAKE_ORCA", Self.fake] : []) + extra)
+    let r = try atRest("at rest")
+    let a = r.viewPoint(of: CGPoint(x: 40, y: Self.pageTop + 200)), b = r.viewPoint(of: CGPoint(x: 340, y: Self.pageTop + 440))
+    MultiTouch.perform([path(rectangle(CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)), over: 1.6)], settle: 0.8)
+    let selected = try readout(where: { $0.selected > 0 && !$0.selLifted && !$0.loopUp }, "the loop selected something")
+    let box = try XCTUnwrap(selected.selViewBox)
+    tap(CGPoint(x: box.midX, y: box.midY))
+    return try readout(where: { $0.menuUp && $0.selected > 0 }, "a tap inside the area brought the menu up")
+  }
+
+  /// Lasso, Ask, type the question, Send. Returns when the bar shows it is working.
+  @discardableResult
+  private func ask(_ question: String, address: Bool = true, extra: [String] = []) throws -> Readout {
+    try lassoAndMenu(address: address, extra: extra)
+    tapMenuEntry("Ask")
+    XCTAssertTrue(app.otherElements["ask-bar"].waitForExistence(timeout: 5), "the bar opens")
+    let field = app.textFields["ask-field"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText(question)
+    shot("bar-open")
+    app.buttons["ask-send"].tap()
+    return try readout(where: { self.stage($0) != "composing" }, "the question was sent")
+  }
+
+  private func answered(_ timeout: TimeInterval = 40) throws -> Readout {
+    try readout(where: { self.stage($0) == "answered" && self.drawn($0) > 0 && self.shown($0) == self.drawn($0) }, "the answer is over and drawn", timeout: timeout)
+  }
+
+  /// What the fake saw of the latest ask, once `ready` says so (its calls arrive a moment after the screen changes).
+  private func latestAsk(until ready: ([String: Any]) -> Bool = { _ in true }) throws -> [String: Any] {
+    var last: [String: Any] = [:]
+    let deadline = Date().addingTimeInterval(8)
+    repeat {
+      last = try fetchLatestAsk()
+      if ready(last) { return last }
+      Thread.sleep(forTimeInterval: 0.3)
+    } while Date() < deadline
+    return last
+  }
+
+  private func fetchLatestAsk() throws -> [String: Any] {
+    var result: [String: Any] = [:]
+    let semaphore = DispatchSemaphore(value: 0)
+    func get(_ path: String, _ done: @escaping ([String: Any]) -> Void) {
+      URLSession.shared.dataTask(with: URL(string: Self.fake + path)!) { data, _, _ in
+        done(data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:])
+      }.resume()
+    }
+    get("/_debug/latest") { latest in
+      if let id = latest["id"] as? String { get("/_debug/\(id)") { result = $0; semaphore.signal() } } else { semaphore.signal() }
+    }
+    _ = semaphore.wait(timeout: .now() + 10)
+    return result
+  }
+
+  // MARK: The flow
+
+  func testAskDrawKeepUndo() throws {
+    let before = try ask("[draw] what is this?")
+    let working = try readout(where: { ["working", "drawing", "answered"].contains(self.stage($0)) }, "it is working")
+    XCTAssertEqual(working.selected, 0, "the lasso let go of the area")
+    XCTAssertTrue(app.otherElements["ask-area"].exists, "the asked area stays marked")
+    shot("working")
+    let drawingNow = try readout(where: { self.shown($0) > 0 }, "the first strokes are on the page")
+    XCTAssertEqual(drawingNow.strokes, before.strokes, "a draft is not his ink")
+    shot("drawing")
+    let done = try answered()
+    XCTAssertEqual(done.strokes, before.strokes, "still a draft: nothing saved, nothing his")
+    XCTAssertTrue(app.buttons["ask-keep"].exists && app.buttons["ask-clear"].exists)
+    XCTAssertTrue(app.staticTexts["ask-text-line"].exists, "the rare text line is one line by the bar")
+    shot("answered")
+    let count = drawn(done)
+    app.buttons["ask-keep"].tap()
+    let kept = try readout(where: { self.stage($0) == "closed" }, "the bar goes")
+    XCTAssertEqual(kept.strokes, before.strokes + count, "every stroke of the draft is his ink now")
+    XCTAssertEqual(kept.undo, before.undo + 1, "ONE undo step")
+    XCTAssertEqual(shown(kept), 0, "the draft layer is empty")
+    XCTAssertFalse(app.otherElements["ask-bar"].exists)
+    shot("kept")
+    app.buttons["undo-button"].tap()
+    let undone = try readout(where: { $0.strokes == before.strokes }, "one undo takes the whole drawing off")
+    XCTAssertEqual(undone.undo, before.undo)
+    XCTAssertEqual(try latestAsk(until: { $0["outcome"] as? Bool != nil })["outcome"] as? Bool, true, "orca is told it was kept")
+  }
+
+  func testClearLeavesNothing() throws {
+    let before = try ask("[burst] draw something")
+    _ = try answered()
+    app.buttons["ask-clear"].tap()
+    let cleared = try readout(where: { self.stage($0) == "closed" }, "the bar goes")
+    XCTAssertEqual(cleared.strokes, before.strokes)
+    XCTAssertEqual(cleared.undo, before.undo, "nothing to undo: nothing was kept")
+    XCTAssertEqual(shown(cleared), 0)
+    XCTAssertFalse(app.otherElements["ask-area"].exists, "the mark goes with the bar")
+    XCTAssertEqual(try latestAsk(until: { $0["outcome"] as? Bool != nil })["outcome"] as? Bool, false)
+  }
+
+  func testClosingWhileItRunsCancels() throws {
+    let before = try ask("[late] take your time")
+    XCTAssertTrue(app.otherElements["ask-status"].waitForExistence(timeout: 5), "a calm working line while nothing is drawn")
+    XCTAssertFalse(app.buttons["ask-keep"].exists)
+    shot("waiting")
+    app.buttons["ask-close"].tap()
+    let closed = try readout(where: { self.stage($0) == "closed" }, "the bar goes")
+    XCTAssertEqual(closed.strokes, before.strokes)
+    XCTAssertEqual(shown(closed), 0)
+    XCTAssertEqual(try latestAsk(until: { ($0["cancelCalls"] as? Int ?? 0) > 0 })["cancelCalls"] as? Int, 1, "the server is told to stop")
+  }
+
+  func testADroppedConnectionResumesWhereItWas() throws {
+    let before = try ask("[drop] explain")
+    let done = try answered()
+    XCTAssertGreaterThan(drawn(done), 20, "the lines after the drop arrived too")
+    let ask = try latestAsk(until: { ($0["resumes"] as? Int ?? 0) > 0 })
+    XCTAssertGreaterThanOrEqual(ask["resumes"] as? Int ?? 0, 1, "it came back with GET after=n")
+    XCTAssertEqual(ask["posts"] as? Int, 1, "and did not ask twice")
+    app.buttons["ask-keep"].tap()
+    _ = try readout(where: { $0.strokes == before.strokes + self.drawn(done) }, "each stroke once")
+  }
+
+  func testAnErrorKeepsTheQuestionAndTryAgainIsThere() throws {
+    try ask("[error] why")
+    let failed = try readout(where: { self.stage($0) == "failed" }, "it failed")
+    XCTAssertEqual(app.staticTexts["ask-error"].label, "the agent ran out of budget")
+    XCTAssertEqual(app.textFields["ask-field"].value as? String, "[error] why", "the typed question is still there")
+    XCTAssertTrue(app.buttons["ask-retry"].exists)
+    XCTAssertTrue(app.buttons["ask-keep"].exists, "what was drawn before the error can still be kept")
+    shot("error")
+    _ = failed
+    app.buttons["ask-retry"].tap()
+    _ = try readout(where: { self.stage($0) == "failed" }, "it failed again, the same way")
+    XCTAssertEqual(app.textFields["ask-field"].value as? String, "[error] why")
+    XCTAssertEqual(drawn(try readout(where: { self.stage($0) == "failed" }, "still failed")), 1, "the failed attempt's line was replaced, not stacked")
+  }
+
+  func testTheAgentCanLookAtPagesAndTheOverview() throws {
+    try ask("[need] look", extra: ["-RAVENINK_NOTEBOOK", "askpages", "-RAVENINK_FRESH", "1"])
+    _ = try answered()
+    func images(_ ask: [String: Any]) -> [[String: Any]] {
+      (ask["results"] as? [[String: Any]] ?? []).first { $0["images"] != nil }?["images"] as? [[String: Any]] ?? []
+    }
+    let page = images(try latestAsk())
+    XCTAssertEqual(page.count, 1)
+    XCTAssertEqual(page.first?["page"] as? Int, 1)
+    XCTAssertGreaterThan((page.first?["png"] as? String)?.count ?? 0, 1000, "a picture came back")
+    app.buttons["ask-clear"].tap()
+    app.terminate()
+    try ask("[overview] look at all", extra: ["-RAVENINK_NOTEBOOK", "askpages"])
+    _ = try readout(where: { self.stage($0) == "answered" || self.stage($0) == "failed" }, "the overview was answered", timeout: 40)
+    let sheet = images(try latestAsk())
+    XCTAssertEqual(sheet.count, 1, "ONE contact sheet")
+    XCTAssertEqual(sheet.first?["page"] as? Int, 0)
+    XCTAssertLessThanOrEqual(max(sheet.first?["width"] as? Int ?? 9999, sheet.first?["height"] as? Int ?? 9999), 2000)
+  }
+
+  func testAskWithoutAnAddressOpensSettingsWithAnExplanation() throws {
+    try lassoAndMenu(address: false)
+    tapMenuEntry("Ask")
+    XCTAssertTrue(app.textFields["settings-ask-url"].waitForExistence(timeout: 5), "Settings opens")
+    XCTAssertTrue(app.staticTexts["settings-ask-needed"].exists, "and says why")
+    XCTAssertEqual(app.textFields["settings-ask-url"].value as? String, "https://…", "empty: nothing is guessed (the placeholder shows)")
+    shot("no-address")
+    XCTAssertFalse(app.otherElements["ask-bar"].exists, "no bar without an address")
+    app.buttons["settings-done"].tap()
+  }
+
+  // MARK: How it feels
+
+  /// A long answer (about 1 500 strokes) drawing on a page of 3 000 strokes: the frames while it draws.
+  func testALongAnswerOnABusyPageStaysSmooth() throws {
+    try lassoAndMenu(strokes: 3000)
+    tapMenuEntry("Ask")
+    let field = app.textFields["ask-field"]
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText("[essay] write a lot")
+    let r = try atRest("at rest")
+    tap(r.viewPoint(of: CGPoint(x: 560, y: Self.pageTop + 700)))   // a touch starts a new measurement of the frames
+    app.buttons["ask-send"].tap()
+    let done = try answered(60)
+    print("ASK-FRAMES strokes=\(drawn(done)) frames=\(done.frames) worstMs=\(done.worstMs) workMs=\(done.workMs) dropped=\(done.dropped)")
+    shot("essay")
+    assertSmooth(done, "a long answer drawing over 3 000 strokes")
+  }
+}
