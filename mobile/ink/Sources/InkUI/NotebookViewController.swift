@@ -680,6 +680,12 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
     } else if options.calibration, let first = session.document.pages.first {
       SampleContent.addCalibration(to: first, store: strokes)
     }
+    if let backdrop = options.backdrop, let page = session.document.pages.first, let data = try? Data(contentsOf: URL(fileURLWithPath: backdrop.path)),
+       let prepared = try? ImageImporter.prepare(data), let asset = try? context.assets.put(prepared.data) {
+      let item = ImageItem(id: images.makeImageID(), asset: asset, pixelWidth: prepared.pixelWidth, pixelHeight: prepared.pixelHeight, center: Vec2(backdrop.x + backdrop.width / 2, backdrop.y), width: backdrop.width)
+      let height = item.height
+      images.append([ImageItem(id: item.id, asset: asset, pixelWidth: prepared.pixelWidth, pixelHeight: prepared.pixelHeight, center: Vec2(backdrop.x + backdrop.width / 2, backdrop.y + height / 2), width: backdrop.width)], to: page.id)
+    }
     if let name = options.saveName {
       do { try saveNotebook(named: name) } catch { showFailure("could not save \(name): \(error)") }
     }

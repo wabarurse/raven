@@ -241,6 +241,10 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   `DraftPlayback` (draws the draft at pen speed, a growing stroke as a live stroke, injected `PlaybackClock`, `finishNow()`), `FreeSpaceFinder` (largest empty rectangles, ≤ 5). `mobile/ink/scripts/fake-orca.ts`
   (Bun, 127.0.0.1 only, hard lifetime; scripts chosen by `[name]` in the question: draw burst need overview drop restart lost error slow late garbage undo long, `[reject403]`, `[unavailable]`, `[notsetup]`) is the
   server double for tests (`FakeOrcaTests` runs the client over a real URLSession against it when bun exists) and for PR 2's UI tests (`bun mobile/ink/scripts/fake-orca.ts --port 8787`).
+  PR 2 (the UI): `InkAsk` also has `AskSession` (the bar's state machine: composing → working/queued → drawing → answered/failed, Keep/Clear/close, follow-ups, Try again; `AskDraftHost` and `AskRequestSource` come in as protocols, so it runs on the Mac),
+  `AskProblem` (the words), `AskCompositeCommand` (several drafts, ONE undo), `SelectionPicturePlan`, `ContactSheetLayout`, `OffViewHint` + `AreaMark`; `InkRender` draws a draft store over every page's ink
+  (`NotebookRenderer.contentRenderer(draft:)`); `InkUI/Ask` has `AskController` (one per open notebook: mark, drafts, client, hint; `close()` on leaving), `AskDraftStack` + `AskDraftDisplay`, `AskRequestBuilder`,
+  `NotebookPageImages`; `InkLibrary.AskSettings` (address, empty by default; `-RAVENINK_FAKE_ORCA` loopback only); the app has `AskBarModel` + `AskBar`. UI tests: `mobile/ink/scripts/test-ask-ui.sh` (starts the fake).
   Ask contact sheets: `InkRenderTests/AskContactSheetTests` renders every op and the whole font through the real renderer into `$ORCA_ARTIFACTS`.
   `InkRender`: Metal (shaders are Swift strings compiled at start-up: paper and ink), page layers behind
   `PageLayerRenderer` (factory `PageLayerFactory`; decorators for ruling, shadow, the image layer and the stroke layer),

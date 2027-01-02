@@ -42,6 +42,7 @@ import InkCore
 ///                            button) or denied (like a camera the person refused: the notice)
 ///   -RAVENINK_FAKE_HNOTES 1  the settings' "Import from ravenh" reads three generated notebooks (real PencilKit drawings, made on the device) instead of the server
 ///   -RAVENINK_FAKE_ORCA url  ask talks to this server (scripts/fake-orca.ts on 127.0.0.1) and to no other: an address whose host is not this machine is ignored
+///   -RAVENINK_BACKDROP spec  page 1 gets this picture at a place: "/path/to/picture.png|x|y|width" (page units; a UI test's stand-in for a page with a drawing on it)
 ///   -RAVENINK_PEN "k=v,..."  the pen in hand: thickness (page units), sensitivity and sharpness (0...1), color (RRGGBB)
 ///   -RAVENINK_TEMPLATE grid  every page starts from this template string (ravenh's: blank, grid,
 ///                            lined, dark, grid-dark, lined-dark); default: the last one picked,
@@ -86,6 +87,15 @@ public struct InkLaunchOptions: Equatable {
   public var seedFolders = false
   /// `-RAVENINK_FAKE_ORCA`: the loopback address of the fake orca (UI tests, manual runs); nil: ask uses the address from Settings.
   public var fakeOrca: String?
+  /// `-RAVENINK_BACKDROP`: a picture put on page 1 at launch (path, x, y, width).
+  public var backdrop: Backdrop?
+
+  public struct Backdrop: Equatable {
+    public var path: String
+    public var x: Double
+    public var y: Double
+    public var width: Double
+  }
 
   public init() {}
 
@@ -145,6 +155,10 @@ public struct InkLaunchOptions: Equatable {
     fakeHnotes = defaults.bool(forKey: "RAVENINK_FAKE_HNOTES")
     seedFolders = defaults.bool(forKey: "RAVENINK_SEED_FOLDERS")
     fakeOrca = defaults.string(forKey: "RAVENINK_FAKE_ORCA")
+    if let spec = defaults.string(forKey: "RAVENINK_BACKDROP") {
+      let parts = spec.split(separator: "|").map(String.init)
+      if parts.count == 4, let x = Double(parts[1]), let y = Double(parts[2]), let w = Double(parts[3]) { backdrop = Backdrop(path: parts[0], x: x, y: y, width: w) }
+    }
   }
 
   /// The bytes the pdf button imports in a test run, if one is asked for: a generated sample of `testPDF` pages, an encrypted PDF, or junk.

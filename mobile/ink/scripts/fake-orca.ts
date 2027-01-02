@@ -273,6 +273,36 @@ const scripts: Record<string, Script> = {
     }
     await ctx.say("done", {}, 100);
   },
+  // Replays an answer a real model gave (a run's events.jsonl): `[replay] <case>` with `--replay-dir <dir of <case>/events.jsonl>`. Its lines are
+  // {"k": op, ...}; {"k":"say","text"} is the answer's text line. One line every 300 ms, as a model streams them.
+  replay: async (ctx) => {
+    const name = /\[replay\]\s*([\w.-]+)/.exec(ctx.data.question)?.[1] ?? "";
+    const dir = process.argv[process.argv.indexOf("--replay-dir") + 1] ?? "";
+    const events = await Bun.file(`${dir}/${name}/events.jsonl`).text();
+    let reply = "";
+    for (const row of events.split("\n")) {
+      const event: unknown = parseJson(row);
+      const inner = isObject(event) ? objectField(event, "event") : undefined;
+      if (inner !== undefined && stringField(inner, "kind") === "end") {
+        reply = stringField(inner, "text") ?? "";
+      }
+    }
+    await ctx.say("start", {}, 300);
+    let index = 0;
+    for (const text of reply.split("\n")) {
+      const op = parseJson(text);
+      if (!isObject(op)) {
+        continue;
+      }
+      index += 1;
+      if (op.k === "say") {
+        await ctx.say("text", { text: stringField(op, "text") ?? "" }, 300);
+      } else {
+        await ctx.draw(`r${String(index)}`, op, 300);
+      }
+    }
+    await ctx.say("done", {}, 100);
+  },
   long: async (ctx) => {
     const area = freeArea(ctx.data);
     await ctx.say("start", {}, 100);
@@ -517,6 +547,14 @@ function startServer(settings: Settings) {
       const parsed = body === undefined ? "not JSON" : parseAsk(body);
       if (typeof parsed === "string") {
         return json(400, { error: parsed });
+      }
+      const dump = process.argv.indexOf("--dump-dir");
+      if (dump >= 0 && isObject(body)) {
+        const selection = objectField(body, "selection");
+        const png = selection === undefined ? undefined : stringField(selection, "png");
+        if (png !== undefined) {
+          await Bun.write(`${process.argv[dump + 1] ?? "."}/${parsed.id}.png`, Buffer.from(png, "base64"));
+        }
       }
       const existing = asks.get(parsed.id);
       if (existing !== undefined) {

@@ -161,3 +161,20 @@ the agent may still be running, and then the next question is answered `queued` 
 
 Nothing of the owner's ink is ever touched. The answer is a **draft** in another colour, held apart from the notebook (nothing is saved or synced). **Keep** puts every stroke
 into the notebook as ONE undoable step (ordinary strokes: lasso-able, erasable, recolourable, synced); **clear** drops it.
+
+### In the app (PR 2)
+
+- **Asking**: "Ask" is the first entry of the lasso's menu. It marks the lassoed area (a soft fill and a dashed outline that follow pan and zoom), lets the lasso go of it and opens a bar at the
+  bottom: a text field and a send button, above the keyboard. No panel, no history. With no address in Settings, Ask opens Settings with a note (the entry stays visible so the feature can be found).
+- **Waiting**: "thinking…" (or "in the queue · n before you") until the first stroke; that is normal for 4 to 24 s. Then "drawing…".
+- **The draft**: drawn live over the page from its own layer (the page's ink is not rebuilt), a little lighter than his own ink, and it takes no touch: he can scroll, zoom and write meanwhile. Drawing on another page
+  or out of view shows a small "drawing on page 3" hint that goes there only when tapped. Keep / Clear are on offer as soon as something is drawn.
+- **Decisions**: Keep = everything received so far, as ONE undo step (follow-ups included: one Keep or Clear decides them all). Clear, or the bar's close button = the draft goes; a running ask is cancelled
+  (POST /cancel). Nothing saves a draft except Keep: **leaving the notebook, switching tabs or closing the bar clears it** (and cancels a running ask); the app going to the background keeps it
+  (the stream resumes with GET ?after=N); a killed app loses it (it is only in memory), and his own ink is saved as always. A follow-up sends the same area again (the picture then shows the draft too) with its own draft.
+- **Problems** are one short line and Try again (the typed question stays): "can't reach orca — on tailscale?", "not allowed from this device" (403), the server's own words for 503 and the agent's error line,
+  "the answer was lost" (404 on resume; what was drawn stays to keep).
+- **Page pictures** (`need`): the existing `PagePreviewRenderer`, off the main thread, one page at a time from the saved file (the notebook is saved first), at most 4 pages or one contact sheet of 12 tiles,
+  each picture through `AskPicture.fit`. A 300-page notebook costs the pages asked for.
+- **Address**: Settings → Ask → one field, empty by default, no key. `-RAVENINK_FAKE_ORCA http://127.0.0.1:8917` points the app at `scripts/fake-orca.ts` and only at this machine (a test run reaches no other host).
+
