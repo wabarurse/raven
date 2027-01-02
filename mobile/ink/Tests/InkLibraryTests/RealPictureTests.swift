@@ -103,7 +103,7 @@ final class RealPictureTests: XCTestCase {
     XCTAssertTrue(currentNames.isSubset(of: Set(after.map { "\($0.pageId)/\($0.hash)" })), "every page has the picture of its current file")
     let overviewAfter = text(try await mcp("read_notebook", ["id": id]))
     XCTAssertTrue(overviewAfter.contains("2 current"), overviewAfter)
-    XCTAssertNotEqual(first.first { $0.pageId == firstPage.id }?.hash, currentNames.first { $0.hasPrefix(firstPage.id) }?.split(separator: "/").last.map(String.init))
+    XCTAssertEqual(Set(first.map { "\($0.pageId)/\($0.hash)" }).subtracting(currentNames).count, 1, "exactly the page that was written on has a new picture")
 
     // The superseded picture is dropped by the server's clean-up after the notebook's next push (it runs in the background, after a push only).
     clock.tick(60)
