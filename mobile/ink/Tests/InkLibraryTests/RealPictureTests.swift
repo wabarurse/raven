@@ -97,13 +97,24 @@ final class RealPictureTests: XCTestCase {
 
     b.pictures.syncDidFinish(second)
     await b.pictures.idle()
-    let after = try await b.api.previews(of: id)
-    XCTAssertEqual(after.count, 2, "the superseded picture is gone, the unchanged page keeps its own")
     let current = try await b.api.pull(since: 0).notebooks.first { $0.id == id }
-    XCTAssertEqual(Set(after.map { "\($0.pageId)/\($0.hash)" }), Set(try XCTUnwrap(current).pages.map { "\($0.id)/\($0.hash)" }))
+    let currentNames = Set(try XCTUnwrap(current).pages.map { "\($0.id)/\($0.hash)" })
+    let after = try await b.api.previews(of: id)
+    XCTAssertTrue(currentNames.isSubset(of: Set(after.map { "\($0.pageId)/\($0.hash)" })), "every page has the picture of its current file")
     let overviewAfter = text(try await mcp("read_notebook", ["id": id]))
     XCTAssertTrue(overviewAfter.contains("2 current"), overviewAfter)
-    XCTAssertNotEqual(first.first { $0.pageId == firstPage.id }?.hash, after.first { $0.pageId == firstPage.id }?.hash)
+    XCTAssertNotEqual(first.first { $0.pageId == firstPage.id }?.hash, currentNames.first { $0.hasPrefix(firstPage.id) }?.split(separator: "/").last.map(String.init))
+
+    // The superseded picture is dropped by the server's clean-up after the notebook's next push (it runs in the background, after a push only).
+    clock.tick(60)
+    b.device.library.rename(made.id, to: (made.title) + " b")
+    _ = try await b.device.sync()
+    var left = after
+    for _ in 0..<50 where left.count != 2 {
+      try await Task.sleep(nanoseconds: 100_000_000)
+      left = try await b.api.previews(of: id)
+    }
+    XCTAssertEqual(Set(left.map { "\($0.pageId)/\($0.hash)" }), currentNames, "the old version's picture is gone, the unchanged page keeps its own")
 
     // Device A pulls the change; the ask's hook finds nothing left to do.
     _ = try await a.device.sync()
