@@ -97,6 +97,17 @@ final class AskUITests: InkTestCase {
     return try readout(where: { self.stage($0) != "composing" }, "the question was sent")
   }
 
+  /// The moment some strokes are on the page and more are still waiting (the label keeps changing then: `readout(where:)` waits for it to stand still, so this reads it directly).
+  private func drawingRightNow(timeout: TimeInterval = 30) throws -> Readout {
+    let label = app.staticTexts["ink-readout"]
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if let r = Readout(label.label), shown(r) >= 2, (Int(token(r, "askPending")) ?? 0) > 1 { return r }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    throw NSError(domain: "AskUITests", code: 1, userInfo: [NSLocalizedDescriptionKey: "no moment with strokes on the page and more to come: \(label.label)"])
+  }
+
   private func answered(_ timeout: TimeInterval = 40) throws -> Readout {
     try readout(where: { self.stage($0) == "answered" && self.drawn($0) > 0 && self.shown($0) == self.drawn($0) }, "the answer is over and drawn", timeout: timeout)
   }
@@ -133,7 +144,7 @@ final class AskUITests: InkTestCase {
     XCTAssertEqual(working.selected, 0, "the lasso let go of the area")
     XCTAssertTrue(app.otherElements["ask-area"].exists, "the asked area stays marked")
     shot("working")
-    let drawingNow = try readout(where: { self.shown($0) > 0 }, "the first strokes are on the page")
+    let drawingNow = try drawingRightNow()
     XCTAssertEqual(drawingNow.undo, before.undo, "a draft is not his ink: nothing to undo")
     shot("drawing")
     let done = try answered()

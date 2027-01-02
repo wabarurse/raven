@@ -26,6 +26,8 @@ final class AskRequestBuilder: AskRequestSource {
   }
 
   var area: Area?
+  /// Runs before the picture is made and the question goes out (the app makes sure the server has the notebook's pages the agent may read over MCP; its outcome is a hint: the ask goes ahead whatever it says).
+  var beforeSending: () async -> Void = {}
   private let strokes: StrokeStore
   private let images: ImageStore
   private let pen: PenConfigurationStore
@@ -45,6 +47,7 @@ final class AskRequestBuilder: AskRequestSource {
 
   func makeRequest(conversation: AskConversation, question: String) async throws -> AskRequest {
     guard let area else { throw AskProblem.selection("lasso something first") }
+    await beforeSending()
     guard let seen = snapshot(), let index = seen.pages.firstIndex(where: { $0.id == area.page }) else { throw AskProblem.selection("that page is gone") }
     let page = seen.pages[index]   // the page as it was when the question was sent: a page that grew since is asked about at its size then
     guard let plan = SelectionPicturePlan(area: area.box, pageSize: page.size) else { throw AskProblem.selection("that area is not on the page any more") }

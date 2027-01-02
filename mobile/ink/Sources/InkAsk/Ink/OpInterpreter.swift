@@ -156,7 +156,8 @@ struct OpInterpreter {
     let pad = max(4, 0.06 * min(frame.width, frame.height)) + radius
     let room = Vec2(frame.width * inner - 2 * pad, frame.height * inner - 2 * pad)
     guard room.x >= 12, room.y >= OpInterpreter.minimumTextSize else { return [] }
-    let wanted = min(max(label.size ?? 20, OpInterpreter.minimumTextSize), OpInterpreter.maximumTextSize)
+    // Without a size the text fills its shape (about half the shape's free height, 20 to 36); a size is the most it may be.
+    let wanted = min(max(label.size ?? min(max(frame.height * inner * 0.5, 20), 36), OpInterpreter.minimumTextSize), OpInterpreter.maximumTextSize)
     let fit = layout.polylines(text: label.text, centeredIn: room, at: frame.mid, size: wanted, minimum: OpInterpreter.minimumTextSize)
     let r = textRadius(size: fit.size, explicit: false, radius: radius)
     return fit.lines.map { InkPath($0.map { PathPoint($0, r: r) }) }

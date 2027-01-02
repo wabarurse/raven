@@ -29,6 +29,11 @@ public final class AskController: AskSessionObserver {
   public var baseURL: () -> URL? = { nil }
   /// The open notebook's identity for the request.
   public var notebook: () -> (id: String, title: String) = { ("", "Notebook") }
+  /// Done before each question is sent (see `AskRequestBuilder.beforeSending`).
+  public var beforeSending: () async -> Void {
+    get { builder.beforeSending }
+    set { builder.beforeSending = newValue }
+  }
   /// The network of an ask (the URLSession one; a test may hand its own).
   public var makeTransport: (URL) -> AskTransport = { URLSessionAskTransport(baseURL: $0) }
 

@@ -119,8 +119,8 @@ $D build && $D up -d --wait && $D down -v --remove-orphans
   pre-0022 binary runs. Do not edit 0016 / 0021 / 0022. The previous binary also still requires `ENCRYPTION_KEY`
   in its env (the current one ignores it), so keep it set in Dokploy until that old binary is gone.
   Known third-party calls NOT yet decided by the owner (listed, not removed): raven-tui's OpenAI refine; see the PR report.
-  **Exception (owner 2027-01-02)**: ravenink's "ask" sends the lassoed picture, the question and the pages the agent asks for to the owner's own orca
-  over the tailnet (`docs/orca-draw-contract.md`), and orca passes them to its model provider. Nothing else leaves the device, and the address is the owner's own.
+  **Exception (owner 2027-01-02)**: ravenink's "ask" sends the lassoed picture and the question (and the earlier turns of that conversation) to the owner's own orca agent
+  over the tailnet (`docs/orca-draw-contract.md`), and orca passes them to its model provider; the agent reads other pages of the notebook itself, over MCP at raven's backend. Nothing else leaves the device, and the address is the owner's own.
 
 ## ravenh (deleted 2026-12-14) and the import into ravenink
 - ravenh (`mobile/hnotes/`, SwiftUI + PencilKit, bundle id `com.twozero.ravenh`) was replaced by ravenink (owner 2026-12-14: "completely replace the hnotes
