@@ -27,27 +27,10 @@ final class CaptureAndHintTests: XCTestCase {
 
   func testThePictureSaysItsRealScale() throws {
     let plan = try XCTUnwrap(SelectionPicturePlan(area: Rect(x: 10, y: 20, width: 400, height: 100), pageSize: Vec2(612, 792)))
-    let selection = plan.wireSelection(png: pngStub(width: 800, height: 200), pixelWidth: 800)
+    let selection = plan.wireSelection(pixelWidth: 800)
     XCTAssertEqual(selection.pixelsPerUnit, 2, accuracy: 1e-9, "a picture scaled down to fit says so")
     XCTAssertEqual([selection.x, selection.y, selection.w, selection.h], [10, 20, 400, 100])
     XCTAssertEqual(plan.pixelsPerUnit(longSide: 1200), 3, accuracy: 1e-9)
-  }
-
-  func testTheOverviewOfA300PageNotebookIsBounded() {
-    for (pages, aspect, width) in [(Array(1...300), 1.294, 1200), (Array(1...12), 1.294, 2000), ([3], 1.294, 100), (Array(1...12), 0.707, 1200), (Array(1...12), 3.0, 1200), (Array(5...9), 1.414, 5000)] {
-      let sheet = ContactSheetLayout(pages: pages, aspect: aspect, width: width)
-      XCTAssertLessThanOrEqual(sheet.tiles.count, 12, "never a tile per page of a big notebook")
-      XCTAssertLessThanOrEqual(max(sheet.width, sheet.height), 2000, "aspect \(aspect) width \(width)")
-      XCTAssertEqual(sheet.tiles.map(\.page), Array(pages.prefix(12)))
-      for tile in sheet.tiles {
-        XCTAssertGreaterThanOrEqual(tile.frame.minX, 0)
-        XCTAssertGreaterThanOrEqual(tile.frame.minY, 0)
-        XCTAssertLessThanOrEqual(tile.frame.maxX, Double(sheet.width) + 0.5)
-        XCTAssertLessThanOrEqual(tile.frame.maxY, Double(sheet.height) + 0.5)
-      }
-      for (a, b) in zip(sheet.tiles, sheet.tiles.dropFirst()) { XCTAssertFalse(a.frame.intersects(b.frame.insetBy(dx: 1, dy: 1)), "tiles do not overlap") }
-      XCTAssertLessThanOrEqual(sheet.largestTilePixels, 2000 * 2000 / 6, "a tile decoded alone is a small picture")
-    }
   }
 
   func testWhereTheHintPoints() {
@@ -95,12 +78,27 @@ final class CaptureAndHintTests: XCTestCase {
     }
   }
 
+  func testInkIsMadeReadableOnItsPaper() {
+    let cases: [(name: String, hex: UInt32, dark: Bool, changes: Bool)] = [
+      ("red reads on both", 0xFF0000, false, false), ("red on dark", 0xFF0000, true, false), ("the draft's own blue on light", 0x1F5FD0, false, false), ("its light blue on dark", 0x6CB4FF, true, false),
+      ("a dark blue on dark paper", 0x1F3A93, true, true), ("yellow on light paper", 0xFFD60A, false, true), ("white on light", 0xFFFFFF, false, true), ("black on dark", 0x000000, true, true),
+      ("dark green on dark", 0x0B3D0B, true, true), ("pale pink on light", 0xFFC0CB, false, true),
+    ]
+    for item in cases {
+      let out = Legibility.adjust(item.hex, darkPaper: item.dark)
+      XCTAssertEqual(out != item.hex, item.changes, item.name)
+      if item.dark { XCTAssertGreaterThanOrEqual(Legibility.luminance(out), Legibility.darkestOnDark - 0.02, item.name) } else { XCTAssertLessThanOrEqual(Legibility.luminance(out), Legibility.brightestOnLight + 0.02, item.name) }
+    }
+    let blue = Legibility.adjust(0x1F3A93, darkPaper: true)
+    XCTAssertGreaterThan(blue & 255, (blue >> 16) & 255, "a blue stays a blue")
+  }
+
   func testWhatIsSaidToTheOwner() {
     XCTAssertEqual(AskProblem(.unreachable).message, "can't reach orca — on tailscale?")
     XCTAssertEqual(AskProblem(.rejected(status: 403, message: "whatever the server said")).message, "not allowed from this device")
     XCTAssertEqual(AskProblem(.rejected(status: 400, message: "")).message, "orca said no (400)")
-    XCTAssertEqual(AskProblem(.answerLost).message, "the answer was lost")
-    XCTAssertEqual(AskProblem(.unavailable(message: "20 questions are waiting\nmore lines")).message, "20 questions are waiting")
+    XCTAssertEqual(AskProblem(.dropped).message, "the answer stopped early")
+    XCTAssertEqual(AskProblem(.rejected(status: 503, message: "20 questions are waiting\nmore lines")).message, "20 questions are waiting")
     XCTAssertLessThanOrEqual(AskProblem.said(String(repeating: "word ", count: 200)).message.count, 140)
   }
 }

@@ -84,15 +84,15 @@ final class DraftDrawingTests: XCTestCase {
     XCTAssertEqual(snapshot(), before)
   }
 
-  func testAHighlightKeepsItsBarsInOneGroup() {
+  func testAHighlightIsOneStrokeOfOneSegmentAndStaysOne() {
     _ = draft.applyDraw(id: "h", op: decodeOp(#"{"k":"highlight","x":20,"y":20,"w":200,"h":100}"#))
     let drafted = draft.ops[0].strokes
-    XCTAssertGreaterThan(drafted.count, 2)
-    XCTAssertEqual(Set(drafted.map(\.group)).count, 1)
+    XCTAssertEqual(drafted.count, 1, "one band: nothing of it overlaps itself, so it is one even colour on any GPU")
+    XCTAssertEqual(drafted[0].segmentCount, 1, "one segment = one instance drawn once")
     stack.perform(draft.keep(into: store, existing: existing)!)
     let kept = store.strokes(on: notebook.pages[1].id)!.strokes
-    XCTAssertEqual(Set(kept.map(\.group)), [kept[0].id], "the group follows the new ids")
-    XCTAssertEqual(kept.count, drafted.count)
+    XCTAssertEqual(kept.count, 1)
+    XCTAssertEqual(kept[0].segmentCount, 1)
   }
 
   func testClearLeavesNothingAndNothingIsSavedOrDrawnAfterwards() {

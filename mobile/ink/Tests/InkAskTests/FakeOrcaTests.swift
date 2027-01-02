@@ -2,8 +2,8 @@ import XCTest
 import InkCore
 @testable import InkAsk
 
-/// The client over a real URLSession against scripts/fake-orca.ts (Bun, loopback, its own hard lifetime): what the scripted transport cannot prove,
-/// bytes on a real socket, a connection really reset, the server's own answers. Skipped where there is no bun.
+/// The client over a real URLSession against scripts/fake-orca.ts (Bun, loopback, its own hard lifetime): what the scripted transport cannot prove, bytes on a real
+/// socket cut at random places, a connection really reset, the server's own answers. Skipped where there is no bun.
 final class FakeOrcaTests: XCTestCase {
   private var process: Process?
   private var baseURL: URL?
@@ -19,12 +19,12 @@ final class FakeOrcaTests: XCTestCase {
     return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }
   }
 
-  private func startServer(_ extra: [String] = []) throws {
+  private func startServer(_ extra: [String] = [], speed: String = "0.02") throws {
     guard let bun = bunPath() else { throw XCTSkip("no bun") }
     let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("scripts/fake-orca.ts")
     let p = Process()
     p.executableURL = URL(fileURLWithPath: bun)
-    p.arguments = [script.path, "--speed", "0.02", "--ping-ms", "150", "--lifetime-ms", "90000"] + extra
+    p.arguments = [script.path, "--speed", speed, "--heartbeat-ms", "100", "--lifetime-ms", "90000"] + extra
     let out = Pipe()
     p.standardOutput = out
     p.standardError = FileHandle.nullDevice
@@ -37,138 +37,78 @@ final class FakeOrcaTests: XCTestCase {
     baseURL = url
   }
 
-  private func debug(_ id: String) async -> JSONValue? {
-    guard let url = baseURL?.appendingPathComponent("_debug/\(id)"), let (data, _) = try? await URLSession.shared.data(from: url) else { return nil }
-    return JSONValue.parse(data)
-  }
-
   @MainActor
-  private func ask(_ question: String, id: String = UUID().uuidString.lowercased(), pages: PageImageProvider? = nil, stopAfterDraws: Int? = nil,
-                   configuration: AskClientConfiguration = .quick) async throws -> (end: AskEnd, sink: RecordingSink, id: String) {
+  private func ask(_ question: String, conversation: String = UUID().uuidString.lowercased()) async throws -> (end: AskEnd, sink: RecordingSink, client: AskClient) {
     let base = try XCTUnwrap(baseURL)
-    var configuration = configuration
-    configuration.pingTimeout = 2
-    configuration.resultInterval = 0.05
+    var configuration = AskClientConfiguration()
+    configuration.silenceTimeout = 3
     let sink = RecordingSink()
-    let client = AskClient(transport: URLSessionAskTransport(baseURL: base), configuration: configuration, sink: sink, pageImages: pages)
+    let client = AskClient(transport: URLSessionAskTransport(baseURL: base), configuration: configuration, sink: sink)
     client.observers.add(sink)
-    let stopper = Stopper(client: client, after: stopAfterDraws)
-    client.observers.add(stopper)
-    var request = makeRequest(id: id)
-    request.question = question
-    let end = await client.run(request)
-    return (end, sink, id)
+    let end = await client.run(sampleRequest(question: question, png: pngStub(width: 40, height: 30), conversation: conversation))
+    return (end, sink, client)
   }
 
   @MainActor
-  func testAnAnswerThatArrivesInOneBurst() async throws {
+  func testAnAnswerThatArrivesInOneBurstAndEveryOpIsDrawnOnce() async throws {
     try startServer()
     let r = try await ask("explain [burst]")
     XCTAssertEqual(r.end, .finished)
-    XCTAssertEqual(r.sink.ids, ["b1", "b2", "b3", "b4", "b5"])
-    let recorded = await debug(r.id)
-    XCTAssertEqual(recorded?["results"]?.array?.flatMap { $0["draws"]?.array ?? [] }.count, 5, "the results of all five are sent, even after the last line")
+    XCTAssertEqual(r.sink.draws.count, 5)
+    XCTAssertTrue(r.sink.events.contains(.bubble(name: "sage", description: "explains with a drawing")))
   }
 
   @MainActor
-  func testADroppedConnectionIsResumedWithoutGapsOrRepeats() async throws {
+  func testTheStreamSurvivesBytesCutInsideCharactersAndBadLines() async throws {
+    try startServer()
+    let r = try await ask("explain [garbage]")
+    XCTAssertEqual(r.end, .finished)
+    XCTAssertTrue(r.sink.events.contains(.text("this line is not json, so it is the text line")))
+    XCTAssertTrue(r.sink.draws.contains { if case .text(let t) = $0.op.shape { return t.text == "héllo 😀 日本 ±√π" } else { return false } }, "a multi-byte text arrives whole")
+    XCTAssertEqual(r.sink.draws.filter { $0.id == "g1" }.count, 1, "an id is drawn once")
+  }
+
+  @MainActor
+  func testADropBeforeTheEndKeepsWhatWasDrawnAndSaysSo() async throws {
     try startServer()
     let r = try await ask("explain [drop]")
-    XCTAssertEqual(r.end, .finished)
-    XCTAssertEqual(r.sink.ids, ["d1", "d2", "d3", "d4"])
-    let resumes = await debug(r.id)?["resumes"]?.int
-    XCTAssertGreaterThanOrEqual(resumes ?? 0, 1)
+    XCTAssertEqual(r.end, .failed(.dropped))
+    XCTAssertEqual(r.sink.draws.count, 2)
   }
 
   @MainActor
-  func testARestartedPluginEndsTheAskWithItsErrorLineAndALostAskKeepsWhatWasDrawn() async throws {
+  func testAnErrorInTheStreamAndTheHTTPErrors() async throws {
     try startServer()
-    let restarted = try await ask("[restart]")
-    XCTAssertEqual(restarted.end, .failed(.agent("the plugin restarted while answering")))
-    XCTAssertEqual(restarted.sink.ids, ["d1"])
-    let lost = try await ask("[lost]")
-    XCTAssertEqual(lost.end, .failed(.answerLost))
-    XCTAssertEqual(lost.sink.ids, ["d1"])
-    let failed = try await ask("[error]")
-    XCTAssertEqual(failed.end, .failed(.agent("the agent ran out of budget")))
-  }
-
-  @MainActor
-  func testRefusalsAndARetryableRefusal() async throws {
-    try startServer()
-    let refused = try await ask("[reject403]")
-    XCTAssertEqual(refused.end, .failed(.rejected(status: 403, message: "rejected on purpose (403)")))
-    let retried = try await ask("[unavailable] [burst]")
-    XCTAssertEqual(retried.end, .finished, "the 503s are retried with the same id")
-    let notSetUp = try await ask("[notsetup]")
-    XCTAssertEqual(notSetUp.end, .failed(.unavailable(message: "the plugin is not set up yet: choose a chat for it in orca")))
-  }
-
-  @MainActor
-  func testGarbageUnknownOpsAndHostileValuesFromARealServer() async throws {
-    try startServer(["--chunk-bytes", "7"])
-    let r = try await ask("[garbage]")
-    XCTAssertEqual(r.end, .finished)
-    XCTAssertEqual(r.sink.ids, ["d1", "d2", "d3", "d4", "d5", "d6", "d7"])
-    guard case .text(let spec) = r.sink.draws[3].op.shape else { return XCTFail() }
-    XCTAssertEqual(spec.text, "héllo 😀 日本 ±√π", "seven bytes at a time, a character in two chunks")
-    let draft = DraftDrawing(notebook: notebook)
-    let verdicts = r.sink.draws.map { draft.applyDraw(id: $0.id, op: $0.op).error ?? "ok" }
-    XCTAssertEqual(verdicts, ["unsupported", "ok", "ok", "ok", "invalid", "invalid", "ok"])
-  }
-
-  @MainActor
-  func testANeedIsAnsweredOverTheSameConnection() async throws {
-    try startServer()
-    let pages = FakePages()
-    pages.result = .success([PageImage(page: 1, png: pngStub(width: 800, height: 1000), width: 800, height: 1000, unitsWidth: 612, unitsHeight: 792)])
-    let r = try await ask("look at the last page [need]", pages: pages)
-    XCTAssertEqual(r.end, .finished)
-    XCTAssertEqual(pages.requests, [PageNeed(kind: .page, pages: [1], width: 800)])
-    XCTAssertEqual(r.sink.ids, ["d1"])
-    guard case .text(let spec) = r.sink.draws[0].op.shape else { return XCTFail() }
-    XCTAssertEqual(spec.text, "I looked at the other page")
-    let none = try await ask("[need]", pages: nil)
-    guard case .text(let unavailable) = none.sink.draws[0].op.shape else { return XCTFail() }
-    XCTAssertEqual(unavailable.text, "that page is not available")
-  }
-
-  @MainActor
-  func testAQuietStartIsNotAFailureAndStoppingTellsTheServer() async throws {
-    try startServer()
-    let late = try await ask("[late]")
-    XCTAssertEqual(late.end, .finished, "half a second of silence with pings, then a burst")
-    XCTAssertEqual(late.sink.ids, ["l1", "l2"])
-    let phases = late.sink.events.compactMap { event -> AskPhase? in if case .phase(let p) = event { return p } else { return nil } }
-    XCTAssertEqual(phases, [.working, .drawing, .ended])
-
-    let id = UUID().uuidString.lowercased()
-    let stopped = try await ask("[long]", id: id, stopAfterDraws: 3)
-    XCTAssertEqual(stopped.end, .stopped)
-    XCTAssertEqual(stopped.sink.ids, ["l0", "l1", "l2"])
-    let base = try XCTUnwrap(baseURL)
-    let status = try await URLSessionAskTransport(baseURL: base).send(AskHTTPRequest(method: .post, path: "v1/ask/\(id)/cancel"))
-    XCTAssertEqual(status, 202)
-    let calls = await debug(id)?["cancelCalls"]?.int
-    XCTAssertEqual(calls, 1)
-  }
-}
-
-@MainActor
-private final class Stopper: AskClientObserver {
-  let client: AskClient
-  let after: Int?
-  var drawn = 0
-  init(client: AskClient, after: Int?) {
-    self.client = client
-    self.after = after
-  }
-
-  nonisolated func askClient(_ client: AskClient, didEmit event: AskEvent) {
-    guard case .drew = event else { return }
-    MainActor.assumeIsolated {
-      drawn += 1
-      if let after, drawn >= after { self.client.stop() }
+    let error = try await ask("[error]")
+    XCTAssertEqual(error.end, .failed(.agent("the agent ran out of budget")))
+    for (code, words) in [(403, "rejected on purpose (403)"), (409, "rejected on purpose (409)"), (503, "rejected on purpose (503)")] {
+      let r = try await ask("[reject\(code)]")
+      XCTAssertEqual(r.end, .failed(.rejected(status: code, message: words)))
     }
+  }
+
+  @MainActor
+  func testAConversationAnswersOneQuestionAtATimeAndTheServerThreeAtOnce() async throws {
+    try startServer(["--max-parallel", "2"], speed: "1")
+    let base = try XCTUnwrap(baseURL)
+    func start(_ conversation: String) -> (Task<AskEnd, Never>, RecordingSink, AskClient) {
+      let sink = RecordingSink()
+      let client = AskClient(transport: URLSessionAskTransport(baseURL: base), sink: sink)
+      let request = sampleRequest(question: "[late]", png: pngStub(width: 40, height: 30), conversation: conversation)
+      return (Task { await client.run(request) }, sink, client)
+    }
+    let first = start("a")
+    try await Task.sleep(nanoseconds: 400_000_000)
+    let again = try await ask("[draw]", conversation: "a")
+    XCTAssertEqual(again.end, .failed(.rejected(status: 409, message: "this conversation is already answering")))
+    let second = start("b")
+    try await Task.sleep(nanoseconds: 400_000_000)
+    let third = try await ask("[draw]", conversation: "c")
+    guard case .failed(.rejected(let status, _)) = third.end else { return XCTFail("\(third.end)") }
+    XCTAssertEqual(status, 503)
+    first.2.stop()
+    second.2.stop()
+    _ = await first.0.value
+    _ = await second.0.value
   }
 }

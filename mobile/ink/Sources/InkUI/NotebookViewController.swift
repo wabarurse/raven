@@ -964,7 +964,7 @@ public final class NotebookViewController: UIViewController, PullToAddObserver, 
 // MARK: Ask
 
 extension NotebookViewController {
-  /// Hands `AskController` what it needs of this screen: the camera and layout, a picture of part of a page, the notebook's file brought up to date, the frame loop.
+  /// Hands `AskController` what it needs of this screen: the camera and layout, a picture of part of a page, the frame loop.
   fileprivate func makeAsk() -> AskController {
     let controller = AskController(
       store: askDraftStore, context: context, selection: selectionController, pen: penConfiguration,
@@ -973,16 +973,6 @@ extension NotebookViewController {
       picture: { [weak self] page, rect, perUnit in
         guard let self else { return nil }
         return self.renderer?.submitRegion(scene: self.session.scene, page: page, rect: rect, pixelsPerUnit: perUnit)
-      },
-      flush: { [weak self] in
-        // The notebook's file is written from what is on the screen now; waiting for the write is off the main thread.
-        let saver = await MainActor.run { () -> SaverBox? in
-          guard let self else { return nil }
-          self.selectionController.flush()
-          self.autosaver?.flush()
-          return self.autosaver.map(SaverBox.init)
-        }
-        if let saver { await Task.detached { saver.saver.waitUntilWritten() }.value }
       },
       wake: { [weak self] in self?.coordinator?.setNeedsRender() })
     controller.onChange = { [weak self] in self?.refreshReadout() }
@@ -998,11 +988,6 @@ extension NotebookViewController {
     }
     return controller
   }
-}
-
-private final class SaverBox: @unchecked Sendable {
-  let saver: Autosaver
-  init(_ saver: Autosaver) { self.saver = saver }
 }
 
 // MARK: The selection menu's host

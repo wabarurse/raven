@@ -11,10 +11,10 @@ public protocol AskControllerObserver: AnyObject {
 }
 
 /// "Ask" on one open notebook: the lassoed area (marked on the page), the session with orca (`AskSession`), the drafts that hold the answer
-/// (`AskDraftStack`, drawn over the page through their own store), the pictures for the agent and the hint that leads to a drawing out of view.
+/// (`AskDraftStack`, drawn over the page through their own store) and the hint that leads to a drawing out of view.
 /// The notebook screen owns one; the app's question bar (SwiftUI) drives and shows the session, the screen gives it the frames.
 ///
-/// Lifetime: this object holds everything the client and the playback only point at (the page snapshot, the sink, the picture provider); it lives
+/// Lifetime: this object holds everything the client and the playback only point at (the page snapshot, the sink); it lives
 /// and dies with the notebook screen, and `close()` (the bar's close, or the screen going away) ends the ask, clears the drafts and lets go.
 @MainActor
 public final class AskController: AskSessionObserver {
@@ -39,13 +39,9 @@ public final class AskController: AskSessionObserver {
   private let selection: SelectionController
   private let layout: () -> NotebookLayout
   private let camera: () -> Camera
-  private let storage: NotebookStorage?
-  private let assets: AssetStore
-  private let flush: NotebookPageImages.Flush
   private let wake: () -> Void
   private let stack: AskDraftStack
   private let builder: AskRequestBuilder
-  private let previewer = NotebookPageImages.PreviewerBox()
   private let mark = AskAreaMarkView()
   private var ticks = 0
   private var lastDrawing: (page: PageID, box: Rect)?
@@ -53,14 +49,11 @@ public final class AskController: AskSessionObserver {
   private var markedLayout: NotebookLayout?
 
   init(store: StrokeStore, context: InkNotebookContext, selection: SelectionController, pen: PenConfigurationStore, layout: @escaping () -> NotebookLayout, camera: @escaping () -> Camera,
-       picture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?, flush: @escaping NotebookPageImages.Flush, wake: @escaping () -> Void) {
+       picture: @escaping (PageID, Rect, Double) -> NotebookRenderer.PendingImage?, wake: @escaping () -> Void) {
     document = context.document
     self.selection = selection
     self.layout = layout
     self.camera = camera
-    storage = context.storage
-    assets = context.assets
-    self.flush = flush
     self.wake = wake
     let document = context.document
     weak var weakSelf: AskController?
@@ -105,7 +98,7 @@ public final class AskController: AskSessionObserver {
     selection.clear()
     markedCamera = nil
     refreshMark()
-    session.open()
+    if session.state.stage == .closed { session.open() } else { session.newConversation() }
     wake()
   }
 
@@ -128,12 +121,7 @@ public final class AskController: AskSessionObserver {
 
   private func makeClient(sink: AskDrawSink) -> AskClient? {
     guard let url = baseURL() else { return nil }
-    let document = document
-    // The pictures the agent asks for are numbered by the notebook as it is now, the one the draft of this ask is made from.
-    let provider = NotebookPageImages(
-      notebook: stack.notebook(for: sink) ?? AskNotebook(pages: document.pages.map { AskPageInfo(id: $0.id, size: $0.size, darkPaper: $0.paper.fill.luminance < 0.5) }, askedPage: 1),
-      page: { id in document.pages.first { $0.id == id } }, storage: storage, assets: assets, previewer: previewer, flush: flush)
-    return AskClient(transport: makeTransport(url), sink: sink, pageImages: provider)
+    return AskClient(transport: makeTransport(url), sink: sink)
   }
 
   private func sessionChanged(_ state: AskSessionState) {
@@ -226,7 +214,6 @@ public final class AskController: AskSessionObserver {
     case .closed: stage = "closed"
     case .composing: stage = "composing"
     case .working: stage = "working"
-    case .queued: stage = "queued"
     case .drawing: stage = "drawing"
     case .answered: stage = "answered"
     case .failed: stage = "failed"

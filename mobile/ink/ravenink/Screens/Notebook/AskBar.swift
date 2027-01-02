@@ -4,10 +4,10 @@ import InkAsk
 /// The question bar: a text field and a send button at the bottom of the notebook, above the keyboard. Nothing else of a chat: no history, no bubbles.
 ///
 /// - Open: `[ ask about this area…            ↑ ] [x]`. Send (or the keyboard's Send) asks.
-/// - Waiting: a calm line ("thinking", or "in the queue · 2 before you"; the first stroke often takes 4 to 24 s, that is not an error) and the close button.
+/// - Waiting: a calm line ("thinking"; the first stroke often takes 4 to 24 s, that is not an error) and the close button.
 /// - Drawing: the same line; once something is drawn, Keep and Clear are on offer (the drawing is a draft until one is pressed) and the field takes a follow-up.
 /// - Rare text from the agent is one short line over the bar.
-/// - A problem is one short line with "Try again"; the typed question stays in the field.
+/// - A problem is one short line with "Ask again"; the typed question stays in the field.
 struct AskBar: View {
   @ObservedObject var model: AskBarModel
   @FocusState private var focused: Bool
@@ -25,7 +25,7 @@ struct AskBar: View {
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
             .accessibilityIdentifier("ask-error")
         }
-        if model.state.hasDraft { decision }
+        if model.state.hasDraft || model.state.bubble != nil { decision }
         HStack(spacing: 8) {
           inputOrStatus
           Button { model.close() } label: {
@@ -86,7 +86,7 @@ struct AskBar: View {
     let retry: Bool = { if case .failed = model.state.stage { return true } else { return false } }()
     return Button { model.send() } label: {
       if retry {
-        Text("Try again").font(Mono.title(13)).foregroundStyle(.black).padding(.horizontal, 12).frame(height: 32).background(Color.white, in: Capsule())
+        Text("Ask again").font(Mono.title(13)).foregroundStyle(.black).padding(.horizontal, 12).frame(height: 32).background(Color.white, in: Capsule())
       } else {
         InkIcon(name: "up", size: 18, strokeWidth: 2).foregroundStyle(.black).frame(width: 32, height: 32).background(Color.white, in: Circle())
       }
@@ -95,14 +95,13 @@ struct AskBar: View {
     .disabled(!model.state.canSend)
     .opacity(model.state.canSend ? 1 : 0.35)
     .accessibilityIdentifier(retry ? "ask-retry" : "ask-send")
-    .accessibilityLabel(retry ? "try again" : "send")
+    .accessibilityLabel(retry ? "ask again" : "send")
   }
 
   private var statusText: String {
     switch model.state.stage {
-    case .queued(let ahead): return "in the queue · \(ahead) before you"
-    case .drawing: return model.state.reconnecting ? "getting the connection back…" : "drawing…"
-    default: return model.state.reconnecting ? "getting the connection back…" : "thinking…"
+    case .drawing: return "drawing…"
+    default: return "thinking…"
     }
   }
 
@@ -110,8 +109,10 @@ struct AskBar: View {
 
   private var decision: some View {
     HStack(spacing: 8) {
-      Text("draft").font(Mono.caption(12)).foregroundStyle(Mono.muted).lineLimit(1)
+      Text(model.state.bubble.map { model.state.hasDraft ? "\($0) · draft" : $0 } ?? "draft").font(Mono.caption(12)).foregroundStyle(Mono.dim).lineLimit(1)
+        .accessibilityIdentifier("ask-bubble")
       Spacer(minLength: 0)
+      if model.state.hasDraft {
       Button { model.clear() } label: {
         Text("Clear").font(Mono.title(14)).foregroundStyle(Mono.fg).padding(.horizontal, 16).frame(height: 36).background(Mono.p3, in: Capsule())
       }
@@ -120,6 +121,7 @@ struct AskBar: View {
         Text("Keep").font(Mono.title(14)).foregroundStyle(.black).padding(.horizontal, 18).frame(height: 36).background(Color.white, in: Capsule())
       }
       .buttonStyle(FlatButtonStyle()).accessibilityIdentifier("ask-keep")
+      }
     }
     .padding(.horizontal, 6)
   }

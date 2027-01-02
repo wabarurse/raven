@@ -66,49 +66,31 @@ final class FreeSpaceAndWireTests: XCTestCase {
     XCTAssertEqual(lines.map { String(decoding: $0, as: UTF8.self) }, ["ok", "fine"])
     var bad = NDJSONSplitter()
     XCTAssertEqual(bad.feed(Data([0xFF, 0xFE, 0x0A, 0xE2, 0x82, 0x0A])).count, 2, "invalid UTF-8 is still a line; the decoder refuses it")
-    XCTAssertNil(AskLine.parse(Data([0xFF, 0xFE])))
   }
 
-  func testLinesDecode() {
-    let cases: [(String, Int?, AskLine.Payload)] = [
-      (#"{"n":1,"t":"queued","ahead":3}"#, 1, .queued(ahead: 3)),
-      (#"{"n":2,"t":"start"}"#, 2, .start),
-      (#"{"n":3,"t":"text","text":"hi"}"#, 3, .text("hi")),
-      (#"{"n":4,"t":"need","id":"n1","kind":"overview","pages":[1,2,"3"],"width":900}"#, 4, .need(NeedRequest(id: "n1", kind: .overview, pages: [1, 2, 3], width: 900))),
-      (#"{"n":5,"t":"need","id":"n2","pages":[2]}"#, 5, .need(NeedRequest(id: "n2", kind: .page, pages: [2], width: 1200))),
-      (#"{"n":6,"t":"done"}"#, 6, .done(cancelled: false)),
-      (#"{"n":7,"t":"done","cancelled":true}"#, 7, .done(cancelled: true)),
-      (#"{"n":8,"t":"error","message":"x"}"#, 8, .error(message: "x")),
-      (#"{"t":"ping"}"#, nil, .ping),
-      (#"{"n":"9","t":"start"}"#, 9, .start),
-      (#"{"n":10,"t":"text"}"#, 10, .unknown),
-      (#"{"n":11,"t":"draw","id":"a"}"#, 11, .unknown),
-      (#"{"n":12,"t":7}"#, 12, .unknown),
+  func testTheAnswerStreamReadsEvents() {
+    let content = { (text: String, reason: String) in #"data: {"choices":[{"index":0,"delta":{"content":"\#(text)"},"finish_reason":\#(reason)}]}"# }
+    let cases: [(name: String, line: String, items: [AnswerStream.Item])] = [
+      ("content", content("hi", "null"), [.content("hi")]),
+      ("no space after the colon", #"data:{"choices":[{"delta":{"content":"x"}}]}"#, [.content("x")]),
+      ("finish", content("", #""stop""#), [.finished]),
+      ("bubble", #"data: {"raven":{"bubble":{"name":"sage","desc":"draws"}},"choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}"#, [.bubble(name: "sage", description: "draws")]),
+      ("bubble without a description", #"data: {"raven":{"bubble":{"name":"sage"}}}"#, [.bubble(name: "sage", description: nil)]),
+      ("done", "data: [DONE]", [.done]),
+      ("an error object", #"data: {"error":{"message":"boom","type":"server_error"}}"#, [.error("boom")]),
+      ("an error string", #"data: {"error":"plain"}"#, [.error("plain")]),
+      ("a heartbeat", ": keep-alive", []),
+      ("another field", "event: ping", []),
+      ("not json", "data: not json", []),
+      ("nothing known", "data: {}", []),
+      ("no choices", #"data: {"choices":[]}"#, []),
     ]
-    for (json, n, payload) in cases {
-      let line = AskLine.parse(Data(json.utf8))
-      XCTAssertEqual(line?.n, n, json)
-      XCTAssertEqual(line?.payload, payload, json)
+    for item in cases {
+      var stream = AnswerStream()
+      XCTAssertEqual(stream.feed(Data((item.line + "\n").utf8)), item.items, item.name)
     }
-  }
-
-  func testTheRequestAndTheResultsAreWrittenAsTheContractSays() throws {
-    var request = makeRequest()
-    request.free = Array(repeating: WireRect(x: 1, y: 2, w: 3, h: 4), count: 9)
-    let json = try XCTUnwrap(JSONValue.parse(try JSONEncoder().encode(AskRequest(id: request.id, question: request.question, notebook: request.notebook, page: request.page, selection: request.selection, free: request.free, ink: request.ink))))
-    XCTAssertEqual(json["v"]?.int, 1)
-    XCTAssertEqual(json["id"]?.string, "ask-1")
-    XCTAssertEqual(json["page"]?["number"]?.int, 2)
-    XCTAssertEqual(json["page"]?["width"]?.double, 612)
-    XCTAssertEqual(json["notebook"]?["title"]?.string, "Physics")
-    XCTAssertEqual(json["free"]?.array?.count, 5, "at most 5")
-    XCTAssertEqual(json["selection"]?["png"]?.string.flatMap { Data(base64Encoded: $0) }, pngStub())
-    XCTAssertEqual(json["selection"]?["pixelsPerUnit"]?.double, 2)
-    XCTAssertEqual(json["ink"]?["color"]?.string, "1F6FEB")
-
-    let ok = try JSONEncoder().encode(DrawResult.drawn(id: "d1", bounds: WireRect(x: 1, y: 2, w: 3, h: 4)))
-    XCTAssertEqual(JSONValue.parse(ok), .object(["id": .string("d1"), "ok": .bool(true), "bounds": .object(["x": .number(1), "y": .number(2), "w": .number(3), "h": .number(4)])]))
-    let failed = try JSONEncoder().encode(DrawResult.failed(id: "d2", .unsupported))
-    XCTAssertEqual(JSONValue.parse(failed), .object(["id": .string("d2"), "ok": .bool(false), "error": .string("unsupported")]))
+    var stream = AnswerStream()
+    XCTAssertEqual(stream.feed(Data([0xFF, 0xFE, 0x0A])), [], "invalid UTF-8 is skipped")
+    XCTAssertTrue(stream.sawBytes)
   }
 }

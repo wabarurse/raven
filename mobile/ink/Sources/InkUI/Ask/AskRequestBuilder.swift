@@ -43,7 +43,7 @@ final class AskRequestBuilder: AskRequestSource {
     self.submitPicture = submitPicture
   }
 
-  func makeRequest(id: String, question: String) async throws -> AskRequest {
+  func makeRequest(conversation: AskConversation, question: String) async throws -> AskRequest {
     guard let area else { throw AskProblem.selection("lasso something first") }
     guard let seen = snapshot(), let index = seen.pages.firstIndex(where: { $0.id == area.page }) else { throw AskProblem.selection("that page is gone") }
     let page = seen.pages[index]   // the page as it was when the question was sent: a page that grew since is asked about at its size then
@@ -66,10 +66,11 @@ final class AskRequestBuilder: AskRequestSource {
     let color = pen.configuration.color
     let hex = String(format: "%02X%02X%02X", color.red, color.green, color.blue)
     let who = notebook()
-    return AskRequest(
-      id: id, question: question, notebook: .init(id: who.id, title: who.title),
+    let raven = AskRequest.Raven(
+      conversation: conversation.id, notebook: .init(id: who.id, title: who.title),
       page: .init(id: page.id.raw.uuidString.lowercased(), number: index + 1, count: seen.pages.count, width: page.size.x, height: page.size.y, paper: page.darkPaper ? "dark" : "light"),
-      selection: plan.wireSelection(png: png, pixelWidth: width), free: free, ink: .init(color: hex, width: pen.configuration.thickness))
+      selection: plan.wireSelection(pixelWidth: width), free: free, ink: .init(color: hex, width: pen.configuration.thickness))
+    return AskRequest(history: conversation.turns, question: question, png: png, raven: raven)
   }
 }
 #endif

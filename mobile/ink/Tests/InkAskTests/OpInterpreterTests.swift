@@ -62,8 +62,9 @@ final class OpInterpreterTests: XCTestCase {
   func testAHighlightIsTranslucentOneShapeInsideItsBox() {
     guard case .success(let out) = result(#"{"k":"highlight","x":100,"y":100,"w":300,"h":90}"#) else { return XCTFail() }
     XCTAssertEqual(out.color.alpha, 89, "35 %")
-    XCTAssertTrue(out.unionized, "overlapping bars must not darken each other")
-    XCTAssertGreaterThan(out.paths.count, 1)
+    XCTAssertEqual(out.paths.count, 1, "ONE band, not bars that overlap and add up")
+    XCTAssertTrue(out.paths[0].single)
+    XCTAssertEqual(StrokeNodeBuilder.nodes(for: out.paths[0]).count, 3, "exactly one quadratic segment")
     let box = out.bounds!
     XCTAssertEqual(box.minX, 100, accuracy: 1e-6)
     XCTAssertEqual(box.maxX, 400, accuracy: 1e-6)
@@ -214,7 +215,7 @@ final class OpInterpreterTests: XCTestCase {
 
   func testRandomGarbageNeverCrashesTheDecoders() {
     var generator = SplitMix(seed: 3)
-    let seeds = [smallLine, drawLine(3, "d1", smallLine), #"{"n":2,"t":"need","id":"a","kind":"page","pages":[1,2],"width":900}"#,
+    let seeds = [smallLine, #"{"k":"stroke","id":"d1","points":[[1,2],[3,4,0.5]]}"#, #"{"k":"undo","ids":["a","b"]}"#,
                  #"{"k":"graph","x":1,"y":1,"w":50,"h":50,"xRange":[0,1],"yRange":[0,1],"fns":["x"]}"#]
     for _ in 0..<3000 {
       var bytes = Array(seeds.randomElement(using: &generator)!.utf8)
@@ -226,7 +227,8 @@ final class OpInterpreterTests: XCTestCase {
         }
       }
       let data = Data(bytes)
-      if let line = AskLine.parse(data), case .draw(_, let op) = line.payload { _ = interpreter.interpret(op, pageSize: page) }
+      var reader = OpLineReader()
+      for case .op(_, let op) in reader.feed(String(decoding: data, as: UTF8.self) + "\n") { _ = interpreter.interpret(op, pageSize: page) }
     }
   }
 }

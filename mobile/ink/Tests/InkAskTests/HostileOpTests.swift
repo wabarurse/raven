@@ -42,7 +42,8 @@ final class HostileOpTests: XCTestCase {
       for (open, close) in [("[", "]"), (#"{"a":"#, "}")] {
         for depth in [500, 5000] {
           let nested = String(repeating: open, count: depth) + "1" + String(repeating: close, count: depth)
-          _ = AskLine.parse(Data(#"{"n":1,"t":"draw","id":"d","op":{"k":"line","x":\#(nested)}}"#.utf8))
+          var reader = OpLineReader()
+          _ = reader.feed(#"{"k":"line","x":\#(nested)}"# + "\n")
         }
       }
       done.fulfill()
@@ -54,9 +55,12 @@ final class HostileOpTests: XCTestCase {
 
   func testAFullStrokeLineIsReadQuickly() {
     let points = (0..<400).map { "[\($0).25,\($0 * 2).5,0.5]" }.joined(separator: ",")
-    let line = Data(drawLine(1, "d1", #"{"k":"stroke","points":[\#(points)]}"#).utf8)
+    let line = #"{"k":"stroke","id":"d1","points":[\#(points)]}"# + "\n"
     let start = Date()
-    for _ in 0..<50 { _ = AskLine.parse(line) }
+    for _ in 0..<50 {
+      var reader = OpLineReader()
+      _ = reader.feed(line)
+    }
     let each = Date().timeIntervalSince(start) / 50
     XCTAssertLessThan(each, 0.004)
   }

@@ -32,7 +32,7 @@ public struct SelectionPicturePlan: Equatable {
   public func pixelsPerUnit(longSide: Int) -> Double { Double(longSide) / max(rect.width, rect.height) }
 
   /// What the wire says about the picture that was made: its box and its real pixels per unit (from the picture's own width).
-  public func wireSelection(png: Data, pixelWidth: Int) -> AskRequest.Selection {
-    AskRequest.Selection(x: rect.minX, y: rect.minY, w: rect.width, h: rect.height, png: png, pixelsPerUnit: Double(pixelWidth) / rect.width)
+  public func wireSelection(pixelWidth: Int) -> AskRequest.Selection {
+    AskRequest.Selection(x: rect.minX, y: rect.minY, w: rect.width, h: rect.height, pixelsPerUnit: Double(pixelWidth) / rect.width)
   }
 }

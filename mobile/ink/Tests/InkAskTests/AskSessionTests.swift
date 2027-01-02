@@ -23,18 +23,13 @@ private final class FakeDrafts: AskDraftHost {
 @MainActor
 private final class FakeRequests: AskRequestSource {
   var fail: Error?
-  var made: [String] = []
-  func makeRequest(id: String, question: String) async throws -> AskRequest {
+  var made: [AskRequest] = []
+  func makeRequest(conversation: AskConversation, question: String) async throws -> AskRequest {
     if let fail { throw fail }
-    made.append(question)
-    return makeTestRequest(id: id, question: question)
+    let request = sampleRequest(question: question, history: conversation.turns, conversation: conversation.id)
+    made.append(request)
+    return request
   }
-}
-
-private func makeTestRequest(id: String, question: String) -> AskRequest {
-  var request = makeRequest(id: id)
-  request.question = question
-  return request
 }
 
 private final class StageLog: AskSessionObserver {
@@ -70,8 +65,10 @@ final class AskSessionTests: XCTestCase {
     while !done(session.state), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
   }
 
+  private func isFailed(_ state: AskSessionState) -> Bool { if case .failed = state.stage { return true } else { return false } }
+
   private func answer(_ extra: [String] = []) -> ScriptedTransport.Connection {
-    .init(steps: [.lines([line(1, "start"), drawLine(2, "d1", smallLine)] + extra + [line(3 + extra.count, "done")])])
+    .init(steps: [.events([beat, bubbleChunk("sage"), opLine(smallLine)] + extra + [finishChunk, doneMark])])
   }
 
   func testFromTheMenuToKeep() async {
@@ -85,16 +82,16 @@ final class AskSessionTests: XCTestCase {
     await settle(session) { $0.stage == .answered }
     XCTAssertEqual(session.state.stage, .answered)
     XCTAssertTrue(session.state.hasDraft, "what was drawn waits for a decision")
+    XCTAssertEqual(session.state.bubble, "sage", "who answers, for a small quiet name by the bar")
     XCTAssertEqual(session.state.question, "", "the field is ready for a follow-up")
-    XCTAssertEqual(requests.made, ["why is the sky blue?"])
+    XCTAssertEqual(requests.made.map(\.question), ["why is the sky blue?"])
     XCTAssertEqual(drafts.kept, 0, "nothing is kept by itself")
 
     session.keep()
     XCTAssertEqual(drafts.kept, 1)
     XCTAssertEqual(session.state, AskSessionState(), "the bar goes")
     XCTAssertEqual(log.stages, [.composing, .working, .drawing, .answered, .closed])
-    await settle(session, until: { _ in self.transport.sent(to: "/outcome").count == 1 })
-    XCTAssertEqual(transport.sent(to: "/outcome").first?.json?["kept"]?.bool, true, "orca is told the drawing was kept")
+    XCTAssertEqual(transport.requests.count, 1, "one request, one response: nothing else is sent")
   }
 
   func testClearAndCloseDropTheDraftAndKeepNothing() async {
@@ -105,26 +102,24 @@ final class AskSessionTests: XCTestCase {
     XCTAssertEqual(drafts.cleared, 1)
     XCTAssertEqual(drafts.kept, 0)
     XCTAssertEqual(session.state.stage, .closed)
-    await settle(session, until: { _ in self.transport.sent(to: "/outcome").count == 1 })
-    XCTAssertEqual(transport.sent(to: "/outcome").first?.json?["kept"]?.bool, false)
   }
 
-  func testClosingWhileItRunsCancelsAndStopsApplyingLines() async {
-    let session = session([.init(steps: [.lines([line(1, "start"), drawLine(2, "d1", smallLine)]), .wait(0.3), .lines([drawLine(3, "d2", smallLine)]), .hang])])
+  func testClosingWhileItRunsClosesTheConnectionAndStopsApplyingLines() async {
+    let session = session([.init(steps: [.events([opLine(smallLine)]), .wait(0.15), .events([opLine(smallLine)]), .hang])])
     session.open(); session.setQuestion("q"); session.send()
     await settle(session) { $0.hasDraft }
     XCTAssertEqual(session.state.stage, .drawing)
     session.close()
     XCTAssertEqual(session.state.stage, .closed)
     XCTAssertEqual(drafts.cleared, 1)
-    await settle(session, until: { _ in !self.transport.sent(to: "/cancel").isEmpty })
-    XCTAssertEqual(transport.sent(to: "/cancel").count, 1, "the server is told")
+    await settle(session, until: { _ in self.transport.closed == 1 })
+    XCTAssertEqual(transport.closed, 1, "closing is closing the connection")
     try? await Task.sleep(nanoseconds: 400_000_000)
     XCTAssertEqual(drafts.kept, 0)
     XCTAssertTrue(drafts.sinks.isEmpty, "no line reaches a draft after the close")
   }
 
-  func testAFollowUpGrowsTheSameDraftAndOneKeepDecidesAll() async {
+  func testAFollowUpKeepsTheConversationAndSendsWhatWasSaid() async {
     let session = session([answer(), answer()])
     session.open(); session.setQuestion("first"); session.send()
     await settle(session) { $0.stage == .answered }
@@ -133,69 +128,74 @@ final class AskSessionTests: XCTestCase {
     session.send()
     await settle(session) { $0.stage == .answered && self.requests.made.count == 2 }
     XCTAssertEqual(drafts.sinks.count, 2, "each ask has a draft of its own, both undecided")
-    XCTAssertEqual(drafts.kept, 0)
+    let second = requests.made[1]
+    XCTAssertEqual(second.raven.conversation, requests.made[0].raven.conversation, "the same conversation")
+    XCTAssertEqual(second.history, [AskConversation.Turn(question: "first", answer: smallLine + "\n")], "the turn before, with the answer as it was received")
     session.keep()
     XCTAssertEqual(drafts.kept, 1, "one decision for both")
-    await settle(session, until: { _ in self.transport.sent(to: "/outcome").count == 2 })
-    XCTAssertEqual(transport.sent(to: "/outcome").count, 2, "both asks are told")
+    session.open()
+    XCTAssertNotEqual(session.conversation.id, second.raven.conversation, "a new lasso, another conversation")
+    XCTAssertTrue(session.conversation.turns.isEmpty)
   }
 
   func testWhatEachProblemSays() async {
-    let cases: [(name: String, connections: [ScriptedTransport.Connection], says: String)] = [
-      ("unreachable", Array(repeating: .init(refuse: true), count: 12), "can't reach orca — on tailscale?"),
-      ("not allowed", [.init(status: 403, steps: [.data(Data(#"{"error":"not allowed from this device"}"#.utf8))])], "not allowed from this device"),
-      ("busy", Array(repeating: .init(status: 503, steps: [.data(Data(#"{"error":"20 questions are waiting"}"#.utf8))]), count: 12), "20 questions are waiting"),
-      ("lost", [.init(steps: [.lines([line(1, "start")]), .fail]), .init(status: 404, steps: [])], "the answer was lost"),
-      ("agent", [.init(steps: [.lines([line(1, "start"), line(2, "error", #""message":"the agent ran out of budget""#)])])], "the agent ran out of budget"),
+    let body: (String) -> ScriptedTransport.Step = { .data(Data(#"{"error":{"message":"\#($0)"}}"#.utf8)) }
+    let cases: [(name: String, connection: ScriptedTransport.Connection, says: String)] = [
+      ("unreachable", .init(refuse: true), "can't reach orca — on tailscale?"),
+      ("not allowed", .init(status: 403, steps: [body("Tailscale login is not allowed")]), "not allowed from this device"),
+      ("busy", .init(status: 503, steps: [body("3 questions are already being answered")]), "3 questions are already being answered"),
+      ("already answering", .init(status: 409, steps: [body("this conversation is already answering")]), "this conversation is already answering"),
+      ("dropped", .init(steps: [.events([opLine(smallLine)]), .fail]), "the answer stopped early"),
+      ("agent", .init(steps: [.events([errorEvent("the agent ran out of budget")])]), "the agent ran out of budget"),
     ]
     for item in cases {
-      let session = session(item.connections)
+      let session = session([item.connection])
       session.open(); session.setQuestion("keep me"); session.send()
-      await settle(session, until: { if case .failed = $0.stage { return true } else { return false } }, timeout: 6)
+      await settle(session, until: isFailed, timeout: 4)
       guard case .failed(let problem) = session.state.stage else { XCTFail("\(item.name): \(session.state.stage)"); continue }
       XCTAssertEqual(problem.message, item.says, item.name)
-      XCTAssertEqual(session.state.question, "keep me", "\(item.name): the typed question stays for Try again")
-      XCTAssertTrue(session.state.canSend, "\(item.name): Try again is on offer")
+      XCTAssertEqual(session.state.question, "keep me", "\(item.name): the typed question stays for Ask again")
+      XCTAssertTrue(session.state.canSend, "\(item.name): Ask again is on offer")
     }
   }
 
-  func testTryAgainSendsTheSameQuestionAndDropsTheFailedDrawing() async {
-    let failing = ScriptedTransport.Connection(steps: [.lines([line(1, "start"), drawLine(2, "d1", smallLine), line(3, "error", #""message":"boom""#)])])
+  func testAskAgainSendsTheSameQuestionAndDropsTheFailedDrawing() async {
+    let failing = ScriptedTransport.Connection(steps: [.events([opLine(smallLine), errorEvent("boom")])])
     let session = session([failing, answer()])
     session.open(); session.setQuestion("explain"); session.send()
-    await settle(session, until: { if case .failed = $0.stage { return true } else { return false } })
+    await settle(session, until: isFailed)
     XCTAssertTrue(session.state.hasDraft, "what was drawn before the error is still there to keep")
     let first = drafts.sinks.first
     session.send()
     XCTAssertEqual(drafts.discarded.count, 1, "the failed attempt's drawing goes before the next one draws")
     XCTAssertTrue(drafts.discarded.first === first)
     await settle(session) { $0.stage == .answered }
-    XCTAssertEqual(requests.made, ["explain", "explain"])
+    XCTAssertEqual(requests.made.map(\.question), ["explain", "explain"])
+    XCTAssertTrue(requests.made[1].history.isEmpty, "a failed answer is not part of the conversation")
   }
 
   func testAPictureThatCannotBeMadeIsAProblemNotACrash() async {
     let session = session([answer()])
     requests.fail = AskProblem.selection("that page is gone")
     session.open(); session.setQuestion("q"); session.send()
-    await settle(session, until: { if case .failed = $0.stage { return true } else { return false } })
+    await settle(session, until: isFailed)
     XCTAssertEqual(session.state.stage, .failed(.selection("that page is gone")))
-    XCTAssertTrue(transport.streamRequests.isEmpty, "nothing was sent")
+    XCTAssertTrue(transport.requests.isEmpty, "nothing was sent")
   }
 
   func testNoAddressNoSend() async {
     let session = session([], address: false)
     session.open(); session.setQuestion("q"); session.send()
-    await settle(session, until: { if case .failed = $0.stage { return true } else { return false } })
+    await settle(session, until: isFailed)
     XCTAssertEqual(session.state.stage, .failed(.noAddress))
-    XCTAssertTrue(transport.streamRequests.isEmpty)
+    XCTAssertTrue(transport.requests.isEmpty)
   }
 
-  func testTextIsOneShortLine() async {
-    let session = session([.init(steps: [.lines([line(1, "start"), line(2, "text", #""text":"that is ""#), line(3, "text", #""text":"newton's law\nsecond line""#), line(4, "done")])])])
+  func testTheTextIsOneShortLine() async {
+    let session = session([.init(steps: [.events([chunk("that is newton's law\n"), chunk(#"{"k":"say","text":"second line"}"# + "\n"), finishChunk, doneMark])])])
     session.open(); session.setQuestion("q"); session.send()
     await settle(session) { $0.stage == .answered }
-    XCTAssertEqual(session.state.textLine, "that is newton's law second line")
+    XCTAssertEqual(session.state.textLine, "second line", "the newest line replaces the one before")
     XCTAssertFalse(session.state.hasDraft, "text alone leaves nothing to keep")
-    XCTAssertEqual(AskSession.append(String(repeating: "x", count: 500), to: nil).count, 160)
   }
 }

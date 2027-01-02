@@ -8,9 +8,9 @@ public enum AskProblem: Error, Equatable {
   case unreachable
   /// 403: this device's Tailscale login is not allowed.
   case notAllowed
-  /// The server forgot the ask (it restarted): what was drawn so far is kept.
-  case answerLost
-  /// The server's own reason (a full queue, a plugin that is not set up, the agent's error line), as it sent it.
+  /// The connection broke or went silent before the end: what was drawn is kept, the question can be asked again.
+  case dropped
+  /// The server's own reason (busy, already answering this conversation, an error in the stream), as it sent it.
   case said(String)
   /// The selection could not be pictured, or the picture would not fit the limits.
   case selection(String)
@@ -18,10 +18,10 @@ public enum AskProblem: Error, Equatable {
   public init(_ failure: AskFailure) {
     switch failure {
     case .unreachable: self = .unreachable
-    case .answerLost: self = .answerLost
+    case .dropped: self = .dropped
     case .rejected(let status, let message):
       self = status == 403 ? .notAllowed : .said(message.isEmpty ? "orca said no (\(status))" : message)
-    case .agent(let message), .unavailable(let message): self = .said(message.isEmpty ? "orca could not answer" : message)
+    case .agent(let message): self = .said(message.isEmpty ? "orca could not answer" : message)
     case .invalidRequest: self = .selection("that area is too big to send")
     }
   }
@@ -31,7 +31,7 @@ public enum AskProblem: Error, Equatable {
     case .noAddress: return "set orca's address in settings first"
     case .unreachable: return "can't reach orca — on tailscale?"
     case .notAllowed: return "not allowed from this device"
-    case .answerLost: return "the answer was lost"
+    case .dropped: return "the answer stopped early"
     case .said(let text): return Self.oneLine(text)
     case .selection(let text): return text
     }

@@ -171,7 +171,7 @@ struct SettingsScreen: View {
           .accessibilityIdentifier("settings-ask-url")
       }
       if app.askSettings.isPinnedToLaunchAddress { note("Pinned by a launch argument to this machine's test server.") }
-      note("Your orca on the tailnet (for example https://devserver.tailXXXX.ts.net:8443). Ask sends the area you lassoed, your question and the pages orca asks for to it, and nowhere else. No key to enter.")
+      note("Your orca agent on the tailnet (for example https://devserver.tailXXXX.ts.net/orcaxraven). Ask sends the area you lassoed and your question to it, and nowhere else. No key to enter.")
     }
   }
 

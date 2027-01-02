@@ -226,7 +226,7 @@ struct OpInterpreter {
     guard long > thin + 0.5 else { return InkPath([PathPoint(centre, r: min(r, long / 2))]) }
     let from = horizontal ? Vec2(f.minX + r, centre.y) : Vec2(centre.x, f.minY + r)
     let to = horizontal ? Vec2(f.maxX - r, centre.y) : Vec2(centre.x, f.maxY - r)
-    return InkPath([PathPoint(from, r: r), PathPoint(to, r: r)])
+    return InkPath([PathPoint(from, r: r), PathPoint(to, r: r)], single: true)
   }
 
   private func graph(_ spec: GraphSpec, radius: Double, color: InkColor) -> InkOutput? {
@@ -274,39 +274,62 @@ struct OpInterpreter {
 }
 
 
-/// Moves a colour into the lightness range that reads on a paper: light ink on dark paper, deep ink on light paper. Hue and saturation stay.
+/// Moves a colour until it can be read on a paper: light ink on dark paper, deep ink on light paper (a contrast of about 3 : 1 at least). Hue and saturation stay;
+/// a colour that already reads is left exactly as it is.
 enum Legibility {
-  static let onDark: ClosedRange<Double> = 0.62...0.92
-  static let onLight: ClosedRange<Double> = 0.12...0.42
+  /// The brightest (relative luminance) ink that reads on light paper, and the darkest that reads on dark paper.
+  static let brightestOnLight = 0.30
+  static let darkestOnDark = 0.20
 
   static func adjust(_ hex: UInt32, darkPaper: Bool) -> UInt32 {
+    func reads(_ hex: UInt32) -> Bool { darkPaper ? luminance(hex) >= darkestOnDark : luminance(hex) <= brightestOnLight }
+    guard !reads(hex) else { return hex }
+    let (h, s, l) = hsl(hex)
+    var lightness = l
+    var out = hex
+    for _ in 0..<60 {
+      lightness = min(max(lightness + (darkPaper ? 0.02 : -0.02), 0), 1)
+      out = rgb(h, s, lightness)
+      if reads(out) { break }
+    }
+    return out
+  }
+
+  static func luminance(_ hex: UInt32) -> Double {
+    func channel(_ shift: UInt32) -> Double {
+      let v = Double((hex >> shift) & 255) / 255
+      return v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+  }
+
+  private static func hsl(_ hex: UInt32) -> (Double, Double, Double) {
     let r = Double((hex >> 16) & 255) / 255, g = Double((hex >> 8) & 255) / 255, b = Double(hex & 255) / 255
     let hi = max(r, g, b), lo = min(r, g, b)
-    let l = (hi + lo) / 2
-    let range = darkPaper ? onDark : onLight
-    let target = min(max(l, range.lowerBound), range.upperBound)
-    guard abs(target - l) > 1e-9 else { return hex }
-    let d = hi - lo
-    let s = d == 0 ? 0 : d / (1 - abs(2 * l - 1))
-    var h = 0.0
-    if d != 0 {
-      if hi == r { h = ((g - b) / d).truncatingRemainder(dividingBy: 6) } else if hi == g { h = (b - r) / d + 2 } else { h = (r - g) / d + 4 }
-      h /= 6
-      if h < 0 { h += 1 }
-    }
-    let c = (1 - abs(2 * target - 1)) * s
+    let l = (hi + lo) / 2, d = hi - lo
+    guard d > 0 else { return (0, 0, l) }
+    let s = d / (1 - abs(2 * l - 1))
+    var h: Double
+    if hi == r { h = ((g - b) / d).truncatingRemainder(dividingBy: 6) } else if hi == g { h = (b - r) / d + 2 } else { h = (r - g) / d + 4 }
+    h /= 6
+    if h < 0 { h += 1 }
+    return (h, s, l)
+  }
+
+  private static func rgb(_ h: Double, _ s: Double, _ l: Double) -> UInt32 {
+    let c = (1 - abs(2 * l - 1)) * s
     let x = c * (1 - abs((h * 6).truncatingRemainder(dividingBy: 2) - 1))
-    let m = target - c / 2
-    let (r1, g1, b1): (Double, Double, Double)
+    let m = l - c / 2
+    let (r, g, b): (Double, Double, Double)
     switch Int(h * 6) % 6 {
-    case 0: (r1, g1, b1) = (c, x, 0)
-    case 1: (r1, g1, b1) = (x, c, 0)
-    case 2: (r1, g1, b1) = (0, c, x)
-    case 3: (r1, g1, b1) = (0, x, c)
-    case 4: (r1, g1, b1) = (x, 0, c)
-    default: (r1, g1, b1) = (c, 0, x)
+    case 0: (r, g, b) = (c, x, 0)
+    case 1: (r, g, b) = (x, c, 0)
+    case 2: (r, g, b) = (0, c, x)
+    case 3: (r, g, b) = (0, x, c)
+    case 4: (r, g, b) = (x, 0, c)
+    default: (r, g, b) = (c, 0, x)
     }
     func byte(_ v: Double) -> UInt32 { UInt32(min(max((v + m) * 255, 0), 255).rounded()) }
-    return byte(r1) << 16 | byte(g1) << 8 | byte(b1)
+    return byte(r) << 16 | byte(g) << 8 | byte(b)
   }
 }

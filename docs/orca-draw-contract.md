@@ -1,85 +1,58 @@
-# ravenink ↔ orca: the "ask" contract (v1)
+# ravenink ↔ orca: the "ask" contract (v2)
 
-The owner lassoes something in ravenink, types a question, and an AI agent answers by **drawing on the page**, streamed live. ravenink
-is the client; an orca plugin on the owner's devserver is the server. This file is the canonical contract: ravenink's client (`InkAsk`,
-`mobile/ink/Sources/InkAsk`) is written against it, and so is the plugin (which lives in the orca repo, not here). The test double is
-`mobile/ink/scripts/fake-orca.ts`. A change to the wire is a change to this file, the client, the fake and the plugin, in one go.
+The owner lassoes something in ravenink, types a question, and an AI agent answers by **drawing on the page**, streamed live. ravenink is the client; an agent on the owner's
+devserver is the server. This file is canonical: ravenink's client (`InkAsk`, `mobile/ink/Sources/InkAsk`) is written against it, and so is the agent (which lives in the orca repo). The test
+double is `mobile/ink/scripts/fake-orca.ts`. A change to the wire is a change to this file, the client, the fake and the agent, in one go.
 
-- **Transport**: HTTP on the server's address (Settings → ask address; e.g. `https://devserver.tailXXXX.ts.net:8443`), over the owner's tailnet.
-  The plugin listens on 127.0.0.1 behind `tailscale serve`. **No key, no login screen; the app sends nothing extra.** Who may reach it is the tailnet
-  ACL, and the plugin also checks the Tailscale login that `tailscale serve` adds to each request: anyone but the owner gets 403. The plugin passes the picture, the question and the pages it asks for to its model provider (owner's decision, AGENTS.md "No external connections").
-- **Coordinates**: page units, origin at the page's top left, y down. Every request carries the page size. A Letter page is 612 × 792.
-- **Tolerance, both ways**: unknown fields and unknown line types are ignored. An unknown op is answered `unsupported`. Numbers may be written as
-  strings (`"12.5"`). A reader never fails on what it does not know.
-- **Limits**: a line at most 16 KB; an ask at most 2000 ops; a request or result body at most 12 MB (413 above); a picture at most 2000 px on its long side
-  **and at most 5 MB (5,000,000 characters) of base64**, the model's limit: a PNG file of at most 3.7 MB. The client scales a picture down until it fits and never sends a larger one.
-- **Page numbers** (`page` of an op) are 1-based and mean the notebook **as it was when the question was asked** (`page.number`, `page.count`),
-  also when the owner adds, moves or deletes pages meanwhile. What is drawn on a page he deleted is dropped when he keeps the answer.
+**One request, one streamed response**, in the shape of an OpenAI chat completion, so any OpenAI-speaking agent can answer it. The text of the answer is the drawing: one op per line.
 
-## POST /v1/ask
+- **Address**: the Settings field holds the agent's base URL (for example `https://devserver.tailXXXX.ts.net/orcaxraven`, over the owner's tailnet); the request goes to `<base>/v1/chat/completions`.
+  **No key, no login**: who may reach it is the tailnet ACL.
+- **Coordinates**: page units, origin at the page's top left, y down. A Letter page is 612 × 792.
+- **Tolerance, both ways**: unknown fields and unknown ops are ignored; numbers may be written as strings (`"12.5"`). A reader never fails on what it does not know.
+- **Limits**: a picture at most 2000 px on its long side **and at most 5,000,000 characters of base64** (a PNG file of at most 3.7 MB; the client scales it down until it fits); the request body at most 12 MB
+  (413 above); an answer at most 2000 ops.
+- **Page numbers** (`page` of an op) are 1-based and mean the notebook **as it was when the question was asked** (`raven.page.number`, `count`), also when the owner adds, moves or deletes pages meanwhile.
+  What is drawn on a page he deleted is dropped when he keeps the answer. The agent reads other pages of the notebook itself, over MCP (read-only, at raven's backend), with `raven.notebook.id` and the page ids.
 
-`Content-Type: application/json` (anything else: 400). Body:
+## The request
+
+`POST <base>/v1/chat/completions`, `Content-Type: application/json`:
+
+```json
+{ "model": "raven", "stream": true, "messages": [ … ], "raven": { … } }
+```
+
+`messages` is the whole conversation: each earlier question a user message (text), each earlier answer an assistant message (its text exactly as received, op lines and all), and the newest question a user
+message with two parts: `{ "type": "text", "text": question }` and `{ "type": "image_url", "image_url": { "url": "data:image/png;base64,…" } }`, the picture of the lassoed area (PNG, **opaque paper
+background**, within the limits above). Only the newest turn carries a picture.
+
+`raven` is about the newest turn:
 
 | field | |
 |---|---|
-| `v` | `1` |
-| `id` | uuid made by the client. Posting the same id again never asks twice: it returns the same stream from the start, also when the ask has finished (for at least 1 hour) |
-| `question` | string |
-| `notebook` | `{ id, title }` `id` is the notebook's id as the server knows it (`/api/inknotes/<id>`, lower case), so the agent can read the notebook's other pages over the read-only MCP at raven's backend |
-| `page` | `{ id, number (1-based), count, width, height, paper }` the page the lasso is on: `id` is the page's id in the notebook (for the MCP), `paper` is `"dark"` or `"light"`, what the owner sees, so the agent picks colours that can be read on it (the app also moves a colour it could not read on that paper into a readable range) |
-| `selection` | `{ x, y, w, h, png (base64), pixelsPerUnit }` the lassoed part of the page (page units) and its picture: **opaque background** (the paper), within the picture limits above. The agent sees it with the question; no tool is needed |
+| `conversation` | uuid, the same for every follow-up in an open bar; a new lasso starts another |
+| `notebook` | `{ id, title }`: `id` is the notebook's id as the server knows it (`/api/inknotes/<id>`, lower case) |
+| `page` | `{ id, number (1-based), count, width, height, paper }` the page the lasso is on: `id` is the page's id in the notebook, `paper` is `"dark"` or `"light"`, what the owner sees, so the agent picks colours that can be read on it (the app also moves a colour it could not read on that paper into a readable range) |
+| `selection` | `{ x, y, w, h, pixelsPerUnit }` where the lassoed part is on the page (page units) and how many picture pixels go to a unit |
 | `free` | `[{ x, y, w, h }]` the largest empty areas of the page, biggest first, at most 5 |
 | `ink` | `{ color "RRGGBB", width }` the pen in hand, a size and legibility hint |
 
-Replies:
+## The answer
 
-| status | meaning |
-|---|---|
-| 200 `application/x-ndjson` | the stream of lines (below) |
-| 400 | invalid request, or wrong content type. Body `{ "error": "…" }` |
-| 403 | the Tailscale login is not the owner's |
-| 413 | body too large |
-| 503 | 20 questions are already waiting, or the plugin is not set up yet. Body `{ "error": "…" }`: the reason, shown to the owner as it is. The client tries again 3 times (about 3.5 s) first, as when it gets no answer at all |
+Server-sent events (`Content-Type: text/event-stream`), OpenAI's `chat.completion.chunk`:
 
-A request that is valid but whose selection picture is not a usable PNG, or is over the picture limits, gets **200 and then one `error` line** (no draw lines): the stream is
-how the answer reports every failure that starts after the request was accepted.
+- The **first chunk** also carries a top-level `raven: { bubble: { name, desc? } }`: the agent the server picked. The app shows its name, small and quiet, by the bar.
+- `choices[0].delta.content` is text, **split anywhere** (inside a line, inside a word). The client buffers it to lines. **Each line is one op**, a JSON object (see "Ops"); it may carry an `id`, which an `undo`
+  names (an op without one still works). `{"k":"say","text":"…"}`, or any line that is not JSON, is the answer's short text line (rare: the answer is mostly drawing; the client cuts it to 160 characters).
+  A line that starts like an op and is not one (cut, malformed, an op the client does not know) is skipped without a word.
+- Then a chunk with `finish_reason`, then `data: [DONE]`.
+- **Comment lines** (`: keep-alive`) are heartbeats, sent from the first second. The first op often takes 4 to 24 s: silence with heartbeats is never a failure. Nothing limits how long an answer takes.
+- **Errors**: an OpenAI error object (`{ "error": { "message", … } }`), as the HTTP body of **400** (invalid), **403** (this device's Tailscale login is not allowed), **409** (this conversation is already answering),
+  **413** (too large), **503** (busy: three answers at a time), or as a `data:` event inside the stream. The client shows the message as it is (403: "not allowed from this device").
 
-## GET /v1/ask/{id}?after=N
-
-The same stream from the first line after `n = N` (`N` may be 0). 404 if the server does not know the ask: after a plugin restart a finished
-ask stays fetchable, a **running** ask ends with an `error` line (it is not resumed), and anything older than the retention is gone. The client shows
-"the answer was lost" on a 404 and keeps what it drew so far.
-
-**Any** drop is answered the same way: the client waits (backoff 0.5 s, doubled, at most 8 s) and GETs with `after` = the last line it applied.
-A plugin reload is such a drop too (a 5xx answer to the GET, e.g. the 502 of `tailscale serve`, is waited out like a drop). After 8 tries in a row without a new line (about 40 s) the
-client gives up and keeps what it drew. That is also how the error line of a restarted plugin arrives. (A POST that got no answer at all is posted again, same id.)
-
-## Lines
-
-One JSON object per line, `\n`-terminated, UTF-8. Lines are numbered `n = 1, 2, 3, …` **without gaps**, except `ping`, which has no `n`.
-
-| line | |
-|---|---|
-| `{ n, t: "queued", ahead }` | another question is running; `ahead` ≥ 1 |
-| `{ n, t: "start" }` | the agent started |
-| `{ n, t: "draw", id, op }` | one drawing step. `id` is any unique string in the ask (`d3`, `d3r1`, …; gaps allowed); the client never draws an id twice |
-| `{ n, t: "text", text }` | a delta of text; rare, the answer is mostly drawing |
-| `{ n, t: "done", cancelled? }` | the end. `cancelled: true` after a cancel |
-| `{ n, t: "error", message }` | the end, with a message for the owner |
-| `{ t: "ping" }` | every 10 s when the stream is quiet |
-
-Exactly one `done` or `error` is sent and it is always last. A draw line is sent as soon as its op is complete, not when the whole drawing is.
-
-How the client reads it:
-
-- **Silence is not failure.** The first op of an answer often takes 4–24 s, and a short answer may land as one burst at the end. The client treats the
-  connection as dead only when **no line at all (pings included) arrives for 30 s** (the answer's headers included: send them, or a first line, at once), and then resumes with GET. Nothing limits how long an answer may take.
-- A line that is not a JSON object, or has no `n` (other than `ping`), is skipped. A line with an `n` the client already applied is skipped (resumes
-  may replay). An unknown `t`, or a known one with missing fields, still uses its `n`.
-- A hole in `n` makes the client GET `after` = the last applied line once; if the server still skips the number the client accepts the hole and goes on.
-- A draw `id` seen before is ignored. A line of a type the client does not know (a `need` from an older plugin: pages are read over MCP now) is skipped.
-- What arrives is **drawn at pen speed** (see "Playback"), so the server does not need to pace its lines.
-- The client shows a "working" state from sending the question until the first op.
+There is no resume, no line number, no draw result and no cancel route. **Closing the connection is cancelling.** A connection that breaks, or sends no byte at all for 30 s, before `[DONE]` ends the ask as
+**dropped**: what was drawn stays (to keep or clear), the bar says so and offers "Ask again" with the question kept. Nothing is posted twice on its own.
 
 ## Ops
 
@@ -95,7 +68,7 @@ default = the draft's pen, about 2), `page` (1-based page number; default: the a
 | `text` | `x, y, size, text, maxWidth?, align?`. `size` = **line height**. `x, y` = top left (`align: "center"`: `x` is the middle of every line). `\n` and wrapping at `maxWidth` (default: the page's edge). At most 1000 characters (Unicode code points). Drawn with a single-line stroke font (below) |
 | `graph` | `x, y, w, h, xRange: [a, b], yRange: [c, d], fns: ["sin(x)"], axes: true`. The **client** evaluates the functions of x. 1 … 4 functions; the frame at least 20 × 20; range ends within ±1e12 and a range no narrower than a billionth of its larger end; axes cross at 0 when it is in range, else sit at the frame's edge, with ticks at round steps |
 | `highlight` | `x, y, w, h`. Translucent ink (35 %) **on top of** the owner's ink (the page has no layer below it; the writing shows through). Default colour yellow. Drawn as one shape with rounded ends |
-| `undo` | `ids: ["d3"]`. Removes earlier ops of THIS ask, by draw id, also ones still waiting to be drawn or half drawn. An id that is not there (an interrupted and restarted reply may undo ops that are gone) is **a no-op, not an error** |
+| `undo` | `ids: ["d3"]`. Removes earlier ops of THIS answer, by the `id` their line carried, also ones still waiting to be drawn or half drawn. An id that is not there (an interrupted and restarted reply may undo ops that are gone) is **a no-op, not an error** |
 
 **A shape with text** (`rect`, `ellipse`, `diamond` + `text`): the text is centred inside the shape, wrapped to its width, and shrunk (down to size 6) until
 it fits (text that does not fit at size 6 runs over the shape's edge); `size` is the most it may be (default 20). A shape too small to hold text is drawn without it. For an ellipse the text area is the
@@ -126,47 +99,25 @@ digits and `+ - = ( ) n x`. Not drawn: emoji and scripts it has no glyph for (th
 
 ## Playback (why the server may send everything at once)
 
-Ops are interpreted the moment they arrive (so the result can be sent at once) and then **drawn at pen speed**, stroke by stroke, a stroke growing
-along its path: about 420 units a second, 0.05 s between strokes, faster when the waiting strokes would take longer than 2 s so the pen is never
-more than about 2 s behind the stream. The owner can finish it at once, keep it (everything received so far, drawn or not), or clear it.
-
-## POST /v1/ask/{id}/result
-
-Replies 204. The body:
-
-- **for draws**: `{ draws: [{ id, ok: true, bounds: {x,y,w,h} } | { id, ok: false, error: "unsupported" | "outside" | "invalid" }] }`, batched about every 250 ms. They are
-  sent **when an op is accepted, not when it has finished playing**, and the last batch still goes after the final line (they tell the agent what failed, with its next
-  question). The agent does not have to wait for them. `bounds` is the ink's box on the page (an undo: the box of what was removed, zeros when nothing was).
-
-## POST /v1/ask/{id}/outcome
-
-`{ kept: true | false }`: the owner tapped keep or clear; the agent may be told with the next question. 204.
-
-## POST /v1/ask/{id}/cancel
-
-The owner closed the ask. **202**, also when the ask has already finished; 404 if unknown. Best effort: the stream ends with `{ n, t: "done", cancelled: true }`;
-the agent may still be running, and then the next question is answered `queued` first. The client stops applying lines at once, whatever the server does.
-
-## GET /v1/health
-
-`200 { v: 1, ok: true }`.
+Ops are interpreted the moment they arrive and then **drawn at pen speed**, stroke by stroke, a stroke growing along its path: about 420 units a second, 0.05 s between strokes, faster when the waiting strokes
+would take longer than 2 s so the pen is never more than about 2 s behind the stream. The owner can keep the drawing (everything received so far, drawn or not) or clear it.
 
 ## What ravenink does with the answer
 
-Nothing of the owner's ink is ever touched. The answer is a **draft** in another colour, held apart from the notebook (nothing is saved or synced). **Keep** puts every stroke
-into the notebook as ONE undoable step (ordinary strokes: lasso-able, erasable, recolourable, synced); **clear** drops it.
+Nothing of the owner's ink is ever touched. The answer is a **draft**, held apart from the notebook (nothing is saved or synced). **Keep** puts every stroke into the notebook as ONE undoable step (ordinary
+strokes: lasso-able, erasable, recolourable, synced); **clear** drops it.
 
-### In the app (PR 2)
+### In the app
 
-- **Asking**: "Ask" is the first entry of the lasso's menu. It marks the lassoed area (a soft fill and a dashed outline that follow pan and zoom), lets the lasso go of it and opens a bar at the
-  bottom: a text field and a send button, above the keyboard. No panel, no history. With no address in Settings, Ask opens Settings with a note (the entry stays visible so the feature can be found).
-- **Waiting**: "thinking…" (or "in the queue · n before you") until the first stroke; that is normal for 4 to 24 s. Then "drawing…".
-- **The draft**: drawn live over the page from its own layer (the page's ink is not rebuilt), a little lighter than his own ink, and it takes no touch: he can scroll, zoom and write meanwhile. Drawing on another page
-  or out of view shows a small "drawing on page 3" hint that goes there only when tapped. Keep / Clear are on offer as soon as something is drawn.
-- **Decisions**: Keep = everything received so far, as ONE undo step (follow-ups included: one Keep or Clear decides them all). Clear, or the bar's close button = the draft goes; a running ask is cancelled
-  (POST /cancel). Nothing saves a draft except Keep: **leaving the notebook, switching tabs or closing the bar clears it** (and cancels a running ask); the app going to the background keeps it
-  (the stream resumes with GET ?after=N); a killed app loses it (it is only in memory), and his own ink is saved as always. A follow-up sends the same area again (the picture then shows the draft too) with its own draft.
-- **Problems** are one short line and Try again (the typed question stays): "can't reach orca — on tailscale?", "not allowed from this device" (403), the server's own words for 503 and the agent's error line,
-  "the answer was lost" (404 on resume; what was drawn stays to keep).
+- **Asking**: "Ask" is the first entry of the lasso's menu. It marks the lassoed area (a soft fill and a dashed outline that follow pan and zoom; white on dark paper, dark on light), lets the lasso go of it and opens a
+  bar at the bottom: a text field and a send button, above the keyboard. No panel, no history. With no address in Settings, Ask opens Settings with a note.
+- **Waiting**: "thinking…" until the first stroke (4 to 24 s is normal), then "drawing…". The bubble's name is shown small beside it.
+- **The draft**: drawn live over the page from its own layer (the page's ink is not rebuilt), a little closer to the paper's colour than his own ink, and it takes no touch: he can scroll, zoom and write meanwhile.
+  Drawing on another page or out of view shows a small "drawing on page 3" hint that goes there only when tapped. Keep / Clear are on offer as soon as something is drawn.
+- **Conversation**: a follow-up in the open bar keeps the conversation (it is sent with the questions and answers before it); each ask has a draft of its own and one Keep or Clear decides all of them, as one undo step.
+  A new lasso starts a new conversation.
+- **Decisions**: Clear, or the bar's close button = the draft goes and a running ask's connection is closed. Nothing saves a draft except Keep: **leaving the notebook, switching tabs or closing the bar clears it**; the app
+  going to the background keeps it (the connection may break: then it is a drop); a killed app loses it (it is only in memory), and his own ink is saved as always.
+- **Problems** are one short line and "Ask again" (the typed question stays): "can't reach orca — on tailscale?", "not allowed from this device" (403), the server's own words for 409 / 503 and the agent's error,
+  "the answer stopped early" (a drop; what was drawn stays to keep).
 - **Address**: Settings → Ask → one field, empty by default, no key. `-RAVENINK_FAKE_ORCA http://127.0.0.1:8917` points the app at `scripts/fake-orca.ts` and only at this machine (a test run reaches no other host).
-

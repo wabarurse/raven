@@ -323,6 +323,7 @@ function startServer(settings: Settings) {
   const answer = (seen: Seen, question: string): Response => {
     const chosen = pick(question);
     let controllerRef: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const isClosed = (): boolean => seen.closed;
     let queue: Promise<void> = Promise.resolve();
     const put = (bytes: string): Promise<void> => {
       queue = queue.then(async () => {
@@ -332,9 +333,13 @@ function startServer(settings: Settings) {
         }
         const data = encoder.encode(bytes);
         let offset = 0;
-        while (offset < data.length) {
+        while (offset < data.length && !seen.closed) {
           const take = Math.min(1 + Math.floor(next() * 40), data.length - offset);
-          controller.enqueue(data.slice(offset, offset + take));
+          try {
+            controller.enqueue(data.slice(offset, offset + take));
+          } catch {
+            seen.closed = true;
+          }
           offset += take;
           await sleep(0);
         }
@@ -390,11 +395,16 @@ function startServer(settings: Settings) {
             await write(chunk({}, "stop"));
             await write("data: [DONE]\n\n");
             seen.finished = true;
-            controller.close();
+            if (!isClosed()) {
+              controller.close();
+            }
           }
           answering.delete(seen.conversation);
         };
-        void run();
+        void run().catch(() => {
+          seen.closed = true;
+          answering.delete(seen.conversation);
+        });
       },
       cancel: () => {
         seen.closed = true;
